@@ -419,12 +419,7 @@ function getModelicaDiagramOps(service?: DiagramService): ModelicaDiagramOpsLike
  * Retrieves the registered SysML v2 diagram operations module.
  */
 function getSysML2DiagramOps(service?: DiagramService): SysML2DiagramOpsLike {
-  // Prefer injected DI ops; fall back to globalThis only for legacy unit tests (sysml2-diagram-sidecar.test.ts).
-  return (
-    service?.sysml2DiagramOps ??
-    (globalThis as { sysml2DiagramOps?: SysML2DiagramOpsLike }).sysml2DiagramOps ??
-    DEFAULT_SYSML2_DIAGRAM_OPS
-  );
+  return service?.sysml2DiagramOps ?? DEFAULT_SYSML2_DIAGRAM_OPS;
 }
 
 /**
@@ -1449,6 +1444,14 @@ export class DiagramService {
         sysml2: sysml2Backend,
         generic: genericBackend,
         owl2: owl2Backend,
+        getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),
+        getUnifiedIndex: () => {
+          try {
+            return this.workspaceManager.unifiedWorkspace?.getIndex?.({ eager: false }) ?? null;
+          } catch {
+            return null;
+          }
+        },
       });
     }
     return this.diagramDispatch;

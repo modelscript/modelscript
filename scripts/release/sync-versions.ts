@@ -84,39 +84,7 @@ export function syncVersions(options?: { checkOnly?: boolean; explicitVersion?: 
     }
   }
 
-  // 2. Tauri configuration (apps/desktop/src-tauri/tauri.conf.json)
-  const tauriConfPath = path.join(REPO_ROOT, "apps", "desktop", "src-tauri", "tauri.conf.json");
-  if (fs.existsSync(tauriConfPath)) {
-    const relPath = path.relative(REPO_ROOT, tauriConfPath).replace(/\\/g, "/");
-    const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, "utf-8"));
-    if (tauriConf.version !== canonicalVersion) {
-      mismatches.push(`${relPath} (found ${tauriConf.version}, expected ${canonicalVersion})`);
-      if (!checkOnly) {
-        tauriConf.version = canonicalVersion;
-        fs.writeFileSync(tauriConfPath, JSON.stringify(tauriConf, null, 2) + "\n", "utf-8");
-        updated.push(relPath);
-      }
-    }
-  }
-
-  // 3. Tauri Rust Cargo.toml (apps/desktop/src-tauri/Cargo.toml)
-  const cargoTomlPath = path.join(REPO_ROOT, "apps", "desktop", "src-tauri", "Cargo.toml");
-  if (fs.existsSync(cargoTomlPath)) {
-    const relPath = path.relative(REPO_ROOT, cargoTomlPath).replace(/\\/g, "/");
-    const cargoContent = fs.readFileSync(cargoTomlPath, "utf-8");
-    const versionMatch = cargoContent.match(/^version\s*=\s*"([^"]+)"/m);
-    const currentCargoVersion = versionMatch ? versionMatch[1] : undefined;
-    if (currentCargoVersion && currentCargoVersion !== canonicalVersion) {
-      mismatches.push(`${relPath} (found ${currentCargoVersion}, expected ${canonicalVersion})`);
-      if (!checkOnly) {
-        const nextCargo = cargoContent.replace(/^version\s*=\s*"[^"]+"/m, `version = "${canonicalVersion}"`);
-        fs.writeFileSync(cargoTomlPath, nextCargo, "utf-8");
-        updated.push(relPath);
-      }
-    }
-  }
-
-  // 4. Built VS Code extension manifests (if present on disk)
+  // 2. Built VS Code extension manifests (if present on disk)
   const extManifestCandidates = [
     path.join(REPO_ROOT, "dist", "extension", "package.json"),
     path.join(REPO_ROOT, "apps", "ide", "dist", "extension", "package.json"),
@@ -228,11 +196,6 @@ export function syncVersions(options?: { checkOnly?: boolean; explicitVersion?: 
       relPath: "apps/cli/src/main.ts",
       pattern: /let pkgVersion\s*=\s*"([^"]+)"/,
       replace: (ver) => `let pkgVersion = "${ver}"`,
-    },
-    {
-      relPath: "apps/desktop/src/index.ts",
-      pattern: /appVersion:\s*"([^"]+)"/,
-      replace: (ver) => `appVersion: "${ver}"`,
     },
   ];
 

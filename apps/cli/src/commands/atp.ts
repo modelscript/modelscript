@@ -12,9 +12,12 @@
 
 import { lintAtpCase, lowerAtpToDae, parseAtp, simulateAtpCase } from "@modelscript/atp";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const AtpCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "atp <action> [files...]",
@@ -40,22 +43,14 @@ export const AtpCommand: CommandModule<Record<string, unknown>, Record<string, u
   },
   handler: async (argv) => {
     const action = String(argv["action"] ?? "summary");
-    const rawFiles = (argv["files"] as string[]) ?? [];
+    const rawFiles = (argv["files"] as string[] | undefined) ?? [];
+    const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one ATP-EMTP file (.atp, .dat) is required.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one ATP-EMTP file (.atp, .dat) is required.",
+    });
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, baseName, content } of inputs) {
       const atpCase = parseAtp(content);
 
       if (action === "lint") {
@@ -65,8 +60,7 @@ export const AtpCommand: CommandModule<Record<string, unknown>, Record<string, u
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
-            console.log(`  [${sev}] [${d.code}] ${d.message}`);
+            console.log(`  ${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}`);
           }
         }
         continue;
@@ -100,13 +94,11 @@ export const AtpCommand: CommandModule<Record<string, unknown>, Record<string, u
       if (action === "to-dae") {
         const arena = lowerAtpToDae(atpCase);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered ATP-EMTP case to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (resolvedPath) => `Successfully lowered ATP-EMTP case to DAE arena:\n  ${resolvedPath}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

@@ -3,6 +3,7 @@
 import { isEphemeralDiagramNode } from "./drop-placeholder.js";
 import { isMinimapOpen, toggleMinimapHud, updateMinimapHud, type MinimapGraph } from "./minimap.js";
 import { serializeInteractiveGraphSvg } from "./svg-renderer.js";
+import { escapeXml as escapeXmlText } from "./utils/xml.js";
 
 export type DiagramGridMode = "doubleMesh" | "dot" | "mesh" | "none";
 
@@ -182,16 +183,6 @@ interface ExportableCellRecord {
   getSourceCellId?: (() => string | undefined) | undefined;
   getTargetCellId?: (() => string | undefined) | undefined;
   getVertices?: (() => ExportablePoint[] | null | undefined) | undefined;
-}
-
-function escapeXmlText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function readCellAttr(cell: ExportableCellRecord, path: string, group: string, key: string): unknown {

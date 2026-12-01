@@ -46,14 +46,6 @@ interface RawDiagramLike {
   cells: Array<{ shape?: string; [key: string]: unknown }>;
 }
 
-function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
-  return (
-    backends.getUnifiedIndex?.() ??
-    backends.generic?.deps?.getUnifiedIndex?.() ??
-    backends.modelica?.deps?.getUnifiedIndex?.()
-  );
-}
-
 export function createSimulinkXmlCstSession(text: string, uri = "file:///model.slx.xml"): CstDocumentSession {
   let parser: CstIncrementalParser | null = null;
   try {
@@ -436,7 +428,7 @@ export function createSimulinkDiagramBackend(backends: DiagramBackendHost): Diag
         // Legacy curly-brace .mdl files support native curly-brace `addComponent` drops,
         // but must not have XML `<P>`/`<Line>` tags injected by XML-mutating actions.
         const isCurlyMdl = !raw.includes("<Block") && !raw.includes("<System") && /^\s*Model\s*\{/m.test(raw);
-        const unifiedIndex = getUnifiedIndexFromDeps(backends);
+        const unifiedIndex = backends.getUnifiedIndex?.();
         const batchState = createDropBatchState();
         const addEdits: TextEdit[] = [];
         const xmlActions: DiagramApplyEditsParams["actions"] = [];

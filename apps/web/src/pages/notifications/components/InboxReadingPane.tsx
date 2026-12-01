@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   ArchiveIcon,
   BookmarkFillIcon,
@@ -18,10 +20,8 @@ import {
 import { Button, Label, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { getPost, getPostParents, getPostReplies } from "../../../api";
+import { getPost, getPostParents, getPostReplies, type SocialPostRecord } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 import type { PostItem } from "../../../types/api";
 import { safeJsonParse } from "../../../util/json";
 import { PostDetailThreadView } from "../../post-detail";
@@ -37,6 +37,35 @@ export interface InboxReadingPaneProps {
   onToggleStar: (notif: NotificationItem) => void;
   onToggleRead: (notif: NotificationItem) => void;
   onOpenPrimaryTarget: (notif: NotificationItem) => void;
+}
+
+function toPostItem(record: SocialPostRecord): PostItem {
+  return {
+    ...(record as Record<string, unknown>),
+    id: record.id,
+    id_str: record.id_str,
+    author_id: record.author_id ?? record.user_id ?? 0,
+    username: record.username,
+    display_name: record.display_name ?? undefined,
+    avatar_url: record.avatar_url ?? undefined,
+    account_type: record.account_type,
+    signing_verified: record.signing_verified,
+    content: record.content,
+    artifact_id: record.artifact_id,
+    reply_to_id: record.reply_to_id,
+    repost_of_id: record.repost_of_id,
+    created_at: record.created_at,
+    updated_at: record.updated_at,
+    like_count: record.like_count ?? record.likes_count ?? 0,
+    reply_count: record.reply_count ?? record.replies_count ?? 0,
+    repost_count: record.repost_count ?? record.reposts_count ?? 0,
+    liked: record.liked ?? record.is_liked,
+    reposted: record.reposted ?? record.is_reposted,
+    bookmarked: record.bookmarked ?? record.is_bookmarked,
+    title: record.title ?? undefined,
+    artifact_view_id: record.artifact_view_id,
+    metadata: record.metadata ?? undefined,
+  };
 }
 
 export const InboxReadingPane: React.FC<InboxReadingPaneProps> = ({
@@ -111,12 +140,12 @@ export const InboxReadingPane: React.FC<InboxReadingPaneProps> = ({
       .then(([postRes, repliesRes, parentsRes]) => {
         if (!isCurrent) return;
         if (postRes?.post) {
-          setPost(postRes.post);
+          setPost(toPostItem(postRes.post));
         } else if (!selectedItem?.bookmarkedPost) {
           setPostError("Post could not be loaded");
         }
-        setReplies(repliesRes?.posts || []);
-        setParents(parentsRes?.posts || []);
+        setReplies((repliesRes?.posts || []).map(toPostItem));
+        setParents((parentsRes?.posts || []).map(toPostItem));
       })
       .catch((err) => {
         if (!isCurrent) return;
@@ -396,7 +425,12 @@ export const InboxReadingPane: React.FC<InboxReadingPaneProps> = ({
 
               {isCredit && (
                 <Text fontSize="14px" color="var(--color-attention-fg)" style={{ lineHeight: "20px" }}>
-                  {meta.message || `Account compute balance has dropped to ${meta.balance ?? "< 10"} credits.`}
+                  {meta.message ||
+                    `Account compute balance has dropped to ${
+                      typeof meta["creditBalance"] === "number" || typeof meta["creditBalance"] === "string"
+                        ? meta["creditBalance"]
+                        : "< 10"
+                    } credits.`}
                 </Text>
               )}
             </Box>

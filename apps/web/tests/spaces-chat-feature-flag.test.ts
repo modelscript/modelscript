@@ -10,11 +10,9 @@ import { DEFAULT_FRONTEND_FLAGS } from "../src/FeatureFlagContext.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("Spaces and Chat Feature Flags Gating", () => {
-  it("verifies spaces_hub, spaces, space_chat, and chat flags are disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
+  it("verifies spaces_hub and space_chat flags are disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.spaces_hub, false, "spaces_hub must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.spaces, false, "spaces alias must be false by default");
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.space_chat, false, "space_chat must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.chat, false, "chat alias must be false by default");
   });
 
   it("verifies Sidebar.tsx conditionally renders Spaces and Chat links based on feature flags", () => {
@@ -22,11 +20,11 @@ describe("Spaces and Chat Feature Flags Gating", () => {
     const content = fs.readFileSync(sidebarPath, "utf-8");
 
     assert.ok(
-      content.includes('useFeatureFlag(["spaces_hub", "spaces"])') || content.includes('useFeatureFlag("spaces_hub")'),
+      content.includes('useFeatureFlag("spaces_hub")'),
       "Sidebar.tsx must check hasSpaces using spaces_hub flag",
     );
     assert.ok(
-      content.includes('useFeatureFlag(["space_chat", "chat"])') || content.includes('useFeatureFlag("space_chat")'),
+      content.includes('useFeatureFlag("space_chat")'),
       "Sidebar.tsx must check hasSpaceChat using space_chat flag",
     );
     assert.ok(
@@ -45,10 +43,7 @@ describe("Spaces and Chat Feature Flags Gating", () => {
     const profilePath = path.resolve(__dirname, "../src/pages/ProfilePage.tsx");
     const content = fs.readFileSync(profilePath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag(["spaces_hub", "spaces"])') || content.includes('useFeatureFlag("spaces_hub")'),
-      "ProfilePage.tsx must evaluate hasSpaces flag",
-    );
+    assert.ok(content.includes('useFeatureFlag("spaces_hub")'), "ProfilePage.tsx must evaluate hasSpaces flag");
     assert.ok(
       content.includes('...(hasSpaces ? ["Spaces"] : [])'),
       "ProfilePage.tsx must gate Spaces tab behind hasSpaces",
@@ -59,14 +54,8 @@ describe("Spaces and Chat Feature Flags Gating", () => {
     const appPath = path.resolve(__dirname, "../src/App.tsx");
     const content = fs.readFileSync(appPath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag(["spaces_hub", "spaces"])') || content.includes('useFeatureFlag("spaces_hub")'),
-      "App.tsx must evaluate hasSpaces flag",
-    );
-    assert.ok(
-      content.includes('useFeatureFlag(["space_chat", "chat"])') || content.includes('useFeatureFlag("space_chat")'),
-      "App.tsx must evaluate hasSpaceChat flag",
-    );
+    assert.ok(content.includes('useFeatureFlag("spaces_hub")'), "App.tsx must evaluate hasSpaces flag");
+    assert.ok(content.includes('useFeatureFlag("space_chat")'), "App.tsx must evaluate hasSpaceChat flag");
     assert.ok(
       content.includes('path="/spaces"') &&
         content.includes('hasSpaces ? <SpacesExplorePage /> : <Navigate to="/explore" replace />'),

@@ -57,7 +57,7 @@ export function createAdminSudoVerifier(database: LibraryDatabase): AdminMiddlew
     }
 
     try {
-      const decoded = jwt.verify(rawSudoToken.trim(), JWT_SECRET) as {
+      const decoded = jwt.verify(rawSudoToken.trim(), JWT_SECRET, { algorithms: ["HS256"] }) as {
         id?: number | undefined;
         sudo?: boolean | undefined;
         tokenVersion?: number | undefined;

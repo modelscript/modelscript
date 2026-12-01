@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Tree } from "@modelscript/dsl/utils";
 import {
   findStepEntityDefSpanInDocuments,
   findStepLocalEntityDefSpan,
@@ -10,7 +11,6 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { ValidationService } from "../services/validation-service.js";
-import type { Tree } from "../utils/cst-facade.js";
 import {
   extractCrossDomainLineHints,
   extractLeafSymbolName,

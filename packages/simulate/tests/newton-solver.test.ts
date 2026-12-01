@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateNewtonSolver } from "@modelscript/dsl/codegen/newton.js";
+import { generateNewtonSolver } from "@modelscript/dsl/codegen/analysis/newton.js";
 
 describe("Non-Linear Newton-Raphson Solver Generator", () => {
   test("generates Newton-Raphson solver code template with line search", () => {

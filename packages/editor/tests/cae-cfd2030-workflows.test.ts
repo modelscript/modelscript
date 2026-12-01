@@ -2,6 +2,13 @@
 
 import type { CadStudyWizardConfig, StudyArchetypeId } from "@modelscript/cad-viewer/CadStudyWizardModal.js";
 import {
+  exportCaeToCgnsJson,
+  runAdjointSensitivityStudy,
+  runLocalCfdStudy,
+  runLocalFeaStudy,
+  runMeshHealCheck,
+} from "@modelscript/cad-viewer/cae-local-runner.js";
+import {
   computeCfrpLaminateSummary,
   computeYPlusMetrics,
   createDefaultCaePhysicsConfig,
@@ -12,13 +19,6 @@ import { computeLaminateABD, StepMesher } from "@modelscript/simulate";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
-import {
-  exportCaeToCgnsJson,
-  runAdjointSensitivityStudy,
-  runLocalCfdStudy,
-  runLocalFeaStudy,
-  runMeshHealCheck,
-} from "../src/workbench/util/cae-local-runner.js";
 
 // Stub .css imports pulled in transitively by @primer/react when loading CadStudyWizardModal.tsx in Node.
 registerHooks({

@@ -61,9 +61,13 @@ Native **NCSA HDF4 (Hierarchical Data Format v4, 1987)** scientific data contain
 # Validate and lint NCSA HDF4 files
 msx lint sample.hdf
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/hdf4 test
+# Inspect parsed symbols and model summary
+msx inspect sample.hdf
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="hdf4" />
 
 ---
 

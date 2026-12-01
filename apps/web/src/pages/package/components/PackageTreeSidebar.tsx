@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   ChevronDownIcon,
@@ -20,7 +21,6 @@ import { Button, Label, Text, TextInput } from "@primer/react";
 import React from "react";
 import styledImport from "styled-components";
 import type { ArtifactViewerInfo, JobStatus } from "../../../api";
-import Box from "../../../components/Box";
 import { ClassTreeNode } from "../../../components/ClassTree";
 import type { TreeNode } from "../../../components/classTreeUtils";
 import {

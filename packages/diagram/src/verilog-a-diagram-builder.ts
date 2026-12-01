@@ -21,6 +21,7 @@ import {
   voltageSourceGlyph,
 } from "./glyphs.js";
 import { computeSolderDots, type EdgePath } from "./solder-dots.js";
+import { escapeXml } from "./utils/xml.js";
 
 export interface VerilogAPortLike {
   name: string;
@@ -150,15 +151,6 @@ export interface VerilogARenderOptions {
   theme?: "dark" | "light" | undefined;
   width?: number | undefined;
   height?: number | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

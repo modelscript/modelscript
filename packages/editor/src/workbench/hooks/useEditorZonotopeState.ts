@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ComputeDialPreset } from "../panels";
-import type { EditorXRayTokenHeat } from "../util/hypergraph-overlay";
-import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 import {
   buildGeneratorSummaries,
   createInitialZonotopeWorkbenchState,
@@ -15,7 +11,11 @@ import {
   type ZonotopeBrushMode,
   type ZonotopePendingOverride,
   type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state";
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ComputeDialPreset } from "../panels";
+import type { EditorXRayTokenHeat } from "../util/hypergraph-overlay";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 
 export interface UseEditorZonotopeStateOptions {
   initialStudioActive: boolean;

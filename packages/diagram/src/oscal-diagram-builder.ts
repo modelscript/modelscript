@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — NIST OSCAL Authorization Boundary, CPS Security Zones & Control Matrix Diagram Builder.
  *
@@ -118,15 +120,6 @@ export interface OscalDiagramOptions {
   theme?: "dark" | "light" | undefined;
   width?: number | undefined;
   height?: number | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function classifyZone(comp: OscalComponentLike): "Enterprise" | "DMZ" | "Supervisory" | "Field-OT" {

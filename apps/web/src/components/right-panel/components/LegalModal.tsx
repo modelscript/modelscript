@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, Heading, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
-import Box from "../../Box";
 
 export interface LegalModalProps {
   legalModal: "terms" | "privacy" | "cookies" | null;

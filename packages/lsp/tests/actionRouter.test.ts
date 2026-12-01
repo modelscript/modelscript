@@ -31,9 +31,12 @@ test("LSP Action Router (Language-Agnostic Inversion-of-Control)", async (t) => 
       }),
     },
     workspaceManager: {
-      globalModelicaQueryEngine: {
-        toQueryDB: () => ({}),
-      },
+      getQueryEngine: (lang: string) =>
+        lang === "modelica"
+          ? {
+              toQueryDB: () => ({}),
+            }
+          : null,
     },
   };
 

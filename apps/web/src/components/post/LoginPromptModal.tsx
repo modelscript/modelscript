@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, Text } from "@primer/react";
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useInstanceBranding } from "../../InstanceBrandingContext";
-import Box from "../Box";
 
 export interface LoginPromptModalProps {
   onClose: () => void;

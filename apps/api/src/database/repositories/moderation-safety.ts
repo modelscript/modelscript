@@ -635,8 +635,7 @@ export class ModerationSafetyRepository extends BaseRepository {
     if (posts.length === 0) return posts;
 
     // Filter out posts whose language feature flag is disabled
-    const isModelScriptEnabled =
-      this.facade.isFeatureFlagEnabled("lang_modelscript") || this.facade.isFeatureFlagEnabled("lang_modelscript_msx");
+    const isModelScriptEnabled = this.facade.isFeatureFlagEnabled("lang_modelscript");
 
     const languageFilteredPosts: PostRow[] = [];
     for (const post of posts) {

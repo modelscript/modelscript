@@ -668,7 +668,7 @@ export function estimateThermophysicalProperties(mol: MolecularGraph): Thermophy
       } else if (incident.some((b) => b.order === 2)) {
         tpsa += 17.07; // =O
       } else {
-        tpsa += 9.23; // -O- ether/ester
+        tpsa += isInThreeMemberedRing(atom.index, adj, uniqueEdgeKeys) ? 12.53 : 9.23; // epoxide vs -O- ether/ester
       }
     } else if (atom.element === "N") {
       if (atom.isAromatic) {
@@ -686,9 +686,9 @@ export function estimateThermophysicalProperties(mol: MolecularGraph): Thermophy
       } else if (totalH >= 2) {
         tpsa += 26.02; // -NH2
       } else if (totalH === 1) {
-        tpsa += 12.03; // >NH
+        tpsa += isInThreeMemberedRing(atom.index, adj, uniqueEdgeKeys) ? 21.94 : 12.03; // aziridine >NH vs >NH
       } else {
-        tpsa += 3.24; // >N-
+        tpsa += isInThreeMemberedRing(atom.index, adj, uniqueEdgeKeys) ? 3.01 : 3.24; // aziridine >N- vs >N-
       }
     }
 
@@ -1040,6 +1040,27 @@ export function solveMolecularProperties(input: SmilesDocument | MolecularGraph 
     molecules: estimates,
     primary: estimates[0]!,
   };
+}
+
+function isInThreeMemberedRing(
+  atomIdx: number,
+  adj: ReadonlyMap<number, readonly number[]>,
+  uniqueEdgeKeys: ReadonlySet<string>,
+): boolean {
+  const nbs = adj.get(atomIdx);
+  if (!nbs || nbs.length < 2) return false;
+  for (let i = 0; i < nbs.length; i++) {
+    const u = nbs[i]!;
+    for (let j = i + 1; j < nbs.length; j++) {
+      const v = nbs[j]!;
+      const lo = u < v ? u : v;
+      const hi = u < v ? v : u;
+      if (uniqueEdgeKeys.has(`${lo}:${hi}`)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function formatHillFormula(counts: Map<string, number>): string {

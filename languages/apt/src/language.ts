@@ -1,9 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, prec, repeat, seq } from "@modelscript/dsl";
 import { registerBuiltInAptLibrarySync } from "./catalog/library-package-adapter.js";
 import { AptErrorCode } from "./errors.js";
 import { aptIndexing } from "./indexing.js";
+
+function ci(word: string): RegExp {
+  return new RegExp(
+    word
+      .split("")
+      .map((c) => (/[a-zA-Z]/.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c))
+      .join(""),
+  );
+}
 
 /**
  * Formal `@modelscript/dsl` language specification for APT
@@ -29,78 +38,134 @@ export const aptLanguage = language({
   extras: ($) => [/[ \t\r\n]+/, $["Comment"]!, $["Continuation"]!],
 
   rules: {
-    Program: ($) => repeat(choice($["PartnoStmt"]!, $["GeometryDef"]!, $["CommandStmt"]!, $["BareKeyword"]!)),
+    Program: ($) =>
+      repeat(
+        choice(
+          $["PartnoStmt"]!,
+          $["GeometryDef"]!,
+          $["ScalarAssign"]!,
+          $["PrefixedCommandStmt"]!,
+          $["CommandStmt"]!,
+          $["BareKeyword"]!,
+        ),
+      ),
 
     GeometryDef: ($) =>
       seq(field("label", $["Identifier"]!), "=", field("kind", $["GeometryKind"]!), "/", $["ArgList"]!),
 
+    ScalarAssign: ($) => seq(field("label", $["Identifier"]!), "=", $["Expr"]!),
+
+    PrefixedCommandStmt: ($) =>
+      seq(
+        $["MotionPrefix"]!,
+        ",",
+        repeat(seq($["MotionPrefix"]!, ",")),
+        field("keyword", $["CommandKeyword"]!),
+        "/",
+        $["ArgList"]!,
+      ),
+
     CommandStmt: ($) => seq(field("keyword", $["CommandKeyword"]!), "/", $["ArgList"]!),
+
+    MotionPrefix: () => choice(ci("RAPID"), ci("TLLFT"), ci("TLRGT"), ci("TLON"), ci("AUTOPS"), ci("NOPS")),
 
     ArgList: ($) => seq($["Arg"]!, repeat(seq(",", $["Arg"]!))),
 
-    Arg: ($) =>
-      choice($["NestedExpr"]!, $["NumberLiteral"]!, $["ModifierKeyword"]!, $["GeometryKind"]!, $["Identifier"]!),
+    Arg: ($) => choice($["NestedExpr"]!, $["Expr"]!, $["ModifierKeyword"]!, $["GeometryKind"]!),
 
-    NestedExpr: ($) => seq("(", choice(seq($["GeometryKind"]!, "/", $["ArgList"]!), $["ArgList"]!), ")"),
+    NestedExpr: ($) => seq("(", $["GeometryKind"]!, "/", $["ArgList"]!, ")"),
 
-    GeometryKind: () => choice("POINT", "LINE", "CIRCLE", "PLANE", "PATERN"),
+    Expr: ($) =>
+      choice(
+        $["NumberLiteral"]!,
+        $["Identifier"]!,
+        seq("(", $["Expr"]!, ")"),
+        prec.left(1, seq($["Expr"]!, choice("+", "-"), $["Expr"]!)),
+        prec.left(2, seq($["Expr"]!, choice("*", "/"), $["Expr"]!)),
+        prec.right(3, seq($["Expr"]!, "**", $["Expr"]!)),
+        prec.right(4, seq(choice("+", "-"), $["Expr"]!)),
+      ),
+
+    GeometryKind: () => choice(ci("POINT"), ci("LINE"), ci("CIRCLE"), ci("PLANE"), ci("PATERN"), ci("MATRIX")),
 
     CommandKeyword: () =>
       choice(
-        "MACHIN",
-        "UNITS",
-        "INTOL",
-        "OUTTOL",
-        "CUTTER",
-        "SPINDL",
-        "FEDRAT",
-        "COOLNT",
-        "FROM",
-        "GOTO",
-        "GODLTA",
-        "GO",
-        "GOLFT",
-        "GORGT",
-        "GOFWD",
-        "GOBACK",
-        "GOUP",
-        "GODOWN",
+        ci("MACHIN"),
+        ci("UNITS"),
+        ci("INTOL"),
+        ci("OUTTOL"),
+        ci("CUTTER"),
+        ci("SPINDL"),
+        ci("FEDRAT"),
+        ci("COOLNT"),
+        ci("CLPRNT"),
+        ci("PRINT"),
+        ci("TRACUT"),
+        ci("INDEX"),
+        ci("CLRSRF"),
+        ci("COPY"),
+        ci("FROM"),
+        ci("GOTO"),
+        ci("GODLTA"),
+        ci("GO"),
+        ci("GOLFT"),
+        ci("GORGT"),
+        ci("GOFWD"),
+        ci("GOBACK"),
+        ci("GOUP"),
+        ci("GODOWN"),
       ),
 
-    BareKeyword: () => choice("RAPID", "FINI"),
+    BareKeyword: () => choice(ci("RAPID"), ci("FINI"), ci("CLPRNT"), ci("PRINT"), ci("TLLFT"), ci("TLRGT"), ci("TLON")),
 
     ModifierKeyword: () =>
       choice(
-        "TO",
-        "ON",
-        "PAST",
-        "TANTO",
-        "CENTER",
-        "RADIUS",
-        "INTOF",
-        "ATANGL",
-        "PARLEL",
-        "PERPTO",
-        "XLARGE",
-        "XSMALL",
-        "YLARGE",
-        "YSMALL",
-        "LARGE",
-        "SMALL",
-        "LEFT",
-        "RIGHT",
-        "LINEAR",
-        "ARC",
-        "CLW",
-        "CCLW",
-        "OFF",
-        "FLOOD",
-        "MIST",
-        "INCHES",
-        "MM",
+        ci("TO"),
+        ci("ON"),
+        ci("PAST"),
+        ci("TANTO"),
+        ci("CENTER"),
+        ci("RADIUS"),
+        ci("INTOF"),
+        ci("ATANGL"),
+        ci("PARLEL"),
+        ci("PERPTO"),
+        ci("XLARGE"),
+        ci("XSMALL"),
+        ci("YLARGE"),
+        ci("YSMALL"),
+        ci("LARGE"),
+        ci("SMALL"),
+        ci("LEFT"),
+        ci("RIGHT"),
+        ci("LINEAR"),
+        ci("ARC"),
+        ci("CLW"),
+        ci("CCLW"),
+        ci("OFF"),
+        ci("FLOOD"),
+        ci("MIST"),
+        ci("INCHES"),
+        ci("MM"),
+        ci("XAXIS"),
+        ci("YAXIS"),
+        ci("ZAXIS"),
+        ci("XYROT"),
+        ci("YZROT"),
+        ci("ZXROT"),
+        ci("TRANSL"),
+        ci("SCALE"),
+        ci("MIRROR"),
+        ci("XYPLAN"),
+        ci("YZPLAN"),
+        ci("ZXPLAN"),
+        ci("NOMORE"),
+        ci("NOW"),
+        ci("SAME"),
+        ci("MODIFY"),
       ),
 
-    PartnoStmt: () => /PARTNO[^\r\n]*/,
+    PartnoStmt: () => /[Pp][Aa][Rr][Tt][Nn][Oo][^\r\n]*/,
     Comment: () => /\$\$[^\r\n]*/,
     Continuation: () => "$",
     NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { PinIcon } from "@primer/octicons-react";
 import { Tooltip } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getPost } from "../../api";
 import type { SpatialPin } from "../artifacts/spatial-pin";
-import Box from "../Box";
 import { Avatar } from "../post/styles";
 import ProfileHoverCard from "../ProfileHoverCard";
 import { NestedQuoteWrapper, QuoteWrapper, TimestampButton, formatFullTimestamp, formatRelativeTime } from "./styles";
@@ -62,6 +62,7 @@ export const ComposeQuoteAndPin: React.FC<ComposeQuoteAndPinProps> = ({ pendingP
       };
     }
     setNestedQuote(null);
+    return undefined;
   }, [quotePost, quotePost?.quote_post, quotePost?.quotePost, quotePost?.quote_post_id, quotePost?.quotePostId]);
 
   const rawUsername = quotePost?.username || quotePost?.author?.username || "";

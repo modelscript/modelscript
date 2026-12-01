@@ -4,6 +4,7 @@
  * STAR / IUCr CIF 1.1 Lexer, Parser, Standard-Uncertainty Parser, and Crystal Structure Extractor.
  */
 
+import { cartesianToFractional, computeMetricTensor } from "../solver/crystallography.js";
 import type {
   AtomSite,
   CifDataBlock,
@@ -14,6 +15,7 @@ import type {
   CifTagEntry,
   CifValue,
   CrystalStructure,
+  MetricTensorResult,
   UnitCellParams,
 } from "../types.js";
 
@@ -531,6 +533,36 @@ function getTagString(block: CifDataBlock, ...canonicalNames: string[]): string 
   return undefined;
 }
 
+function findLoopColumn(canonicalTags: string[], ...candidates: string[]): number {
+  for (const name of candidates) {
+    const idx = canonicalTags.indexOf(name);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function getRowNumeric(row: CifValue[], idx: number): CifNumericValue | undefined {
+  if (idx < 0) return undefined;
+  const cell = row[idx];
+  if (!cell || cell.kind === "unknown" || cell.kind === "inapplicable") return undefined;
+  return cell.numeric ?? parseCifNumber(cell.value);
+}
+
+function getRowString(row: CifValue[], idx: number): string | undefined {
+  if (idx < 0) return undefined;
+  const cell = row[idx];
+  if (!cell || cell.kind === "unknown" || cell.kind === "inapplicable") return undefined;
+  const trimmed = cell.value.trim();
+  return trimmed || undefined;
+}
+
+const SYM_OP_TAGS: readonly string[] = [
+  "_symmetry_equiv_pos_as_xyz",
+  "_symmetry_equiv.pos_as_xyz",
+  "_space_group_symop_operation_xyz",
+  "_space_group_symop.operation_xyz",
+];
+
 /**
  * Extracts a `CrystalStructure` from a parsed `CifDataBlock`, `CifDocument`, or raw CIF string.
  */
@@ -550,12 +582,12 @@ export function extractCrystalStructure(
 
   if (!block) return null;
 
-  const aNum = getTagNumeric(block, "_cell_length_a");
-  const bNum = getTagNumeric(block, "_cell_length_b");
-  const cNum = getTagNumeric(block, "_cell_length_c");
-  const alphaNum = getTagNumeric(block, "_cell_angle_alpha");
-  const betaNum = getTagNumeric(block, "_cell_angle_beta");
-  const gammaNum = getTagNumeric(block, "_cell_angle_gamma");
+  const aNum = getTagNumeric(block, "_cell_length_a", "_cell.length_a");
+  const bNum = getTagNumeric(block, "_cell_length_b", "_cell.length_b");
+  const cNum = getTagNumeric(block, "_cell_length_c", "_cell.length_c");
+  const alphaNum = getTagNumeric(block, "_cell_angle_alpha", "_cell.angle_alpha");
+  const betaNum = getTagNumeric(block, "_cell_angle_beta", "_cell.angle_beta");
+  const gammaNum = getTagNumeric(block, "_cell_angle_gamma", "_cell.angle_gamma");
 
   const cell: UnitCellParams = {
     a: aNum?.value ?? 1.0,
@@ -564,80 +596,152 @@ export function extractCrystalStructure(
     alpha: alphaNum?.value ?? 90.0,
     beta: betaNum?.value ?? 90.0,
     gamma: gammaNum?.value ?? 90.0,
-    aSu: aNum?.su,
-    bSu: bNum?.su,
-    cSu: cNum?.su,
-    alphaSu: alphaNum?.su,
-    betaSu: betaNum?.su,
-    gammaSu: gammaNum?.su,
+    aSu: aNum?.su ?? getTagNumeric(block, "_cell.length_a_esd", "_cell_length_a_esd")?.value,
+    bSu: bNum?.su ?? getTagNumeric(block, "_cell.length_b_esd", "_cell_length_b_esd")?.value,
+    cSu: cNum?.su ?? getTagNumeric(block, "_cell.length_c_esd", "_cell_length_c_esd")?.value,
+    alphaSu: alphaNum?.su ?? getTagNumeric(block, "_cell.angle_alpha_esd", "_cell_angle_alpha_esd")?.value,
+    betaSu: betaNum?.su ?? getTagNumeric(block, "_cell.angle_beta_esd", "_cell_angle_beta_esd")?.value,
+    gammaSu: gammaNum?.su ?? getTagNumeric(block, "_cell.angle_gamma_esd", "_cell_angle_gamma_esd")?.value,
   };
 
   const spaceGroupName = getTagString(
     block,
     "_symmetry_space_group_name_h-m",
+    "_symmetry.space_group_name_h-m",
     "_space_group_name_h-m_alt",
+    "_space_group.name_h-m_alt",
+    "_symmetry.pdbx_full_space_group_name_h-m",
     "_symmetry_space_group_name_hall",
+    "_symmetry.space_group_name_hall",
+    "_space_group.name_hall",
   );
-  const sgNum = getTagNumeric(block, "_symmetry_int_tables_number", "_space_group_it_number");
-  const zNum = getTagNumeric(block, "_cell_formula_units_z");
-  const formula = getTagString(block, "_chemical_formula_sum", "_chemical_formula_structural");
-  const wavelengthNum = getTagNumeric(block, "_diffrn_radiation_wavelength");
+  const sgNum = getTagNumeric(
+    block,
+    "_symmetry_int_tables_number",
+    "_symmetry.int_tables_number",
+    "_space_group_it_number",
+    "_space_group.it_number",
+  );
+  const zNum = getTagNumeric(block, "_cell_formula_units_z", "_cell.formula_units_z", "_cell.z_pdb");
+  const formula = getTagString(
+    block,
+    "_chemical_formula_sum",
+    "_chemical_formula.sum",
+    "_chemical_formula_structural",
+    "_chemical_formula.structural",
+  );
+  let wavelengthNum = getTagNumeric(
+    block,
+    "_diffrn_radiation_wavelength",
+    "_diffrn_radiation_wavelength.wavelength",
+    "_diffrn_source.pdbx_wavelength",
+  );
+  if (!wavelengthNum) {
+    for (const loop of block.loops) {
+      const wlIdx = findLoopColumn(
+        loop.canonicalTags,
+        "_diffrn_radiation_wavelength",
+        "_diffrn_radiation_wavelength.wavelength",
+        "_diffrn_source.pdbx_wavelength",
+      );
+      if (wlIdx >= 0 && loop.rows.length > 0) {
+        wavelengthNum = getRowNumeric(loop.rows[0]!, wlIdx);
+        if (wavelengthNum) break;
+      }
+    }
+  }
 
-  // Extract symmetry operations from loop or scalar
+  // Extract symmetry operations from loop or scalar (supports traditional CIF and dot-delimited mmCIF)
   const symmetryOps: string[] = [];
   for (const loop of block.loops) {
-    const symIdx = loop.canonicalTags.findIndex(
-      (t) => t === "_symmetry_equiv_pos_as_xyz" || t === "_space_group_symop_operation_xyz",
-    );
+    const symIdx = findLoopColumn(loop.canonicalTags, ...SYM_OP_TAGS);
     if (symIdx >= 0) {
       for (const row of loop.rows) {
-        const val = row[symIdx];
-        if (val && val.kind !== "unknown" && val.kind !== "inapplicable") {
-          symmetryOps.push(val.value.trim());
-        }
+        const val = getRowString(row, symIdx);
+        if (val) symmetryOps.push(val);
       }
     }
   }
   if (symmetryOps.length === 0) {
-    const singleOp = getTagString(block, "_symmetry_equiv_pos_as_xyz", "_space_group_symop_operation_xyz");
+    const singleOp = getTagString(block, ...SYM_OP_TAGS);
     if (singleOp) symmetryOps.push(singleOp);
   }
 
-  // Extract asymmetric atom sites
+  // Extract asymmetric atom sites (supports fractional _atom_site[_.]fract_{x,y,z} and Cartesian _atom_site[_.]Cartn_{x,y,z})
   const asymmetricAtoms: AtomSite[] = [];
-  for (const loop of block.loops) {
-    const xIdx = loop.canonicalTags.indexOf("_atom_site_fract_x");
-    const yIdx = loop.canonicalTags.indexOf("_atom_site_fract_y");
-    const zIdx = loop.canonicalTags.indexOf("_atom_site_fract_z");
-    if (xIdx < 0 || yIdx < 0 || zIdx < 0) continue;
+  let metric: MetricTensorResult | undefined;
 
-    const labelIdx = loop.canonicalTags.indexOf("_atom_site_label");
-    const symIdx = loop.canonicalTags.indexOf("_atom_site_type_symbol");
-    const occIdx = loop.canonicalTags.indexOf("_atom_site_occupancy");
-    const bIsoIdx = loop.canonicalTags.indexOf("_atom_site_b_iso_or_equiv");
-    const uIsoIdx = loop.canonicalTags.indexOf("_atom_site_u_iso_or_equiv");
-    const multIdx = loop.canonicalTags.indexOf("_atom_site_symmetry_multiplicity");
-    const wyckIdx = loop.canonicalTags.indexOf("_atom_site_wyckoff_symbol");
+  for (const loop of block.loops) {
+    const fxIdx = findLoopColumn(loop.canonicalTags, "_atom_site_fract_x", "_atom_site.fract_x");
+    const fyIdx = findLoopColumn(loop.canonicalTags, "_atom_site_fract_y", "_atom_site.fract_y");
+    const fzIdx = findLoopColumn(loop.canonicalTags, "_atom_site_fract_z", "_atom_site.fract_z");
+    const cxIdx = findLoopColumn(loop.canonicalTags, "_atom_site.cartn_x", "_atom_site_cartn_x");
+    const cyIdx = findLoopColumn(loop.canonicalTags, "_atom_site.cartn_y", "_atom_site_cartn_y");
+    const czIdx = findLoopColumn(loop.canonicalTags, "_atom_site.cartn_z", "_atom_site_cartn_z");
+
+    const hasFract = fxIdx >= 0 && fyIdx >= 0 && fzIdx >= 0;
+    const hasCartn = cxIdx >= 0 && cyIdx >= 0 && czIdx >= 0;
+    if (!hasFract && !hasCartn) continue;
+
+    const labelIdx = findLoopColumn(
+      loop.canonicalTags,
+      "_atom_site_label",
+      "_atom_site.label_atom_id",
+      "_atom_site.auth_atom_id",
+      "_atom_site.label",
+      "_atom_site.id",
+    );
+    const idFallbackIdx = findLoopColumn(loop.canonicalTags, "_atom_site.id", "_atom_site_id");
+    const symIdx = findLoopColumn(loop.canonicalTags, "_atom_site_type_symbol", "_atom_site.type_symbol");
+    const occIdx = findLoopColumn(loop.canonicalTags, "_atom_site_occupancy", "_atom_site.occupancy");
+    const bIsoIdx = findLoopColumn(loop.canonicalTags, "_atom_site_b_iso_or_equiv", "_atom_site.b_iso_or_equiv");
+    const uIsoIdx = findLoopColumn(loop.canonicalTags, "_atom_site_u_iso_or_equiv", "_atom_site.u_iso_or_equiv");
+    const multIdx = findLoopColumn(
+      loop.canonicalTags,
+      "_atom_site_symmetry_multiplicity",
+      "_atom_site.symmetry_multiplicity",
+    );
+    const wyckIdx = findLoopColumn(loop.canonicalTags, "_atom_site_wyckoff_symbol", "_atom_site.wyckoff_symbol");
 
     for (let r = 0; r < loop.rows.length; r++) {
       const row = loop.rows[r]!;
-      const xVal = row[xIdx]?.numeric ?? (row[xIdx] ? parseCifNumber(row[xIdx].value) : undefined);
-      const yVal = row[yIdx]?.numeric ?? (row[yIdx] ? parseCifNumber(row[yIdx].value) : undefined);
-      const zVal = row[zIdx]?.numeric ?? (row[zIdx] ? parseCifNumber(row[zIdx].value) : undefined);
-      if (!xVal || !yVal || !zVal) continue;
+      let fractX: number;
+      let fractY: number;
+      let fractZ: number;
+      let coordLine: number | undefined;
 
-      const label = labelIdx >= 0 && row[labelIdx] ? row[labelIdx].value : `Atom${r + 1}`;
-      const rawSymbol = symIdx >= 0 && row[symIdx] ? row[symIdx].value : label;
+      const fxVal = hasFract ? getRowNumeric(row, fxIdx) : undefined;
+      const fyVal = hasFract ? getRowNumeric(row, fyIdx) : undefined;
+      const fzVal = hasFract ? getRowNumeric(row, fzIdx) : undefined;
+
+      if (fxVal && fyVal && fzVal) {
+        fractX = fxVal.value;
+        fractY = fyVal.value;
+        fractZ = fzVal.value;
+        coordLine = row[fxIdx]?.line;
+      } else if (hasCartn) {
+        const cxVal = getRowNumeric(row, cxIdx);
+        const cyVal = getRowNumeric(row, cyIdx);
+        const czVal = getRowNumeric(row, czIdx);
+        if (!cxVal || !cyVal || !czVal) continue;
+        metric ??= computeMetricTensor(cell);
+        const fract = cartesianToFractional(metric, [cxVal.value, cyVal.value, czVal.value]);
+        fractX = fract[0];
+        fractY = fract[1];
+        fractZ = fract[2];
+        coordLine = row[cxIdx]?.line;
+      } else {
+        continue;
+      }
+
+      const label = getRowString(row, labelIdx) ?? getRowString(row, idFallbackIdx) ?? `Atom${r + 1}`;
+      const rawSymbol = getRowString(row, symIdx) ?? label;
       const symbol = normalizeElementSymbol(rawSymbol);
 
-      const occVal =
-        occIdx >= 0 && row[occIdx] ? (row[occIdx].numeric ?? parseCifNumber(row[occIdx].value)) : undefined;
-      const bIsoVal =
-        bIsoIdx >= 0 && row[bIsoIdx] ? (row[bIsoIdx].numeric ?? parseCifNumber(row[bIsoIdx].value)) : undefined;
-      const uIsoVal =
-        uIsoIdx >= 0 && row[uIsoIdx] ? (row[uIsoIdx].numeric ?? parseCifNumber(row[uIsoIdx].value)) : undefined;
-      const multVal =
-        multIdx >= 0 && row[multIdx] ? (row[multIdx].numeric ?? parseCifNumber(row[multIdx].value)) : undefined;
+      const occVal = getRowNumeric(row, occIdx);
+      const bIsoVal = getRowNumeric(row, bIsoIdx);
+      const uIsoVal = getRowNumeric(row, uIsoIdx);
+      const multVal = getRowNumeric(row, multIdx);
       const wyckVal = wyckIdx >= 0 && row[wyckIdx] && row[wyckIdx].kind === "string" ? row[wyckIdx].value : undefined;
 
       const bIso = bIsoVal?.value ?? (uIsoVal !== undefined ? 8 * Math.PI * Math.PI * uIsoVal.value : undefined);
@@ -645,15 +749,15 @@ export function extractCrystalStructure(
       asymmetricAtoms.push({
         label,
         symbol,
-        fractX: xVal.value,
-        fractY: yVal.value,
-        fractZ: zVal.value,
+        fractX,
+        fractY,
+        fractZ,
         occupancy: occVal?.value ?? 1.0,
         bIso,
         uIso: uIsoVal?.value,
         multiplicity: multVal?.value,
         wyckoff: wyckVal,
-        line: row[xIdx]?.line,
+        line: coordLine,
       });
     }
   }

@@ -209,27 +209,38 @@ export function lowerSimscriptToDae(builder: IDaeBuilder, model: SimscriptModel)
     const netFlow = builder.addBinaryExpr(BinOp.Sub, builder.addName(lamVar), serviceOut);
     builder.addEquation(EqKind.Simple, derQ, netFlow);
     equationCount++;
+
+    // Eq 5: System entity conservation: L = Q + busy
+    const sysCountRhs = builder.addBinaryExpr(BinOp.Add, builder.addName(qVar), builder.addName(busyVar));
+    builder.addEquation(EqKind.Simple, builder.addName(lVar), sysCountRhs);
+    equationCount++;
   }
 
   // 2. Lower TALLY and ACCUMULATE invariants into DAE observable variables & equations
+  const seenStats = new Set<string>();
   for (const st of model.preamble.stats) {
     const safeStat = st.statName.replace(/[^A-Za-z0-9_]/g, "_");
+    const statVarName = `${st.kind.toLowerCase()}_${safeStat}`;
+    const statKey = statVarName.toUpperCase();
+    if (seenStats.has(statKey)) continue;
+    seenStats.add(statKey);
+
     const safeTarget = st.target.replace(/[^A-Za-z0-9_]/g, "_");
-    const statVar = getOrAddVar(`${st.kind.toLowerCase()}_${safeStat}`, Variability.Continuous, 0.0);
+    const statVar = getOrAddVar(statVarName, Variability.Continuous, 0.0);
 
     // Link automatic resource attributes N.X.<RES> -> busy_<RES>, N.Q.<RES> -> Q_<RES>
     const nxMatch = st.target.match(/^N\.X\.([A-Z0-9._]+)$/i);
     const nqMatch = st.target.match(/^N\.Q\.([A-Z0-9._]+)$/i);
-    if (nxMatch) {
+    if (nxMatch && resourceRates.has(nxMatch[1]!.toUpperCase())) {
       const targetVar = getOrAddVar(`busy_${nxMatch[1]!.toUpperCase()}`, Variability.Continuous, 0.0);
       builder.addEquation(EqKind.Simple, builder.addName(statVar), builder.addName(targetVar));
       equationCount++;
-    } else if (nqMatch) {
+    } else if (nqMatch && resourceRates.has(nqMatch[1]!.toUpperCase())) {
       const targetVar = getOrAddVar(`Q_${nqMatch[1]!.toUpperCase()}`, Variability.Continuous, 0.0);
       builder.addEquation(EqKind.Simple, builder.addName(statVar), builder.addName(targetVar));
       equationCount++;
     } else {
-      const targetVar = getOrAddVar(`obs_${safeTarget}`, Variability.Continuous, 0.0);
+      const targetVar = getOrAddVar(`obs_${safeTarget}`, Variability.Parameter, 0.0);
       builder.addEquation(EqKind.Simple, builder.addName(statVar), builder.addName(targetVar));
       equationCount++;
     }

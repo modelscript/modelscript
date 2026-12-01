@@ -34,10 +34,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-native-${{ github.head_ref || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-platform-native:
     name: Build Native (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
@@ -67,7 +72,7 @@ jobs:
       - name: Setup Node.js & pnpm
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
       - name: Enable Corepack
         run: corepack enable
 
@@ -174,16 +179,13 @@ jobs:
       - name: Ensure Standard Library Assets Exist
         shell: bash
         run: |
-          npx tsx scripts/build/sync-stdlibs.ts --pack=core || true
-          npx tsx scripts/build/sync-stdlibs.ts --lang=spice || true
+          npx tsx scripts/build/sync-stdlibs.ts --pack=core
+          npx tsx scripts/build/sync-stdlibs.ts --lang=spice
           if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ]; then
             node scripts/build/download-msl.cjs --version=4.1.0
           fi
-          if [ ! -f "scripts/SysML-v2-Release-2026-03.zip" ]; then
-            node scripts/build/download-sysml2.cjs || true
-          fi
           if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
-            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip" || true
+            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip"
           fi
 
       - name: Build platform-native VS Code extension (${{ matrix.target }})
@@ -259,6 +261,7 @@ jobs:
   build-web-vsix:
     name: Build Pure-WASM Web VSIX (web)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -268,7 +271,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
       - name: Enable Corepack
         run: corepack enable
 
@@ -304,16 +307,13 @@ jobs:
 
       - name: Ensure Standard Library Assets Exist
         run: |
-          npx tsx scripts/build/sync-stdlibs.ts --pack=core || true
-          npx tsx scripts/build/sync-stdlibs.ts --lang=spice || true
+          npx tsx scripts/build/sync-stdlibs.ts --pack=core
+          npx tsx scripts/build/sync-stdlibs.ts --lang=spice
           if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ]; then
             node scripts/build/download-msl.cjs --version=4.1.0
           fi
-          if [ ! -f "scripts/SysML-v2-Release-2026-03.zip" ]; then
-            node scripts/build/download-sysml2.cjs || true
-          fi
           if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
-            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip" || true
+            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip"
           fi
 
       - name: Build core packages (WASM)
@@ -390,6 +390,7 @@ jobs:
   build-hpc-cuda-fp64:
     name: Build HPC Worker (linux-x64-cuda FP64)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
     container:

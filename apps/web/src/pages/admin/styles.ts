@@ -271,21 +271,6 @@ export const ModalOverlay = styled.div`
   overflow-y: auto;
 `;
 
-export const ModalBox = styled.div`
-  background: var(--color-bg-primary);
-  border: 1px solid var(--color-border-default);
-  border-radius: 12px;
-  width: 100%;
-  max-width: 520px;
-  max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-`;
-
 export const TableWrapper = styled.div`
   width: 100%;
   max-width: 100%;

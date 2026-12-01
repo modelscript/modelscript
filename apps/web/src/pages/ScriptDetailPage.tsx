@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowLeftIcon,
   BookmarkIcon,
@@ -34,7 +35,6 @@ import {
   type StudyRunResultsPayload,
   type StudyTimeSeries,
 } from "../api";
-import Box from "../components/Box";
 import { CircleIconButton } from "../components/SharedStyles";
 import { parseAnsiLine, renderSpan } from "../components/terminal/AnsiRenderer";
 import { safeJsonParse } from "../util/json";
@@ -540,7 +540,7 @@ const ScriptDetailPage: React.FC = () => {
     if (!id) return;
     setIsRerunning(true);
     try {
-      const res = await rerunStudyJob(id);
+      const res = (await rerunStudyJob(id)) as { jobId?: string | number } | null | undefined;
       if (res?.jobId) {
         navigate(`/jobs/${res.jobId}`);
       }

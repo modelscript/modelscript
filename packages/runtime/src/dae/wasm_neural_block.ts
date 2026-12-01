@@ -13,6 +13,7 @@
  *   - Standalone vectorized forward (GEMV) and backward (VJP) kernels for high-throughput training.
  */
 
+import { invertSquareMatrix2D } from "../utils/math.js";
 import { BinOp, DAEBuilder, EqKind, VarType, Variability } from "./wasm_dae.js";
 import { getDefaultWasmExports, type WasmRuntimeExports } from "./wasm_loader.js";
 
@@ -1071,51 +1072,6 @@ export interface FlowConservationConstraint {
 }
 
 /**
- * Inverts an n x n square matrix using Gauss-Jordan elimination with partial pivoting.
- */
-function invertSquareMatrix(A: number[][], n: number): number[][] {
-  const aug: number[][] = Array.from({ length: n }, (_, i) => [
-    ...A[i]!,
-    ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)),
-  ]);
-
-  for (let i = 0; i < n; i++) {
-    let maxRow = i;
-    let maxVal = Math.abs(aug[i]![i]!);
-    for (let r = i + 1; r < n; r++) {
-      if (Math.abs(aug[r]![i]!) > maxVal) {
-        maxVal = Math.abs(aug[r]![i]!);
-        maxRow = r;
-      }
-    }
-    if (maxVal < 1e-12) continue;
-    if (maxRow !== i) {
-      const tmp = aug[i]!;
-      aug[i] = aug[maxRow]!;
-      aug[maxRow] = tmp;
-    }
-
-    const pivot = aug[i]![i]!;
-    for (let c = 0; c < 2 * n; c++) {
-      aug[i]![c] = aug[i]![c]! / pivot;
-    }
-
-    for (let r = 0; r < n; r++) {
-      if (r !== i) {
-        const factor = aug[r]![i]!;
-        if (Math.abs(factor) > 1e-12) {
-          for (let c = 0; c < 2 * n; c++) {
-            aug[r]![c] = aug[r]![c]! - factor * aug[i]![c]!;
-          }
-        }
-      }
-    }
-  }
-
-  return aug.map((row) => row.slice(n));
-}
-
-/**
  * Physics-Enhanced Conservative Neural Block (BNODE / Kirchhoff Invariant Projection).
  *
  * Enforces linear algebraic conservation constraints (mass, charge, energy flow balances)
@@ -1190,7 +1146,9 @@ export class ArenaConservativeNeuralBlock {
     }
 
     // Invert S
-    const invS = invertSquareMatrix(S, c);
+    const invS =
+      invertSquareMatrix2D(S, 1e-12) ??
+      Array.from({ length: c }, (_, i) => Array.from({ length: c }, (_, j) => (i === j ? 1 : 0)));
 
     // K = C^T * invS (outDim x c)
     const K: number[][] = Array.from({ length: outDim }, () => new Array(c).fill(0));

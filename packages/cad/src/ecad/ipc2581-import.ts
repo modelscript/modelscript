@@ -11,6 +11,7 @@
  * XML element tree parser with unit normalization (INCH / MICRON -> MILLIMETER).
  */
 
+import { unescapeXml } from "../utils/xml.js";
 import type {
   BoardOutline,
   BomEntry,
@@ -54,15 +55,6 @@ interface XmlNode {
   attrs: Record<string, string>;
   children: XmlNode[];
   text: string;
-}
-
-function unescapeXml(str: string): string {
-  return str
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
 }
 
 function parseAttributes(raw: string): Record<string, string> {

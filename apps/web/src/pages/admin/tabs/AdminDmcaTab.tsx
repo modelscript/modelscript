@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog } from "@primer/react";
 import React, { useState } from "react";
-import Box from "../../../components/Box";
 import { sanitizeHttpUrl } from "../../../util/url";
 import { ActionButton, Badge, Card, FilterPill, Select, Table, Textarea } from "../styles";
 import type { AdminDmcaNotice, AdminQuarantinedResource } from "../types";

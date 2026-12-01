@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotations.js";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import * as vscode from "vscode";
 import { CadViewerPanel } from "../src/cad-viewer-panel.js";
-import { extractCadComponents } from "../src/webview/cad-viewer/parse-cad-annotations.js";
 
 describe("CAD Direct-Manipulation Gizmo & Live Writeback", () => {
   it("preserves sourceMetadata through extractCadComponents", () => {

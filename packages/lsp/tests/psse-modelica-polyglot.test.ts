@@ -181,13 +181,13 @@ test("End-to-end PSS/E-in-Modelica Editor workflow: drag-drop (empty & existing 
         return parserService.sharedContext;
       },
       get parser() {
-        return parserService.parser;
+        return parserService.getParser("modelica");
       },
       get parserReady() {
-        return parserService.parserReady;
+        return parserService.isParserReady("modelica");
       },
       get facade() {
-        return parserService.facade;
+        return parserService.getFacade("modelica");
       },
     },
   };

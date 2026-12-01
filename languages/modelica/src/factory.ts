@@ -20,11 +20,11 @@ import {
   type CSTTree,
   type ExpressionEvaluator,
   type IndexerHook,
+  LanguageWorkspaceIndex,
   type QueryCacheStore,
   QueryEngine,
   type QueryHooks,
   type SymbolIndex,
-  WorkspaceIndex,
 } from "@modelscript/runtime";
 
 import csvLangDef, { csvWorkspaceHooks } from "@modelscript/csv/language";
@@ -287,17 +287,17 @@ export const modelicaIndexingHooks: WorkspaceIndexingHooks = {
 };
 
 /**
- * Creates a configured WorkspaceIndex for Modelica.
+ * Creates a configured LanguageWorkspaceIndex for Modelica.
  */
-export function createModelicaWorkspaceIndex(): WorkspaceIndex {
-  return new WorkspaceIndex(allIndexerHooks, modelicaIndexingHooks);
+export function createModelicaWorkspaceIndex(): LanguageWorkspaceIndex {
+  return new LanguageWorkspaceIndex(allIndexerHooks, modelicaIndexingHooks);
 }
 
 /**
  * Creates a configured QueryEngine for a given SymbolIndex.
  */
 export function createModelicaQueryEngine(
-  index: SymbolIndex | WorkspaceIndex | { getIndex: (opts?: { eager?: boolean }) => SymbolIndex },
+  index: SymbolIndex | LanguageWorkspaceIndex | { getIndex: (opts?: { eager?: boolean }) => SymbolIndex },
   tree?: CSTTree,
   cacheStore?: QueryCacheStore,
   maxMemos?: number,
@@ -325,7 +325,7 @@ export function createModelicaQueryEngine(
 }
 
 export { Context } from "./context.js";
-export { injectPredefinedTypes, QueryEngine, WorkspaceIndex };
+export { injectPredefinedTypes, LanguageWorkspaceIndex, QueryEngine };
 
 /**
  * Modelica Standard Library display conventions: variables whose names mark them as auxiliary

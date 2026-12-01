@@ -26,29 +26,45 @@ export function parseOwlXmlToAxioms(source: string): OWL2Axiom[] {
   if (!doc.root) return [];
 
   const prefixes = new Map<string, string>(BUILTIN_OWL2_PREFIXES);
+  const entities = new Map<string, string>();
   const axioms: OWL2Axiom[] = [];
   const declaredClasses = new Set<string>();
   const declaredDataProps = new Set<string>();
   let auxCounter = 0;
+
+  // Extract XML DOCTYPE <!ENTITY name "value"> declarations (e.g. &owl;, &xsd; in RDF/XML)
+  const entityRegex = /<!ENTITY\s+([A-Za-z0-9_.-]+)\s+(?:"([^"]*)"|'([^']*)')\s*>/g;
+  let entityMatch: RegExpExecArray | null;
+  while ((entityMatch = entityRegex.exec(source)) !== null) {
+    entities.set(entityMatch[1]!, entityMatch[2] ?? entityMatch[3] ?? "");
+  }
+
+  const expandEntities = (val: string): string => {
+    if (!val.includes("&") || entities.size === 0) return val;
+    return val.replace(/&([A-Za-z0-9_.-]+);/g, (full, name: string) => entities.get(name) ?? full);
+  };
 
   const freshAuxIri = (): string => `__aux_${++auxCounter}`;
 
   // Collect xmlns:* and <Prefix name="..." IRI="..."/> declarations
   const collectPrefixes = (el: XmlElement): void => {
     for (const attr of el.attributes) {
-      if (attr.name === "xmlns" || attr.name === "xml:base") {
+      const attrVal = expandEntities(attr.value);
+      if (attr.name === "xmlns") {
+        prefixes.set(":", attrVal);
+      } else if (attr.name === "xml:base") {
         if (!prefixes.has(":")) {
-          prefixes.set(":", attr.value);
+          prefixes.set(":", attrVal.endsWith("#") || attrVal.endsWith("/") ? attrVal : `${attrVal}#`);
         }
       } else if (attr.name.startsWith("xmlns:")) {
         const pfx = `${attr.name.slice("xmlns:".length)}:`;
-        prefixes.set(pfx, attr.value);
+        prefixes.set(pfx, attrVal);
       }
     }
     for (const child of el.children) {
       if (localTagName(child.name) === "Prefix") {
         const name = getAttr(child, "name") ?? "";
-        const iri = getAttr(child, "IRI") ?? "";
+        const iri = expandEntities(getAttr(child, "IRI") ?? "");
         if (iri) {
           prefixes.set(name.endsWith(":") ? name : `${name}:`, iri);
         }
@@ -60,7 +76,7 @@ export function parseOwlXmlToAxioms(source: string): OWL2Axiom[] {
 
   const normIri = (raw: string | undefined): string => {
     if (!raw) return "owl:Thing";
-    let clean = raw.trim();
+    let clean = expandEntities(raw.trim());
     if (clean.startsWith("<") && clean.endsWith(">")) {
       clean = clean.slice(1, -1);
     }
@@ -435,6 +451,20 @@ export function parseOwlXmlToAxioms(source: string): OWL2Axiom[] {
       return auxIri;
     }
 
+    const oneOfEl = el.children.find((c) => localTagName(c.name) === "oneOf");
+    if (oneOfEl) {
+      const inds = oneOfEl.children.map((c) => resolveEntityIri(c));
+      if (!targetIri) {
+        axioms.push({ type: "ClassDeclaration", iri: auxIri });
+      }
+      axioms.push({
+        type: "ObjectOneOf",
+        classIri: auxIri,
+        individualIris: inds,
+      } as unknown as OWL2Axiom);
+      return auxIri;
+    }
+
     return auxIri;
   };
 
@@ -495,27 +525,37 @@ export function parseOwlXmlToAxioms(source: string): OWL2Axiom[] {
         for (const child of el.children) {
           const cTag = localTagName(child.name);
           if (cTag === "type") {
-            const tIri = resolveEntityIri(child);
+            const tIri = child.children.length > 0 ? resolveEntityIri(child.children[0]!) : resolveEntityIri(child);
             if (tIri === "owl:TransitiveProperty")
               axioms.push({ type: "TransitiveObjectProperty", propertyIri: subjIri });
             if (tIri === "owl:SymmetricProperty")
               axioms.push({ type: "SymmetricObjectProperty", propertyIri: subjIri });
+            if (tIri === "owl:AsymmetricProperty")
+              axioms.push({ type: "AsymmetricObjectProperty", propertyIri: subjIri });
+            if (tIri === "owl:ReflexiveProperty")
+              axioms.push({ type: "ReflexiveObjectProperty", propertyIri: subjIri });
+            if (tIri === "owl:IrreflexiveProperty")
+              axioms.push({ type: "IrreflexiveObjectProperty", propertyIri: subjIri });
             if (tIri === "owl:FunctionalProperty")
               axioms.push({ type: "FunctionalObjectProperty", propertyIri: subjIri });
             if (tIri === "owl:InverseFunctionalProperty") {
               axioms.push({ type: "InverseFunctionalObjectProperty", propertyIri: subjIri });
             }
           } else if (cTag === "subPropertyOf") {
+            const supPropIri =
+              child.children.length > 0 ? resolveEntityIri(child.children[0]!) : resolveEntityIri(child);
             axioms.push({
               type: "SubObjectPropertyOf",
               subPropertyIri: subjIri,
-              superPropertyIri: resolveEntityIri(child),
+              superPropertyIri: supPropIri,
             });
           } else if (cTag === "inverseOf") {
+            const invPropIri =
+              child.children.length > 0 ? resolveEntityIri(child.children[0]!) : resolveEntityIri(child);
             axioms.push({
               type: "InverseObjectProperty",
               propertyIri: subjIri,
-              inversePropertyIri: resolveEntityIri(child),
+              inversePropertyIri: invPropIri,
             });
           } else if (cTag === "domain") {
             const domIri =
@@ -585,15 +625,145 @@ export function parseOwlXmlToAxioms(source: string): OWL2Axiom[] {
         continue;
       }
 
-      // NamedIndividual or typed individual element (e.g. <ex:Car rdf:about="#myCar">)
+      const annotationTags = new Set([
+        "label",
+        "comment",
+        "versionInfo",
+        "seeAlso",
+        "isDefinedBy",
+        "deprecated",
+        "priorVersion",
+        "backwardCompatibleWith",
+        "incompatibleWith",
+      ]);
+
+      if (tag === "Description") {
+        // Generic rdf:Description may describe a class, property, or individual
+        let isIndividual = false;
+        for (const child of el.children) {
+          const cTag = localTagName(child.name);
+          if (annotationTags.has(cTag)) continue;
+          if (cTag === "subPropertyOf") {
+            const supPropIri =
+              child.children.length > 0 ? resolveEntityIri(child.children[0]!) : resolveEntityIri(child);
+            if (declaredDataProps.has(subjIri)) {
+              axioms.push({
+                type: "SubDataPropertyOf",
+                subPropertyIri: subjIri,
+                superPropertyIri: supPropIri,
+              } as unknown as OWL2Axiom);
+            } else {
+              axioms.push({
+                type: "SubObjectPropertyOf",
+                subPropertyIri: subjIri,
+                superPropertyIri: supPropIri,
+              });
+            }
+          } else if (cTag === "inverseOf") {
+            const invPropIri =
+              child.children.length > 0 ? resolveEntityIri(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({
+              type: "InverseObjectProperty",
+              propertyIri: subjIri,
+              inversePropertyIri: invPropIri,
+            });
+          } else if (cTag === "subClassOf") {
+            ensureClassDecl(subjIri);
+            const supIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({ type: "SubClassOf", subClassIri: subjIri, superClassIri: supIri });
+          } else if (cTag === "equivalentClass") {
+            ensureClassDecl(subjIri);
+            const eqIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({ type: "EquivalentClasses", classIris: [subjIri, eqIri] });
+          } else if (cTag === "disjointWith") {
+            ensureClassDecl(subjIri);
+            const disjIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({ type: "DisjointClasses", classIris: [subjIri, disjIri] });
+          } else if (cTag === "domain") {
+            const domIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({ type: "ObjectPropertyDomain", propertyIri: subjIri, domainIri: domIri });
+          } else if (cTag === "range") {
+            const rngIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            axioms.push({ type: "ObjectPropertyRange", propertyIri: subjIri, rangeIri: rngIri });
+          } else if (cTag === "type") {
+            const tIri =
+              child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);
+            if (tIri === "owl:Class" || tIri === "rdfs:Class") {
+              ensureClassDecl(subjIri);
+            } else if (tIri === "owl:ObjectProperty") {
+              axioms.push({ type: "ObjectPropertyDeclaration", iri: subjIri });
+            } else if (tIri === "owl:TransitiveProperty") {
+              axioms.push({ type: "TransitiveObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:SymmetricProperty") {
+              axioms.push({ type: "SymmetricObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:AsymmetricProperty") {
+              axioms.push({ type: "AsymmetricObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:ReflexiveProperty") {
+              axioms.push({ type: "ReflexiveObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:IrreflexiveProperty") {
+              axioms.push({ type: "IrreflexiveObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:FunctionalProperty") {
+              axioms.push({ type: "FunctionalObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:InverseFunctionalProperty") {
+              axioms.push({ type: "InverseFunctionalObjectProperty", propertyIri: subjIri });
+            } else if (tIri === "owl:DatatypeProperty") {
+              declaredDataProps.add(subjIri);
+              axioms.push({ type: "DataPropertyDeclaration", iri: subjIri });
+            } else if (tIri === "owl:NamedIndividual") {
+              isIndividual = true;
+            } else if (tIri !== "owl:Thing") {
+              isIndividual = true;
+              axioms.push({ type: "ClassAssertion", classIri: tIri, individualIri: subjIri });
+            }
+          } else if (cTag === "sameAs") {
+            isIndividual = true;
+            axioms.push({ type: "SameIndividual", individualIris: [subjIri, resolveEntityIri(child)] });
+          } else if (cTag === "differentFrom") {
+            isIndividual = true;
+            axioms.push({ type: "DifferentIndividuals", individualIris: [subjIri, resolveEntityIri(child)] });
+          } else {
+            const propIri = normIri(child.name.includes(":") ? child.name : `:${child.name}`);
+            const resAttr = getAttr(child, "resource");
+            if (resAttr && !declaredDataProps.has(propIri)) {
+              isIndividual = true;
+              axioms.push({
+                type: "ObjectPropertyAssertion",
+                propertyIri: propIri,
+                subjectIri: subjIri,
+                objectIri: normIri(resAttr),
+              });
+            } else if (child.text.trim()) {
+              isIndividual = true;
+              axioms.push({
+                type: "DataPropertyAssertion",
+                propertyIri: propIri,
+                subjectIri: subjIri,
+                value: child.text.trim(),
+              });
+            }
+          }
+        }
+        if (isIndividual) {
+          axioms.push({ type: "IndividualDeclaration", iri: subjIri });
+        }
+        continue;
+      }
+
+      // NamedIndividual or typed individual element (e.g. <ex:Car rdf:about="#myCar">, <owl:Thing rdf:about="#America">)
       axioms.push({ type: "IndividualDeclaration", iri: subjIri });
-      if (tag !== "NamedIndividual" && tag !== "Description") {
+      if (tag !== "NamedIndividual" && tag !== "Thing") {
         const clsIri = normIri(el.name.includes(":") ? el.name : `:${el.name}`);
         ensureClassDecl(clsIri);
         axioms.push({ type: "ClassAssertion", classIri: clsIri, individualIri: subjIri });
       }
       for (const child of el.children) {
         const cTag = localTagName(child.name);
+        if (annotationTags.has(cTag)) continue;
         if (cTag === "type") {
           const tIri =
             child.children.length > 0 ? normalizeRdfXmlClassNode(child.children[0]!) : resolveEntityIri(child);

@@ -336,7 +336,6 @@ export function lowerForEquation(
           const subElseIf: {
             conditionExprId: number;
             bodyEquations: LoweredBodyEquation[];
-            equations: { kind: EqKind; lhs: number; rhs: number }[];
           }[] = [];
           const subElse: LoweredBodyEquation[] = [];
           for (let bi = 1; bi < subBranches.length; bi++) {
@@ -345,7 +344,7 @@ export function lowerForEquation(
               const eCondId = flattener.lowerExpr(sb.conditionNode, dae, prefix, substitutions);
               const bEqs: LoweredBodyEquation[] = [];
               for (const eqN of sb.equationNodes) bEqs.push(...lowerForBodyNode(eqN));
-              subElseIf.push({ conditionExprId: eCondId, bodyEquations: bEqs, equations: [] });
+              subElseIf.push({ conditionExprId: eCondId, bodyEquations: bEqs });
             } else {
               for (const eqN of sb.equationNodes) subElse.push(...lowerForBodyNode(eqN));
             }

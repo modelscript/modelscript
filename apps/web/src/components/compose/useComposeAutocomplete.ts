@@ -117,8 +117,15 @@ export function useComposeAutocomplete({
       const timer = setTimeout(() => {
         resolveFederatedActor(handle)
           .then((res) => {
-            if (res?.user) {
-              setRemoteActorSuggestions((prev) => new Map(prev).set(res.user.username.toLowerCase(), res.user));
+            const rawUser = res?.user;
+            if (
+              rawUser &&
+              typeof rawUser === "object" &&
+              "username" in rawUser &&
+              typeof (rawUser as { username?: unknown }).username === "string"
+            ) {
+              const actor = rawUser as MentionSuggestionItem;
+              setRemoteActorSuggestions((prev) => new Map(prev).set(actor.username.toLowerCase(), actor));
             }
           })
           .catch(() => {});

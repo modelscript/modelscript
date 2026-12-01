@@ -277,8 +277,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       : branding.instanceName;
   const hasIde = useFeatureFlag("heavy_vscode_ide");
   const hasCae = useFeatureFlag("cae_cloud_solver");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
+  const hasRepos = useFeatureFlag("git_repositories");
+  const hasReferences = useFeatureFlag("references");
   const [query, setQuery] = useState("");
   const [completions, setCompletions] = useState<{
     users: UserCompletion[];
@@ -631,7 +631,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       ? resolveLanguageToolbarButtons(
           getEditorLanguageUi().toolbarButtons[activeToolbarCtx.languageId],
           activeToolbarCtx.view,
-          { target: "modelscript" },
+          { target: "editor" },
         ).all.map((btn) => {
           const IconComp = resolveToolbarIcon(btn.icon);
           return {
@@ -1009,9 +1009,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
                           ? item.icon
                           : typeof item.icon === "function" ||
                               (typeof item.icon === "object" && item.icon !== null && "$$typeof" in item.icon)
-                            ? React.createElement(item.icon as React.ComponentType<{ size?: number | string }>, {
-                                size: 16,
-                              })
+                            ? React.createElement(
+                                item.icon as unknown as React.ComponentType<{ size?: number | string }>,
+                                {
+                                  size: 16,
+                                },
+                              )
                             : item.icon}
                       </div>
                       <div className="info">

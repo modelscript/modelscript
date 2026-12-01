@@ -11,6 +11,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { createGunzip } from "node:zlib";
+import { computeInlineScriptHashes, patchWebviewPreHtml } from "./vscode-web-patches.js";
 
 const QUALITY = "stable";
 const DEST = join(import.meta.dirname, "..", "vscode-web");
@@ -163,20 +164,6 @@ async function downloadAndExtract(url: string, dest: string, expectedSha256: str
   console.log(`  Extracted ${(tarball.length / 1048576).toFixed(1)} MB to ${dest}`);
 }
 
-function computeInlineScriptHashes(html: string): string[] {
-  const hashes: string[] = [];
-  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = scriptRe.exec(html)) !== null) {
-    const attrs = match[1] ?? "";
-    const content = match[2] ?? "";
-    if (/\bsrc\s*=/i.test(attrs) || !content) continue;
-    const hash = createHash("sha256").update(content, "utf8").digest("base64");
-    hashes.push(`'sha256-${hash}'`);
-  }
-  return hashes;
-}
-
 function patchWorkerIframeHtml(html: string): string {
   // Keep 'unsafe-eval' as required by VS Code's web worker extension host (WASM and dynamic extension code),
   // and replace 'unsafe-inline' (or any outdated Microsoft hash) with the exact SHA-256 hash(es) of the
@@ -187,24 +174,6 @@ function patchWorkerIframeHtml(html: string): string {
     /script-src 'self' 'unsafe-eval'(?: (?:'unsafe-inline'|'sha256-[A-Za-z0-9+/=]+'))* https: http:\/\/localhost:\*(?: http:\/\/127\.0\.0\.1:\*)? blob:;/g,
     `script-src 'self' 'unsafe-eval'${inlineAllow} https: http://localhost:* http://127.0.0.1:* blob:;`,
   );
-}
-
-function patchWebviewPreHtml(html: string): string {
-  // Allow same-origin webview hosting (e.g. modelscript.net, modelscript.org, localhost) in addition to wildcard hash subdomains
-  let out = html.replace(
-    /if \((?:hostname === "localhost" \|\| hostname === "127\.0\.0\.1" \|\| )?(?:location\.origin === parentOrigin \|\| )?hostname === parentOriginHash/g,
-    'if (hostname === "localhost" || hostname === "127.0.0.1" || location.origin === parentOrigin || hostname === parentOriginHash',
-  );
-
-  // Recompute the SHA-256 CSP hash for the patched inline <script> block instead of weakening to 'unsafe-inline'
-  const hashes = computeInlineScriptHashes(out);
-  if (hashes.length > 0) {
-    out = out.replace(
-      /script-src (?:'sha256-[A-Za-z0-9+/=]+'|'unsafe-inline') 'self'(?: https:\/\/static\.cloudflareinsights\.com)?/g,
-      `script-src ${hashes.join(" ")} 'self'`,
-    );
-  }
-  return out;
 }
 
 function applyPatches(dest: string): void {

@@ -17,8 +17,8 @@
 
 import { computeSolidAABB, transformAABB } from "./clearance.js";
 import { ManifoldWorker } from "./manifold-worker.js";
+import { IDENTITY, mat4Multiply } from "./math/transform.js";
 import { serializeStepProvenanceMeta, type StepProvenanceMeta } from "./step-provenance.js";
-import { IDENTITY } from "./transforms.js";
 import type { Assembly, Mat4, Solid, Vec3 } from "./types.js";
 import { SolidKind } from "./types.js";
 import { CSGWorker, getBrowserOcctWasmUrl } from "./worker.js";
@@ -1785,23 +1785,6 @@ function buildTorusBrep(ctx: StepContext, name: string, major: number, minor: nu
 }
 
 // ── Solid tree → BREP refs ───────────────────────────────────────────────
-
-/** 4x4 column-major identity transformation matrix. */
-
-/** Multiplies two 4x4 column-major homogeneous transformation matrices (`a * b`). */
-function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
-  const r = new Array<number>(16);
-  for (let col = 0; col < 4; col++) {
-    for (let row = 0; row < 4; row++) {
-      r[col * 4 + row] =
-        (a[0 * 4 + row] as number) * (b[col * 4 + 0] as number) +
-        (a[1 * 4 + row] as number) * (b[col * 4 + 1] as number) +
-        (a[2 * 4 + row] as number) * (b[col * 4 + 2] as number) +
-        (a[3 * 4 + row] as number) * (b[col * 4 + 3] as number);
-    }
-  }
-  return r as unknown as Mat4;
-}
 
 /** Computes and records the world-space surface anchor for a `TaggedPatch` boundary feature. */
 function recordTaggedPatchAnchor(

@@ -350,7 +350,7 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
         }
 
         try {
-          const decoded = jwt.verify(authSecret, JWT_SECRET) as
+          const decoded = jwt.verify(authSecret, JWT_SECRET, { algorithms: ["HS256"] }) as
             | {
                 id?: number | undefined;
                 scope?: string | undefined;
@@ -379,7 +379,7 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
         const token = authHeader.slice(7);
         const patAuth = verifyPatOrBotToken(token, req);
         if (patAuth) return patAuth;
-        const decoded = jwt.verify(token, JWT_SECRET) as
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as
           | {
               id?: number | undefined;
               scope?: string | undefined;

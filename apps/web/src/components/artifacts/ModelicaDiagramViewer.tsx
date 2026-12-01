@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { serializeInteractiveGraphSvg } from "@modelscript/diagram/svg";
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckIcon,
   CodeIcon,
@@ -19,7 +20,6 @@ import { updateArtifactView } from "../../api/artifacts";
 import { useAuth } from "../../AuthContext";
 import { useTheme } from "../../theme";
 import { buildEditorUrlForArtifact } from "../../util/editor-routing";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
 import { useToast } from "../ToastContext";
 import { CompactTabStrip, FloatingToolBtn, FloatingTools, FooterTabs, useHasFooterSlot } from "./card/CardFooterSlot";
@@ -444,19 +444,22 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
     return () => observer.disconnect();
   }, [interactive, isFullScreen]);
 
-  const handleActiveViewChange = useCallback((nextView: "diagram" | "simulation" | "3d" | "inspector" | "code") => {
-    if (nextView === "simulation") {
-      setViewMode("simulation");
-    } else if (nextView === "3d") {
-      setViewMode("3d");
-    } else if (nextView === "inspector") {
-      setViewMode("inspector");
-    } else if (nextView === "code") {
-      setViewMode("code");
-    } else if (nextView === "diagram") {
-      setViewMode("diagram");
-    }
-  }, []);
+  const handleActiveViewChange = useCallback(
+    (nextView: "split" | "code" | "simulation" | "diagram" | "3d" | "studio" | "inspector") => {
+      if (nextView === "simulation") {
+        setViewMode("simulation");
+      } else if (nextView === "3d") {
+        setViewMode("3d");
+      } else if (nextView === "inspector") {
+        setViewMode("inspector");
+      } else if (nextView === "code") {
+        setViewMode("code");
+      } else if (nextView === "diagram") {
+        setViewMode("diagram");
+      }
+    },
+    [],
+  );
 
   const handleCopy = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -507,11 +510,11 @@ export const ModelicaDiagramViewer: React.FC<ModelicaDiagramViewerProps> = ({
   };
 
   const getForkUrl = () => {
-    if (!viewConfig?.artifactId && !artifactId) {
+    if (!viewConfig?.artifactId && !propArtifactId) {
       return `/editor#m=${encodeURIComponent(code)}`;
     }
     return buildEditorUrlForArtifact({
-      artifactId: (viewConfig?.artifactId ?? artifactId) as string | number | undefined,
+      artifactId: (viewConfig?.artifactId ?? propArtifactId) as string | number | undefined,
       viewType: "modelica-diagram",
       viewConfig,
       code,

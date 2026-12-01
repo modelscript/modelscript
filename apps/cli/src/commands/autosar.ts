@@ -7,16 +7,14 @@ import {
   lowerAutosarToDae,
   parseArxml,
   VirtualRte,
-  type AutosarModel,
 } from "@modelscript/autosar";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
-
-function loadAutosarModel(filePath: string): AutosarModel {
-  const content = fs.readFileSync(filePath, "utf-8");
-  return parseArxml(content);
-}
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const AutosarCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "autosar <action> [files...]",
@@ -53,19 +51,12 @@ export const AutosarCommand: CommandModule<Record<string, unknown>, Record<strin
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const model = loadAutosarModel(fullPath);
+    for (const { rawFile: file, content } of inputs) {
+      const model = parseArxml(content);
 
       switch (action) {
         case "inspect": {
@@ -102,7 +93,7 @@ export const AutosarCommand: CommandModule<Record<string, unknown>, Record<strin
             console.log(`[AUTOSAR Linter] ${file}: ${diagnostics.length} diagnostic(s) found:`);
             for (const d of diagnostics) {
               const loc = `${d.range.startLine}:${d.range.startColumn}`;
-              console.log(`  [${loc}] [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+              console.log(`  [${loc}] [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
             }
           }
           break;
@@ -111,26 +102,18 @@ export const AutosarCommand: CommandModule<Record<string, unknown>, Record<strin
         case "to-modelica": {
           const mo = autosarToModelica(model);
           const out = argv["out"] as string | undefined;
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, mo, "utf-8");
-            console.log(`[AUTOSAR -> Modelica] Written to ${out}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[AUTOSAR -> Modelica] Written to ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml": {
           const sysml = autosarToSysml(model);
           const out = argv["out"] as string | undefined;
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, sysml, "utf-8");
-            console.log(`[AUTOSAR -> SysML v2] Written to ${out}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[AUTOSAR -> SysML v2] Written to ${rawOut}`,
+          });
           break;
         }
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { PlusIcon, RssIcon, SyncIcon, TrashIcon } from "@primer/octicons-react";
 import { Button, Dialog, Text } from "@primer/react";
 import React, { useCallback, useEffect, useState } from "react";
@@ -8,10 +10,8 @@ import styled from "styled-components";
 import { getFeeds, subscribeFeed, unsubscribeFeed } from "../api";
 import type { SocialFeedRecord } from "../api/social";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PageHeader from "../components/PageHeader";
 import { CircleIconButton } from "../components/SharedStyles";
-import Spinner from "../components/Spinner";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
@@ -132,7 +132,7 @@ type RssFeedItem = SocialFeedRecord & {
 
 const FeedsPage: React.FC = () => {
   usePageTitle("Feeds");
-  const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
+  const hasFeeds = useFeatureFlag("feeds_page");
   const { token } = useAuth();
   const [feeds, setFeeds] = useState<RssFeedItem[]>([]);
   const [urlInput, setUrlInput] = useState("");

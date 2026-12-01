@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, TrashIcon, XIcon } from "@primer/octicons-react";
 import { Button, Dialog } from "@primer/react";
 import React, { useMemo, useState } from "react";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, FilterPill, Input, Select, Textarea } from "../styles";
 import type { AdminModerationAction, AdminModerationReport } from "../types";
 

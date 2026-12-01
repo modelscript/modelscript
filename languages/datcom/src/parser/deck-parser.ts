@@ -20,6 +20,7 @@ import type {
   SynthsParams,
   WgschrParams,
 } from "../types.js";
+import { parseNacaDesignation } from "./naca.js";
 
 function parseFortranNumber(token: string): number | null {
   const cleaned = token.trim().replace(/[dD]/g, "e");
@@ -43,8 +44,8 @@ function parseNamelistBody(
     .join(" ");
 
   // Tokenize by assignments: KEY[(idx)] = values...
-  // Match all `NAME` or `NAME(idx)` followed by `=`
-  const assignRe = /([A-Za-z][A-Za-z0-9_]*)(?:\s*\(\s*(\d+)\s*\))?\s*=/g;
+  // Match all `NAME` or `NAME(idx)` or `NAME(idx:end)` followed by `=`
+  const assignRe = /([A-Za-z][A-Za-z0-9_]*)(?:\s*\(\s*(\d+)(?:\s*:\s*\d+)?\s*\))?\s*=/g;
   const matches: Array<{ key: string; startIdx: number | null; valStart: number; matchStart: number }> = [];
   let m: RegExpExecArray | null;
   while ((m = assignRe.exec(stripped)) !== null) {
@@ -119,8 +120,12 @@ function parseNamelistBody(
 
     if (cur.startIdx !== null) {
       // 1-based indexed array assignment
-      const existing = Array.isArray(result[cur.key]) ? [...(result[cur.key] as number[])] : [];
+      const prevVal = result[cur.key];
+      const existing = Array.isArray(prevVal) ? [...prevVal] : typeof prevVal === "number" ? [prevVal] : [];
       const offset = Math.max(0, cur.startIdx - 1);
+      while (existing.length < offset) {
+        existing.push(0);
+      }
       for (let k = 0; k < nums.length; k++) {
         existing[offset + k] = nums[k]!;
       }
@@ -162,7 +167,7 @@ function applyNamelistToCase(c: DatcomCase, block: DatcomNamelistBlock): void {
         NMACH: asNum(v["NMACH"]) ?? prev.NMACH,
         MACH: asNumArray(v["MACH"]) ?? prev.MACH,
         NALPHA: asNum(v["NALPHA"]) ?? prev.NALPHA,
-        ALSCHD: asNumArray(v["ALSCHD"]) ?? prev.ALSCHD,
+        ALSCHD: asNumArray(v["ALSCHD"]) ?? asNumArray(v["ALPHA"]) ?? prev.ALSCHD,
         NALT: asNum(v["NALT"]) ?? prev.NALT,
         ALT: asNumArray(v["ALT"]) ?? prev.ALT,
         WT: asNum(v["WT"]) ?? prev.WT,
@@ -361,6 +366,40 @@ function createEmptyCase(index: number, startOffset: number, inherited?: DatcomC
 }
 
 /**
+ * Finds the closing `$`, `$END`, or `/` terminator of a Fortran NAMELIST line outside quotes and `!` comments.
+ */
+function matchNamelistEnd(line: string): { index: number; length: number } | null {
+  let inSingle = false;
+  let inDouble = false;
+  let codeEnd = line.length;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (ch === "'" && !inDouble) inSingle = !inSingle;
+    else if (ch === '"' && !inSingle) inDouble = !inDouble;
+    else if (ch === "!" && !inSingle && !inDouble) {
+      codeEnd = i;
+      break;
+    }
+  }
+  const code = line.slice(0, codeEnd);
+  const re = /\$(?:END)?(?=\s|$)|\/\s*$/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(code)) !== null) {
+    let s = false;
+    let d = false;
+    for (let i = 0; i < m.index; i++) {
+      const ch = code[i]!;
+      if (ch === "'" && !d) s = !s;
+      else if (ch === '"' && !s) d = !d;
+    }
+    if (!s && !d) {
+      return { index: m.index, length: m[0].length };
+    }
+  }
+  return null;
+}
+
+/**
  * Parses a USAF Stability and Control Digital DATCOM input deck into structured cases.
  */
 export function parseDatcomDeck(source: string): DatcomDeck {
@@ -394,8 +433,8 @@ export function parseDatcomDeck(source: string): DatcomDeck {
 
     if (inNamelist) {
       // Look for closing `$`, `$END`, or `/`
-      const endMatch = rawLine.match(/\$(?:END)?\b|\$\s*$|\/\s*$/i);
-      if (endMatch && endMatch.index !== undefined) {
+      const endMatch = matchNamelistEnd(rawLine);
+      if (endMatch) {
         nlBuffer += "\n" + rawLine.slice(0, endMatch.index);
         const values = parseNamelistBody(nlBuffer, nlStartLine, currentCase.parseErrors);
         const block: DatcomNamelistBlock = {
@@ -403,7 +442,7 @@ export function parseDatcomDeck(source: string): DatcomDeck {
           values,
           line: nlStartLine,
           startOffset: nlStartOffset,
-          endOffset: lineStart + endMatch.index + endMatch[0].length,
+          endOffset: lineStart + endMatch.index + endMatch.length,
         };
         currentCase.namelists.push(block);
         applyNamelistToCase(currentCase, block);
@@ -427,8 +466,8 @@ export function parseDatcomDeck(source: string): DatcomDeck {
       const rest = nlStartMatch[2] ?? "";
 
       // Check if closed on the same line
-      const sameLineEnd = rest.match(/\$(?:END)?\b|\$\s*$|\/\s*$/i);
-      if (sameLineEnd && sameLineEnd.index !== undefined) {
+      const sameLineEnd = matchNamelistEnd(rest);
+      if (sameLineEnd) {
         const body = rest.slice(0, sameLineEnd.index);
         const values = parseNamelistBody(body, nlStartLine, currentCase.parseErrors);
         const block: DatcomNamelistBlock = {
@@ -480,13 +519,18 @@ export function parseDatcomDeck(source: string): DatcomDeck {
 
     if (/^NACA[\s-]/.test(upper)) {
       hasContent = true;
-      // Match NACA-W-4-0012 or NACA W 4 0012 or malformed NACA card
-      const nacaMatch = upper.match(/^NACA[\s-]+([WHVF])[\s-]+(\d)[\s-]+([A-Z0-9]+)$/);
+      // Match NACA-W-4-0012, NACA W 4 0012, NACA-W-6-64A204 A=0.8, NACA-W-6-64-210, or malformed NACA card
+      const cleanUpper = upper.replace(/!.*$/, "").trim();
+      const nacaMatch = cleanUpper.match(/^NACA[\s-]+([WHVF])[\s-]+(\d)[\s-]+(.+)$/);
       if (nacaMatch) {
+        const series = parseInt(nacaMatch[2]!, 10);
+        const rawDesig = nacaMatch[3]!.trim();
+        const parsed = parseNacaDesignation(rawDesig, series);
         const card: DatcomNacaCard = {
           surface: nacaMatch[1] as "W" | "H" | "V" | "F",
-          series: parseInt(nacaMatch[2]!, 10),
-          designation: nacaMatch[3]!,
+          series,
+          designation: parsed ? parsed.designation : rawDesig,
+          ...(parsed?.meanLineA !== undefined ? { meanLineA: parsed.meanLineA } : {}),
           line: lineNum,
           raw: trimmed,
         };

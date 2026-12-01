@@ -3,23 +3,16 @@
 const DB_NAME = "modelscript_offline_v1";
 const DB_VERSION = 1;
 
-export interface CachedArtifact<T = Record<string, unknown>> {
+interface CachedArtifact<T = Record<string, unknown>> {
   id: string | number;
   data: T;
   timestamp: number;
 }
 
-export interface CachedPost<T = Record<string, unknown>> {
+interface CachedPost<T = Record<string, unknown>> {
   id: string | number;
   data: T;
   timestamp: number;
-}
-
-export interface ModelScriptDraft {
-  id: string;
-  code: string;
-  title: string;
-  updatedAt: number;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -157,44 +150,6 @@ export async function getCachedTimelinePosts<T = Record<string, unknown>>(): Pro
     });
   } catch {
     return [];
-  }
-}
-
-/**
- * Save an active model draft from ModelScript to persistent IndexedDB.
- */
-export async function saveModelScriptDraft(id: string, code: string, title: string): Promise<void> {
-  try {
-    const db = await openDatabase();
-    const tx = db.transaction("modelscript_drafts", "readwrite");
-    const store = tx.objectStore("modelscript_drafts");
-    store.put({
-      id,
-      code,
-      title,
-      updatedAt: Date.now(),
-    });
-    await awaitTx(tx);
-  } catch (err) {
-    console.warn("[offline-storage] Failed to save modelscript draft:", err);
-  }
-}
-
-/**
- * Retrieve a saved model draft from IndexedDB.
- */
-export async function getModelScriptDraft(id: string): Promise<ModelScriptDraft | null> {
-  try {
-    const db = await openDatabase();
-    return new Promise((resolve) => {
-      const tx = db.transaction("modelscript_drafts", "readonly");
-      const store = tx.objectStore("modelscript_drafts");
-      const req = store.get(id);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
   }
 }
 

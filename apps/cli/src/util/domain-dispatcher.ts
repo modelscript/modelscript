@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ArgumentsCamelCase, CommandModule } from "yargs";
 import { normalizeDomainAction, resolveOutputFormat, resolveOutputPath } from "./cli-options.js";
+import { enforceEnterpriseCliEntitlement } from "./entitlement.js";
 import { LanguageResolver } from "./language-registry.js";
 
 export interface DomainDispatchOptions {
@@ -31,47 +32,155 @@ type DomainModuleLoader = () => Promise<CommandModule<Record<string, unknown>, R
 const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   adams: async () => (await import("../commands/adams.js")).AdamsCommand,
   ampl: async () => (await import("../commands/ampl.js")).AmplCommand,
+  asm: async () => (await import("../commands/asm.js")).AsmCommand,
   aspen: async () => (await import("../commands/aspen.js")).AspenCommand,
+  atopile: async () => {
+    const mod = await import("../commands/atopile.js");
+    return {
+      command: "atopile <action>",
+      describe: mod.Atopile.describe ?? "atopile (.ato)",
+      handler: async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
+        const action = String(argv["action"] ?? "");
+        const file = String(argv["file"] ?? "");
+        const format = argv["format"] === "json" ? "json" : "pretty";
+        const out = typeof argv["out"] === "string" ? argv["out"] : undefined;
+        if (action === "lint") {
+          await mod.AtopileLintCommand.handler({ ...argv, file, format } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "netlist") {
+          await mod.AtopileNetlistCommand.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "to-ipc2581") {
+          await mod.AtopileToIpc2581Command.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "uq") {
+          await mod.AtopileUqCommand.handler({
+            ...argv,
+            file,
+            samples: typeof argv["samples"] === "number" ? argv["samples"] : 500,
+            seed: typeof argv["seed"] === "number" ? argv["seed"] : 42,
+            format: format === "json" ? "json" : "table",
+          } as unknown as ArgumentsCamelCase<never>);
+        } else {
+          console.error(`[atopile] Unsupported action '${action}'.`);
+          process.exitCode = 1;
+        }
+      },
+    };
+  },
+  atp: async () => (await import("../commands/atp.js")).AtpCommand,
+  automationml: async () => (await import("../commands/automationml.js")).AutomationMLCommand,
   autosar: async () => (await import("../commands/autosar.js")).AutosarCommand,
   c: async () => (await import("../commands/c.js")).CCommand,
   ccsds: async () => (await import("../commands/ccsds.js")).CcsdsCommand,
+  cellml: async () => (await import("../commands/medical.js")).CellmlCommand,
   cfd: async () => (await import("../commands/cfd.js")).CfdCommand,
   cgmes: async () => (await import("../commands/cgmes.js")).CgmesCommand,
+  comtrade: async () => (await import("../commands/comtrade.js")).ComtradeCommand,
+  "dicom-rt": async () => (await import("../commands/medical.js")).DicomRtCommand,
+  dnp3: async () => (await import("../commands/dnp3.js")).Dnp3Command,
   easy5: async () => (await import("../commands/easy5.js")).Easy5Command,
   eclipse: async () => (await import("../commands/eclipse.js")).EclipseCommand,
   energyplus: async () => (await import("../commands/energyplus.js")).EnergyPlusCommand,
   epanet: async () => (await import("../commands/epanet.js")).EpanetCommand,
   fea: async () => (await import("../commands/fea.js")).FeaCommand,
+  febio: async () => (await import("../commands/medical.js")).FebioCommand,
+  fiber: async () => (await import("../commands/fiber.js")).FiberCommand,
+  frac: async () => (await import("../commands/frac.js")).FracCommand,
   gensys: async () => (await import("../commands/gensys.js")).GensysCommand,
   gtfs: async () => (await import("../commands/gtfs.js")).GtfsCommand,
   gtsuite: async () => (await import("../commands/gtsuite.js")).GtSuiteCommand,
+  "hec-hms": async () => (await import("../commands/hec-hms.js")).HecHmsCommand,
   "hec-ras": async () => (await import("../commands/hec-ras.js")).HecRasCommand,
   ibis: async () => (await import("../commands/ibis.js")).IbisCommand,
+  igtl: async () => (await import("../commands/medical.js")).IgtlCommand,
   jsbsim: async () => (await import("../commands/jsbsim.js")).JsbsimCommand,
+  kicad: async () => {
+    const mod = await import("../commands/kicad.js");
+    return {
+      command: "kicad <action>",
+      describe: mod.KiCad.describe ?? "KiCad ECAD",
+      handler: async (argv: ArgumentsCamelCase<Record<string, unknown>>) => {
+        const action = String(argv["action"] ?? "");
+        const files = Array.isArray(argv["files"]) ? (argv["files"] as string[]) : [];
+        const file = String(argv["file"] ?? files[0] ?? "");
+        const format = argv["format"] === "json" ? "json" : "pretty";
+        const out = typeof argv["out"] === "string" ? argv["out"] : undefined;
+        if (action === "lint") {
+          await mod.KiCadLintCommand.handler({ ...argv, file, format } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "parasitics") {
+          await mod.KiCadParasiticsCommand.handler({
+            ...argv,
+            file,
+            tempRise: typeof argv["tempRise"] === "number" ? argv["tempRise"] : 10,
+            format: format === "json" ? "json" : "table",
+          } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "consistency") {
+          await mod.KiCadConsistencyCommand.handler({
+            ...argv,
+            schematic: String(argv["schematic"] ?? files[0] ?? ""),
+            pcb: String(argv["pcb"] ?? files[1] ?? ""),
+            format,
+          } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "drc") {
+          await mod.KiCadDrcCommand.handler({ ...argv, file, format } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "to-ipc2581") {
+          await mod.KiCadToIpc2581Command.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "from-ipc2581") {
+          await mod.KiCadFromIpc2581Command.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "to-idx") {
+          await mod.KiCadToIdxCommand.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "to-specctra") {
+          await mod.KiCadToSpecctraCommand.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else if (action === "to-spice") {
+          await mod.KiCadToSpiceCommand.handler({ ...argv, file, out } as unknown as ArgumentsCamelCase<never>);
+        } else {
+          console.error(`[kicad] Unsupported action '${action}'.`);
+          process.exitCode = 1;
+        }
+      },
+    };
+  },
   landgem: async () => (await import("../commands/landgem.js")).LandgemCommand,
   lps: async () => (await import("../commands/lps.js")).LpsCommand,
+  magicdraw: async () =>
+    (await import("../commands/magicdraw.js")).MagicDrawCommand as unknown as CommandModule<
+      Record<string, unknown>,
+      Record<string, unknown>
+    >,
   modflow: async () => (await import("../commands/modflow.js")).ModflowCommand,
+  nifti: async () => (await import("../commands/medical.js")).NiftiCommand,
   ocpp: async () => (await import("../commands/ocpp.js")).OcppCommand,
   olga: async () => (await import("../commands/olga.js")).OlgaCommand,
+  oneliner: async () => (await import("../commands/oneliner.js")).OnelinerCommand,
   openadr: async () => (await import("../commands/openadr.js")).OpenAdrCommand,
   opendrive: async () => (await import("../commands/opendrive.js")).OpenDriveCommand,
   opendss: async () => (await import("../commands/opendss.js")).OpenDssCommand,
   openscenario: async () => (await import("../commands/openscenario.js")).OpenScenarioCommand,
+  opensim: async () => (await import("../commands/medical.js")).OpenSimCommand,
+  optical: async () => (await import("../commands/optical.js")).OpticalCommand,
+  oscal: async () => (await import("../commands/oscal.js")).OscalCommand,
   plcopen: async () => (await import("../commands/plcopen.js")).PlcopenCommand,
+  powerfactory: async () => (await import("../commands/powerfactory.js")).PowerFactoryCommand,
   pscad: async () => (await import("../commands/pscad.js")).PscadCommand,
+  pslf: async () => (await import("../commands/pslf.js")).PslfCommand,
   psse: async () => (await import("../commands/psse.js")).PsseCommand,
+  qif: async () => (await import("../commands/qif.js")).QifCommand,
+  ran: async () => (await import("../commands/ran.js")).RanCommand,
   relap5: async () => (await import("../commands/relap5.js")).Relap5Command,
   rocets: async () => (await import("../commands/rocets.js")).RocetsCommand,
   sbml: async () => (await import("../commands/sbml.js")).SbmlCommand,
+  scl: async () => (await import("../commands/scl.js")).SclCommand,
+  sel: async () => (await import("../commands/sel.js")).SelCommand,
   sima: async () => (await import("../commands/sima.js")).SimaCommand,
   simpack: async () => (await import("../commands/simpack.js")).SimpackCommand,
   simulink: async () => (await import("../commands/simulink.js")).SimulinkCommand,
   swmm: async () => (await import("../commands/swmm.js")).SwmmCommand,
+  "three-mf": async () => (await import("../commands/medical.js")).ThreeMfCommand,
+  topas: async () => (await import("../commands/medical.js")).TopasCommand,
   touchstone: async () => (await import("../commands/touchstone.js")).TouchstoneCommand,
   tough: async () => (await import("../commands/tough.js")).ToughCommand,
   twentysim: async () => (await import("../commands/twentysim.js")).TwentySimCommand,
   urdf: async () => (await import("../commands/urdf.js")).UrdfCommand,
   "verilog-a": async () => (await import("../commands/verilog-a.js")).VerilogACommand,
+  waterml: async () => (await import("../commands/waterml.js")).WatermlCommand,
 };
 
 /**
@@ -312,6 +421,7 @@ export async function dispatchDomainAction(opts: DomainDispatchOptions): Promise
   const firstFile = files[0]!;
   const resolved = await LanguageResolver.resolve(firstFile, opts.language);
   const langId = resolved.manifest.id;
+  await enforceEnterpriseCliEntitlement(langId);
   const normalizedAction = normalizeDomainAction(opts.action);
   const outPath = resolveOutputPath({
     output: opts.output,

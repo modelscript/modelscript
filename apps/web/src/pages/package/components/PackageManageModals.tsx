@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { PlusIcon, TrashIcon } from "@primer/octicons-react";
 import { Button, Dialog, Flash, Label, Select, Text, TextInput } from "@primer/react";
 import React from "react";
 import type { CollaboratorPermission, PackageCollaborator } from "../../../api";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 
 export type ManageModalType = "yank" | "deprecate" | "collaborators" | "transfer" | "unpublish" | null;
 

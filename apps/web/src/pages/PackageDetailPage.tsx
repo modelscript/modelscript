@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, ArrowLeftIcon } from "@primer/octicons-react";
 import { Dialog, Heading, Text } from "@primer/react";
 import React, { Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styledImport, { keyframes } from "styled-components";
 import { useAuth } from "../AuthContext";
-import { useFeatureFlag } from "../FeatureFlagContext";
-import Box from "../components/Box";
 import { DatasetNutritionLabelCard } from "../components/DatasetNutritionLabelCard";
-import { TerminalLogViewer } from "../components/TerminalLogViewer";
+import { TerminalLogViewer } from "../components/terminal/TerminalLogViewer";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 import { resolvePackageParams } from "../util/url";
 import { ClassDetailView } from "./class-detail";
@@ -268,7 +268,7 @@ const PackageDetailContent: React.FC<PackageDetailContentProps> = ({ rawParams }
   const hasDigitalThread = useFeatureFlag("digital_thread_explorer");
   const hasArtifactsTab = useFeatureFlag("package_artifacts_tab");
   const hasCompareTab = useFeatureFlag("package_version_compare");
-  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
+  const hasMlArena = useFeatureFlag("ml_arena");
   const visibleTabs = React.useMemo(() => {
     return TABS.filter((t) => {
       if (t.id === "studies" && !hasCae) return false;

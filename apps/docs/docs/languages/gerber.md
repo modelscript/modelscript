@@ -27,9 +27,13 @@ Gerber **RS-274-D** & **RS-274X** (Extended Gerber) PCB photoplotter language su
 # Validate and lint Gerber RS-274-D/X models
 msx lint model.gbr
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/gerber test
+# Inspect parsed symbols and model summary
+msx inspect model.gbr
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="gerber" />
 
 ---
 

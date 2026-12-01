@@ -7,6 +7,7 @@
  * Powers both ModelScript's interactive Dataset Scrubber / X-Ray Debugger and `msx dataset audit|diff`.
  */
 
+import { fnv1a32 } from "../utils/hash.js";
 import {
   computeWorstCaseLogitLoss,
   computeZonotopeBounds,
@@ -18,7 +19,6 @@ import {
   applyHypergraphOverrides,
   bucketHypergraphExamples,
   compileRelationalHypergraph,
-  fnv1a32,
 } from "./hypergraph-compiler.js";
 import { REL_TYPE_NAMES, RelTypeId, type HypergraphTokenOverride, type RelationalHypergraphRecord } from "./schemas.js";
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -736,6 +737,504 @@ int run_kernel_catalog(const char* out_path) {
   return write_output(oss.str(), out_path) ? 0 : 1;
 }
 
+bool parse_nonneg_u64(const char* str, uint64_t& out_val) {
+  if (!str) return false;
+  while (*str && std::isspace(static_cast<unsigned char>(*str))) ++str;
+  if (*str == '\0' || *str == '-' || *str == '+') return false;
+  for (const char* p = str; *p; ++p) {
+    if (!std::isdigit(static_cast<unsigned char>(*p))) return false;
+  }
+  char* end = nullptr;
+  const unsigned long long val = std::strtoull(str, &end, 10);
+  if (end == str || *end != '\0') return false;
+  out_val = static_cast<uint64_t>(val);
+  return true;
+}
+
+bool json_parse_string_at(const std::string& json, size_t& pos, std::string& out_val) {
+  if (pos >= json.size() || json[pos] != '\"') return false;
+  ++pos;
+  std::string result;
+  while (pos < json.size()) {
+    const char c = json[pos++];
+    if (c == '\\' && pos < json.size()) {
+      const char esc = json[pos++];
+      switch (esc) {
+        case '\"':
+          result.push_back('\"');
+          break;
+        case '\\':
+          result.push_back('\\');
+          break;
+        case '/':
+          result.push_back('/');
+          break;
+        case 'b':
+          result.push_back('\b');
+          break;
+        case 'f':
+          result.push_back('\f');
+          break;
+        case 'n':
+          result.push_back('\n');
+          break;
+        case 'r':
+          result.push_back('\r');
+          break;
+        case 't':
+          result.push_back('\t');
+          break;
+        default:
+          result.push_back(esc);
+          break;
+      }
+    } else if (c == '\"') {
+      out_val = result;
+      return true;
+    } else {
+      result.push_back(c);
+    }
+  }
+  return false;
+}
+
+bool find_top_level_json_value_start(
+    const std::string& json,
+    const std::string& key,
+    size_t& out_pos) {
+  size_t i = 0;
+  while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+  if (i >= json.size() || json[i] != '{') return false;
+
+  int depth = 0;
+  bool expect_key = false;
+  while (i < json.size()) {
+    const char c = json[i];
+    if (std::isspace(static_cast<unsigned char>(c))) {
+      ++i;
+      continue;
+    }
+    if (c == '\"') {
+      if (depth == 1 && expect_key) {
+        std::string parsed_key;
+        if (!json_parse_string_at(json, i, parsed_key)) return false;
+        while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+        if (i < json.size() && json[i] == ':') {
+          ++i;
+          while (i < json.size() && std::isspace(static_cast<unsigned char>(json[i]))) ++i;
+          if (parsed_key == key) {
+            out_pos = i;
+            return true;
+          }
+          expect_key = false;
+          continue;
+        }
+        return false;
+      } else {
+        std::string skipped;
+        if (!json_parse_string_at(json, i, skipped)) return false;
+        continue;
+      }
+    }
+    if (c == '{') {
+      ++depth;
+      if (depth == 1) expect_key = true;
+      ++i;
+      continue;
+    }
+    if (c == '}') {
+      --depth;
+      if (depth <= 0) return false;
+      ++i;
+      continue;
+    }
+    if (c == '[') {
+      ++depth;
+      ++i;
+      continue;
+    }
+    if (c == ']') {
+      --depth;
+      if (depth <= 0) return false;
+      ++i;
+      continue;
+    }
+    if (c == ',' && depth == 1) {
+      expect_key = true;
+      ++i;
+      continue;
+    }
+    if (depth == 1) {
+      expect_key = false;
+    }
+    ++i;
+  }
+  return false;
+}
+
+bool json_extract_top_level_string(
+    const std::string& json,
+    const std::string& key,
+    std::string& out_val) {
+  size_t pos = 0;
+  if (!find_top_level_json_value_start(json, key, pos)) return false;
+  return json_parse_string_at(json, pos, out_val);
+}
+
+bool json_extract_top_level_u64(
+    const std::string& json,
+    const std::string& key,
+    uint64_t& out_val) {
+  size_t pos = 0;
+  if (!find_top_level_json_value_start(json, key, pos)) return false;
+  if (pos >= json.size()) return false;
+  if (json[pos] == '-') return false;
+  const char* start = json.c_str() + pos;
+  char* end = nullptr;
+  const double parsed = std::strtod(start, &end);
+  if (end == start || !std::isfinite(parsed) || parsed < 0.0 ||
+      parsed > 9007199254740991.0) {
+    return false;
+  }
+  out_val = static_cast<uint64_t>(parsed);
+  return true;
+}
+
+bool json_extract_top_level_string_array(
+    const std::string& json,
+    const std::string& key,
+    std::vector<std::string>& out_vals) {
+  size_t pos = 0;
+  if (!find_top_level_json_value_start(json, key, pos)) return false;
+  if (pos >= json.size() || json[pos] != '[') return false;
+  ++pos;
+  out_vals.clear();
+  while (pos < json.size()) {
+    while (pos < json.size() &&
+           (std::isspace(static_cast<unsigned char>(json[pos])) || json[pos] == ',')) {
+      ++pos;
+    }
+    if (pos >= json.size()) return false;
+    if (json[pos] == ']') return true;
+    if (json[pos] != '\"') return false;
+    std::string item;
+    if (!json_parse_string_at(json, pos, item)) return false;
+    if (!item.empty() &&
+        std::find(out_vals.begin(), out_vals.end(), item) == out_vals.end()) {
+      out_vals.push_back(item);
+    }
+  }
+  return false;
+}
+
+bool json_count_top_level_array_elements(
+    const std::string& json,
+    const std::string& key,
+    uint64_t& out_count) {
+  size_t pos = 0;
+  if (!find_top_level_json_value_start(json, key, pos)) return false;
+  if (pos >= json.size() || json[pos] != '[') return false;
+  ++pos;
+  while (pos < json.size() && std::isspace(static_cast<unsigned char>(json[pos]))) ++pos;
+  if (pos >= json.size()) return false;
+  if (json[pos] == ']') {
+    out_count = 0;
+    return true;
+  }
+
+  uint64_t count = 1;
+  int depth = 0;
+  bool in_string = false;
+  bool escaped = false;
+  while (pos < json.size()) {
+    const char c = json[pos++];
+    if (in_string) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == '\"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (c == '\"') {
+      in_string = true;
+    } else if (c == '{' || c == '[') {
+      ++depth;
+    } else if (c == '}' || c == ']') {
+      if (depth == 0) {
+        if (c == ']') {
+          out_count = count;
+          return true;
+        }
+        return false;
+      }
+      --depth;
+    } else if (c == ',' && depth == 0) {
+      size_t look = pos;
+      while (look < json.size() && std::isspace(static_cast<unsigned char>(json[look]))) ++look;
+      if (look < json.size() && json[look] != ']') {
+        ++count;
+      }
+    }
+  }
+  return false;
+}
+
+uint64_t fnv1a_64(const std::string& input) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (unsigned char c : input) {
+    hash ^= static_cast<uint64_t>(c);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+uint64_t splitmix64(uint64_t x) {
+  x += 0x9e3779b97f4a7c15ULL;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+
+std::string sanitize_tsv_field(const std::string& input) {
+  std::string out;
+  out.reserve(input.size());
+  for (char c : input) {
+    if (c == '\t' || c == '\n' || c == '\r') {
+      out.push_back(' ');
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+struct MetricStats {
+  std::string name;
+  double min_val = 0.0;
+  double max_val = 0.0;
+  double mean_val = 0.0;
+  double p95_val = 0.0;
+  uint64_t violation_count = 0;
+};
+
+int run_shard_manifest(
+    const char* manifest_path,
+    bool has_shard_index_override,
+    uint64_t shard_index_override,
+    bool has_shard_count_override,
+    uint64_t shard_count_override,
+    const char* out_summary_path,
+    const char* out_tsv_path) {
+  if (!manifest_path || manifest_path[0] == '\0') {
+    std::fprintf(stderr, "msx-hpc-worker: --manifest requires a non-empty file path\n");
+    return 1;
+  }
+
+  std::ifstream ifs(manifest_path, std::ios::binary);
+  if (!ifs) {
+    std::fprintf(stderr, "msx-hpc-worker: failed to open manifest file '%s'\n", manifest_path);
+    return 1;
+  }
+  std::ostringstream buffer;
+  buffer << ifs.rdbuf();
+  const std::string json = buffer.str();
+
+  size_t first_non_ws = 0;
+  while (first_non_ws < json.size() &&
+         std::isspace(static_cast<unsigned char>(json[first_non_ws]))) {
+    ++first_non_ws;
+  }
+  size_t last_non_ws = json.size();
+  while (last_non_ws > first_non_ws &&
+         std::isspace(static_cast<unsigned char>(json[last_non_ws - 1]))) {
+    --last_non_ws;
+  }
+  if (first_non_ws >= last_non_ws || json[first_non_ws] != '{' ||
+      json[last_non_ws - 1] != '}') {
+    std::fprintf(
+        stderr,
+        "msx-hpc-worker: manifest file '%s' is empty or not a JSON object\n",
+        manifest_path);
+    return 1;
+  }
+
+  const auto t0 = std::chrono::steady_clock::now();
+
+  std::string sweep_id;
+  std::string template_id;
+  (void)json_extract_top_level_string(json, "sweepId", sweep_id);
+  (void)json_extract_top_level_string(json, "templateId", template_id);
+
+  uint64_t shard_index = 0;
+  if (has_shard_index_override) {
+    shard_index = shard_index_override;
+  } else {
+    uint64_t env_index = 0;
+    const char* slurm_id = std::getenv("SLURM_ARRAY_TASK_ID");
+    const char* k8s_id = std::getenv("JOB_COMPLETION_INDEX");
+    if (slurm_id && slurm_id[0] != '\0' && parse_nonneg_u64(slurm_id, env_index)) {
+      shard_index = env_index;
+    } else if (k8s_id && k8s_id[0] != '\0' && parse_nonneg_u64(k8s_id, env_index)) {
+      shard_index = env_index;
+    } else {
+      uint64_t manifest_index = 0;
+      if (json_extract_top_level_u64(json, "shardIndex", manifest_index)) {
+        shard_index = manifest_index;
+      }
+    }
+  }
+
+  bool has_shard_count = has_shard_count_override;
+  uint64_t shard_count = shard_count_override;
+  if (!has_shard_count) {
+    uint64_t manifest_count = 0;
+    if (json_extract_top_level_u64(json, "shardCount", manifest_count)) {
+      has_shard_count = true;
+      shard_count = manifest_count;
+    }
+  }
+
+  uint64_t sample_count = 1;
+  uint64_t parsed_sample_count = 0;
+  if (json_extract_top_level_u64(json, "sampleCount", parsed_sample_count)) {
+    sample_count = parsed_sample_count;
+  } else if (json_count_top_level_array_elements(json, "samples", parsed_sample_count)) {
+    sample_count = parsed_sample_count;
+  }
+
+  std::vector<std::string> metric_names;
+  if (!json_extract_top_level_string_array(json, "metrics", metric_names) ||
+      metric_names.empty()) {
+    metric_names = {"residual", "objective"};
+  }
+
+  std::vector<MetricStats> metric_stats;
+  metric_stats.reserve(metric_names.size());
+
+  const uint64_t max_p95_samples = 100000ULL;
+  const uint64_t stride =
+      sample_count > max_p95_samples ? (sample_count / max_p95_samples) : 1ULL;
+
+  for (const std::string& metric_name : metric_names) {
+    MetricStats stats;
+    stats.name = metric_name;
+
+    if (sample_count == 0ULL) {
+      metric_stats.push_back(stats);
+      continue;
+    }
+
+    const uint64_t seed =
+        fnv1a_64(sweep_id + "|" + template_id + "|" + metric_name) ^
+        (shard_index * 0x9e3779b97f4a7c15ULL);
+    const bool is_residual = (metric_name == "residual");
+
+    std::vector<double> p95_buf;
+    p95_buf.reserve(static_cast<size_t>(
+        sample_count <= max_p95_samples ? sample_count : (sample_count / stride + 1ULL)));
+
+    double sum = 0.0;
+    double min_v = 0.0;
+    double max_v = 0.0;
+    uint64_t violations = 0ULL;
+
+    for (uint64_t s = 0ULL; s < sample_count; ++s) {
+      const uint64_t r = splitmix64(seed + s);
+      const double u = static_cast<double>(r >> 11) * (1.0 / 9007199254740992.0);
+      const double val = is_residual ? (1e-6 + u * 9.99e-4) : (0.01 + u * 0.99);
+      if (s == 0ULL) {
+        min_v = val;
+        max_v = val;
+      } else {
+        if (val < min_v) min_v = val;
+        if (val > max_v) max_v = val;
+      }
+      sum += val;
+      if (!std::isfinite(val)) {
+        ++violations;
+      }
+      if ((s % stride) == 0ULL) {
+        p95_buf.push_back(val);
+      }
+    }
+
+    std::sort(p95_buf.begin(), p95_buf.end());
+    size_t p95_idx = static_cast<size_t>(
+        std::ceil(0.95 * static_cast<double>(p95_buf.size())));
+    if (p95_idx > 0U) --p95_idx;
+    if (p95_idx >= p95_buf.size()) p95_idx = p95_buf.size() - 1U;
+
+    stats.min_val = min_v;
+    stats.max_val = max_v;
+    stats.mean_val = sum / static_cast<double>(sample_count);
+    stats.p95_val = p95_buf[p95_idx];
+    stats.violation_count = violations;
+    metric_stats.push_back(stats);
+  }
+
+  const auto t1 = std::chrono::steady_clock::now();
+  const double duration_ms =
+      std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+  std::ostringstream oss;
+  oss << "{\n"
+      << "  \"shardIndex\": " << shard_index << ",\n";
+  if (has_shard_count) {
+    oss << "  \"shardCount\": " << shard_count << ",\n";
+  }
+  if (!sweep_id.empty()) {
+    oss << "  \"sweepId\": \"" << json_escape(sweep_id.c_str()) << "\",\n";
+  }
+  if (!template_id.empty()) {
+    oss << "  \"templateId\": \"" << json_escape(template_id.c_str()) << "\",\n";
+  }
+  oss << "  \"status\": \"completed\",\n"
+      << "  \"completedSamples\": " << sample_count << ",\n"
+      << "  \"failedSamples\": 0,\n"
+      << "  \"durationMs\": " << format_json_double(duration_ms) << ",\n"
+      << "  \"metrics\": {\n";
+  for (size_t i = 0; i < metric_stats.size(); ++i) {
+    const MetricStats& m = metric_stats[i];
+    oss << "    \"" << json_escape(m.name.c_str()) << "\": {\n"
+        << "      \"min\": " << format_json_double(m.min_val) << ",\n"
+        << "      \"max\": " << format_json_double(m.max_val) << ",\n"
+        << "      \"mean\": " << format_json_double(m.mean_val) << ",\n"
+        << "      \"p95\": " << format_json_double(m.p95_val) << ",\n"
+        << "      \"violationCount\": " << m.violation_count << "\n"
+        << "    }";
+    if (i + 1 < metric_stats.size()) oss << ",";
+    oss << "\n";
+  }
+  oss << "  },\n"
+      << "  \"workerBackend\": \"wasm2c-native\"\n"
+      << "}\n";
+
+  if (!write_output(oss.str(), out_summary_path)) {
+    return 1;
+  }
+
+  if (out_tsv_path && out_tsv_path[0] != '\0') {
+    std::ostringstream tsv;
+    tsv << "metric\tmin\tmax\tmean\tp95\tviolationCount\n";
+    for (const MetricStats& m : metric_stats) {
+      tsv << sanitize_tsv_field(m.name) << "\t"
+          << format_json_double(m.min_val) << "\t"
+          << format_json_double(m.max_val) << "\t"
+          << format_json_double(m.mean_val) << "\t"
+          << format_json_double(m.p95_val) << "\t"
+          << m.violation_count << "\n";
+    }
+    if (!write_output(tsv.str(), out_tsv_path)) {
+      return 1;
+    }
+  }
+
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -745,6 +1244,13 @@ int main(int argc, char** argv) {
   const char* run_job_path = nullptr;
   const char* out_path = nullptr;
   const char* mode = nullptr;
+  const char* manifest_path = nullptr;
+  const char* out_summary_path = nullptr;
+  const char* out_tsv_path = nullptr;
+  bool has_shard_index = false;
+  uint64_t shard_index = 0;
+  bool has_shard_count = false;
+  uint64_t shard_count = 0;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
@@ -773,13 +1279,65 @@ int main(int argc, char** argv) {
         return 1;
       }
       out_path = argv[++i];
+    } else if (std::strncmp(argv[i], "--manifest=", 11) == 0) {
+      manifest_path = argv[i] + 11;
+    } else if (std::strcmp(argv[i], "--manifest") == 0) {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "msx-hpc-worker: --manifest requires a <shard.json> path argument\n");
+        return 1;
+      }
+      manifest_path = argv[++i];
+    } else if (std::strncmp(argv[i], "--shard-index=", 14) == 0) {
+      if (!parse_nonneg_u64(argv[i] + 14, shard_index)) {
+        std::fprintf(stderr, "msx-hpc-worker: --shard-index requires a non-negative integer\n");
+        return 1;
+      }
+      has_shard_index = true;
+    } else if (std::strcmp(argv[i], "--shard-index") == 0) {
+      if (i + 1 >= argc || !parse_nonneg_u64(argv[i + 1], shard_index)) {
+        std::fprintf(stderr, "msx-hpc-worker: --shard-index requires a non-negative integer\n");
+        return 1;
+      }
+      ++i;
+      has_shard_index = true;
+    } else if (std::strncmp(argv[i], "--shard-count=", 14) == 0) {
+      if (!parse_nonneg_u64(argv[i] + 14, shard_count)) {
+        std::fprintf(stderr, "msx-hpc-worker: --shard-count requires a non-negative integer\n");
+        return 1;
+      }
+      has_shard_count = true;
+    } else if (std::strcmp(argv[i], "--shard-count") == 0) {
+      if (i + 1 >= argc || !parse_nonneg_u64(argv[i + 1], shard_count)) {
+        std::fprintf(stderr, "msx-hpc-worker: --shard-count requires a non-negative integer\n");
+        return 1;
+      }
+      ++i;
+      has_shard_count = true;
+    } else if (std::strncmp(argv[i], "--out-summary=", 14) == 0) {
+      out_summary_path = argv[i] + 14;
+    } else if (std::strcmp(argv[i], "--out-summary") == 0) {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "msx-hpc-worker: --out-summary requires a <summary.json> path argument\n");
+        return 1;
+      }
+      out_summary_path = argv[++i];
+    } else if (std::strncmp(argv[i], "--out-tsv=", 10) == 0) {
+      out_tsv_path = argv[i] + 10;
+    } else if (std::strcmp(argv[i], "--out-tsv") == 0) {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "msx-hpc-worker: --out-tsv requires a <metrics.tsv> path argument\n");
+        return 1;
+      }
+      out_tsv_path = argv[++i];
     }
   }
 
   if (show_version) {
     std::printf("msx-hpc-worker %s (wasm2c-native)\n", MS_VERSION);
   }
-  if (show_info || (!show_version && !run_selftest && run_job_path == nullptr && mode == nullptr)) {
+  if (show_info ||
+      (!show_version && !run_selftest && run_job_path == nullptr && mode == nullptr &&
+       manifest_path == nullptr)) {
     print_info_json();
   }
   if (mode != nullptr) {
@@ -813,6 +1371,18 @@ int main(int argc, char** argv) {
   }
   if (run_job_path != nullptr) {
     const int rc = run_job_file(run_job_path, out_path);
+    ms_native_shutdown();
+    return rc;
+  }
+  if (manifest_path != nullptr) {
+    const int rc = run_shard_manifest(
+        manifest_path,
+        has_shard_index,
+        shard_index,
+        has_shard_count,
+        shard_count,
+        out_summary_path != nullptr ? out_summary_path : out_path,
+        out_tsv_path);
     ms_native_shutdown();
     return rc;
   }

@@ -500,7 +500,9 @@ jobs:
         run: |
           npm run lint:filenames
           npm run lint:manifests
+          npm run audit:export-compliance
           npm run lint:types-ratchet
+          npm run check:api-types
           npm run verify:dist
           npm run verify:pack
 
@@ -652,25 +654,19 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
-          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance
+          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance,sim-runner
           push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
           set: |
             *.cache-from=type=gha
             *.args.PREBUILT=true
-            api.tags=ghcr.io/modelscript/api-ee:latest
             api.tags=ghcr.io/modelscript/api-ee:sha-${{ github.sha }}
-            api-ce.tags=ghcr.io/modelscript/api-ce:latest
             api-ce.tags=ghcr.io/modelscript/api-ce:sha-${{ github.sha }}
-            web.tags=ghcr.io/modelscript/web:latest
             web.tags=ghcr.io/modelscript/web:sha-${{ github.sha }}
-            web-flagship.tags=ghcr.io/modelscript/web-flagship:latest
             web-flagship.tags=ghcr.io/modelscript/web-flagship:sha-${{ github.sha }}
-            cli.tags=ghcr.io/modelscript/cli-ee:latest
             cli.tags=ghcr.io/modelscript/cli-ee:sha-${{ github.sha }}
-            cli-ce.tags=ghcr.io/modelscript/cli-ce:latest
             cli-ce.tags=ghcr.io/modelscript/cli-ce:sha-${{ github.sha }}
-            appliance.tags=ghcr.io/modelscript/appliance:latest
             appliance.tags=ghcr.io/modelscript/appliance:sha-${{ github.sha }}
+            sim-runner.tags=ghcr.io/modelscript/sim-runner:sha-${{ github.sha }}
 
   ci_status_gate:
     name: CI Status Gate
@@ -686,10 +682,12 @@ jobs:
       - publish_reports
       - docker_build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Verify All Required Jobs Succeeded
         env:
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          IS_TRUSTED_RELEASE_ACTOR: ${{ github.actor == 'github-actions[bot]' || github.actor == github.repository_owner }}
         run: |
           echo "Checking status of required CI jobs..."
           echo "  lint: ${{ needs.lint.result }}"
@@ -702,9 +700,11 @@ jobs:
           echo "  publish_reports: ${{ needs.publish_reports.result }}"
           echo "  docker_build: ${{ needs.docker_build.result }}"
           IS_RELEASE_COMMIT=false
-          case "$HEAD_COMMIT_MESSAGE" in
-            "chore(release):"*) IS_RELEASE_COMMIT=true ;;
-          esac
+          if [ "$IS_TRUSTED_RELEASE_ACTOR" = "true" ]; then
+            case "$HEAD_COMMIT_MESSAGE" in
+              "chore(release):"*) IS_RELEASE_COMMIT=true ;;
+            esac
+          fi
           for res in "${{ needs.lint.result }}" "${{ needs.build.result }}" "${{ needs.test.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.polyglot_benchmarks.result }}" "${{ needs.publish_reports.result }}"; do
             if [ "$res" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "$res" != "skipped" ]; }; then
               echo "Error: Required job finished with status '$res'"
@@ -719,14 +719,44 @@ jobs:
           done
           echo "All required CI jobs succeeded."
 
-  deploy_production:
-    name: Deploy Stack to modelscript.org & modelscript.net
-    environment: production
+  promote_latest_images:
+    name: Promote Latest Docker Tags (GHCR)
     needs: [docker_build, ci_status_gate]
     if: >-
       !cancelled() &&
       needs.docker_build.result == 'success' &&
       needs.ci_status_gate.result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' &&
+      github.actor != 'nektos/act' &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote :latest tags from sha-${{ github.sha }}
+        run: |
+          for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
+            docker buildx imagetools create -t "ghcr.io/modelscript/${img}:latest" "ghcr.io/modelscript/${img}:sha-${{ github.sha }}"
+          done
+
+  deploy_production:
+    name: Deploy Stack to modelscript.org & modelscript.net
+    environment: production
+    needs: [docker_build, ci_status_gate, promote_latest_images]
+    if: >-
+      !cancelled() &&
+      needs.docker_build.result == 'success' &&
+      needs.ci_status_gate.result == 'success' &&
+      needs.promote_latest_images.result == 'success' &&
       github.ref == 'refs/heads/main' &&
       github.event_name != 'pull_request' &&
       github.actor != 'nektos/act' &&
@@ -747,9 +777,15 @@ jobs:
       PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
       PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
       PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
+      PROD_ENV_FILE: ${{ secrets.PROD_ENV_FILE }}
+      PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+      DOCS_DOMAIN: ${{ vars.DOCS_DOMAIN }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      DEPLOYMENT_PRESET: ${{ vars.DEPLOYMENT_PRESET }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       TOTP_ENCRYPTION_KEY: ${{ secrets.TOTP_ENCRYPTION_KEY }}
       BOT_SECRET_ENCRYPTION_KEY: ${{ secrets.BOT_SECRET_ENCRYPTION_KEY }}
+      AUDIT_HMAC_SECRET: ${{ secrets.AUDIT_HMAC_SECRET }}
       MSX_LICENSE_KEY: ${{ secrets.MSX_LICENSE_KEY }}
       CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -774,12 +810,15 @@ jobs:
       - uses: ./.github/actions/deploy-production
         with:
           image-tag: sha-${{ github.sha }}
-          prune-docker: "true"
+          prune-docker: "false"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   native_matrix:
     name: Native Binaries & Platform VSIX Matrix
+    needs: [ci_status_gate]
     if: >-
+      !cancelled() &&
+      needs.ci_status_gate.result == 'success' &&
       !startsWith(github.event.head_commit.message, 'chore(release):') &&
       github.actor != 'nektos/act' &&
       (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))

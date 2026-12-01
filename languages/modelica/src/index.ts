@@ -30,6 +30,7 @@ export {
 } from "./structure-scanner.js";
 export * from "./types.js";
 export * from "./units.js";
+export { extractModelicaEquations, splitModelicaStatements } from "./utils/source-inspector.js";
 
 // Domain and Prototype Extensions
 export * from "./extensions/index.js";
@@ -42,3 +43,4 @@ export * from "./formal/modelica-abstract-evaluator.js";
 export * from "./formal/modelica-analyzer.js";
 export * from "./formal/modelica-cfg-lowerer.js";
 export * from "./formal/physical-invariant-bridge.js";
+export * from "./ml/modelica-rlvr-benchmark.js";

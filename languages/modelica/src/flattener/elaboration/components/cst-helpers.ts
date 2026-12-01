@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ExprKind } from "@modelscript/dsl";
-import { BinOp, DAEBuilder, UnifiedWorkspace, VarType, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
+import { BinOp, DAEBuilder, VarType, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../../../src-gen/bindings.js";
 import { MAX_ARRAY_EXPANSION_LENGTH } from "../../../constants.js";
+import {
+  findFirstExpressionCst,
+  getShortClassSpecifierNode,
+  parseStandaloneExpressionCst,
+} from "../../../cst-helpers.js";
 import { AnnotationEvaluator } from "../../../diagram/annotation-evaluator.js";
-import { getShortClassSpecifierNode } from "../../../queries.js";
 import {
   containsWholeWordOutsideStrings,
   evalDaeExpr,
@@ -37,6 +41,8 @@ import {
   type ResolveNameFn,
   type ResolveSimpleNameFn,
 } from "./types.js";
+
+export { findFirstExpressionCst, parseStandaloneExpressionCst };
 
 export const ALIAS_CLASS_QUALIFIERS = new Set([
   "encapsulated",
@@ -264,19 +270,6 @@ export function findInstNameForArg(
 const sharedComponentAnnotationEvaluator = new AnnotationEvaluator();
 const componentHiddenCache = new WeakMap<object, Map<SymbolId, boolean>>();
 
-export function findFirstExpressionCst(n: FlattenerCstNode | SyntaxNode | null | undefined): FlattenerCstNode | null {
-  if (!n) return null;
-  if (n.type === "expression") return n;
-  const count = n.childCount ?? n.children?.length ?? 0;
-  for (let i = 0; i < count; i++) {
-    const c = n.child ? n.child(i) : n.children?.[i];
-    if (!c) continue;
-    const res = findFirstExpressionCst(c);
-    if (res) return res;
-  }
-  return null;
-}
-
 export const EXPR_CST_NODE_TYPES = new Set([
   "expression",
   "if_expression",
@@ -351,39 +344,6 @@ export function findBindingExprFromCst(
     return null;
   }
   return findFirstExpressionCst(bindNode) ?? bindNode;
-}
-
-const STANDALONE_EXPR_CACHE_LIMIT = 512;
-const standaloneExprCache = new Map<string, SyntaxNode | null>();
-
-export function parseStandaloneExpressionCst(exprText: string): SyntaxNode | null {
-  const trimmed = exprText.trim();
-  if (!trimmed) return null;
-  const cached = standaloneExprCache.get(trimmed);
-  if (cached !== undefined) return cached;
-  const parser = UnifiedWorkspace.getGlobalParser(".mo");
-  if (!parser) return null;
-  try {
-    const dummyTree = parser.parse(`model _Tmp equation _x = ${trimmed}; end _Tmp;`);
-    if (!dummyTree?.rootNode) return null;
-    const findRhs = (n: SyntaxNode): SyntaxNode | null => {
-      if (n.type === "simple_equation") return n.children?.find((c) => c.type === "expression") ?? null;
-      for (const ch of n.children || []) {
-        const r = findRhs(ch);
-        if (r) return r;
-      }
-      return null;
-    };
-    const rootNode = dummyTree.rootNode as unknown as SyntaxNode;
-    const res = findRhs(rootNode) ?? (findFirstExpressionCst(rootNode) as SyntaxNode | null);
-    if (standaloneExprCache.size >= STANDALONE_EXPR_CACHE_LIMIT) {
-      standaloneExprCache.clear();
-    }
-    standaloneExprCache.set(trimmed, res);
-    return res;
-  } catch {
-    return null;
-  }
 }
 
 export function isIntegerArenaExpr(exprId: number, dae: DAEBuilder): boolean {

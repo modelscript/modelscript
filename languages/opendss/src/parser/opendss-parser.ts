@@ -118,11 +118,27 @@ function cleanValue(val: string): string {
 }
 
 /**
- * Split line into key-value pairs without regex:
+ * Case-insensitive Map lookup helper for OpenDSS identifiers (bus names, linecodes, wiredata, etc.).
+ */
+export function lookupCaseInsensitive<T>(map: Map<string, T> | undefined, key: string | undefined): T | undefined {
+  if (!map || !key) return undefined;
+  const direct = map.get(key);
+  if (direct !== undefined) return direct;
+  const target = key.trim().toLowerCase();
+  for (const [k, v] of map) {
+    if (k.trim().toLowerCase() === target) {
+      return v;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Extract ordered key-value pairs without regex, preserving repeated keys (e.g. wdg=1 ... wdg=2 ... or cond=1 ... cond=2 ...):
  * e.g. "New Line.L1 Bus1=B1 Bus2=B2 Length=500 Units=m" or "rmatrix = (...)"
  */
-function parseKeyValuePairs(tokens: string[]): Map<string, string> {
-  const pairs = new Map<string, string>();
+function extractKeyValueList(tokens: string[]): Array<[string, string]> {
+  const list: Array<[string, string]> = [];
   let i = 0;
   while (i < tokens.length) {
     const tok = tokens[i];
@@ -137,7 +153,7 @@ function parseKeyValuePairs(tokens: string[]): Map<string, string> {
         val = nextTok !== undefined ? nextTok.trim() : "";
       }
       if (key.length > 0) {
-        pairs.set(key, cleanValue(val));
+        list.push([key, cleanValue(val)]);
       }
     } else if (i + 1 < tokens.length) {
       const nextTok = tokens[i + 1];
@@ -147,20 +163,32 @@ function parseKeyValuePairs(tokens: string[]): Map<string, string> {
         const valTok = i < tokens.length ? tokens[i] : undefined;
         const val = valTok !== undefined ? valTok.trim() : "";
         if (key.length > 0) {
-          pairs.set(key, cleanValue(val));
+          list.push([key, cleanValue(val)]);
         }
       } else if (nextTok !== undefined && nextTok.startsWith("=")) {
         const key = tok.trim().toLowerCase();
         i++;
         const val = nextTok.slice(1).trim();
         if (key.length > 0) {
-          pairs.set(key, cleanValue(val));
+          list.push([key, cleanValue(val)]);
         }
       }
     }
     i++;
   }
 
+  return list;
+}
+
+/**
+ * Split line into key-value pairs without regex:
+ * e.g. "New Line.L1 Bus1=B1 Bus2=B2 Length=500 Units=m" or "rmatrix = (...)"
+ */
+function parseKeyValuePairs(tokens: string[]): Map<string, string> {
+  const pairs = new Map<string, string>();
+  for (const [k, v] of extractKeyValueList(tokens)) {
+    pairs.set(k, v);
+  }
   return pairs;
 }
 
@@ -536,11 +564,19 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
         const rawBus2 = props.get("bus2") ?? "Bus2";
         const bus1 = extractBaseBusName(rawBus1);
         const bus2 = extractBaseBusName(rawBus2);
-        const phases = parseInt(props.get("phases") ?? "3", 10) || 3;
+        const lineCode = props.get("linecode");
+        const geometry = props.get("geometry");
+        const phasesRaw = props.get("phases");
+        const inferredPhases =
+          phasesRaw !== undefined
+            ? parseInt(phasesRaw, 10)
+            : (lookupCaseInsensitive(lineGeometries, geometry)?.nphases ??
+              lookupCaseInsensitive(lineCodes, lineCode)?.nphases ??
+              3);
+        const phases = inferredPhases || 3;
         const phaseNodes1 = extractPhaseNodes(rawBus1, phases);
         const phaseNodes2 = extractPhaseNodes(rawBus2, phases);
         const length = parseFloat(props.get("length") ?? "1.0") || 1.0;
-        const lineCode = props.get("linecode");
         const r1Raw = props.get("r1");
         const x1Raw = props.get("x1");
         const c1Raw = props.get("c1");
@@ -557,7 +593,6 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
         const xmatrixRaw = props.get("xmatrix");
         const rmatrix = rmatrixRaw !== undefined ? parseMatrixValues(rmatrixRaw) : undefined;
         const xmatrix = xmatrixRaw !== undefined ? parseMatrixValues(xmatrixRaw) : undefined;
-        const geometry = props.get("geometry");
 
         linesMap.set(elemName, {
           name: elemName,
@@ -590,10 +625,10 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
         const kvs = parseArrayValues(rawKvs).map((v) => parseFloat(v) || 12.47);
         const rawKvas = props.get("kvas") ?? "";
         const kvas = parseArrayValues(rawKvas).map((v) => parseFloat(v) || 1000);
-        const pctLoadLossRaw = props.get("%loadloss") ?? props.get("%r");
+        const pctLoadLossRaw = props.get("%loadloss");
         const xhlRaw = props.get("xhl");
         const tapsRaw = props.get("taps");
-        const taps = tapsRaw ? parseArrayValues(tapsRaw).map((v) => parseFloat(v) || 1.0) : undefined;
+        let taps = tapsRaw ? parseArrayValues(tapsRaw).map((v) => parseFloat(v) || 1.0) : undefined;
         const numTapsRaw = props.get("numtaps");
         const minTapRaw = props.get("mintap");
         const maxTapRaw = props.get("maxtap");
@@ -609,36 +644,43 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
 
         // Parse winding-by-winding properties if wdg=1 ... wdg=2 syntax is present
         let curWdg = 0;
-        for (let tIdx = 2; tIdx < tokens.length; tIdx++) {
-          const tok = tokens[tIdx];
-          if (tok === undefined) continue;
-          const eq = tok.indexOf("=");
-          if (eq !== -1) {
-            const k = tok.slice(0, eq).trim().toLowerCase();
-            let v = tok.slice(eq + 1).trim();
-            if (v.length === 0 && tIdx + 1 < tokens.length) {
-              tIdx++;
-              const nextTok = tokens[tIdx];
-              v = nextTok !== undefined ? nextTok.trim() : "";
-            }
-            v = cleanValue(v);
-            if (k === "wdg" || k === "winding") {
-              const wNum = parseInt(v, 10);
-              if (!isNaN(wNum) && wNum >= 1) curWdg = wNum - 1;
-            } else if (k === "bus") {
-              buses[curWdg] = extractBaseBusName(v);
-              phaseNodes[curWdg] = extractPhaseNodes(v, phases);
-            } else if (k === "kv") {
-              const val = parseFloat(v);
-              if (!isNaN(val)) kvs[curWdg] = val;
-            } else if (k === "kva") {
-              const val = parseFloat(v);
-              if (!isNaN(val)) kvas[curWdg] = val;
-            } else if (k === "conn") {
-              if (!conn) conn = [];
-              conn[curWdg] = v;
-            }
+        const windingPctR: (number | undefined)[] = [];
+        const windingTaps: (number | undefined)[] = [];
+        for (const [k, v] of extractKeyValueList(tokens.slice(2))) {
+          if (k === "wdg" || k === "winding") {
+            const wNum = parseInt(v, 10);
+            if (!isNaN(wNum) && wNum >= 1) curWdg = wNum - 1;
+          } else if (k === "bus") {
+            buses[curWdg] = extractBaseBusName(v);
+            phaseNodes[curWdg] = extractPhaseNodes(v, phases);
+          } else if (k === "kv") {
+            const val = parseFloat(v);
+            if (!isNaN(val)) kvs[curWdg] = val;
+          } else if (k === "kva") {
+            const val = parseFloat(v);
+            if (!isNaN(val)) kvas[curWdg] = val;
+          } else if (k === "conn") {
+            if (!conn) conn = [];
+            conn[curWdg] = v;
+          } else if (k === "%r") {
+            const val = parseFloat(v);
+            if (!isNaN(val)) windingPctR[curWdg] = val;
+          } else if (k === "tap") {
+            const val = parseFloat(v);
+            if (!isNaN(val)) windingTaps[curWdg] = val;
           }
+        }
+
+        let pctLoadLoss = pctLoadLossRaw !== undefined ? parseFloat(pctLoadLossRaw) : undefined;
+        if (pctLoadLoss === undefined || Number.isNaN(pctLoadLoss)) {
+          const definedRs = windingPctR.filter((r): r is number => r !== undefined && !Number.isNaN(r));
+          if (definedRs.length > 0) {
+            pctLoadLoss = definedRs.reduce((acc, r) => acc + r, 0);
+          }
+        }
+        if (!taps && windingTaps.some((t) => t !== undefined)) {
+          const wCount = Math.max(windings, windingTaps.length);
+          taps = Array.from({ length: wCount }, (_, idx) => windingTaps[idx] ?? 1.0);
         }
 
         transformers.set(elemName, {
@@ -649,7 +691,7 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
           phaseNodes: phaseNodes.length > 0 ? phaseNodes : undefined,
           kvs: kvs.length > 0 ? kvs : [115.0, 12.47],
           kvas: kvas.length > 0 ? kvas : [10000.0, 10000.0],
-          pctLoadLoss: pctLoadLossRaw !== undefined ? parseFloat(pctLoadLossRaw) : undefined,
+          pctLoadLoss,
           xhl: xhlRaw !== undefined ? parseFloat(xhlRaw) : undefined,
           taps,
           numTaps: numTapsRaw !== undefined ? parseInt(numTapsRaw, 10) : undefined,
@@ -665,11 +707,25 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
         const phases = parseInt(props.get("phases") ?? "3", 10) || 3;
         const phaseNodes = extractPhaseNodes(rawBus1, phases);
         const kv = parseFloat(props.get("kv") ?? "12.47") || 12.47;
-        const kw = parseFloat(props.get("kw") ?? "100.0");
-        const kvar = parseFloat(props.get("kvar") ?? "30.0") || 0.0;
+        const kwParsed = parseFloat(props.get("kw") ?? "100.0");
+        const kw = isNaN(kwParsed) ? 100.0 : kwParsed;
+        const kvarRaw = props.get("kvar");
         const pfRaw = props.get("pf");
         const pf = pfRaw !== undefined ? parseFloat(pfRaw) : undefined;
+        let kvar: number;
+        if (kvarRaw !== undefined) {
+          const parsedKvar = parseFloat(kvarRaw);
+          kvar = isNaN(parsedKvar) ? 0.0 : parsedKvar;
+        } else if (pf !== undefined && !isNaN(pf) && Math.abs(pf) > 1e-6 && Math.abs(pf) <= 1.0) {
+          const qMag = (kw * Math.sqrt(Math.max(0, 1 - pf * pf))) / Math.abs(pf);
+          kvar = pf >= 0 ? qMag : -qMag;
+        } else {
+          kvar = 30.0;
+        }
         const modelRaw = props.get("model");
+        const conn = props.get("conn");
+        const vminpuRaw = props.get("vminpu");
+        const vminpu = vminpuRaw !== undefined ? parseFloat(vminpuRaw) : undefined;
         const daily = props.get("daily");
         const yearly = props.get("yearly");
         const duty = props.get("duty");
@@ -680,10 +736,12 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
           phases,
           phaseNodes,
           kv,
-          kw: isNaN(kw) ? 100.0 : kw,
+          kw,
           kvar,
           pf: pf !== undefined && !isNaN(pf) ? pf : undefined,
           model: modelRaw !== undefined ? parseInt(modelRaw, 10) : 1,
+          conn,
+          vminpu: vminpu !== undefined && !isNaN(vminpu) ? vminpu : undefined,
           daily,
           yearly,
           duty,
@@ -980,14 +1038,25 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
           range,
         });
       } else if (elemClass === "wiredata") {
-        const diam = parseFloat(props.get("diam") ?? props.get("dia") ?? "0.5") || 0.5;
-        const rdac = parseFloat(props.get("rdac") ?? props.get("rac") ?? props.get("r") ?? "0.1") || 0.1;
+        const diamRaw = props.get("diam") ?? props.get("dia");
+        const radiusRaw = props.get("radius") ?? props.get("rad");
+        const diam =
+          diamRaw !== undefined
+            ? parseFloat(diamRaw) || 0.5
+            : radiusRaw !== undefined
+              ? parseFloat(radiusRaw) * 2 || 0.5
+              : 0.5;
+        const rdac =
+          parseFloat(props.get("rdac") ?? props.get("rac") ?? props.get("rdc") ?? props.get("r") ?? "0.1") || 0.1;
         const gmrac = parseFloat(props.get("gmrac") ?? props.get("gmr") ?? "0.01") || 0.01;
         const normAmpsRaw = props.get("normamps");
         const emergAmpsRaw = props.get("emergamps");
         const normAmps = normAmpsRaw !== undefined ? parseFloat(normAmpsRaw) : undefined;
         const emergAmps = emergAmpsRaw !== undefined ? parseFloat(emergAmpsRaw) : undefined;
         const units = props.get("units");
+        const rUnits = props.get("runits");
+        const gmrUnits = props.get("gmrunits");
+        const radUnits = props.get("radunits");
 
         wireData.set(elemName, {
           name: elemName,
@@ -997,6 +1066,9 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
           normAmps,
           emergAmps,
           units,
+          rUnits,
+          gmrUnits,
+          radUnits,
           range,
         });
       } else if (elemClass === "cndata") {
@@ -1080,10 +1152,43 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
         const wires = parseArrayValues(rawWires);
         const spacing = props.get("spacing") ?? "";
         const rawCn = props.get("cncables");
-        const cncables = rawCn ? parseArrayValues(rawCn) : undefined;
+        let cncables = rawCn ? parseArrayValues(rawCn) : undefined;
         const rawTs = props.get("tscables");
-        const tscables = rawTs ? parseArrayValues(rawTs) : undefined;
+        let tscables = rawTs ? parseArrayValues(rawTs) : undefined;
         const reduce = (props.get("reduce") ?? "yes").toLowerCase() !== "no";
+
+        // Parse conductor-by-conductor properties when cond=1 ... cond=N syntax is used
+        let curCond = -1;
+        const condX: number[] = [];
+        const condY: number[] = [];
+        const condUnits: (string | undefined)[] = [];
+        let geomUnits: string | undefined;
+        for (const [k, v] of extractKeyValueList(tokens.slice(2))) {
+          if (k === "cond") {
+            const cNum = parseInt(v, 10);
+            if (!isNaN(cNum) && cNum >= 1) curCond = cNum - 1;
+          } else if (curCond >= 0) {
+            if (k === "wire") {
+              wires[curCond] = v;
+            } else if (k === "cncable") {
+              if (!cncables) cncables = [];
+              cncables[curCond] = v;
+            } else if (k === "tscable") {
+              if (!tscables) tscables = [];
+              tscables[curCond] = v;
+            } else if (k === "x") {
+              const val = parseFloat(v);
+              if (!isNaN(val)) condX[curCond] = val;
+            } else if (k === "h" || k === "y") {
+              const val = parseFloat(v);
+              if (!isNaN(val)) condY[curCond] = val;
+            } else if (k === "units") {
+              condUnits[curCond] = v;
+            }
+          } else if (k === "units") {
+            geomUnits = v;
+          }
+        }
 
         lineGeometries.set(elemName, {
           name: elemName,
@@ -1091,6 +1196,10 @@ export function parseOpenDss(content: string, filename?: string): DssDeck {
           nphases,
           wires,
           spacing,
+          x: condX.length > 0 ? condX : undefined,
+          y: condY.length > 0 ? condY : undefined,
+          units: geomUnits,
+          condUnits: condUnits.some((u) => u !== undefined) ? condUnits : undefined,
           cncables,
           tscables,
           reduce,

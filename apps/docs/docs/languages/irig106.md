@@ -118,9 +118,13 @@ const svg = renderIrig106CommutatorSvg(model);
 # Validate and lint IRIG 106 / TMATS files
 msx lint sample.tmats
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/irig106 test
+# Inspect parsed symbols and model summary
+msx inspect sample.tmats
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="irig106" />
 
 ---
 

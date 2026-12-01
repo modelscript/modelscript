@@ -14,6 +14,7 @@ import type { LibraryDatabase } from "../database.js";
 import type { JobQueue } from "../jobs.js";
 import { matchesPackagePattern, requireAuth } from "../middleware/auth-middleware.js";
 import { publishRateLimiter } from "../middleware/rate-limiter.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import type { FederationWorker } from "../services/federation-worker.js";
 import { ConflictError, type LibraryStorage } from "../storage.js";
 import { enforceExportCompliance } from "../util/compliance.js";
@@ -23,6 +24,7 @@ import { parsePackageMo } from "../util/package-mo.js";
 import { scanPackageArchive } from "../util/package-scanner.js";
 import { verifyPackageReleaseSignature } from "../util/package-signature.js";
 import { extractManifestFromZip } from "../util/zip.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const uploadDir = process.env["UPLOAD_TEMP_DIR"] || path.join(os.tmpdir(), "modelscript-uploads");
 try {
@@ -682,119 +684,150 @@ export function publishRouter(
    * Remove a published library version from the registry.
    * Requires authentication.
    */
-  router.delete(["/:name/:version", "/:scope/:name/:version"], requireAuth, (req: Request, res: Response): void => {
-    const { name, version } = resolvePackageParams(req);
-
-    if (typeof name !== "string" || typeof version !== "string") {
-      res.status(400).json({ error: "Library name and version must be strings" });
-      return;
-    }
-
-    if (!semver.valid(version)) {
-      res.status(400).json({ error: `Invalid semantic version: "${version}"` });
-      return;
-    }
-
-    if (req.tokenScopes) {
-      if (
-        !req.tokenScopes.includes("*") &&
-        !req.tokenScopes.includes("admin") &&
-        !req.tokenScopes.includes("packages:manage")
-      ) {
-        res.status(403).json({ error: "Insufficient permissions: token lacks 'packages:manage' scope" });
-        return;
-      }
-    }
-    if (req.tokenPackagePattern && !matchesPackagePattern(name, req.tokenPackagePattern)) {
-      res.status(403).json({
-        error: `Insufficient permissions: token package pattern '${req.tokenPackagePattern}' does not permit unpublishing '${name}'`,
-      });
-      return;
-    }
-
-    // Check if user has owner/admin permission to unpublish this package
-    if (!database.canUserAdministerPackage(name, req.user!.id)) {
-      res.status(403).json({ error: "You do not have permission to unpublish this package" });
-      return;
-    }
-
-    // Check if the library version exists
-    if (!storage.exists(name, version)) {
-      res.status(404).json({ error: `Library ${name}@${version} not found` });
-      return;
-    }
-
-    // Immutability & supply-chain protection: disallow permanent unpublish after 72h or if packages depend on it
-    const reqUser = req.user as { username?: string; account_type?: string; role?: string } | undefined;
-    const isAdmin = req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin";
-    const release = database.getLibraryRelease(name, version);
-    if (!isAdmin && release?.published_at) {
-      const ageMs = Date.now() - new Date(release.published_at).getTime();
-      const UNPUBLISH_WINDOW_MS = 72 * 60 * 60 * 1000;
-      if (Number.isFinite(ageMs) && ageMs > UNPUBLISH_WINDOW_MS) {
-        res.status(403).json({
-          error: `Package version '${name}@${version}' was published more than 72 hours ago and cannot be permanently unpublished. Use 'msx yank' or 'msx deprecate' instead.`,
-        });
-        return;
-      }
-    }
-    if (!isAdmin) {
-      const dependents = database.getReverseDependencies(name);
-      if (dependents.length > 0) {
-        res.status(409).json({
-          error: `Cannot permanently unpublish '${name}@${version}' because ${dependents.length} package(s) depend on '${name}'. Use 'msx yank' or 'msx deprecate' instead.`,
-        });
-        return;
-      }
-    }
-
-    // Remove from database
-    database.deleteLibrary(name, version);
-
-    // Remove from storage (zip, SVGs, extracted files)
-    storage.delete(name, version);
-
-    database.logAudit({
-      actorId: req.user?.id ?? null,
-      action: "package_unpublished",
-      resourceType: "package",
-      resourceId: `${name}@${version}`,
-      ipAddress: (req.headers["x-forwarded-for"] as string) || req.ip,
-    });
-
-    // Broadcast ActivityPub Package Tombstone Activity
-    if (req.user?.id) {
-      try {
-        const author = database.getUserFederationInfo(req.user.id);
-        if (author && author.actor_url) {
-          const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
-          const packageId = `${publicUrl}/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
-          const tombstoneActivity = {
-            "@context": "https://www.w3.org/ns/activitystreams",
-            id: `${packageId}#delete`,
-            type: "Delete",
-            actor: author.actor_url,
-            to: ["https://www.w3.org/ns/activitystreams#Public"],
-            object: {
-              id: packageId,
-              type: "Tombstone",
-              formerType: "schema:SoftwareApplication",
-              deleted: new Date().toISOString(),
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: ["/api/v1/packages", "/api/v1/libraries"],
+      path: ["/:name/:version", "/:scope/:name/:version"],
+      summary: "Unpublish a package version",
+      tags: ["packages"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          version: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Package version unpublished",
+          schema: {
+            type: "object",
+            properties: {
+              message: { type: "string", required: true },
             },
-          };
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
+      const { name, version } = resolvePackageParams(req);
 
-          const fedWorker = worker || (req.app?.locals?.["federationWorker"] as FederationWorker | undefined);
-          if (fedWorker) {
-            fedWorker.enqueueActivityBroadcast(tombstoneActivity, author.id);
-          }
-        }
-      } catch (fedErr) {
-        console.error("Failed to broadcast package tombstone activity:", fedErr);
+      if (typeof name !== "string" || typeof version !== "string") {
+        res.status(400).json({ error: "Library name and version must be strings" });
+        return;
       }
-    }
 
-    res.json({ message: `Library ${name}@${version} has been unpublished` });
-  });
+      if (!semver.valid(version)) {
+        res.status(400).json({ error: `Invalid semantic version: "${version}"` });
+        return;
+      }
+
+      if (req.tokenScopes) {
+        if (
+          !req.tokenScopes.includes("*") &&
+          !req.tokenScopes.includes("admin") &&
+          !req.tokenScopes.includes("packages:manage")
+        ) {
+          res.status(403).json({ error: "Insufficient permissions: token lacks 'packages:manage' scope" });
+          return;
+        }
+      }
+      if (req.tokenPackagePattern && !matchesPackagePattern(name, req.tokenPackagePattern)) {
+        res.status(403).json({
+          error: `Insufficient permissions: token package pattern '${req.tokenPackagePattern}' does not permit unpublishing '${name}'`,
+        });
+        return;
+      }
+
+      // Check if user has owner/admin permission to unpublish this package
+      if (!database.canUserAdministerPackage(name, req.user!.id)) {
+        res.status(403).json({ error: "You do not have permission to unpublish this package" });
+        return;
+      }
+
+      // Check if the library version exists
+      if (!storage.exists(name, version)) {
+        res.status(404).json({ error: `Library ${name}@${version} not found` });
+        return;
+      }
+
+      // Immutability & supply-chain protection: disallow permanent unpublish after 72h or if packages depend on it
+      const reqUser = req.user as { username?: string; account_type?: string; role?: string } | undefined;
+      const isAdmin = req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin";
+      const release = database.getLibraryRelease(name, version);
+      if (!isAdmin && release?.published_at) {
+        const ageMs = Date.now() - new Date(release.published_at).getTime();
+        const UNPUBLISH_WINDOW_MS = 72 * 60 * 60 * 1000;
+        if (Number.isFinite(ageMs) && ageMs > UNPUBLISH_WINDOW_MS) {
+          res.status(403).json({
+            error: `Package version '${name}@${version}' was published more than 72 hours ago and cannot be permanently unpublished. Use 'msx yank' or 'msx deprecate' instead.`,
+          });
+          return;
+        }
+      }
+      if (!isAdmin) {
+        const dependents = database.getReverseDependencies(name);
+        if (dependents.length > 0) {
+          res.status(409).json({
+            error: `Cannot permanently unpublish '${name}@${version}' because ${dependents.length} package(s) depend on '${name}'. Use 'msx yank' or 'msx deprecate' instead.`,
+          });
+          return;
+        }
+      }
+
+      // Remove from database
+      database.deleteLibrary(name, version);
+
+      // Remove from storage (zip, SVGs, extracted files)
+      storage.delete(name, version);
+
+      database.logAudit({
+        actorId: req.user?.id ?? null,
+        action: "package_unpublished",
+        resourceType: "package",
+        resourceId: `${name}@${version}`,
+        ipAddress: (req.headers["x-forwarded-for"] as string) || req.ip,
+      });
+
+      // Broadcast ActivityPub Package Tombstone Activity
+      if (req.user?.id) {
+        try {
+          const author = database.getUserFederationInfo(req.user.id);
+          if (author && author.actor_url) {
+            const publicUrl = process.env["PUBLIC_URL"] || "https://modelscript.net";
+            const packageId = `${publicUrl}/libraries/${encodeURIComponent(name)}/${encodeURIComponent(version)}`;
+            const tombstoneActivity = {
+              "@context": "https://www.w3.org/ns/activitystreams",
+              id: `${packageId}#delete`,
+              type: "Delete",
+              actor: author.actor_url,
+              to: ["https://www.w3.org/ns/activitystreams#Public"],
+              object: {
+                id: packageId,
+                type: "Tombstone",
+                formerType: "schema:SoftwareApplication",
+                deleted: new Date().toISOString(),
+              },
+            };
+
+            const fedWorker = worker || (req.app?.locals?.["federationWorker"] as FederationWorker | undefined);
+            if (fedWorker) {
+              fedWorker.enqueueActivityBroadcast(tombstoneActivity, author.id);
+            }
+          }
+        } catch (fedErr) {
+          console.error("Failed to broadcast package tombstone activity:", fedErr);
+        }
+      }
+
+      send(200, { message: `Library ${name}@${version} has been unpublished` });
+    },
+  );
 
   return router;
 }

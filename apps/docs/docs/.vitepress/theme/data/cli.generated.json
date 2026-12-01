@@ -1568,7 +1568,7 @@
         "aliases": [],
         "type": "string",
         "description": "ModelScript API base URL",
-        "default": "http://localhost:3000"
+        "default": "https://modelscript.net"
       }
     ],
     "subcommands": [
@@ -1692,6 +1692,18 @@
           }
         ],
         "options": [
+          {
+            "name": "session",
+            "aliases": [],
+            "type": "string",
+            "description": "Active co-simulation session ID on the API server"
+          },
+          {
+            "name": "fmu",
+            "aliases": [],
+            "type": "string",
+            "description": "Uploaded FMU ID on the API server"
+          },
           {
             "name": "params",
             "aliases": [],
@@ -2172,6 +2184,18 @@
         "aliases": [],
         "type": "string",
         "description": "ModelScript API server URL"
+      },
+      {
+        "name": "sudo-token",
+        "aliases": [],
+        "type": "string",
+        "description": "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)"
+      },
+      {
+        "name": "sudo-password",
+        "aliases": [],
+        "type": "string",
+        "description": "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)"
       }
     ],
     "subcommands": []
@@ -4703,7 +4727,7 @@
       "modelscript",
       "node"
     ],
-    "describe": "Manage, configure, and inspect ModelScript & ModelScript hub nodes",
+    "describe": "Manage, configure, and inspect ModelScript Network nodes",
     "positionals": [],
     "options": [],
     "subcommands": [
@@ -4804,8 +4828,8 @@
             "name": "url",
             "aliases": [],
             "type": "string",
-            "description": "Base URL of the ModelScript hub (defaults to http://localhost:3000)",
-            "default": "http://localhost:3000"
+            "description": "Base URL of the ModelScript hub (defaults to http://localhost:3001)",
+            "default": "http://localhost:3001"
           }
         ],
         "options": [],
@@ -4824,7 +4848,7 @@
             "aliases": [],
             "type": "string",
             "description": "Base URL of the ModelScript Network hub node",
-            "default": "http://localhost:3000"
+            "default": "http://localhost:3001"
           }
         ],
         "options": [
@@ -4861,6 +4885,18 @@
             "aliases": [],
             "type": "string",
             "description": "Admin Bearer JWT token for maintenance lock and hot backup (or set MSX_TOKEN)"
+          },
+          {
+            "name": "sudo-token",
+            "aliases": [],
+            "type": "string",
+            "description": "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)"
+          },
+          {
+            "name": "sudo-password",
+            "aliases": [],
+            "type": "string",
+            "description": "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)"
           }
         ],
         "subcommands": []
@@ -4929,17 +4965,31 @@
             "default": 90
           },
           {
-            "name": "url",
-            "aliases": [],
+            "name": "api-url",
+            "aliases": [
+              "url"
+            ],
             "type": "string",
             "description": "Base URL of the hub node",
-            "default": "http://localhost:3000"
+            "default": "http://localhost:3001"
           },
           {
             "name": "token",
             "aliases": [],
             "type": "string",
             "description": "Admin Bearer JWT token (or set MSX_TOKEN)"
+          },
+          {
+            "name": "sudo-token",
+            "aliases": [],
+            "type": "string",
+            "description": "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)"
+          },
+          {
+            "name": "sudo-password",
+            "aliases": [],
+            "type": "string",
+            "description": "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)"
           }
         ],
         "subcommands": []
@@ -5009,11 +5059,13 @@
             "description": "Partially obfuscate domain name on public blocklist"
           },
           {
-            "name": "url",
-            "aliases": [],
+            "name": "api-url",
+            "aliases": [
+              "url"
+            ],
             "type": "string",
             "description": "Base URL of the hub node",
-            "default": "http://localhost:3000"
+            "default": "http://localhost:3001"
           },
           {
             "name": "token",
@@ -5055,11 +5107,13 @@
             "default": 90
           },
           {
-            "name": "url",
-            "aliases": [],
+            "name": "api-url",
+            "aliases": [
+              "url"
+            ],
             "type": "string",
             "description": "Base URL of the hub node",
-            "default": "http://localhost:3000"
+            "default": "http://localhost:3001"
           },
           {
             "name": "token",
@@ -5100,11 +5154,13 @@
         ],
         "options": [
           {
-            "name": "url",
-            "aliases": [],
+            "name": "api-url",
+            "aliases": [
+              "url"
+            ],
             "type": "string",
             "description": "Base URL of the hub node",
-            "default": "http://localhost:3000"
+            "default": "http://localhost:3001"
           },
           {
             "name": "token",
@@ -5344,7 +5400,7 @@
       "info",
       "summary"
     ],
-    "describe": "Inspect and summarize engineering models across any of the 81 supported languages",
+    "describe": "Inspect and summarize engineering models across any supported ModelScript language",
     "positionals": [
       {
         "name": "files",
@@ -5601,12 +5657,13 @@
             "description": "Username to query (defaults to currently authenticated user)"
           },
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -5695,12 +5752,13 @@
             "description": "Human-readable label for this key (e.g. 'Laptop')"
           },
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -5729,12 +5787,13 @@
         ],
         "options": [
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -5766,12 +5825,13 @@
         ],
         "options": [
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -5815,12 +5875,13 @@
             "description": "Numeric user ID"
           },
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -6311,7 +6372,7 @@
           "e"
         ],
         "type": "string",
-        "description": "Email address or username"
+        "description": "Email address"
       },
       {
         "name": "password",
@@ -6336,12 +6397,13 @@
         "description": "Two-factor authentication code (TOTP or backup recovery code)"
       },
       {
-        "name": "registry",
+        "name": "api-url",
         "aliases": [
-          "r"
+          "r",
+          "registry"
         ],
         "type": "string",
-        "description": "Registry API URL"
+        "description": "ModelScript API URL"
       }
     ],
     "subcommands": []
@@ -6364,12 +6426,13 @@
         "description": "External ALM host to remove stored credentials for"
       },
       {
-        "name": "registry",
+        "name": "api-url",
         "aliases": [
-          "r"
+          "r",
+          "registry"
         ],
         "type": "string",
-        "description": "Registry API URL to log out from"
+        "description": "ModelScript API URL to log out from"
       },
       {
         "name": "all",
@@ -6788,11 +6851,13 @@
     ],
     "options": [
       {
-        "name": "api",
-        "aliases": [],
+        "name": "api-url",
+        "aliases": [
+          "api"
+        ],
         "type": "string",
         "description": "Base URL of the ModelScript DiskANN Memory API",
-        "default": "http://localhost:3001"
+        "default": "https://modelscript.net"
       },
       {
         "name": "pins",
@@ -7003,11 +7068,13 @@
     ],
     "options": [
       {
-        "name": "api",
-        "aliases": [],
+        "name": "api-url",
+        "aliases": [
+          "api"
+        ],
         "type": "string",
         "description": "Base URL of the ModelScript API server",
-        "default": "http://localhost:3001"
+        "default": "https://modelscript.net"
       },
       {
         "name": "token",
@@ -10625,11 +10692,13 @@
     ],
     "options": [
       {
-        "name": "api",
-        "aliases": [],
+        "name": "api-url",
+        "aliases": [
+          "api"
+        ],
         "type": "string",
         "description": "Base URL of the ModelScript API server",
-        "default": "http://localhost:3001"
+        "default": "https://modelscript.net"
       },
       {
         "name": "token",
@@ -11805,7 +11874,7 @@
       "stdlib [action] [pack]"
     ],
     "aliases": [],
-    "describe": "Manage, list, and synchronize polyglot standard libraries across 81 languages",
+    "describe": "Manage, list, and synchronize polyglot standard libraries across supported ModelScript languages",
     "positionals": [
       {
         "name": "action",
@@ -12926,12 +12995,13 @@
             "description": "IP address or CIDR subnet restriction (e.g. '192.168.1.0/24', '10.0.0.1')"
           },
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -12953,12 +13023,13 @@
         "positionals": [],
         "options": [
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -12987,12 +13058,13 @@
         ],
         "options": [
           {
-            "name": "registry",
+            "name": "api-url",
             "aliases": [
-              "r"
+              "r",
+              "registry"
             ],
             "type": "string",
-            "description": "Registry API URL"
+            "description": "ModelScript API URL"
           },
           {
             "name": "json",
@@ -13963,12 +14035,13 @@
     "positionals": [],
     "options": [
       {
-        "name": "registry",
+        "name": "api-url",
         "aliases": [
-          "r"
+          "r",
+          "registry"
         ],
         "type": "string",
-        "description": "Registry API URL to query against"
+        "description": "ModelScript API URL to query against"
       },
       {
         "name": "json",

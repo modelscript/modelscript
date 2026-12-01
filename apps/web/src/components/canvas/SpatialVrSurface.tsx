@@ -2,7 +2,7 @@
 
 import type { CanvasDocument, CanvasPeerPresence, SurfacePresentationMode } from "@modelscript/canvas";
 import type { DiagramEditAction } from "@modelscript/diagram/protocol";
-import type { GalleryComponentItem } from "@modelscript/editor/workbench/componentGalleryCatalog.js";
+import type { GalleryComponentItem } from "@modelscript/rotunda/componentGalleryCatalog.js";
 import { EngineeringRotunda } from "@modelscript/rotunda/EngineeringRotunda.js";
 import type { SpatialNodePose3D } from "@modelscript/rotunda/spatial-diagram-state.js";
 import type {

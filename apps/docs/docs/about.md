@@ -35,4 +35,4 @@ ModelScript is built to run wherever engineering teams work—from laptops and b
 - **Source Code:** [github.com/modelscript/modelscript](https://github.com/modelscript/modelscript)
 - **CLI Package:** [`@modelscript/cli` on npm](https://www.npmjs.com/package/@modelscript/cli)
 - **IDE Extension:** [Visual Studio Code Marketplace](https://marketplace.visualstudio.com/items?itemName=modelscript.modelscript) · [Open VSX Registry](https://open-vsx.org/extension/modelscript/modelscript)
-- **Governance:** [Trademark Policy](/trademark) · [Terms of Service](/terms) · [Privacy Policy](/privacy) · [Contact](/contact)
+- **Governance:** [Trademark Policy](/trademark) · [Terms of Service](/terms) · [Privacy Policy](/privacy) · [Cookie Policy](/cookies) · [Security Policy](/security) · [Contact](/contact)

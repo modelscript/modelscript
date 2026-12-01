@@ -951,7 +951,7 @@ export class IncrementalStaSession {
           if (pinName === "CLK" || !netName) continue;
           const isMacroCheckPin =
             cell.cellType === "PLA_ROM"
-              ? pinName === "EN" || pinName === "IN" || pinName.startsWith("IN[")
+              ? pinName === "EN" || pinName.startsWith("EN[") || pinName === "IN" || pinName.startsWith("IN[")
               : pinName === "WE" ||
                 pinName === "WADDR" ||
                 pinName.startsWith("WADDR[") ||

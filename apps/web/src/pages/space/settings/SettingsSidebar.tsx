@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, GearIcon, GitBranchIcon, LawIcon, PeopleIcon, PlugIcon, SlidersIcon } from "@primer/octicons-react";
 import { ActionList, Label } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import { SidebarCard } from "./styles";
 import type { SettingsSection } from "./types";
 

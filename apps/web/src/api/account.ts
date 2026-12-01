@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 export const updateAccount = async (data: {
   password?: string | undefined;
@@ -11,16 +12,14 @@ export const updateAccount = async (data: {
   avatar_url?: string | undefined;
   banner_url?: string | undefined;
 }) => {
-  const { data: resData } = await api.put("/auth/account", data);
-  return resData;
+  return typedApiRequest("put", "/api/v1/auth/account", { body: data });
 };
 
 export const changeAccountCredentials = async (data: {
   oldPassword?: string | undefined;
   newPassword?: string | undefined;
 }) => {
-  const { data: resData } = await api.put("/auth/password", data);
-  return resData;
+  return typedApiRequest("put", "/api/v1/auth/password", { body: data });
 };
 export const updatePassword = changeAccountCredentials;
 
@@ -40,13 +39,12 @@ export interface ArchiveJobInfo {
 }
 
 export const requestUserDataArchiveJob = async (format: "zip" | "json" = "zip"): Promise<ArchiveJobInfo> => {
-  const { data } = await api.post<{ success: boolean; job: ArchiveJobInfo }>("/users/me/export", { format });
+  const data = await typedApiRequest("post", "/api/v1/users/me/export", { body: { format } });
   return data.job;
 };
 
 export const getUserDataArchiveStatus = async (jobId?: string): Promise<ArchiveJobInfo | null> => {
-  const query = jobId ? `?jobId=${encodeURIComponent(jobId)}` : "";
-  const { data } = await api.get<{ job: ArchiveJobInfo | null }>(`/users/me/export/status${query}`);
+  const data = await typedApiRequest("get", "/api/v1/users/me/export/status", jobId ? { query: { jobId } } : undefined);
   return data.job;
 };
 
@@ -70,8 +68,7 @@ export const deleteAccount = async (payload?: {
   totpCode?: string | undefined;
   confirmUsername?: string | undefined;
 }) => {
-  const { data } = await api.delete("/users/me", payload ? { data: payload } : undefined);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/me", payload ? { body: payload } : undefined);
 };
 
 export interface NotificationPreferences {
@@ -146,7 +143,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   },
 };
 
-export const NOTIFICATION_PREFS_STORAGE_KEY = "modelscript_notification_prefs";
+const NOTIFICATION_PREFS_STORAGE_KEY = "modelscript_notification_prefs";
 
 export function getCachedNotificationPreferences(): NotificationPreferences {
   if (typeof localStorage === "undefined") return DEFAULT_NOTIFICATION_PREFERENCES;
@@ -172,7 +169,7 @@ export function getCachedNotificationPreferences(): NotificationPreferences {
 }
 
 export const getNotificationSettings = async (): Promise<NotificationPreferences> => {
-  const { data } = await api.get<NotificationPreferences>("/auth/notifications");
+  const data = (await typedApiRequest("get", "/api/v1/auth/notifications")) as NotificationPreferences;
   if (typeof localStorage !== "undefined" && data) {
     try {
       localStorage.setItem(NOTIFICATION_PREFS_STORAGE_KEY, JSON.stringify(data));
@@ -193,7 +190,9 @@ export const updateNotificationSettings = async (
       emailNotifications: settings.channels.email ?? true,
     };
   }
-  const { data } = await api.put("/auth/notifications", payload);
+  const data = await typedApiRequest("put", "/api/v1/auth/notifications", {
+    body: payload as Record<string, unknown>,
+  });
   if (typeof localStorage !== "undefined") {
     try {
       const merged = { ...getCachedNotificationPreferences(), ...payload };
@@ -205,14 +204,14 @@ export const updateNotificationSettings = async (
   return data;
 };
 
-export interface UserUiPreferences {
+interface UserUiPreferences {
   theme?: string | undefined;
   display?: Record<string, unknown> | undefined;
   modeling?: Record<string, unknown> | undefined;
 }
 
 export const getUserPreferences = async (): Promise<UserUiPreferences> => {
-  const { data } = await api.get<{ preferences?: UserUiPreferences }>("/auth/preferences");
+  const data = await typedApiRequest("get", "/api/v1/auth/preferences");
   return data?.preferences ?? {};
 };
 
@@ -221,8 +220,7 @@ export const updateUserPreferences = async (patch: {
   display?: Record<string, unknown> | undefined;
   modeling?: Record<string, unknown> | undefined;
 }): Promise<{ success: boolean; preferences: UserUiPreferences }> => {
-  const { data } = await api.put<{ success: boolean; preferences: UserUiPreferences }>("/auth/preferences", patch);
-  return data;
+  return typedApiRequest("put", "/api/v1/auth/preferences", { body: patch });
 };
 
 export interface ConnectedAccount {
@@ -233,28 +231,29 @@ export interface ConnectedAccount {
 }
 
 export const getConnectedAccounts = async (): Promise<{ providers: ConnectedAccount[] }> => {
-  const { data } = await api.get<{ providers: ConnectedAccount[] }>("/auth/connected-accounts");
-  return data;
+  return typedApiRequest("get", "/api/v1/auth/connected-accounts");
 };
 
 export const unlinkConnectedAccount = async (provider: string): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/auth/connected-accounts/${encodeURIComponent(provider)}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/auth/connected-accounts/{provider}", {
+    params: { provider },
+  });
 };
 
 export const initiateOAuthLink = async (provider: string): Promise<string> => {
-  const { data } = await api.post<{ redirectUrl: string }>(`/auth/link/${encodeURIComponent(provider)}`);
+  const data = await typedApiRequest("post", "/api/v1/auth/link/{provider}", {
+    params: { provider },
+  });
   return data.redirectUrl;
 };
 
 export const getUserTopics = async () => {
-  const { data } = await api.get("/users/me/topics");
-  return data.topics as { concept: string; is_active: boolean }[];
+  const data = await typedApiRequest("get", "/api/v1/users/me/topics");
+  return data.topics;
 };
 
 export const updateUserTopic = async (concept: string, is_active: boolean) => {
-  const { data } = await api.put("/users/me/topics", { concept, is_active });
-  return data;
+  return typedApiRequest("put", "/api/v1/users/me/topics", { body: { concept, is_active } });
 };
 
 // ── Key Management API ──────────────────────────────────────────
@@ -269,18 +268,20 @@ export interface PublicKeyInfo {
 }
 
 export const getPublicKeys = async (): Promise<PublicKeyInfo[]> => {
-  const { data } = await api.get<{ keys: PublicKeyInfo[] }>("/auth/keys");
+  const data = await typedApiRequest("get", "/api/v1/auth/keys");
   return data.keys;
 };
 
 export const addPublicKey = async (key_id_string: string, public_key_pem: string, device_name?: string) => {
-  const { data } = await api.post("/auth/keys", { key_id_string, public_key_pem, device_name });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/keys", {
+    body: { key_id_string, public_key_pem, device_name },
+  });
 };
 
 export const revokePublicKey = async (id: number) => {
-  const { data } = await api.delete(`/auth/keys/${id}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/auth/keys/{id}", {
+    params: { id: String(id) },
+  });
 };
 
 // ── Auth & Session Management API ───────────────────────────────
@@ -288,91 +289,68 @@ export const revokePublicKey = async (id: number) => {
 export const verifyEmail = async (
   token: string,
 ): Promise<{ success: boolean; message: string; creditsGranted: number; user: Record<string, unknown> }> => {
-  const { data } = await api.post("/auth/verify-email", { token });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/verify-email", { body: { token } });
 };
 
 export const resendVerificationEmail = async (
   email: string,
 ): Promise<{ success?: boolean | undefined; message: string }> => {
-  const { data } = await api.post("/auth/resend-verification", { email });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/resend-verification", { body: { email } });
 };
 
 export const requestPasswordReset = async (
   email: string,
 ): Promise<{ success: boolean; message: string; resetToken?: string | undefined }> => {
-  const { data } = await api.post("/auth/forgot-password", { email });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/forgot-password", { body: { email } });
 };
 
 export const resetPassword = async (
   token: string,
   newPassword: string,
 ): Promise<{ success: boolean; message: string }> => {
-  const { data } = await api.post("/auth/reset-password", { token, newPassword });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/reset-password", { body: { token, newPassword } });
 };
 
 export const revokeAllSessions = async (): Promise<{ success: boolean; message: string; token: string }> => {
-  const { data } = await api.post("/auth/revoke-sessions");
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/revoke-sessions");
 };
 
-export interface Setup2FAResponse {
+interface Setup2FAResponse {
   secret: string;
   otpauthUri?: string | undefined;
   otpAuthUri?: string | undefined;
   message?: string | undefined;
 }
 
-export interface Verify2FAResponse {
+interface Verify2FAResponse {
   success: boolean;
   message: string;
   backupCodes: string[];
 }
 
-export interface Challenge2FAResponse {
-  token: string;
-  user: Record<string, unknown>;
-  message: string;
-}
-
 export const setup2FA = async (): Promise<Setup2FAResponse> => {
-  const { data } = await api.post("/auth/2fa/setup");
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/2fa/setup");
 };
 
 export const verify2FA = async (code: string, secret?: string): Promise<Verify2FAResponse> => {
-  const { data } = await api.post("/auth/2fa/verify", { code, ...(secret ? { secret } : {}) });
-  return data;
-};
-
-export const challenge2FA = async (tempToken: string, code: string): Promise<Challenge2FAResponse> => {
-  const { data } = await api.post("/auth/2fa/challenge", { tempToken, code });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/2fa/verify", {
+    body: { code, ...(secret ? { secret } : {}) },
+  });
 };
 
 export const disable2FA = async (password?: string, code?: string): Promise<{ success: boolean; message: string }> => {
-  const { data } = await api.post("/auth/2fa/disable", { password, code });
-  return data;
+  return typedApiRequest("post", "/api/v1/auth/2fa/disable", {
+    body: { password, code },
+  });
 };
 
 export const regenerateBackupCodes2FA = async (
   password?: string,
   code?: string,
 ): Promise<{ success: boolean; message: string; backupCodes: string[] }> => {
-  const { data } = await api.post("/auth/2fa/backup-codes/regenerate", { password, code });
-  return data;
-};
-
-export const logoutApi = async (): Promise<{ success: boolean; message: string }> => {
-  try {
-    const { data } = await api.post("/auth/logout");
-    return data;
-  } catch {
-    return { success: true, message: "Logged out" };
-  }
+  return typedApiRequest("post", "/api/v1/auth/2fa/backup-codes/regenerate", {
+    body: { password, code },
+  });
 };
 
 // ── Granular Scoped Personal Access Tokens (PAT) ─────────────────────────
@@ -390,13 +368,13 @@ export interface ApiTokenDto {
   created_at: string;
 }
 
-export interface CreatedApiTokenResponse extends ApiTokenDto {
+interface CreatedApiTokenResponse extends ApiTokenDto {
   token: string; // The plaintext secret, shown only once
   message: string;
 }
 
 export const getApiTokens = async (): Promise<ApiTokenDto[]> => {
-  const { data } = await api.get("/auth/tokens");
+  const data = await typedApiRequest("get", "/api/v1/auth/tokens");
   return data.tokens || [];
 };
 
@@ -406,13 +384,14 @@ export const createApiToken = async (payload: {
   packagePattern?: string | undefined;
   expiresInDays?: number | undefined;
 }): Promise<CreatedApiTokenResponse> => {
-  const { data } = await api.post("/auth/tokens", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/auth/tokens", { body: payload });
+  return data as unknown as CreatedApiTokenResponse;
 };
 
 export const revokeApiToken = async (tokenId: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/auth/tokens/${tokenId}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/auth/tokens/{id}", {
+    params: { id: String(tokenId) },
+  });
 };
 
 // ── Privacy, Federation, Social Graph & Web Push API ────────────────────
@@ -461,8 +440,8 @@ export interface PushSubscriptionRecord {
 }
 
 export const getPrivacySettings = async (): Promise<PrivacyFederationSettings> => {
-  const { data } = await api.get<PrivacyFederationSettings>("/users/me/privacy");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/users/me/privacy");
+  return data as PrivacyFederationSettings;
 };
 
 export const updatePrivacySettings = async (payload: {
@@ -473,62 +452,50 @@ export const updatePrivacySettings = async (payload: {
   profile_fields?: ProfileFieldItem[] | undefined;
   also_known_as?: string[] | undefined;
 }): Promise<{ success: boolean }> => {
-  const { data } = await api.put<{ success: boolean }>("/users/me", payload);
-  return data;
+  return typedApiRequest("put", "/api/v1/users/me", { body: payload });
 };
 
 export const verifyProfileFields = async (
   profile_fields?: ProfileFieldItem[],
 ): Promise<{ success: boolean; profile_fields: ProfileFieldItem[] }> => {
-  const { data } = await api.post<{ success: boolean; profile_fields: ProfileFieldItem[] }>("/users/me/verify-fields", {
-    ...(profile_fields ? { profile_fields } : {}),
+  return typedApiRequest("post", "/api/v1/users/me/verify-fields", {
+    body: { ...(profile_fields ? { profile_fields } : {}) },
   });
-  return data;
 };
 
 export const getFollowRequests = async (): Promise<FollowRequestUser[]> => {
-  const { data } = await api.get<{ requests: FollowRequestUser[] }>("/users/me/follow-requests");
+  const data = await typedApiRequest("get", "/api/v1/users/me/follow-requests");
   return data.requests || [];
 };
 
 export const acceptFollowRequest = async (followerId: number): Promise<{ success: boolean }> => {
-  const { data } = await api.post<{ success: boolean }>(`/users/me/follow-requests/${followerId}/accept`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/follow-requests/{followerId}/accept", {
+    params: { followerId: String(followerId) },
+  });
 };
 
 export const rejectFollowRequest = async (followerId: number): Promise<{ success: boolean }> => {
-  const { data } = await api.post<{ success: boolean }>(`/users/me/follow-requests/${followerId}/reject`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/follow-requests/{followerId}/reject", {
+    params: { followerId: String(followerId) },
+  });
 };
 
 export const getBlockedUsers = async (): Promise<BlockedOrMutedUser[]> => {
-  const { data } = await api.get<{ blocked: BlockedOrMutedUser[] }>("/users/me/blocked");
+  const data = await typedApiRequest("get", "/api/v1/users/me/blocked");
   return data.blocked || [];
 };
 
 export const getMutedUsers = async (): Promise<BlockedOrMutedUser[]> => {
-  const { data } = await api.get<{ muted: BlockedOrMutedUser[] }>("/users/me/muted");
+  const data = await typedApiRequest("get", "/api/v1/users/me/muted");
   return data.muted || [];
 };
 
 export const updateAccountAliases = async (
   alsoKnownAs: string[],
 ): Promise<{ success: boolean; alsoKnownAs: string[] }> => {
-  const { data } = await api.post<{ success: boolean; alsoKnownAs: string[] }>("/users/me/aliases", {
-    alsoKnownAs,
+  return typedApiRequest("post", "/api/v1/users/me/aliases", {
+    body: { alsoKnownAs },
   });
-  return data;
-};
-
-export const migrateAccountToActor = async (
-  targetActorUrl: string,
-): Promise<{ success: boolean; movedToActorUrl: string; migratedLocalFollowers: number }> => {
-  const { data } = await api.post<{
-    success: boolean;
-    movedToActorUrl: string;
-    migratedLocalFollowers: number;
-  }>("/users/me/move", { targetActorUrl });
-  return data;
 };
 
 export const exportSocialGraph = async (
@@ -541,10 +508,9 @@ export const exportSocialGraph = async (
     });
     return response.data;
   }
-  const { data } = await api.get<{ type?: string; following?: string[]; blocks?: string[]; mutes?: string[] }>(
-    `/users/me/social-graph/export?format=json&type=${encodeURIComponent(type)}`,
-  );
-  return data;
+  return typedApiRequest("get", "/api/v1/users/me/social-graph/export", {
+    query: { format: "json", type },
+  });
 };
 
 export const importSocialGraph = async (payload: {
@@ -560,12 +526,11 @@ export const importSocialGraph = async (payload: {
   importedBlocks: number;
   importedMutes: number;
 }> => {
-  const { data } = await api.post("/users/me/social-graph/import", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/social-graph/import", { body: payload });
 };
 
 export const getPushSubscriptions = async (): Promise<PushSubscriptionRecord[]> => {
-  const { data } = await api.get<{ subscriptions: PushSubscriptionRecord[] }>("/users/me/push-subscriptions");
+  const data = await typedApiRequest("get", "/api/v1/users/me/push-subscriptions");
   return data.subscriptions || [];
 };
 
@@ -574,25 +539,23 @@ export const registerPushSubscription = async (payload: {
   keys: { p256dh: string; auth: string };
   alerts?: Record<string, boolean> | undefined;
 }): Promise<{ subscription: PushSubscriptionRecord }> => {
-  const { data } = await api.post<{ subscription: PushSubscriptionRecord }>("/users/me/push-subscriptions", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/push-subscriptions", { body: payload });
 };
 
 export const deletePushSubscription = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete<{ success: boolean }>(`/users/me/push-subscriptions/${id}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/me/push-subscriptions/{id}", {
+    params: { id: String(id) },
+  });
 };
 
 import type { AccountSigningKeyInfo, SigningKeyLogItem, UserSigningKeysResponse } from "../types/api";
 
 export const getUserSigningKeys = async (): Promise<UserSigningKeysResponse> => {
-  const { data } = await api.get<UserSigningKeysResponse>("/users/me/signing-keys");
-  return data;
+  return typedApiRequest("get", "/api/v1/users/me/signing-keys");
 };
 
 export const getSigningKeyChallenge = async (_publicKeyOpenssh?: string): Promise<{ challenge: string }> => {
-  const { data } = await api.get<{ challenge: string }>("/users/me/signing-challenge");
-  return data;
+  return typedApiRequest("get", "/api/v1/users/me/signing-challenge");
 };
 
 export const registerAccountSigningKey = async (payload: {
@@ -606,18 +569,17 @@ export const registerAccountSigningKey = async (payload: {
     signature: string;
   };
 }): Promise<AccountSigningKeyInfo> => {
-  const { data } = await api.post<AccountSigningKeyInfo>("/users/me/signing-keys", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/signing-keys", { body: payload });
 };
 
 export const getDelegationStatement = async (
   deviceKeyId: number,
   masterKeyId: number,
 ): Promise<{ statement: string }> => {
-  const { data } = await api.get<{ statement: string }>(
-    `/users/me/signing-keys/${deviceKeyId}/delegation-statement?masterKeyId=${masterKeyId}`,
-  );
-  return data;
+  return typedApiRequest("get", "/api/v1/users/me/signing-keys/{id}/delegation-statement", {
+    params: { id: String(deviceKeyId) },
+    query: { masterKeyId },
+  });
 };
 
 export const delegateAccountSigningKey = async (
@@ -625,28 +587,31 @@ export const delegateAccountSigningKey = async (
   masterKeyId: number,
   signature: string,
 ): Promise<{ success: boolean; key: AccountSigningKeyInfo }> => {
-  const { data } = await api.post<{ success: boolean; key: AccountSigningKeyInfo }>(
-    `/users/me/signing-keys/${deviceKeyId}/delegate`,
-    { masterKeyId, signature },
-  );
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/users/me/signing-keys/{id}/delegate", {
+    params: { id: String(deviceKeyId) },
+    body: { masterKeyId, signature },
+  });
+  return data as { success: boolean; key: AccountSigningKeyInfo };
 };
 
 export const revokeAccountSigningKey = async (keyId: number, reason?: string): Promise<{ success: boolean }> => {
-  const { data } = await api.post<{ success: boolean }>(`/users/me/signing-keys/${keyId}/revoke`, { reason });
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/signing-keys/{id}/revoke", {
+    params: { id: String(keyId) },
+    body: { reason },
+  });
 };
 
 export const updateSigningPolicy = async (
   strict: boolean,
 ): Promise<{ success: boolean; signing_policy_strict: boolean }> => {
-  const { data } = await api.put<{ success: boolean; signing_policy_strict: boolean }>("/users/me/signing-policy", {
-    strict,
+  return typedApiRequest("put", "/api/v1/users/me/signing-policy", {
+    body: { strict },
   });
-  return data;
 };
 
 export const getSigningKeyLog = async (usernameOrId: string | number): Promise<SigningKeyLogItem[]> => {
-  const { data } = await api.get<{ log: SigningKeyLogItem[] }>(`/users/${usernameOrId}/signing-keys/log`);
+  const data = await typedApiRequest("get", "/api/v1/users/{username}/signing-keys/log", {
+    params: { username: String(usernameOrId) },
+  });
   return data.log || [];
 };

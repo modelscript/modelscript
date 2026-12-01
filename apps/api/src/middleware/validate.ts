@@ -2,85 +2,12 @@
 
 import type { NextFunction, Request, Response } from "express";
 
-export interface PaginationDefaults {
-  limit?: number;
-  maxLimit?: number;
-  offset?: number;
-}
-
-export interface PaginationParams {
-  limit: number;
-  offset: number;
-}
-
-function parseQueryInt(raw: unknown): number | undefined {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof value !== "string" && typeof value !== "number") {
-    return undefined;
-  }
-  const parsed = Number.parseInt(String(value), 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-/**
- * Parse and clamp `limit` and `offset` pagination query parameters.
- * `limit` is always clamped to `1..maxLimit`, and `offset` is always `>= 0`.
- */
-export function parsePagination(req: Request, defaults?: PaginationDefaults): PaginationParams {
-  const maxLimit = Math.max(1, Math.trunc(defaults?.maxLimit ?? 100));
-  const defaultLimit = Math.min(maxLimit, Math.max(1, Math.trunc(defaults?.limit ?? 20)));
-  const defaultOffset = Math.max(0, Math.trunc(defaults?.offset ?? 0));
-
-  const rawLimit = parseQueryInt(req.query["limit"]);
-  const rawOffset = parseQueryInt(req.query["offset"]);
-
-  const limit = Math.min(maxLimit, Math.max(1, rawLimit ?? defaultLimit));
-  const offset = Math.max(0, rawOffset ?? defaultOffset);
-
-  return { limit, offset };
-}
-
-/**
- * Standardized JSON error response helper.
- */
-export function sendApiError(res: Response, status: number, message: string, code?: string): void {
-  const payload: { error: string; code?: string } = code !== undefined ? { error: message, code } : { error: message };
-  res.status(status).json(payload);
-}
-
-/**
- * Express middleware that verifies required JSON body fields are present and non-empty.
- * Responds with `400 { error: "Missing required fields: ..." }` if any field is missing.
- */
-export function requireJsonFields(fields: string[]) {
-  return (req: Request, res: Response, next: NextFunction): void => {
-    const body =
-      req.body && typeof req.body === "object" && !Array.isArray(req.body)
-        ? (req.body as Record<string, unknown>)
-        : null;
-
-    const missing = fields.filter((field) => {
-      if (!body) return true;
-      const value = body[field];
-      if (value === undefined || value === null) return true;
-      if (typeof value === "string" && value.trim() === "") return true;
-      return false;
-    });
-
-    if (missing.length > 0) {
-      sendApiError(res, 400, `Missing required fields: ${missing.join(", ")}`);
-      return;
-    }
-
-    next();
-  };
-}
-
 export type FieldSchemaType = "string" | "number" | "boolean" | "array" | "object";
 
 export interface FieldSchema {
   type: FieldSchemaType;
   required?: boolean;
+  nullable?: boolean;
   minLength?: number;
   maxLength?: number;
   min?: number;
@@ -89,13 +16,16 @@ export interface FieldSchema {
   description?: string;
   items?: FieldSchema;
   properties?: Record<string, FieldSchema>;
+  additionalProperties?: boolean | FieldSchema;
 }
 
 export interface ObjectSchema {
   type: "object";
   properties: Record<string, FieldSchema>;
-  required?: string[];
+  required?: ReadonlyArray<string>;
   description?: string;
+  nullable?: boolean;
+  additionalProperties?: boolean | FieldSchema;
 }
 
 export interface ValidationIssue {
@@ -249,8 +179,8 @@ export function validateObject(value: unknown, schema: ObjectSchema): Validation
 
   for (const fieldName of requiredFields) {
     const fieldValue = value[fieldName];
-    if (fieldValue === undefined || fieldValue === null) {
-      const fieldSchema = schema.properties[fieldName];
+    const fieldSchema = schema.properties[fieldName];
+    if (fieldValue === undefined || (fieldValue === null && !fieldSchema?.nullable)) {
       issues.push({
         field: fieldName,
         message: "is required",
@@ -261,10 +191,26 @@ export function validateObject(value: unknown, schema: ObjectSchema): Validation
 
   for (const [fieldName, fieldSchema] of Object.entries(schema.properties)) {
     const fieldValue = value[fieldName];
-    if (fieldValue === undefined || fieldValue === null) {
+    if (fieldValue === undefined || (fieldValue === null && fieldSchema.nullable)) {
+      continue;
+    }
+    if (fieldValue === null) {
       continue;
     }
     validateFieldValue(fieldName, fieldValue, fieldSchema, issues);
+  }
+
+  if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+    const addSchema = schema.additionalProperties;
+    for (const [fieldName, fieldValue] of Object.entries(value)) {
+      if (fieldName in schema.properties || fieldValue === undefined) {
+        continue;
+      }
+      if (fieldValue === null && addSchema.nullable) {
+        continue;
+      }
+      validateFieldValue(fieldName, fieldValue, addSchema, issues);
+    }
   }
 
   return issues;
@@ -274,26 +220,39 @@ export function validateObject(value: unknown, schema: ObjectSchema): Validation
  * Convert a `FieldSchema` or `ObjectSchema` into a JSON Schema 2020-12 / OpenAPI 3.1.0 schema object.
  */
 export function toJsonSchema(schema: ObjectSchema | FieldSchema): Record<string, unknown> {
-  const out: Record<string, unknown> = { type: schema.type };
+  const isNullable = "nullable" in schema && schema.nullable === true;
+  const out: Record<string, unknown> = {
+    type: isNullable ? [schema.type, "null"] : schema.type,
+  };
 
   if (schema.description !== undefined) {
     out["description"] = schema.description;
   }
 
-  if (schema.type === "object" && "properties" in schema && schema.properties) {
-    const props: Record<string, unknown> = {};
-    const requiredSet = new Set<string>("required" in schema && Array.isArray(schema.required) ? schema.required : []);
+  if (schema.type === "object") {
+    if ("properties" in schema && schema.properties) {
+      const props: Record<string, unknown> = {};
+      const requiredSet = new Set<string>(
+        "required" in schema && Array.isArray(schema.required) ? schema.required : [],
+      );
 
-    for (const [key, propSchema] of Object.entries(schema.properties)) {
-      if (propSchema.required) {
-        requiredSet.add(key);
+      for (const [key, propSchema] of Object.entries(schema.properties)) {
+        if (propSchema.required) {
+          requiredSet.add(key);
+        }
+        props[key] = toJsonSchema(propSchema);
       }
-      props[key] = toJsonSchema(propSchema);
-    }
 
-    out["properties"] = props;
-    if (requiredSet.size > 0) {
-      out["required"] = Array.from(requiredSet);
+      out["properties"] = props;
+      if (requiredSet.size > 0) {
+        out["required"] = Array.from(requiredSet);
+      }
+    }
+    if ("additionalProperties" in schema && schema.additionalProperties !== undefined) {
+      out["additionalProperties"] =
+        typeof schema.additionalProperties === "boolean"
+          ? schema.additionalProperties
+          : toJsonSchema(schema.additionalProperties);
     }
     return out;
   }

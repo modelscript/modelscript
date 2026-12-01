@@ -26,11 +26,7 @@ test("SSP Diagram Dispatch resolves in-memory .ssd documents with builtin plugin
   const uri = "file:///document.ssd";
 
   const dispatchWithDocs = createDiagramDispatch({
-    generic: {
-      deps: {
-        getDocumentText: (targetUri: string) => (targetUri === uri ? SAMPLE_SSD : undefined),
-      },
-    } as never,
+    getDocumentText: (targetUri: string) => (targetUri === uri ? SAMPLE_SSD : undefined),
   });
 
   const dataFromMem = await dispatchWithDocs.getData({ uri });

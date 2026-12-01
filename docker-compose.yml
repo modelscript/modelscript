@@ -31,6 +31,11 @@ services:
         condition: service_healthy
       web:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/metrics || caddy version >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   mqtt:
@@ -51,11 +56,19 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # Provision ./config/mosquitto.passwd (or set MOSQUITTO_PASSWD_FILE) before starting mqtt:
+      #   docker run --rm -v "$(pwd)/config:/config" eclipse-mosquitto:2 mosquitto_passwd -c -b /config/mosquitto.passwd <user> <pass>
+      - type: bind
+        source: ${MOSQUITTO_PASSWD_FILE:-./config/mosquitto.passwd}
+        target: /mosquitto/config/passwd
+        read_only: true
+        bind:
+          create_host_path: false
       - mqtt-data:/mosquitto/data
     networks:
       - data
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -t '$$SYS/#' -C 1 -W 3 || exit 1"]
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -79,7 +92,7 @@ services:
     environment:
       - POSTGRES_DB=modelscript_historian
       - POSTGRES_USER=modelscript
-      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:-modelscript}
+      - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:-}
     volumes:
       - timescale-data:/var/lib/postgresql/data
       - ./config/init-timescaledb.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -99,6 +112,7 @@ services:
     build:
       context: .
       target: api-ee
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -119,6 +133,7 @@ services:
       - api-uploads:/app/apps/api/uploads
       - api-thumbnails:/app/apps/api/public/thumbnails
       - api-packages:/app/apps/api/storage
+      - sim-scratch:/tmp/sim-jobs
     environment:
       - NODE_ENV=production
       - PORT=3001
@@ -175,6 +190,9 @@ services:
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-}
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-}
       - HPC_BACKEND=${HPC_BACKEND:-${HPC_DRIVER:-local}}
+      - SIM_SIDECAR_URL=${SIM_SIDECAR_URL:-}
+      - SIM_SIDECAR_TOKEN=${SIM_SIDECAR_TOKEN:-}
+      - SIM_SIDECAR_SCRATCH_ROOT=${SIM_SIDECAR_SCRATCH_ROOT:-/tmp/sim-jobs}
       - SLURM_REST_URL=${SLURM_REST_URL:-}
       - SLURM_USER=${SLURM_USER:-}
       - SLURM_JWT_TOKEN=${SLURM_JWT_TOKEN:-}
@@ -216,6 +234,45 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    restart: unless-stopped
+
+  sim-runner:
+    image: ghcr.io/modelscript/sim-runner:${IMAGE_TAG:-latest}
+    profiles: ["sim-sandbox"]
+    build:
+      context: .
+      target: sim-runner
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: "2.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    volumes:
+      - sim-scratch:/tmp/sim-jobs
+    environment:
+      - NODE_ENV=production
+      - PORT=3009
+      - SIM_SIDECAR_SCRATCH_ROOT=/tmp/sim-jobs
+      - SIM_SIDECAR_TOKEN=${SIM_SIDECAR_TOKEN:-}
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3009/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     restart: unless-stopped
 
   web:
@@ -263,6 +320,7 @@ services:
     build:
       context: .
       target: api-ce
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -367,6 +425,7 @@ services:
     build:
       context: .
       target: appliance
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -429,8 +488,6 @@ services:
       - FEATURE_FLAG_INSPECTOR_OPT_UQ=${FEATURE_FLAG_INSPECTOR_OPT_UQ:-false}
       - FEATURE_FLAG_INSPECTOR_REPL=${FEATURE_FLAG_INSPECTOR_REPL:-false}
       - FEATURE_FLAG_INSPECTOR_MODELICA_DIAGRAM=${FEATURE_FLAG_INSPECTOR_MODELICA_DIAGRAM:-false}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     networks:
       - backend
     healthcheck:
@@ -463,6 +520,11 @@ services:
       - frontend
     depends_on:
       - caddy
+    healthcheck:
+      test: ["CMD", "cloudflared", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   quick-tunnel:
     image: cloudflare/cloudflared:latest
@@ -477,6 +539,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    restart: unless-stopped
     command: tunnel --url http://caddy:80
     networks:
       - frontend
@@ -498,6 +561,7 @@ volumes:
   api-uploads:
   api-thumbnails:
   api-packages:
+  sim-scratch:
   mqtt-data:
   timescale-data:
   caddy-data:

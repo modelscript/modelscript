@@ -20,6 +20,7 @@ import {
 import { BoundaryTestSynthesizer, parseGuardConstraints, toNonlinearConstraint } from "@modelscript/sysml2";
 import { createSysML2QueryEngine, createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { NodeFileSystem } from "../filesystem.js";
@@ -1057,12 +1058,11 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
         try {
           await initBltWasm();
           const batchCtx = Context.createBatch(new NodeFileSystem());
-          const scratchDir = path.resolve(".cache/b2b");
-          if (!fs.existsSync(scratchDir)) fs.mkdirSync(scratchDir, { recursive: true });
+          const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-b2b-"));
           const safeModelBase = cleanName.replace(/[^A-Za-z0-9_.-]/g, "_") || "Model";
-          const tempModelPath = path.join(scratchDir, `${safeModelBase}_${Date.now()}.mo`);
-          fs.writeFileSync(tempModelPath, migratedModelicaCode, "utf-8");
+          const tempModelPath = path.join(tempDir, `${safeModelBase}.mo`);
           try {
+            fs.writeFileSync(tempModelPath, migratedModelicaCode, "utf-8");
             await batchCtx.addLibrary(tempModelPath);
             const arena = batchCtx.flattenArena(cleanName);
             if (!arena) {
@@ -1097,7 +1097,7 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
             }
           } finally {
             try {
-              fs.unlinkSync(tempModelPath);
+              fs.rmSync(tempDir, { recursive: true, force: true });
             } catch {
               // ignore cleanup error
             }

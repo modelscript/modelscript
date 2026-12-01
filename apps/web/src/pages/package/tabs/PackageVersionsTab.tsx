@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertFillIcon,
   AlertIcon,
@@ -13,7 +14,6 @@ import { Button, Label, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import { getPackageDownloadUrl, type NpmPackument, type PackageStats } from "../../../api";
-import Box from "../../../components/Box";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { formatDate, GlassCard, SectionTitle, SparklineBar, SparklineContainer, timeAgo, VersionRow } from "../types";
 

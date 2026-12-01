@@ -23,6 +23,8 @@ const toolSourceFiles = [
   path.join(mcpSrcDir, "alm-tools.ts"),
   path.join(mcpSrcDir, "magicdraw-tools.ts"),
   path.join(mcpSrcDir, "uq-tools.ts"),
+  path.join(mcpSrcDir, "canvas-tools.ts"),
+  path.join(mcpSrcDir, "advanced-algorithm-tools.ts"),
 ];
 const outFile = path.resolve(here, "../docs/.vitepress/theme/data/mcp-tools.generated.json");
 
@@ -77,8 +79,13 @@ function inferCategory(name: string): string {
   ) {
     return "Telecom, DWDM Optical, 5G RAN & Outside-Plant Fiber";
   }
-  if (name.startsWith("ecad_") || name.startsWith("supply_chain_")) {
-    return "ECAD, PCB Signal Integrity & Supply-Chain BOM";
+  if (name.startsWith("ecad_") || name.startsWith("eda_") || name.startsWith("supply_chain_")) {
+    return "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM";
+  }
+  if (name.startsWith("canvas_")) return "Infinite Spatial Canvas & Digital Thread";
+  if (name.startsWith("rlvr_")) return "RLVR Environments & Verification Rubrics";
+  if (name.startsWith("ms_")) {
+    return "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)";
   }
   if (name.startsWith("gensys_") || name.startsWith("simpack_")) return "Multibody & Rail (GENSYS / SIMPACK)";
   if (name.startsWith("olga_")) return "Multiphase Flow Assurance (OLGA)";

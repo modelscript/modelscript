@@ -225,17 +225,3 @@ export async function compileAsToWasm(
     };
   }
 }
-
-/**
- * Check whether Emscripten is available on the system.
- * @returns true if `emcc --version` succeeds
- */
-export async function isEmscriptenAvailable(): Promise<boolean> {
-  try {
-    const { execFileSync } = await import("child_process");
-    execFileSync("emcc", ["--version"], { stdio: "pipe" });
-    return true;
-  } catch {
-    return false;
-  }
-}

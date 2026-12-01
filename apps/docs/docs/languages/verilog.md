@@ -27,9 +27,13 @@ IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for Mod
 # Validate and lint Verilog (IEEE 1364) models
 msx lint model.v
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/verilog test
+# Inspect parsed symbols and model summary
+msx inspect model.v
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="verilog" />
 
 ---
 

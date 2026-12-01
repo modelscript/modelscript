@@ -9,6 +9,7 @@ import {
 } from "@modelscript/dsl";
 import type { SymbolEntry } from "@modelscript/runtime";
 import { Range, TextEdit, type WorkspaceEdit } from "vscode-languageserver";
+import { offsetToPosition } from "../bridge/position-index.js";
 import type { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry, type LanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getCompositeName, type HierarchySymbolIndexLike } from "../utils/hierarchy-utils.js";
@@ -34,28 +35,6 @@ export interface ComputeWritebackEditResult {
   success: boolean;
   workspaceEdit?: WorkspaceEdit | undefined;
   error?: string | undefined;
-}
-
-function offsetToPosition(text: string, offset: number): { line: number; character: number } {
-  let line = 0;
-  let character = 0;
-  const limit = Math.min(offset, text.length);
-  for (let i = 0; i < limit; i++) {
-    const ch = text.charCodeAt(i);
-    if (ch === 10) {
-      line++;
-      character = 0;
-    } else if (ch === 13) {
-      if (i + 1 < text.length && text.charCodeAt(i + 1) === 10) {
-        continue;
-      }
-      line++;
-      character = 0;
-    } else {
-      character++;
-    }
-  }
-  return { line, character };
 }
 
 function matchOperatorAt(text: string, idx: number, sortedOps: string[]): string | undefined {

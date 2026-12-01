@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createPolygon, csgIntersect, csgSubtract, csgUnion, type CsgPolygon } from "./csg-bsp.js";
-import { IDENTITY, mat4Multiply } from "./transforms.js";
+import { IDENTITY, mat4Multiply } from "./math/transform.js";
 import type { BoundaryPatchTag, Mat4, Solid, SolidSourceMetadata, Vec3 } from "./types.js";
 import { SolidKind } from "./types.js";
+import { fnv1a32Base36 as fnv1aHash } from "./utils/hash.js";
 
 /**
  * Watertight 2-Manifold Triangulated Surface Mesh with Semantic Boundary Patch Tags.
@@ -26,15 +27,6 @@ export interface ManifoldSurfaceMesh {
 /** Bounded LRU cache storing content-addressed evaluated local CSG subtree meshes. */
 const MAX_CSG_MESH_CACHE = 256;
 const csgSubtreeMeshCache = new Map<string, ManifoldSurfaceMesh>();
-
-function fnv1aHash(str: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(36);
-}
 
 function fmtNum(n: number): string {
   return Number.isFinite(n) ? Number(n.toFixed(6)).toString() : "0";
@@ -1131,10 +1123,32 @@ class SurfaceMeshBuilder {
     }
   }
 
+  /** Computes the transformed outward unit facet normal for local CCW triangle `(a, b, c)`. */
+  private computeFacetNormal(mat: Mat4, a: Vec3, b: Vec3, c: Vec3): [number, number, number] {
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const vx = c[0] - a[0];
+    const vy = c[1] - a[1];
+    const vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    let len = Math.hypot(nx, ny, nz);
+    if (len <= 1e-12) {
+      nx = a[0] + b[0] + c[0];
+      ny = a[1] + b[1] + c[1];
+      nz = a[2] + b[2] + c[2];
+      len = Math.hypot(nx, ny, nz) || 1.0;
+    }
+    return this.transformNormal(mat, nx / len, ny / len, nz / len);
+  }
+
   /** Tessellates a UV sphere of `radius` with `wSegs` longitude and `hSegs` latitude subdivisions. */
   private emitSphere(radius: number, wSegs: number, hSegs: number, mat: Mat4, tag?: BoundaryPatchTag): void {
-    const widthSegments = Math.max(8, wSegs);
-    const heightSegments = Math.max(6, hSegs);
+    if (radius <= 0) return;
+    const widthSegments = Math.max(48, wSegs);
+    const heightSegments = Math.max(24, hSegs);
 
     for (let y = 0; y < heightSegments; y++) {
       const v0 = y / heightSegments;
@@ -1158,13 +1172,13 @@ class SurfaceMeshBuilder {
         const tp01 = this.transformPoint(mat, p01[0], p01[1], p01[2]);
         const tp11 = this.transformPoint(mat, p11[0], p11[1], p11[2]);
 
-        const norm = this.transformNormal(mat, p00[0] / radius, p00[1] / radius, p00[2] / radius);
-
         if (y !== 0) {
-          this.addTriangle(tp00, tp01, tp10, norm, tag);
+          const n1 = this.computeFacetNormal(mat, p00, p10, p01);
+          this.addTriangle(tp00, tp10, tp01, n1, tag);
         }
         if (y !== heightSegments - 1) {
-          this.addTriangle(tp10, tp01, tp11, norm, tag);
+          const n2 = this.computeFacetNormal(mat, p10, p11, p01);
+          this.addTriangle(tp10, tp11, tp01, n2, tag);
         }
       }
     }

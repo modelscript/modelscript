@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { PackageIcon, TagIcon } from "@primer/octicons-react";
 import { Flash, Heading, Label, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
@@ -7,7 +8,6 @@ import { Link, useParams } from "react-router-dom";
 import styled, { css, keyframes } from "styled-components";
 import type { Library } from "../api";
 import { getLibraryVersions } from "../api";
-import Box from "../components/Box";
 import Breadcrumbs from "../components/Breadcrumbs";
 import { CiteButton } from "../components/citations/CiteButton";
 import { buildCitationFromPackage } from "../util/citations";

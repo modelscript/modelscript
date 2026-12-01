@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CURATED_PACKAGES, type RegistryPackage } from "@modelscript/editor/workbench/componentGalleryCatalog";
+import { CURATED_PACKAGES, type RegistryPackage } from "@modelscript/rotunda/componentGalleryCatalog";
 
 export interface ArtifactLibraryDependency {
   name: string;

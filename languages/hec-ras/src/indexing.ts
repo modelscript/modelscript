@@ -18,12 +18,16 @@ export function indexHecRasFile(ctx: DslIndexFileContext): void {
     lower.endsWith(".g02") ||
     lower.endsWith(".rasgeo") ||
     text.includes("Geom Title=") ||
-    text.includes("Station Elevation Data=");
+    text.includes("Station Elevation Data=") ||
+    text.includes("Type RM Length L Ch R") ||
+    text.includes("#Sta/Elev=");
   const isFlow =
     lower.endsWith(".u01") ||
     lower.endsWith(".f01") ||
     text.includes("Flow Title=") ||
-    text.includes("Boundary for River Reach");
+    text.includes("Boundary for River Reach") ||
+    text.includes("Boundary for River Rch & Prof#=") ||
+    text.includes("River Rch & RM=");
 
   if (isGeom) {
     const geometry = parseGeometry(text);

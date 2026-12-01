@@ -33,6 +33,9 @@ export interface HpcResourceSpec {
   partition?: string | undefined;
   account?: string | undefined;
   qos?: string | undefined;
+  arrayRange?: string | undefined;
+  arrayThrottle?: number | undefined;
+  shardSize?: number | undefined;
 }
 
 export interface ComputeProfile {
@@ -81,7 +84,8 @@ export interface HpcUsageMetrics {
   sandboxRuntime?: string | undefined;
 }
 
-export type HpcDriverType = "local" | "slurm" | "slurm-rest" | "pbs" | "kuberay" | "mock";
+export type HpcDriverType =
+  "local" | "slurm" | "slurm-rest" | "pbs" | "kuberay" | "k8s-indexed-job" | "sidecar" | "mock";
 
 export interface HpcSubmissionResult {
   nativeJobId: string;

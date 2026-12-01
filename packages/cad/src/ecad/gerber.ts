@@ -44,8 +44,12 @@ export interface PadDefinition {
   rotation?: number;
   /** Drill diameter (0 = SMD). */
   drill: number;
+  /** Whether a drilled pad is plated (false = np_thru_hole; default true). */
+  plated?: boolean;
   /** Layer name. */
   layer: string;
+  /** Optional full list of canonical layer names for the pad (e.g. ["TopCopper", "BottomCopper"] or ["*.Cu"]). */
+  layers?: string[];
   /** Net name. */
   net: string;
   /** Component name. */
@@ -60,6 +64,8 @@ export interface ViaDefinition {
   drill: number;
   /** Annular ring width in mm. */
   annularRing: number;
+  /** Optional start/end layer span (canonical layer names). */
+  layers?: [string, string];
   /** Net name. */
   net: string;
 }

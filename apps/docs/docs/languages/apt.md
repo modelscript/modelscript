@@ -36,9 +36,13 @@ npm test             # Run unit, grammar, benchmark, CAD, projection, and LSP te
 # Validate and lint APT (ISO 4342) models
 msx lint model.apt
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/apt test
+# Inspect parsed symbols and model summary
+msx inspect model.apt
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="apt" />
 
 ---
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookIcon,
   CheckIcon,
@@ -15,7 +16,6 @@ import { Heading, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { GitlabProject, GitlabTag } from "../../../api";
-import Box from "../../../components/Box";
 import { isRepoForked, isRepoStarred, isRepoWatching } from "../utils";
 
 export interface RepoAboutSidebarProps {

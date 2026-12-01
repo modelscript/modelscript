@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api from "../api/client";
-import Box from "../components/Box";
-import Spinner from "../components/Spinner";
 import { TwoFactorForm } from "./login/components/TwoFactorForm";
 
 const OAuthCallbackPage: React.FC = () => {

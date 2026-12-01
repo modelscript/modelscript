@@ -6,6 +6,7 @@ import * as crypto from "crypto";
 import expect from "expect";
 import * as fs from "fs";
 import { after as afterAll, before as beforeAll, describe, it } from "node:test";
+import * as os from "os";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -42,9 +43,7 @@ describe("Squiggle Range Alignment & Line Clamping Suite", () => {
 
   beforeAll(async () => {
     const result = buildParser(toyGrammar as any);
-    tmpDir = path.join(__dirname, "scratch_build_squiggle_align");
-    if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
-    fs.mkdirSync(tmpDir, { recursive: true });
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-lsp-squiggle-align-"));
 
     for (const file of result.assemblyScriptFiles) {
       const filePath = path.join(tmpDir, file.filename);
@@ -121,7 +120,9 @@ describe("Squiggle Range Alignment & Line Clamping Suite", () => {
   }, 120000);
 
   afterAll(() => {
-    // if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   it("should calculate exact range on line 2 for indented component 'heatFlow' without bleeding to line 1", () => {

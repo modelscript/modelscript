@@ -56,9 +56,10 @@ WORKDIR /app
 
 COPY --from=builder --chown=rlvr:rlvr /tmp/msx-rlvr-daemon.mjs /app/bin/msx-rlvr-daemon.mjs
 
-# Install a clean `msx` executable shim on PATH
+# Install a clean `msx` executable shim and entrypoint wrapper on PATH
 RUN printf '#!/bin/sh\nexec node /app/bin/msx-rlvr-daemon.mjs "$@"\n' > /usr/local/bin/msx \
- && chmod 0755 /usr/local/bin/msx /app/bin/msx-rlvr-daemon.mjs
+ && printf '#!/bin/sh\ncase "$1" in\n  sh|/bin/sh|msx|/usr/local/bin/msx|node) exec "$@" ;;\n  *) exec /usr/local/bin/msx "$@" ;;\nesac\n' > /usr/local/bin/docker-entrypoint.sh \
+ && chmod 0755 /usr/local/bin/msx /usr/local/bin/docker-entrypoint.sh /app/bin/msx-rlvr-daemon.mjs
 
 USER rlvr
 
@@ -67,5 +68,5 @@ EXPOSE 7890
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.MSX_RLVR_PORT || '7890') + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
-ENTRYPOINT ["/usr/local/bin/msx"]
-CMD ["rlvr", "serve", "--port", "7890", "--workers", "8"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["sh", "-c", "exec /usr/local/bin/msx rlvr serve --port \"${MSX_RLVR_PORT:-7890}\" --workers \"${MSX_RLVR_WORKERS:-8}\""]

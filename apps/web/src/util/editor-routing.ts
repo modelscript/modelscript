@@ -3,7 +3,7 @@
 import { encodeEditorPermalink } from "@modelscript/editor/workbench/util/permalink";
 import { safeJsonParse } from "./json";
 
-export const MULTI_FILE_VIEW_TYPES = new Set([
+const MULTI_FILE_VIEW_TYPES = new Set([
   "repository",
   "repo",
   "package",
@@ -22,7 +22,7 @@ export const MULTI_FILE_VIEW_TYPES = new Set([
   "app",
 ]);
 
-export const EXTENSION_TO_DIALECT: Record<string, string> = {
+const EXTENSION_TO_DIALECT: Record<string, string> = {
   ".mo": "modelica",
   ".mos": "modelica",
   ".msim": "modelica",
@@ -177,7 +177,7 @@ export const EXTENSION_TO_DIALECT: Record<string, string> = {
   ".igtl": "igtl",
 };
 
-export const DIALECT_TO_EXTENSION: Record<string, string> = {
+const DIALECT_TO_EXTENSION: Record<string, string> = {
   modelica: ".mo",
   sysml2: ".sysml",
   sysml: ".sysml",
@@ -250,7 +250,7 @@ export const DIALECT_TO_EXTENSION: Record<string, string> = {
   igtl: ".igtl.json",
 };
 
-export const VIEW_TYPE_TO_DIALECT: Record<string, string> = {
+const VIEW_TYPE_TO_DIALECT: Record<string, string> = {
   "modelica-code": "modelica",
   "modelica-diagram": "modelica",
   msnet: "modelica",
@@ -548,7 +548,60 @@ export function inferDialectFromArtifact(artifactOrConfig: unknown, title?: stri
   return "modelica";
 }
 
-export interface BuildEditorUrlOptions {
+interface ParsedViewConfig {
+  view_type?: string;
+  viewType?: string;
+  title?: string;
+  name?: string;
+  artifactId?: string | number;
+  id?: string | number;
+  modelName?: string;
+  projectTitle?: string;
+  networkTitle?: string;
+  engineName?: string;
+  code?: string;
+  modelicaCode?: string;
+  source?: string;
+  content?: string;
+  files?: Record<string, string>;
+  primaryFile?: string;
+  filename?: string;
+  previewMode?: string;
+  metadata?: {
+    previewMode?: string;
+    [key: string]: unknown;
+  };
+  simulationPreview?: {
+    states?: string[];
+    startTime?: number;
+    stopTime?: number;
+    [key: string]: unknown;
+  };
+  simulationVariables?: string[];
+  states?: string[];
+  nodeCount?: number;
+  diagramSvg?: string;
+  diagramType?: string;
+  diagramMode?: string;
+  rootPartDef?: unknown;
+  parts?: unknown[];
+  dependencies?: Array<{ name: string; version: string; [key: string]: unknown }>;
+  templateId?: string;
+  template?: string;
+  [key: string]: unknown;
+}
+
+function parseViewConfigRecord(viewConfig: Record<string, unknown> | string | null | undefined): ParsedViewConfig {
+  if (typeof viewConfig === "string") {
+    return safeJsonParse<ParsedViewConfig>(viewConfig, {});
+  }
+  if (viewConfig && typeof viewConfig === "object") {
+    return viewConfig as ParsedViewConfig;
+  }
+  return {};
+}
+
+interface BuildEditorUrlOptions {
   artifactId?: number | string | undefined;
   viewType?: string | undefined;
   viewConfig?: Record<string, unknown> | string | null | undefined;
@@ -567,12 +620,7 @@ export interface BuildEditorUrlOptions {
  * - Multi-file artifacts route to `/studio`
  */
 export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): string {
-  const parsedViewConfig =
-    typeof options.viewConfig === "string"
-      ? safeJsonParse(options.viewConfig, {})
-      : options.viewConfig && typeof options.viewConfig === "object"
-        ? options.viewConfig
-        : {};
+  const parsedViewConfig = parseViewConfigRecord(options.viewConfig);
 
   const combined = {
     view_type: options.viewType || parsedViewConfig.view_type || parsedViewConfig.viewType,
@@ -681,7 +729,9 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
     params.set("view", "code");
   } else if (
     previewMode === "diagram" ||
-    (!previewMode && (parsedViewConfig.nodeCount > 0 || parsedViewConfig.diagramSvg))
+    (!previewMode &&
+      ((typeof parsedViewConfig.nodeCount === "number" && parsedViewConfig.nodeCount > 0) ||
+        Boolean(parsedViewConfig.diagramSvg)))
   ) {
     params.set("view", "split");
     params.set("subview", "diagram");
@@ -749,13 +799,8 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
 /**
  * Builds the standalone VS Code Web Workbench URL (`/vscode/workbench#...`) for an artifact.
  */
-export function buildVsCodeWorkbenchUrlForArtifact(options: BuildEditorUrlOptions): string {
-  const parsedViewConfig =
-    typeof options.viewConfig === "string"
-      ? safeJsonParse(options.viewConfig, {})
-      : options.viewConfig && typeof options.viewConfig === "object"
-        ? options.viewConfig
-        : {};
+function buildVsCodeWorkbenchUrlForArtifact(options: BuildEditorUrlOptions): string {
+  const parsedViewConfig = parseViewConfigRecord(options.viewConfig);
 
   const artifactId = options.artifactId ?? parsedViewConfig.artifactId ?? parsedViewConfig.id;
   if (artifactId !== undefined && artifactId !== null && String(artifactId) !== "") {
@@ -777,12 +822,7 @@ export function buildVsCodeWorkbenchUrlForArtifact(options: BuildEditorUrlOption
 export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void {
   if (typeof window === "undefined") return;
 
-  const parsedViewConfig =
-    typeof options.viewConfig === "string"
-      ? safeJsonParse(options.viewConfig, {})
-      : options.viewConfig && typeof options.viewConfig === "object"
-        ? options.viewConfig
-        : {};
+  const parsedViewConfig = parseViewConfigRecord(options.viewConfig);
 
   const artifactId = options.artifactId ?? parsedViewConfig.artifactId ?? parsedViewConfig.id;
   const dialect =
@@ -816,7 +856,7 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
     parsedViewConfig.source ??
     parsedViewConfig.content;
 
-  const enrichedConfig = {
+  const enrichedConfig: ParsedViewConfig = {
     ...parsedViewConfig,
     ...(code !== undefined ? { code } : {}),
     dialect,
@@ -900,7 +940,10 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
         .then((data) => {
           const av = data?.artifactView || data;
           if (!av) return;
-          const cfg = typeof av.view_config === "string" ? safeJsonParse(av.view_config, {}) : av.view_config || {};
+          const cfg =
+            typeof av.view_config === "string"
+              ? safeJsonParse<ParsedViewConfig>(av.view_config, {})
+              : (av.view_config as ParsedViewConfig | undefined) || {};
           resolvedPayload = {
             artifactId: av.id ?? artifactId,
             title: options.title || av.title || av.name || rawTitle,
@@ -946,13 +989,4 @@ export function buildVsCodeWorkbenchUrlForPackage(name: string, version?: string
   const safeName = name || "model";
   const libSpec = encodeURIComponent(`${safeName}@${version || "latest"}`);
   return `/vscode/workbench#memfs:package-${safeName}?libs=${libSpec}`;
-}
-
-/**
- * Opens a package directly in a new standalone VS Code window (`/vscode/workbench#memfs:package-...`).
- */
-export function openPackageInVsCodeWindow(name: string, version?: string): void {
-  if (typeof window === "undefined") return;
-  const workbenchUrl = buildVsCodeWorkbenchUrlForPackage(name, version);
-  window.open(workbenchUrl, "_blank", "noopener,noreferrer");
 }

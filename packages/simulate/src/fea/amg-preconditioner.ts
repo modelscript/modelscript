@@ -15,6 +15,8 @@
  *   8. `solvePcgAmg` and `solvePcgJacobi` solvers
  */
 
+import { dotFloat64 } from "@modelscript/runtime";
+
 export interface CsrMatrix {
   readonly n: number;
   readonly rowOffsets: Int32Array;
@@ -729,14 +731,8 @@ export class SmoothedAggregationAmg {
   }
 }
 
-function dot(a: Float64Array, b: Float64Array): number {
-  let s = 0.0;
-  for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!;
-  return s;
-}
-
 function norm2(a: Float64Array): number {
-  return Math.sqrt(dot(a, a));
+  return Math.sqrt(dotFloat64(a, a));
 }
 
 /** Internal PCG driver shared by AMG-PCG and Jacobi-PCG. */
@@ -772,12 +768,12 @@ function runPcg(
 
   applyPreconditioner(r, z);
   p.set(z);
-  let rz = dot(r, z);
+  let rz = dotFloat64(r, z);
 
   let iter = 0;
   for (iter = 1; iter <= maxIter; iter++) {
     spmvCsr(A, p, Ap);
-    const pAp = dot(p, Ap);
+    const pAp = dotFloat64(p, Ap);
     if (pAp <= 1e-30) break;
 
     const alpha = rz / pAp;
@@ -792,7 +788,7 @@ function runPcg(
     }
 
     applyPreconditioner(r, z);
-    const rzNew = dot(r, z);
+    const rzNew = dotFloat64(r, z);
     if (Math.abs(rz) <= 1e-30) break;
     const beta = rzNew / rz;
     for (let i = 0; i < n; i++) {

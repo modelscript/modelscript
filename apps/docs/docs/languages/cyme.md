@@ -41,6 +41,20 @@ const dssScript = projectCymeToOpenDss(network);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a CYME distribution feeder model
+msx lint feeder.sxst
+msx inspect feeder.sxst
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="cyme" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="cyme" />

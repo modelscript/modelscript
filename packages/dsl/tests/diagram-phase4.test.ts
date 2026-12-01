@@ -7,7 +7,7 @@ import { compileDiagramConfigToPolyglot, type DiagramConfig } from "../src/dsl/l
 describe("DSL Diagram Compiler (Phase 4 Extensions)", () => {
   it("compiles generic multi-compartments into GraphicsConfig", () => {
     const config: DiagramConfig = {
-      nodes: {
+      entities: {
         ClassDef: {
           shape: "rect",
           compartments: [
@@ -30,7 +30,7 @@ describe("DSL Diagram Compiler (Phase 4 Extensions)", () => {
 
   it("compiles sourceArrow and targetArrow markers into X6 markers", () => {
     const config: DiagramConfig = {
-      edges: {
+      connections: {
         Inheritance: {
           style: {
             stroke: "#38bdf8",

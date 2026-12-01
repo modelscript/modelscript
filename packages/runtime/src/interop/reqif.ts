@@ -9,6 +9,7 @@
  */
 
 import { parseXmlSync, type XmlElement } from "@modelscript/dsl/xml";
+import { escapeXml, unescapeXml } from "../utils/xml.js";
 
 export interface ReqIfAttribute {
   name: string;
@@ -640,22 +641,4 @@ export class ReqIfParser {
     lines.push(`end ${modelName};`);
     return lines.join("\n");
   }
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-function unescapeXml(str: string): string {
-  return str
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
 }

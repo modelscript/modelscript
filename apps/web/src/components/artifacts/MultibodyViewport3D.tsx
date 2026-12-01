@@ -190,6 +190,10 @@ const CameraPresetController: React.FC<{
 const SceneContent: React.FC<{
   nodes: MultibodyNode3D[];
   links: MultibodyLink3D[];
+  ghostNodes?: MultibodyNode3D[] | undefined;
+  ghostLinks?: MultibodyLink3D[] | undefined;
+  ghostUrdfVisuals?: UrdfVisualPose3D[] | undefined;
+  ghostOpacity?: number | undefined;
   urdfVisuals?: UrdfVisualPose3D[] | undefined;
   urdfCollisions?: UrdfVisualPose3D[] | undefined;
   environment?: DigitalTwinEnvironmentAsset[] | undefined;

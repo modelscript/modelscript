@@ -26,6 +26,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const SimaCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "sima <action> [files...]",
@@ -89,11 +90,11 @@ export const SimaCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✓ No errors or warnings found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "ERROR" : "WARNING";
+              const tag = formatLintSeverity(d.severity, "plain");
               console.log(`  [${d.id}] ${tag}: ${d.message}`);
             }
             console.log(`\nSummary: ${errors.length} error(s), ${warnings.length} warning(s)`);
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -170,13 +171,9 @@ export const SimaCommand: CommandModule<Record<string, unknown>, Record<string, 
           console.log(`  Variables : ${dae.varCount}`);
           console.log(`  Equations : ${dae.eqCount}`);
           if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(
-              outPath,
-              JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2),
-              "utf-8",
-            );
-            console.log(`✔ DAE metadata written to: ${outPath}`);
+            writeOrPreviewTextOutput(JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), out, {
+              writtenMessage: (outPath) => `✔ DAE metadata written to: ${outPath}`,
+            });
           }
           break;
         }
@@ -184,13 +181,9 @@ export const SimaCommand: CommandModule<Record<string, unknown>, Record<string, 
         case "to-modelica": {
           const className = path.basename(file, path.extname(file)).replace(/[^A-Za-z0-9_]/g, "_");
           const code = simaToModelica(model, className);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, code, "utf-8");
-            console.log(`Wrote Modelica model to ${out}`);
-          } else {
-            console.log(code);
-          }
+          writeOrPreviewTextOutput(code, out, {
+            writtenMessage: (_outPath, rawOut) => `Wrote Modelica model to ${rawOut}`,
+          });
           break;
         }
 
@@ -217,23 +210,17 @@ export const SimaCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         case "to-ssp": {
           const ssd = simaToSsp(model);
-          if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), ssd, "utf-8");
-            console.log(`Wrote SystemStructure.ssd to ${out}`);
-          } else {
-            console.log(ssd);
-          }
+          writeOrPreviewTextOutput(ssd, out, {
+            writtenMessage: (_outPath, rawOut) => `Wrote SystemStructure.ssd to ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml2": {
           const sysml = simaToSysml2(model);
-          if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), sysml, "utf-8");
-            console.log(`Wrote SysML v2 model to ${out}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, out, {
+            writtenMessage: (_outPath, rawOut) => `Wrote SysML v2 model to ${rawOut}`,
+          });
           break;
         }
       }

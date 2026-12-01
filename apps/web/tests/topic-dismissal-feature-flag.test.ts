@@ -11,23 +11,14 @@ import { DEFAULT_FRONTEND_FLAGS } from "../src/FeatureFlagContext.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("Trending Topic Dismissal Menu Feature Flag & Auth Gating", () => {
-  it("verifies topic_dismissal and trending_topic_dismissal are enabled by default in frontend flags", () => {
+  it("verifies topic_dismissal is enabled by default in frontend flags", () => {
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.topic_dismissal, true, "topic_dismissal must be true by default");
-    assert.strictEqual(
-      DEFAULT_FRONTEND_FLAGS.trending_topic_dismissal,
-      true,
-      "trending_topic_dismissal alias must be true by default",
-    );
   });
 
-  it("verifies topic_dismissal and trending_topic_dismissal are defined in backend FEATURE_FLAGS", () => {
+  it("verifies topic_dismissal is defined in backend FEATURE_FLAGS", () => {
     assert.ok(FEATURE_FLAGS.topic_dismissal, "topic_dismissal must be defined in backend feature flags");
     assert.strictEqual(FEATURE_FLAGS.topic_dismissal.defaultValue, true);
     assert.strictEqual(FEATURE_FLAGS.topic_dismissal.category, "social");
-
-    assert.ok(FEATURE_FLAGS.trending_topic_dismissal, "trending_topic_dismissal alias must be defined in backend");
-    assert.strictEqual(FEATURE_FLAGS.trending_topic_dismissal.defaultValue, true);
-    assert.strictEqual(FEATURE_FLAGS.trending_topic_dismissal.category, "social");
   });
 
   it("verifies TrendingTopicsCard.tsx gates kebab menu behind both user authentication and feature flag", () => {
@@ -38,9 +29,8 @@ describe("Trending Topic Dismissal Menu Feature Flag & Auth Gating", () => {
     assert.ok(content.includes("useFeatureFlag"), "TrendingTopicsCard must import useFeatureFlag");
 
     assert.ok(
-      content.includes('useFeatureFlag(["topic_dismissal", "trending_topic_dismissal"])') ||
-        content.includes('useFeatureFlag("topic_dismissal") || useFeatureFlag("trending_topic_dismissal")'),
-      "TrendingTopicsCard must check topic_dismissal flag with alias",
+      content.includes('useFeatureFlag("topic_dismissal")'),
+      "TrendingTopicsCard must check canonical topic_dismissal flag",
     );
     assert.ok(
       content.includes("const canDismiss = Boolean(user && hasTopicDismissal);"),

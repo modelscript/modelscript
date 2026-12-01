@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Parser, SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import { createXmlCstTree, parseXmlSync, type XmlSyntaxError } from "@modelscript/dsl/xml";
 import type { LanguagePlugin } from "../registry/LanguageRegistry.js";
-import type { Parser, SyntaxNode, Tree } from "./cst-facade.js";
 
 /** Maximum source length before routing XML documents to Option-B streaming CST fallback (2 MiB). */
 export const XML_WASM_BYTE_LIMIT = 2 * 1024 * 1024;

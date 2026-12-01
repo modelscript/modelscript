@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Text } from "@primer/react";
 import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { SocialRepoRecord } from "../../../api/social";
 import { RepoAvatarBadge } from "../../../pages/RepositoryListPage";
-import Box from "../../Box";
 import { Card, CardHeader, CardTitle, PanelList, ShowMoreLink, TrendingItem } from "../styles";
 
 export interface PopularReposCardProps {

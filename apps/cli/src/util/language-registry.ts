@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { LspFacade, TreeSitterParser } from "@modelscript/dsl";
+import type { LspFacade, TreeSitterParser as WasmCstParser } from "@modelscript/dsl";
 
 const require = createRequire(import.meta.url);
 
@@ -37,7 +37,7 @@ export interface FormatOptions {
 
 export interface ResolvedLanguage {
   manifest: LanguageManifest;
-  loadParser(): Promise<{ parser: TreeSitterParser; facade?: LspFacade | undefined; binding?: unknown }>;
+  loadParser(): Promise<{ parser: WasmCstParser; facade?: LspFacade | undefined; binding?: unknown }>;
   format(content: string, options?: FormatOptions): Promise<string>;
   unparse(content: string, options?: FormatOptions): Promise<string>;
 }
@@ -679,7 +679,7 @@ function tryResolveLocalDirectory(cwd: string): LanguageManifest | undefined {
  */
 function createResolvedLanguage(manifest: LanguageManifest): ResolvedLanguage {
   let cachedParserPromise: Promise<{
-    parser: TreeSitterParser;
+    parser: WasmCstParser;
     facade?: LspFacade | undefined;
     binding?: unknown;
   }> | null = null;

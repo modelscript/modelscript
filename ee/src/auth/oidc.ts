@@ -94,8 +94,15 @@ function isAccountStatusBlocked(status?: string | null): boolean {
 
 function getJwtSecret(): string {
   const envSecret = process.env["JWT_SECRET"];
-  if (process.env["NODE_ENV"] === "production" && (!envSecret || envSecret === "modelscript-dev-secret")) {
-    throw new Error("CRITICAL: JWT_SECRET environment variable must be set to a strong secret in production.");
+  const isWeakSecret =
+    !envSecret ||
+    envSecret.length < 32 ||
+    /change[_-]?me|change-this|replace|example|placeholder/i.test(envSecret) ||
+    /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default)$/i.test(envSecret);
+  if (process.env["NODE_ENV"] === "production" && isWeakSecret) {
+    throw new Error(
+      "CRITICAL: JWT_SECRET environment variable must be set to a strong secret (>= 32 chars, non-placeholder) in production.",
+    );
   }
   return envSecret || "modelscript-dev-secret";
 }
@@ -140,7 +147,7 @@ export class OidcService {
       options?.redirectUri ||
       process.env["OIDC_REDIRECT_URI"] ||
       `${process.env["PUBLIC_URL"] || "http://localhost:3000"}/api/v1/auth/oidc/callback`;
-    this.adminGroup = options?.adminGroup || process.env["OIDC_ADMIN_GROUP"] || "Engineering-Admins";
+    this.adminGroup = options?.adminGroup ?? process.env["OIDC_ADMIN_GROUP"] ?? "";
     this.customAuthorizationEndpoint =
       options?.authorizationEndpoint || process.env["OIDC_AUTHORIZATION_ENDPOINT"] || undefined;
     this.customTokenEndpoint = options?.tokenEndpoint || process.env["OIDC_TOKEN_ENDPOINT"] || undefined;

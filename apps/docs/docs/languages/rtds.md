@@ -42,6 +42,20 @@ const atpDeck = projectRtdsToAtp(draft);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect an RTDS RSCAD draft model
+msx lint microgrid.dft
+msx inspect microgrid.dft
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="rtds" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="rtds" />

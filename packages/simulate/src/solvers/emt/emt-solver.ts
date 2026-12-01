@@ -10,19 +10,10 @@
  * - Norton Equivalent Predictor for Black-Box FMI 2.0/3.0 Co-Simulation FMUs
  */
 
-import { getDefaultWasmExports } from "@modelscript/runtime";
-import {
-  buildCompanionSystem,
-  stampShuntConductance,
-  stampTransformerWinding,
-  stampTwoTerminalConductance,
-} from "./companion-matrix.js";
 import { CsmfControlGraph, type CsmfBlockConfig } from "./elements/csmf-controls.js";
 import {
   createFdLineState,
   createModalFdLineState,
-  updateFdLine,
-  updateModalFdLine,
   type FdLineState,
   type FrequencyDependentLineConfig,
   type ModalThreePhaseFdLineConfig,
@@ -30,33 +21,26 @@ import {
 } from "./elements/frequency-dependent-line.js";
 import {
   createInductionMachineState,
-  stepInductionMachine,
   type InductionMachineConfig,
   type InductionMachineState,
 } from "./elements/induction-machine.js";
 import {
   createConverterBridgeState,
-  stepConverterBridge,
   type ConverterBridgeConfig,
   type ConverterBridgeState,
 } from "./elements/power-electronics.js";
 import {
   createSaturableTransformerState,
-  evaluateMagnetizingCurrent,
-  updateSaturableCore,
   type SaturableTransformerConfig,
   type SaturableTransformerState,
 } from "./elements/saturable-transformer.js";
 import {
   createSurgeArresterState,
-  evaluateMovCurve,
-  updateSurgeArrester,
   type SurgeArresterConfig,
   type SurgeArresterState,
 } from "./elements/surge-arrester.js";
 import {
   createSynchronousMachineState,
-  stepSynchronousMachine,
   type SynchronousMachineConfig,
   type SynchronousMachineState,
 } from "./elements/synchronous-machine.js";
@@ -1024,101 +1008,328 @@ export class EmtSolver {
    * saturable cores and MOV arresters, and computes sliding-window symmetrical components.
    */
   public solve(): EmtSimulationResult {
-    if (this.options.backend === "wasm") {
-      const wasmRes = this.solveWasm();
-      if (wasmRes) return wasmRes;
-    }
-
     const startTime = Date.now();
     const dt = this.options.timeStepSec;
     const totalSteps = Math.ceil(this.options.durationSec / dt);
 
-    // 1. Build and factorize system Conductance Matrix [G] (with automatic BBDF traveling-wave network tearing)
-    const companionSys = buildCompanionSystem(
-      this.nNodes,
-      this.rlcStates,
-      this.lineStates,
-      this.fmuStates,
-      this.sources.map((s) => ({ node: s.node, gSource: s.gSource })),
-      this.xfmrWindings,
-      this.breakerPoles,
-      [
-        ...this.faultStates.map((f) => ({ nodeA: f.nodeA, nodeB: f.nodeB })),
-        ...this.satXfmrStates.map((s) => ({ nodeA: s.config.primaryNode, nodeB: s.config.secondaryNode })),
-      ],
-    );
-    let factorizationCount = 1;
+    // 1. Instantiate native WASM EMT solver & configure global options
+    const maxBranches = Math.max(64, this.rlcStates.length + 16);
+    const maxSources = Math.max(32, this.sources.length + this.currentSources.length + 8);
+    const bridge = new WasmEmtBridge(this.nNodes, dt, maxBranches, maxSources);
+    bridge.setSolverOptions(this.options.enableCda, this.options.enableInterpolation);
+    bridge.setNonlinearIterationOptions(this.options.maxNonlinearIterations, this.options.nonlinearToleranceVolts);
 
-    // Stamp any FD lines, modal FD lines, saturable transformers, MOV surge arresters, synchronous/induction machines, or converter bridges
-    if (
-      this.fdLineStates.length > 0 ||
-      this.modalFdLineStates.length > 0 ||
-      this.satXfmrStates.length > 0 ||
-      this.arresterStates.length > 0 ||
-      this.syncMachineStates.length > 0 ||
-      this.indMachineStates.length > 0 ||
-      this.converterStates.length > 0
-    ) {
-      for (const fd of this.fdLineStates) {
-        stampShuntConductance(companionSys.Gdense, this.nNodes, fd.config.fromNode, fd.gc);
-        stampShuntConductance(companionSys.Gdense, this.nNodes, fd.config.toNode, fd.gc);
-      }
-      for (const mfd of this.modalFdLineStates) {
-        const stampModalTerminal = (nodes: number[]) => {
-          for (let p = 0; p < 3; p++) {
-            const np = nodes[p] ?? -1;
-            if (np >= 0) {
-              companionSys.Gdense[np]![np]! += mfd.gSelf;
-              for (let q = 0; q < 3; q++) {
-                if (q !== p) {
-                  const nq = nodes[q] ?? -1;
-                  if (nq >= 0) {
-                    companionSys.Gdense[np]![nq]! += mfd.gMutual;
-                  }
-                }
-              }
-            }
-          }
-        };
-        stampModalTerminal(mfd.fromNodes);
-        stampModalTerminal(mfd.toNodes);
-      }
-      for (const sat of this.satXfmrStates) {
-        stampTransformerWinding(
-          companionSys.Gdense,
-          this.nNodes,
-          sat.config.primaryNode,
-          -1,
-          sat.config.secondaryNode,
-          -1,
-          sat.gLeakage,
-          sat.ratio,
+    // 2. Register RLC branches (preserving 3-phase zero-sequence mutual coupling)
+    for (let i = 0; i < this.rlcStates.length; i++) {
+      const b = this.rlcStates[i]!;
+      if (b.hasZeroSeq && this.isThreePhase && i % 3 === 0 && i + 2 < this.rlcStates.length) {
+        const b1 = this.rlcStates[i + 1]!;
+        const b2 = this.rlcStates[i + 2]!;
+        bridge.addThreePhaseZeroSeqBranch(
+          b.fromNode,
+          b.toNode,
+          b1.fromNode,
+          b1.toNode,
+          b2.fromNode,
+          b2.toNode,
+          b.r,
+          b.l,
+          b.c,
+          b.r0 ?? b.r,
+          b.l0 ?? b.l,
+          b.c0 ?? b.c,
         );
-        stampShuntConductance(companionSys.Gdense, this.nNodes, sat.config.primaryNode, sat.gMag);
+        i += 2;
+      } else {
+        bridge.addBranch(b.fromNode, b.toNode, b.r, b.l, b.c);
       }
-      for (const mov of this.arresterStates) {
-        stampShuntConductance(companionSys.Gdense, this.nNodes, mov.node, mov.gCurrent);
-      }
-      for (const sm of this.syncMachineStates) {
-        for (const node of sm.nodes) {
-          stampShuntConductance(companionSys.Gdense, this.nNodes, node, sm.gSubOhmInv);
-        }
-      }
-      for (const im of this.indMachineStates) {
-        for (const node of im.nodes) {
-          stampShuntConductance(companionSys.Gdense, this.nNodes, node, im.gSubOhmInv);
-        }
-      }
-      for (const conv of this.converterStates) {
-        for (const node of conv.nodes) {
-          stampShuntConductance(companionSys.Gdense, this.nNodes, node, conv.gFilter);
-        }
-      }
-      companionSys.refactorizeAll();
     }
 
-    // 2. Allocate output arrays
-    const timePoints = new Float64Array(totalSteps);
+    // 2b. Register coupled transformer windings, saturable transformers, and breakers
+    for (const w of this.xfmrWindings) {
+      bridge.addTransformerWinding(w.pPosNode, w.pNegNode, w.sPosNode, w.sNegNode, w.gLeakage, w.alphaL, w.turnsRatio);
+    }
+    for (const sat of this.satXfmrStates) {
+      bridge.addTransformerWinding(
+        sat.config.primaryNode,
+        -1,
+        sat.config.secondaryNode,
+        -1,
+        sat.gLeakage,
+        1.0,
+        sat.ratio,
+      );
+      bridge.addSaturableCore(
+        sat.config.primaryNode,
+        sat.config.lUnsatH,
+        sat.config.lSatH,
+        sat.config.kneeFluxWb,
+        sat.config.remanentFluxWb ?? 0,
+      );
+    }
+    for (const bp of this.breakerPoles) {
+      bridge.addBreaker(bp.fromNode, bp.toNode, {
+        rClosedOhm: 1.0 / bp.gClosed,
+        rOpenOhm: 1.0 / bp.gOpen,
+        closedInitially: bp.isClosed,
+        openTimeSec: Number.isFinite(bp.openTimeSec) ? bp.openTimeSec : 1e9,
+        closeTimeSec: Number.isFinite(bp.closeTimeSec) ? bp.closeTimeSec : 1e9,
+        choppingCurrentAmp: bp.choppingCurrentAmp,
+        diode: bp.diode === true,
+      });
+    }
+
+    // 2c. Register traveling-wave Bergeron, FD, and 3-phase modal FD lines
+    for (const line of this.lineStates) {
+      bridge.addBergeronLine(line.fromNode, line.toNode, line.zc, line.tauSec, line.rTotal);
+    }
+    for (const fd of this.fdLineStates) {
+      bridge.addFrequencyDependentLine({
+        fromNode: fd.config.fromNode,
+        toNode: fd.config.toNode,
+        gInf: fd.config.y0,
+        tauSec: fd.config.tauSec,
+        yPoles: fd.config.yPoles,
+        hPoles: fd.config.hPoles,
+      });
+    }
+    for (const mfd of this.modalFdLineStates) {
+      const m0Idx = bridge.addFrequencyDependentLine({
+        fromNode: -1,
+        toNode: -1,
+        gInf: mfd.mode0.config.y0,
+        tauSec: mfd.mode0.config.tauSec,
+        yPoles: mfd.mode0.config.yPoles,
+        hPoles: mfd.mode0.config.hPoles,
+      });
+      const maIdx = bridge.addFrequencyDependentLine({
+        fromNode: -1,
+        toNode: -1,
+        gInf: mfd.modeAlpha.config.y0,
+        tauSec: mfd.modeAlpha.config.tauSec,
+        yPoles: mfd.modeAlpha.config.yPoles,
+        hPoles: mfd.modeAlpha.config.hPoles,
+      });
+      const mbIdx = bridge.addFrequencyDependentLine({
+        fromNode: -1,
+        toNode: -1,
+        gInf: mfd.modeBeta.config.y0,
+        tauSec: mfd.modeBeta.config.tauSec,
+        yPoles: mfd.modeBeta.config.yPoles,
+        hPoles: mfd.modeBeta.config.hPoles,
+      });
+      bridge.addModalFdLine(
+        mfd.fromNodes[0] ?? -1,
+        mfd.fromNodes[1] ?? -1,
+        mfd.fromNodes[2] ?? -1,
+        mfd.toNodes[0] ?? -1,
+        mfd.toNodes[1] ?? -1,
+        mfd.toNodes[2] ?? -1,
+        m0Idx,
+        maIdx,
+        mbIdx,
+      );
+    }
+
+    // 2d. Register MOV surge arresters, rotating machines, converter bridges, faults, and sources
+    for (const mov of this.arresterStates) {
+      const arrIdx = bridge.addSurgeArrester(mov.node, -1, mov.vRefVolts);
+      bridge.setArresterPowerLaw(arrIdx, mov.iRefAmp, mov.alphaLeakage, mov.alphaClamping, mov.alphaUpturn);
+    }
+    for (const sm of this.syncMachineStates) {
+      const cfg = sm.config;
+      bridge.addSynchronousMachine({
+        nodeA: sm.nodes[0] ?? -1,
+        nodeB: sm.nodes[1] ?? -1,
+        nodeC: sm.nodes[2] ?? -1,
+        sBaseMva: cfg.ratedMva * 1.5,
+        vBaseKvLL: cfg.ratedKv * Math.sqrt(1.5),
+        freqHz: cfg.nominalFreqHz ?? this.options.nominalFrequencyHz,
+        xd: cfg.xdPu,
+        xq: cfg.xqPu,
+        xdPrime: cfg.xdPrimePu,
+        xqPrime: cfg.xqPrimePu,
+        xdSub: cfg.xdDoublePrimePu,
+        td0Prime: cfg.td0PrimeSec,
+        tq0Prime: cfg.tq0PrimeSec,
+        td0Sub: cfg.td0DoublePrimeSec,
+        tq0Sub: cfg.tq0DoublePrimeSec,
+        hInertia: cfg.inertiaConstantH,
+        dampingD: cfg.dampingD,
+        pmPu: cfg.mechanicalPowerPu,
+        efPu: cfg.fieldVoltagePu,
+      });
+    }
+    for (const im of this.indMachineStates) {
+      const cfg = im.config;
+      const indIdx = bridge.addInductionMachine({
+        nodeA: im.nodes[0] ?? -1,
+        nodeB: im.nodes[1] ?? -1,
+        nodeC: im.nodes[2] ?? -1,
+        sBaseMva: cfg.ratedMva,
+        vBaseKvLL: cfg.ratedKv,
+        freqHz: cfg.nominalFreqHz ?? this.options.nominalFrequencyHz,
+        rsPu: cfg.rsPu,
+        xsPu: cfg.xsPu,
+        xmPu: cfg.xmPu,
+        rrPu: cfg.rrPu,
+        xrPu: cfg.xrPu,
+        hInertia: cfg.inertiaConstantH,
+        dampingD: cfg.dampingD,
+        tmLoadPu: cfg.mechanicalTorquePu,
+        isDfig: cfg.machineType === "dfig",
+        crowbarThresholdPu: cfg.crowbarTriggerCurrentPu,
+      });
+      bridge.setInductionMachineParams(
+        indIdx,
+        im.slip,
+        cfg.vRotorDPu ?? 0.0,
+        cfg.vRotorQPu ?? 0.0,
+        cfg.crowbarResistancePu ?? 0.15,
+        im.vBasePeak,
+        im.gSubOhmInv,
+      );
+    }
+    for (const conv of this.converterStates) {
+      const cfg = conv.config;
+      const topo = cfg.topology ?? cfg.kind ?? "vsc_pwm";
+      const mode: "vsc_pwm" | "lcc_6pulse" | "mmc_thevenin" =
+        topo === "lcc_6pulse"
+          ? "lcc_6pulse"
+          : topo === "mmc_thevenin" || topo === "mmc_valve_gpu"
+            ? "mmc_thevenin"
+            : "vsc_pwm";
+      const phaseAngleRad =
+        cfg.phaseAngleRad ?? (cfg.phaseAngleDeg !== undefined ? (cfg.phaseAngleDeg * Math.PI) / 180.0 : undefined);
+      bridge.addConverterBridge({
+        nodeA: conv.nodes[0] ?? -1,
+        nodeB: conv.nodes[1] ?? -1,
+        nodeC: conv.nodes[2] ?? -1,
+        mode,
+        vBaseKvLL: cfg.ratedAcKv ?? cfg.ratedKv ?? 230.0,
+        vdcKv: cfg.nominalDcKv ?? cfg.dcLinkKv ?? 400.0,
+        freqHz: cfg.nominalFreqHz ?? this.options.nominalFrequencyHz,
+        carrierFreqHz: cfg.carrierFreqHz,
+        phaseAngleRad,
+        firingAngleDeg: cfg.firingAngleDeg,
+        modulationIndex: cfg.modulationIndex,
+        nSubmodulesPerArm: cfg.numSubmodulesPerArm,
+        cSubmoduleFarad: cfg.submoduleCapacitanceF,
+        lArmHenry: cfg.armInductanceH,
+        rArmOhm: cfg.armResistanceOhm,
+        lFilterH: cfg.filterInductanceH ?? cfg.commutationInductanceH ?? 0.005,
+        rFilterOhm: cfg.filterResistanceOhm ?? 0.05,
+        dcCapacitanceF: cfg.dcCapacitanceF,
+        dcLoadConductanceS: cfg.dcLoadConductanceS,
+        dcCurrentSourceAmp: cfg.dcCurrentSourceAmp,
+        enableCcsc: cfg.enableCcsc,
+      });
+    }
+    for (const f of this.faultStates) {
+      bridge.addFault(f.nodeA, f.nodeB, f.startSec, f.endSec, 1.0 / f.gFault);
+    }
+    for (const src of this.sources) {
+      const isDc = src.omega === 0 && Math.abs(src.phase - Math.PI / 2) < 1e-9;
+      bridge.addSource({
+        node: src.node,
+        vPeakKv: src.vPeakKv,
+        freqHz: src.omega / (2 * Math.PI),
+        phaseRad: isDc ? 0 : src.phase,
+        gSource: src.gSource,
+        isDc,
+      });
+    }
+    for (const cs of this.currentSources) {
+      bridge.addSource({
+        node: cs.node,
+        vPeakKv: cs.iPeakA,
+        freqHz: cs.omega / (2 * Math.PI),
+        phaseRad: cs.phase,
+        gSource: 0,
+        isDc: cs.omega === 0 && Math.abs(cs.phase - Math.PI / 2) < 1e-9,
+        isCurrent: true,
+      });
+    }
+
+    // 2e. Register external Norton ports for Black-Box FMU IBR instances
+    const fmuPortIndices: number[] = [];
+    for (const fmu of this.fmuStates) {
+      fmuPortIndices.push(bridge.addExternalNortonPort(fmu.node, fmu.gEq));
+    }
+
+    // 2f. Determine whether CSMF control graph can execute fully natively in WASM
+    const csmfNative = this.fmuStates.length === 0 && this.fortranBlocks.length === 0 && this.canRunCsmfInWasm();
+    const nCtrlNative = csmfNative && this.csmfGraph ? this.csmfGraph.blocks.length : 0;
+    if (csmfNative && this.csmfGraph) {
+      this.registerCsmfInWasm(bridge);
+    }
+
+    // 3. Stamp & LU-factorize [G], allocate WASM recording buffers, and seed steady-state initialization
+    bridge.buildAndFactorize();
+    bridge.allocateTrajectory(totalSteps);
+    if (csmfNative) {
+      bridge.allocateBranchTrajectory(totalSteps);
+      if (nCtrlNative > 0) {
+        bridge.allocateCtrlTrajectory(totalSteps, nCtrlNative);
+      }
+    }
+
+    if (this.options.steadyStateInit) {
+      const vMinusDt = initializePhasorSteadyState(
+        this.nNodes,
+        2 * Math.PI * this.options.nominalFrequencyHz,
+        dt,
+        this.rlcStates,
+        this.xfmrWindings,
+        this.breakerPoles,
+        this.lineStates,
+        this.satXfmrStates,
+        this.fmuStates,
+        this.sources,
+      );
+      for (let i = 0; i < this.nNodes; i++) {
+        bridge.setNodeVoltage(i, vMinusDt[i]!);
+      }
+      for (let i = 0; i < this.rlcStates.length; i++) {
+        const b = this.rlcStates[i]!;
+        if (isSeriesRlcBranch(b)) {
+          bridge.setBranchState(
+            i,
+            b.iHistL,
+            b.iHistC,
+            b.current,
+            b.vCap,
+            b.iPrev,
+            b.iHistL0 ?? 0,
+            b.iHistC0 ?? 0,
+            b.vCap0,
+            b.iPrev0,
+          );
+        } else {
+          bridge.setBranchState(i, b.iHistL, b.iHistC, b.current, 0, 0, b.iHistL0 ?? 0, b.iHistC0 ?? 0, 0, 0);
+        }
+      }
+      for (let i = 0; i < this.xfmrWindings.length; i++) {
+        const w = this.xfmrWindings[i]!;
+        bridge.setXfmrState(i, w.iHistPrimary, w.currentPrimary);
+      }
+      for (let i = 0; i < this.breakerPoles.length; i++) {
+        bridge.setBreakerCurrent(i, this.breakerPoles[i]!.current);
+      }
+      for (let i = 0; i < this.lineStates.length; i++) {
+        const line = this.lineStates[i]!;
+        for (let k = 0; k < line.bufferFrom.length; k++) {
+          bridge.setBergeronSample(i, k, line.bufferFrom[k]!, line.bufferTo[k]!);
+        }
+        bridge.setBergeronIdx(i, line.bufferIdx);
+      }
+      for (let i = 0; i < this.satXfmrStates.length; i++) {
+        const sat = this.satXfmrStates[i]!;
+        bridge.setSatCoreState(i, sat.fluxWb, sat.vPrimaryPrev);
+      }
+    }
+
+    // 4. Allocate output maps
     const busVoltages = new Map<string, Float64Array>();
     const busPhaseVoltages = this.isThreePhase ? new Map<string, ThreePhaseWaveform>() : undefined;
     for (const busName of this.busNames) {
@@ -1198,923 +1409,425 @@ export class EmtSolver {
       }
     }
 
-    // Working state vectors
-    const bVec = new Float64Array(this.nNodes);
-    const vVec = new Float64Array(this.nNodes);
-    const vPrev = new Float64Array(this.nNodes);
-    const vIter = new Float64Array(this.nNodes);
-    const maxNlIter = this.options.maxNonlinearIterations;
-    const nlTol = this.options.nonlinearToleranceVolts;
-    const hasNonlinear = this.satXfmrStates.length > 0 || this.arresterStates.length > 0;
-    let totalNonlinearIterations = 0;
+    let timePoints: Float64Array;
+    const useTightWasmLoop = csmfNative && this.fmuStates.length === 0 && this.fortranBlocks.length === 0;
 
-    // 2.5. Fundamental-Frequency AC Phasor Steady-State Initialization (t = 0-)
-    if (this.options.steadyStateInit) {
-      const vMinusDt = initializePhasorSteadyState(
-        this.nNodes,
-        2 * Math.PI * this.options.nominalFrequencyHz,
-        dt,
-        this.rlcStates,
-        this.xfmrWindings,
-        this.breakerPoles,
-        this.lineStates,
-        this.satXfmrStates,
-        this.fmuStates,
-        this.sources,
-      );
-      vVec.set(vMinusDt);
-      vPrev.set(vMinusDt);
-    }
+    if (useTightWasmLoop) {
+      // 5A. Tight in-WASM execution path
+      const wasmRes = bridge.solve(totalSteps, {
+        recordBranchCurrents: true,
+        nCtrlBlocks: nCtrlNative,
+        skipAllocate: true,
+      });
+      timePoints = wasmRes.timePoints;
 
-    // 3. Time-stepping loop
-    for (let step = 0; step < totalSteps; step++) {
-      const t = step * dt;
-      timePoints[step] = t;
-      vPrev.set(vVec);
-
-      // Check for discrete fault switching and circuit breaker events
-      const changedNodes: number[] = [];
-      for (const fault of this.faultStates) {
-        const shouldBeActive = t >= fault.startSec && t < fault.endSec;
-        if (shouldBeActive !== fault.isActive) {
-          const deltaG = shouldBeActive ? fault.gFault : -fault.gFault;
-          if (fault.nodeB >= 0) {
-            stampTwoTerminalConductance(companionSys.Gdense, this.nNodes, fault.nodeA, fault.nodeB, deltaG);
-          } else {
-            stampShuntConductance(companionSys.Gdense, this.nNodes, fault.nodeA, deltaG);
-          }
-          fault.isActive = shouldBeActive;
-          const n = fault.nodeA >= 0 ? fault.nodeA : fault.nodeB;
-          if (n >= 0) changedNodes.push(n);
-        }
-      }
-
-      for (const bp of this.breakerPoles) {
-        if (!bp.isClosed && (bp.pendingClose || (t >= bp.closeTimeSec && bp.clearedAtSec === undefined))) {
-          bp.pendingClose = false;
-          const deltaG = bp.gClosed - bp.gCurrent;
-          stampTwoTerminalConductance(companionSys.Gdense, this.nNodes, bp.fromNode, bp.toNode, deltaG);
-          bp.gCurrent = bp.gClosed;
-          bp.isClosed = true;
-          bp.pendingOpen = false;
-          const n = bp.fromNode >= 0 ? bp.fromNode : bp.toNode;
-          if (n >= 0) changedNodes.push(n);
-        }
-        if (bp.isClosed && t >= bp.openTimeSec) {
-          bp.pendingOpen = true;
-        }
-      }
-
-      if (changedNodes.length > 0) {
-        const refactoredSubs = new Set<number>();
-        for (const n of changedNodes) {
-          const subIdx = companionSys.nodeToSubsystem[n] ?? -1;
-          if (subIdx >= 0 && !refactoredSubs.has(subIdx)) {
-            refactoredSubs.add(subIdx);
-            companionSys.refactorizeSubsystem(n);
-          }
-        }
-        factorizationCount++;
-
-        // Critical Damping Adjustment (CDA): Backward-Euler step damping to suppress numerical chatter
-        if (this.options.enableCda) {
-          for (const b of this.rlcStates) {
-            const vF = b.fromNode >= 0 ? vPrev[b.fromNode]! : 0;
-            const vT = b.toNode >= 0 ? vPrev[b.toNode]! : 0;
-            const vBrPrev = vF - vT;
-            if (isSeriesRlcBranch(b)) {
-              const rL1 = (2 * b.l) / dt;
-              b.iHistL = b.gL * (rL1 * b.iPrev - b.vCap);
-              if (b.hasZeroSeq) {
-                const rL0 = (2 * (b.l0 ?? b.l)) / dt;
-                b.iHistL0 = b.gTotal0 * (rL0 * b.iPrev0 - b.vCap0);
-              }
-              b.iHistC = 0;
-              b.iHistC0 = 0;
-            } else {
-              if (b.l > 0) b.iHistL = b.current;
-              if (b.c > 0) b.iHistC = -b.gC * vBrPrev;
-            }
-          }
-          for (const w of this.xfmrWindings) {
-            w.iHistPrimary = w.currentPrimary;
-          }
-        }
-      }
-
-      // A. Clear RHS current injection vector b = i_inj - I_hist
-      bVec.fill(0);
-
-      // B. Inject AC sources (Norton equivalent ideal AC voltage sources through stiff admittance)
-      for (const src of this.sources) {
-        if (src.node >= 0) {
-          const vInstant = src.vPeakKv * 1e3 * Math.sin(src.omega * t + src.phase);
-          bVec[src.node] = bVec[src.node]! + src.gSource * vInstant;
-        }
-      }
-
-      // B2. Inject sinusoidal current sources directly into the RHS (no admittance stamp)
-      for (const cs of this.currentSources) {
-        if (cs.node >= 0) bVec[cs.node] = bVec[cs.node]! + cs.iPeakA * Math.sin(cs.omega * t + cs.phase);
-      }
-
-      // C. Subtract RLC branch history currents
-      for (const b of this.rlcStates) {
-        const iHist = b.iHistL + b.iHistC + (b.iHistL0 ?? 0) + (b.iHistC0 ?? 0);
-        if (b.fromNode >= 0) bVec[b.fromNode] = bVec[b.fromNode]! - iHist;
-        if (b.toNode >= 0) bVec[b.toNode] = bVec[b.toNode]! + iHist;
-      }
-
-      // C2. Subtract coupled transformer winding history currents (with turns ratio a_eff)
-      for (const w of this.xfmrWindings) {
-        const iHistP = w.iHistPrimary;
-        const iHistS = -w.turnsRatio * iHistP;
-        if (w.pPosNode >= 0) bVec[w.pPosNode] = bVec[w.pPosNode]! - iHistP;
-        if (w.pNegNode >= 0) bVec[w.pNegNode] = bVec[w.pNegNode]! + iHistP;
-        if (w.sPosNode >= 0) bVec[w.sPosNode] = bVec[w.sPosNode]! - iHistS;
-        if (w.sNegNode >= 0) bVec[w.sNegNode] = bVec[w.sNegNode]! + iHistS;
-      }
-
-      // D. Inject Bergeron transmission line delayed traveling-wave history currents (with fractional delay interpolation)
-      for (const line of this.lineStates) {
-        const bufLen = line.bufferFrom.length;
-        const readIdx1 = (line.bufferIdx - line.delaySteps + bufLen) % bufLen;
-        const readIdx2 = (readIdx1 - 1 + bufLen) % bufLen;
-        const frac = line.delayFraction;
-
-        const waveFromK = (1 - frac) * (line.bufferFrom[readIdx1] ?? 0) + frac * (line.bufferFrom[readIdx2] ?? 0);
-        const waveFromM = (1 - frac) * (line.bufferTo[readIdx1] ?? 0) + frac * (line.bufferTo[readIdx2] ?? 0);
-
-        // Wave launched from 'fromNode' (K) arrives at 'toNode' (M)
-        if (line.toNode >= 0) bVec[line.toNode] = bVec[line.toNode]! + waveFromK;
-        // Wave launched from 'toNode' (M) arrives at 'fromNode' (K)
-        if (line.fromNode >= 0) bVec[line.fromNode] = bVec[line.fromNode]! + waveFromM;
-      }
-
-      // D2. Inject FD line, modal FD line, Saturable Transformer, MOV Surge Arrester, and Synchronous/Induction Machine history/Norton currents
-      for (const fd of this.fdLineStates) {
-        if (fd.config.fromNode >= 0) bVec[fd.config.fromNode] = bVec[fd.config.fromNode]! - fd.iHistFrom;
-        if (fd.config.toNode >= 0) bVec[fd.config.toNode] = bVec[fd.config.toNode]! - fd.iHistTo;
-      }
-      for (const mfd of this.modalFdLineStates) {
-        for (let p = 0; p < 3; p++) {
-          const nf = mfd.fromNodes[p] ?? -1;
-          const nt = mfd.toNodes[p] ?? -1;
-          if (nf >= 0) bVec[nf] = bVec[nf]! - mfd.iHistFromPhase[p]!;
-          if (nt >= 0) bVec[nt] = bVec[nt]! - mfd.iHistToPhase[p]!;
-        }
-      }
-      for (const sat of this.satXfmrStates) {
-        if (sat.config.primaryNode >= 0) {
-          bVec[sat.config.primaryNode] = bVec[sat.config.primaryNode]! - (sat.iHistLeakage + sat.iHistMag);
-        }
-        if (sat.config.secondaryNode >= 0) {
-          bVec[sat.config.secondaryNode] = bVec[sat.config.secondaryNode]! + sat.ratio * sat.iHistLeakage;
-        }
-      }
-      for (const mov of this.arresterStates) {
-        if (mov.node >= 0) {
-          bVec[mov.node] = bVec[mov.node]! - mov.iEqHist;
-        }
-      }
-      for (const sm of this.syncMachineStates) {
-        for (let p = 0; p < sm.nodes.length; p++) {
-          const n = sm.nodes[p]!;
-          if (n >= 0) {
-            bVec[n] = bVec[n]! + sm.iInjectedPhase[p]!;
-          }
-        }
-      }
-      for (const im of this.indMachineStates) {
-        for (let p = 0; p < im.nodes.length; p++) {
-          const n = im.nodes[p]!;
-          if (n >= 0) {
-            bVec[n] = bVec[n]! + im.iInjectedPhase[p]!;
-          }
-        }
-      }
-      for (const conv of this.converterStates) {
-        for (let p = 0; p < conv.nodes.length; p++) {
-          const n = conv.nodes[p]!;
-          if (n >= 0) {
-            bVec[n] = bVec[n]! + conv.iInjectedPhase[p]!;
-          }
-        }
-      }
-
-      // E. Inject Black-Box FMU Norton predicted current
-      for (const fmu of this.fmuStates) {
-        if (fmu.node >= 0) {
-          bVec[fmu.node] = bVec[fmu.node]! + fmu.iInjected;
-        }
-      }
-
-      // F. Solve linear system [G] * v(t) = b (across decoupled BBDF subsystems)
-      companionSys.solve(bVec, vVec);
-      totalNonlinearIterations++;
-
-      // F1. Within-Step Iterative Non-Linear Compensation (Newton-Raphson / Katzenelson)
-      if (maxNlIter > 1 && hasNonlinear) {
-        for (let iter = 1; iter < maxNlIter; iter++) {
-          const nlChangedNodes: number[] = [];
-          for (const sat of this.satXfmrStates) {
-            const pNode = sat.config.primaryNode;
-            if (pNode < 0) continue;
-            const vPrim = vVec[pNode]!;
-            const fluxCandidate = sat.fluxWb + 0.5 * dt * (vPrim + sat.vPrimaryPrev);
-            const { iMag, lInc, isSaturated } = evaluateMagnetizingCurrent(
-              fluxCandidate,
-              sat.config.lUnsatH,
-              sat.config.lSatH,
-              sat.config.kneeFluxWb,
-            );
-            const gMagNew = dt / (2 * lInc);
-            if (Math.abs(gMagNew - sat.gMag) > 1e-12) {
-              stampShuntConductance(companionSys.Gdense, this.nNodes, pNode, gMagNew - sat.gMag);
-              sat.gMag = gMagNew;
-              sat.isSaturated = isSaturated;
-              nlChangedNodes.push(pNode);
-            }
-            const iEqMag = iMag - sat.gMag * vPrim;
-            bVec[pNode] = bVec[pNode]! + (sat.iHistMag - iEqMag);
-            sat.iHistMag = iEqMag;
-          }
-
-          for (const mov of this.arresterStates) {
-            if (mov.node < 0) continue;
-            const vNode = vVec[mov.node]!;
-            const { iMov, gInc } = evaluateMovCurve(mov, vNode);
-            const relChange = Math.abs(gInc - mov.gCurrent) / Math.max(1e-9, mov.gCurrent);
-            if (relChange > 0.05 && Math.abs(gInc - mov.gCurrent) > 1e-5) {
-              stampShuntConductance(companionSys.Gdense, this.nNodes, mov.node, gInc - mov.gCurrent);
-              mov.gCurrent = gInc;
-              nlChangedNodes.push(mov.node);
-            }
-            const iEqNew = iMov - mov.gCurrent * vNode;
-            bVec[mov.node] = bVec[mov.node]! + (mov.iEqHist - iEqNew);
-            mov.iEqHist = iEqNew;
-          }
-
-          if (nlChangedNodes.length > 0) {
-            const refactoredSubs = new Set<number>();
-            for (const n of nlChangedNodes) {
-              const subIdx = companionSys.nodeToSubsystem[n] ?? -1;
-              if (subIdx >= 0 && !refactoredSubs.has(subIdx)) {
-                refactoredSubs.add(subIdx);
-                companionSys.refactorizeSubsystem(n);
-              }
-            }
-            factorizationCount++;
-          }
-
-          companionSys.solve(bVec, vIter);
-          totalNonlinearIterations++;
-
-          let maxDiff = 0;
-          for (let i = 0; i < this.nNodes; i++) {
-            const diff = Math.abs(vIter[i]! - vVec[i]!);
-            if (diff > maxDiff) maxDiff = diff;
-          }
-          vVec.set(vIter);
-          if (maxDiff <= nlTol && nlChangedNodes.length === 0) {
-            break;
-          }
-        }
-      }
-
-      // F2. Check Circuit Breaker currents & perform Linear Sub-Step Switching Interpolation at zero-crossing
-      let breakerZeroCrossed = false;
-      let minAlpha = 1.0;
-      const clearedBreakerNodes: number[] = [];
-      for (let i = 0; i < this.breakerPoles.length; i++) {
-        const bp = this.breakerPoles[i]!;
-        const vFrom = bp.fromNode >= 0 ? vVec[bp.fromNode]! : 0;
-        const vTo = bp.toNode >= 0 ? vVec[bp.toNode]! : 0;
-        let newCurrent = (vFrom - vTo) * bp.gCurrent;
-        const prevCurrent = bp.current;
-
-        if (bp.diode) {
-          if (bp.isClosed) {
-            if (newCurrent < 0) bp.pendingOpen = true;
-          } else if (vFrom - vTo > 0) {
-            bp.pendingClose = true;
-          }
-        }
-
-        // Extinguish arc when current crosses zero or falls below chopping threshold
-        if (bp.pendingOpen && bp.isClosed) {
-          const crossedZero = prevCurrent * newCurrent <= 0 && step > 0;
-          const belowChop = Math.abs(newCurrent) <= bp.choppingCurrentAmp;
-          if (crossedZero || belowChop || bp.diode === true) {
-            const denom = Math.abs(prevCurrent) + Math.abs(newCurrent);
-            const alpha = crossedZero && denom > 1e-12 ? Math.abs(prevCurrent) / denom : 1.0;
-            if (alpha < minAlpha) minAlpha = alpha;
-
-            const deltaG = bp.gOpen - bp.gCurrent;
-            stampTwoTerminalConductance(companionSys.Gdense, this.nNodes, bp.fromNode, bp.toNode, deltaG);
-            bp.gCurrent = bp.gOpen;
-            bp.isClosed = false;
-            bp.pendingOpen = false;
-            bp.clearedAtSec = step > 0 ? t - dt + alpha * dt : t;
-            newCurrent = 0;
-            const n = bp.fromNode >= 0 ? bp.fromNode : bp.toNode;
-            if (n >= 0) clearedBreakerNodes.push(n);
-            breakerZeroCrossed = true;
-          }
-        }
-
-        bp.current = newCurrent;
-        const basePole = this.breakerPoles[i - bp.phaseIndex]!;
-        if (bp.phaseIndex === 0) {
-          branchCurrents.get(basePole.id)![step] = newCurrent;
-        } else if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(basePole.id)!;
-          if (bp.phaseIndex === 1) wf.b[step] = newCurrent;
-          else wf.c[step] = newCurrent;
-        }
-      }
-
-      if (breakerZeroCrossed) {
-        const didInterpolate = this.options.enableInterpolation && step > 0 && minAlpha < 1.0;
-        if (didInterpolate) {
-          // Linear sub-step interpolation of node voltages to exact zero-crossing instant t* = (t - dt) + alpha * dt
-          for (let i = 0; i < this.nNodes; i++) {
-            vVec[i] = (1.0 - minAlpha) * vPrev[i]! + minAlpha * vVec[i]!;
-          }
-        }
-        const refactoredSubs = new Set<number>();
-        for (const n of clearedBreakerNodes) {
-          const subIdx = companionSys.nodeToSubsystem[n] ?? -1;
-          if (subIdx >= 0 && !refactoredSubs.has(subIdx)) {
-            refactoredSubs.add(subIdx);
-            companionSys.refactorizeSubsystem(n);
-          }
-        }
-        factorizationCount++;
-
-        // Complete the (1 - alpha) * dt resynchronization sub-step from t* -> t on post-switching topology
-        if (didInterpolate) {
-          for (const b of this.rlcStates) {
-            const vF = b.fromNode >= 0 ? vVec[b.fromNode]! : 0;
-            const vT = b.toNode >= 0 ? vVec[b.toNode]! : 0;
-            const dvSw = vF - vT;
-            if (isSeriesRlcBranch(b)) {
-              const iSw = b.gL * dvSw + b.iHistL;
-              const rC1 = b.c > 0 ? dt / (2 * b.c) : 0;
-              const rL1 = (2 * b.l) / dt;
-              const vcEnd = b.vCap + rC1 * (iSw + b.iPrev);
-              const vcSw = (1.0 - minAlpha) * b.vCap + minAlpha * vcEnd;
-              const iHistTrap =
-                b.l > 0 ? b.gL * (dvSw + (rL1 - b.r - rC1) * iSw - 2 * vcSw) : -b.gL * (vcSw + rC1 * iSw);
-              b.vCap = vcSw;
-              b.iPrev = (1.0 - minAlpha) * b.iPrev + minAlpha * iSw;
-              b.iHistL = (1.0 - minAlpha) * b.iHistL + minAlpha * iHistTrap;
-            } else {
-              if (b.l > 0) {
-                const iLSw = b.gL * dvSw + b.iHistL;
-                const iHistEnd = b.alphaL * iLSw + b.gL * dvSw;
-                b.iHistL = (1.0 - minAlpha) * b.iHistL + minAlpha * iHistEnd;
-              }
-              if (b.c > 0) {
-                const iCSw = b.gC * dvSw + b.iHistC;
-                const iHistEndC = -iCSw - b.gC * dvSw;
-                b.iHistC = (1.0 - minAlpha) * b.iHistC + minAlpha * iHistEndC;
-              }
-            }
-          }
-          for (const w of this.xfmrWindings) {
-            const vp = (w.pPosNode >= 0 ? vVec[w.pPosNode]! : 0) - (w.pNegNode >= 0 ? vVec[w.pNegNode]! : 0);
-            const vs = (w.sPosNode >= 0 ? vVec[w.sPosNode]! : 0) - (w.sNegNode >= 0 ? vVec[w.sNegNode]! : 0);
-            const vw = vp - w.turnsRatio * vs;
-            const ip = w.gLeakage * vw + w.iHistPrimary;
-            const iHistEnd = w.alphaL * ip + w.gLeakage * vw;
-            w.iHistPrimary = (1.0 - minAlpha) * w.iHistPrimary + minAlpha * iHistEnd;
-          }
-
-          bVec.fill(0);
-          for (const src of this.sources) {
-            if (src.node >= 0) {
-              const vInstant = src.vPeakKv * 1e3 * Math.sin(src.omega * t + src.phase);
-              bVec[src.node] = bVec[src.node]! + src.gSource * vInstant;
-            }
-          }
-          for (const cs of this.currentSources) {
-            if (cs.node >= 0) bVec[cs.node] = bVec[cs.node]! + cs.iPeakA * Math.sin(cs.omega * t + cs.phase);
-          }
-          for (const b of this.rlcStates) {
-            const iHist = b.iHistL + b.iHistC + (b.iHistL0 ?? 0) + (b.iHistC0 ?? 0);
-            if (b.fromNode >= 0) bVec[b.fromNode] = bVec[b.fromNode]! - iHist;
-            if (b.toNode >= 0) bVec[b.toNode] = bVec[b.toNode]! + iHist;
-          }
-          for (const w of this.xfmrWindings) {
-            const iHistP = w.iHistPrimary;
-            const iHistS = -w.turnsRatio * iHistP;
-            if (w.pPosNode >= 0) bVec[w.pPosNode] = bVec[w.pPosNode]! - iHistP;
-            if (w.pNegNode >= 0) bVec[w.pNegNode] = bVec[w.pNegNode]! + iHistP;
-            if (w.sPosNode >= 0) bVec[w.sPosNode] = bVec[w.sPosNode]! - iHistS;
-            if (w.sNegNode >= 0) bVec[w.sNegNode] = bVec[w.sNegNode]! + iHistS;
-          }
-          for (const line of this.lineStates) {
-            const bufLen = line.bufferFrom.length;
-            const readIdx1 = (line.bufferIdx - line.delaySteps + bufLen) % bufLen;
-            const readIdx2 = (readIdx1 - 1 + bufLen) % bufLen;
-            const frac = line.delayFraction;
-            const waveFromK = (1 - frac) * (line.bufferFrom[readIdx1] ?? 0) + frac * (line.bufferFrom[readIdx2] ?? 0);
-            const waveFromM = (1 - frac) * (line.bufferTo[readIdx1] ?? 0) + frac * (line.bufferTo[readIdx2] ?? 0);
-            if (line.toNode >= 0) bVec[line.toNode] = bVec[line.toNode]! + waveFromK;
-            if (line.fromNode >= 0) bVec[line.fromNode] = bVec[line.fromNode]! + waveFromM;
-          }
-          for (const sm of this.syncMachineStates) {
-            for (let p = 0; p < sm.nodes.length; p++) {
-              const n = sm.nodes[p]!;
-              if (n >= 0) bVec[n] = bVec[n]! + sm.iInjectedPhase[p]!;
-            }
-          }
-          for (const im of this.indMachineStates) {
-            for (let p = 0; p < im.nodes.length; p++) {
-              const n = im.nodes[p]!;
-              if (n >= 0) bVec[n] = bVec[n]! + im.iInjectedPhase[p]!;
-            }
-          }
-          for (const conv of this.converterStates) {
-            for (let p = 0; p < conv.nodes.length; p++) {
-              const n = conv.nodes[p]!;
-              if (n >= 0) bVec[n] = bVec[n]! + conv.iInjectedPhase[p]!;
-            }
-          }
-          for (const fmu of this.fmuStates) {
-            if (fmu.node >= 0) bVec[fmu.node] = bVec[fmu.node]! + fmu.iInjected;
-          }
-          companionSys.solve(bVec, vVec);
-        }
-      }
-
-      // G. Record node voltages
-      for (let i = 0; i < this.nBuses; i++) {
-        const name = this.busNames[i]!;
+      for (let b = 0; b < this.nBuses; b++) {
+        const name = this.busNames[b]!;
         if (!this.isThreePhase) {
-          busVoltages.get(name)![step] = vVec[i]!;
+          busVoltages.get(name)!.set(wasmRes.voltages[b]!);
         } else {
           const wf = busPhaseVoltages!.get(name)!;
-          wf.a[step] = vVec[i * 3]!;
-          wf.b[step] = vVec[i * 3 + 1]!;
-          wf.c[step] = vVec[i * 3 + 2]!;
+          wf.a.set(wasmRes.voltages[b * 3]!);
+          wf.b.set(wasmRes.voltages[b * 3 + 1]!);
+          wf.c.set(wasmRes.voltages[b * 3 + 2]!);
         }
       }
 
-      // H. Update RLC branches and calculate new history currents for t + dt
-      for (let i = 0; i < this.rlcStates.length; i++) {
-        const b = this.rlcStates[i]!;
-        const vFrom = b.fromNode >= 0 ? vVec[b.fromNode]! : 0;
-        const vTo = b.toNode >= 0 ? vVec[b.toNode]! : 0;
-        const vBranch = vFrom - vTo;
-
-        const phaseIdx = i % this.nPhases;
-        const baseIdx = i - phaseIdx;
-        let vDiff = vBranch;
-        let vZero = 0;
-
-        if (b.hasZeroSeq && this.isThreePhase && baseIdx + 2 < this.rlcStates.length) {
-          const b0 = this.rlcStates[baseIdx]!;
-          const b1 = this.rlcStates[baseIdx + 1]!;
-          const b2 = this.rlcStates[baseIdx + 2]!;
-          const v0Br = (b0.fromNode >= 0 ? vVec[b0.fromNode]! : 0) - (b0.toNode >= 0 ? vVec[b0.toNode]! : 0);
-          const v1Br = (b1.fromNode >= 0 ? vVec[b1.fromNode]! : 0) - (b1.toNode >= 0 ? vVec[b1.toNode]! : 0);
-          const v2Br = (b2.fromNode >= 0 ? vVec[b2.fromNode]! : 0) - (b2.toNode >= 0 ? vVec[b2.toNode]! : 0);
-          vZero = (v0Br + v1Br + v2Br) / 3;
-          vDiff = vBranch - vZero;
-        }
-
-        let iBranch = 0;
-        if (isSeriesRlcBranch(b)) {
-          const rC1 = b.c > 0 ? dt / (2 * b.c) : 0;
-          const rL1 = (2 * b.l) / dt;
-          const i1 = b.gL * vDiff + b.iHistL;
-          const vcNew = b.vCap + rC1 * (i1 + b.iPrev);
-          b.vCap = vcNew;
-          b.iPrev = i1;
-          b.iHistL =
-            breakerZeroCrossed && this.options.enableCda
-              ? b.gL * (rL1 * i1 - vcNew)
-              : b.l > 0
-                ? b.gL * (vDiff + (rL1 - b.r - rC1) * i1 - 2 * vcNew)
-                : -b.gL * (vcNew + rC1 * i1);
-          iBranch += i1;
-
-          if (b.hasZeroSeq) {
-            const r0 = b.r0 ?? b.r;
-            const l0 = b.l0 ?? b.l;
-            const c0 = b.c0 ?? b.c;
-            const rC0 = c0 > 0 ? dt / (2 * c0) : 0;
-            const rL0 = (2 * l0) / dt;
-            const i0 = b.gTotal0 * vZero + (b.iHistL0 ?? 0);
-            const vc0New = b.vCap0 + rC0 * (i0 + b.iPrev0);
-            b.vCap0 = vc0New;
-            b.iPrev0 = i0;
-            b.iHistL0 =
-              breakerZeroCrossed && this.options.enableCda
-                ? b.gTotal0 * (rL0 * i0 - vc0New)
-                : l0 > 0
-                  ? b.gTotal0 * (vZero + (rL0 - r0 - rC0) * i0 - 2 * vc0New)
-                  : -b.gTotal0 * (vc0New + rC0 * i0);
-            iBranch += i0;
-          }
-        } else {
-          if (b.l > 0) {
-            const iL = b.gL * vDiff + b.iHistL;
-            b.iHistL = breakerZeroCrossed && this.options.enableCda ? iL : b.alphaL * iL + b.gL * vDiff;
-            iBranch += iL;
-          }
-          if (b.c > 0) {
-            const iC = b.gC * vDiff + b.iHistC;
-            b.iHistC = breakerZeroCrossed && this.options.enableCda ? -b.gC * vDiff : -iC - b.gC * vDiff;
-            iBranch += iC;
-          }
-          if (b.l === 0 && b.r > 0) {
-            iBranch += vDiff / b.r;
-          }
-
-          if (b.hasZeroSeq) {
-            const l0 = b.l0 ?? b.l;
-            const c0 = b.c0 ?? b.c;
-            const r0 = b.r0 ?? b.r;
-            const gL0 = b.gL0 ?? 0;
-            const alphaL0 = b.alphaL0 ?? 1;
-            const gC0 = b.gC0 ?? 0;
-            if (l0 > 0) {
-              const iL0 = gL0 * vZero + (b.iHistL0 ?? 0);
-              b.iHistL0 = breakerZeroCrossed && this.options.enableCda ? iL0 : alphaL0 * iL0 + gL0 * vZero;
-              iBranch += iL0;
-            }
-            if (c0 > 0) {
-              const iC0 = gC0 * vZero + (b.iHistC0 ?? 0);
-              b.iHistC0 = breakerZeroCrossed && this.options.enableCda ? -gC0 * vZero : -iC0 - gC0 * vZero;
-              iBranch += iC0;
-            }
-            if (l0 === 0 && r0 > 0) {
-              iBranch += vZero / r0;
-            }
-          }
-        }
-
-        b.current = iBranch;
-        const baseBranch = this.rlcStates[baseIdx]!;
-        if (phaseIdx === 0) {
-          branchCurrents.get(baseBranch.id)![step] = iBranch;
-        } else if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(baseBranch.id)!;
-          if (phaseIdx === 1) wf.b[step] = iBranch;
-          else wf.c[step] = iBranch;
-        }
-      }
-
-      // H2. Update coupled transformer windings
-      for (let i = 0; i < this.xfmrWindings.length; i++) {
-        const w = this.xfmrWindings[i]!;
-        const vpPos = w.pPosNode >= 0 ? vVec[w.pPosNode]! : 0;
-        const vpNeg = w.pNegNode >= 0 ? vVec[w.pNegNode]! : 0;
-        const vsPos = w.sPosNode >= 0 ? vVec[w.sPosNode]! : 0;
-        const vsNeg = w.sNegNode >= 0 ? vVec[w.sNegNode]! : 0;
-
-        const vPrimary = vpPos - vpNeg;
-        const vSecondary = vsPos - vsNeg;
-        const vWind = vPrimary - w.turnsRatio * vSecondary;
-
-        const iPrimary = w.gLeakage * vWind + w.iHistPrimary;
-        w.iHistPrimary =
-          breakerZeroCrossed && this.options.enableCda ? iPrimary : w.alphaL * iPrimary + w.gLeakage * vWind;
-        w.currentPrimary = iPrimary;
-        w.currentSecondary = -w.turnsRatio * iPrimary;
-
-        const baseWinding = this.xfmrWindings[i - w.phaseIndex]!;
-        if (w.phaseIndex === 0) {
-          branchCurrents.get(baseWinding.id)![step] = iPrimary;
-        } else if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(baseWinding.id)!;
-          if (w.phaseIndex === 1) wf.b[step] = iPrimary;
-          else wf.c[step] = iPrimary;
-        }
-      }
-
-      // I. Advance transmission line traveling-wave buffers
-      for (const line of this.lineStates) {
-        const vFrom = line.fromNode >= 0 ? vVec[line.fromNode]! : 0;
-        const vTo = line.toNode >= 0 ? vVec[line.toNode]! : 0;
-
-        const bufLen = line.bufferFrom.length;
-        const readIdx1 = (line.bufferIdx - line.delaySteps + bufLen) % bufLen;
-        const readIdx2 = (readIdx1 - 1 + bufLen) % bufLen;
-        const frac = line.delayFraction;
-
-        const arrivingAtFrom = (1 - frac) * (line.bufferTo[readIdx1] ?? 0) + frac * (line.bufferTo[readIdx2] ?? 0);
-        const arrivingAtTo = (1 - frac) * (line.bufferFrom[readIdx1] ?? 0) + frac * (line.bufferFrom[readIdx2] ?? 0);
-
-        // Wave launched into the line from each end towards the other
-        const rLoss = line.rTotal;
-        const eta = Math.max(0.1, (1 - rLoss / (4 * line.zc)) / (1 + rLoss / (4 * line.zc)));
-
-        line.bufferFrom[line.bufferIdx] = (2 * line.gc * vFrom - arrivingAtFrom) * eta;
-        line.bufferTo[line.bufferIdx] = (2 * line.gc * vTo - arrivingAtTo) * eta;
-        line.bufferIdx = (line.bufferIdx + 1) % bufLen;
-      }
-
-      // I2. Advance FD line, modal FD line, Saturable Transformer, MOV Surge Arrester, Synchronous Machine, and Converter Bridge states
-      for (const fd of this.fdLineStates) {
-        const vFrom = fd.config.fromNode >= 0 ? vVec[fd.config.fromNode]! : 0;
-        const vTo = fd.config.toNode >= 0 ? vVec[fd.config.toNode]! : 0;
-        updateFdLine(fd, vFrom, vTo, dt);
-      }
-      for (const mfd of this.modalFdLineStates) {
-        const va = (mfd.fromNodes[0] ?? -1) >= 0 ? vVec[mfd.fromNodes[0]!]! : 0;
-        const vb = (mfd.fromNodes[1] ?? -1) >= 0 ? vVec[mfd.fromNodes[1]!]! : 0;
-        const vc = (mfd.fromNodes[2] ?? -1) >= 0 ? vVec[mfd.fromNodes[2]!]! : 0;
-        const iFromA = mfd.gSelf * va + mfd.gMutual * (vb + vc) + mfd.iHistFromPhase[0]!;
-        const iFromB = mfd.gSelf * vb + mfd.gMutual * (va + vc) + mfd.iHistFromPhase[1]!;
-        const iFromC = mfd.gSelf * vc + mfd.gMutual * (va + vb) + mfd.iHistFromPhase[2]!;
-        branchCurrents.get(mfd.config.id)![step] = iFromA;
-        if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(mfd.config.id)!;
-          wf.b[step] = iFromB;
-          wf.c[step] = iFromC;
-        }
-        updateModalFdLine(mfd, vVec, dt);
-      }
-      for (const sat of this.satXfmrStates) {
-        const vPrim = sat.config.primaryNode >= 0 ? vVec[sat.config.primaryNode]! : 0;
-        const vSec = sat.config.secondaryNode >= 0 ? vVec[sat.config.secondaryNode]! : 0;
-        const vDiff = vPrim - sat.ratio * vSec;
-        const iLeak = sat.gLeakage * vDiff + sat.iHistLeakage;
-        sat.iHistLeakage = iLeak + sat.gLeakage * vDiff;
-        const prevGMag = sat.gMag;
-        updateSaturableCore(sat, vPrim, dt);
-        if (Math.abs(sat.gMag - prevGMag) > 1e-12) {
-          stampShuntConductance(companionSys.Gdense, this.nNodes, sat.config.primaryNode, sat.gMag - prevGMag);
-          companionSys.refactorizeSubsystem(sat.config.primaryNode);
-          factorizationCount++;
-        }
-      }
-      for (let i = 0; i < this.arresterStates.length; i++) {
-        const mov = this.arresterStates[i]!;
-        const vNode = mov.node >= 0 ? vVec[mov.node]! : 0;
-        const { deltaG, needsRefactor } = updateSurgeArrester(mov, vNode, dt);
-        if (needsRefactor && mov.node >= 0) {
-          stampShuntConductance(companionSys.Gdense, this.nNodes, mov.node, deltaG);
-          companionSys.refactorizeSubsystem(mov.node);
-          factorizationCount++;
-        }
-        const baseMov = this.arresterStates[i - mov.phaseIndex]!;
-        if (mov.phaseIndex === 0) {
-          branchCurrents.get(baseMov.id)![step] = mov.current;
-        } else if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(baseMov.id)!;
-          if (mov.phaseIndex === 1) wf.b[step] = mov.current;
-          else wf.c[step] = mov.current;
-        }
-      }
-      for (const sm of this.syncMachineStates) {
-        stepSynchronousMachine(sm, vVec, t, dt);
-        branchCurrents.get(sm.config.id)![step] = sm.iTerminalPhase[0] ?? 0;
-        if (branchPhaseCurrents && sm.nodes.length === 3) {
-          const wf = branchPhaseCurrents.get(sm.config.id)!;
-          wf.b[step] = sm.iTerminalPhase[1] ?? 0;
-          wf.c[step] = sm.iTerminalPhase[2] ?? 0;
-        }
-      }
-      for (const im of this.indMachineStates) {
-        stepInductionMachine(im, vVec, t, dt);
-        branchCurrents.get(im.config.id)![step] = im.iTerminalPhase[0] ?? 0;
-        if (branchPhaseCurrents && im.nodes.length === 3) {
-          const wf = branchPhaseCurrents.get(im.config.id)!;
-          wf.b[step] = im.iTerminalPhase[1] ?? 0;
-          wf.c[step] = im.iTerminalPhase[2] ?? 0;
-        }
-      }
-      for (const conv of this.converterStates) {
-        stepConverterBridge(conv, vVec, t, dt);
-        branchCurrents.get(conv.config.id)![step] = conv.iTerminalPhase[0] ?? 0;
-        if (branchPhaseCurrents && conv.nodes.length === 3) {
-          const wf = branchPhaseCurrents.get(conv.config.id)!;
-          wf.b[step] = conv.iTerminalPhase[1] ?? 0;
-          wf.c[step] = conv.iTerminalPhase[2] ?? 0;
-        }
-      }
-
-      // J. Advance Black-Box FMU IBR controller (closed-loop PLL & IEEE 2800 LVRT current injection)
-      for (let i = 0; i < this.fmuStates.length; i++) {
-        const fmu = this.fmuStates[i]!;
-        if (fmu.node >= 0) {
-          const vPoi = vVec[fmu.node]!;
-          const vNomPeak = Math.max(1.0, fmu.ratedKv * 1e3);
-          const vNorm = vPoi / vNomPeak;
-
-          // Closed-loop synchronous reference frame PLL phase tracking
-          const phaseError = vNorm * Math.cos(fmu.pllAngle);
-          const kpPll = 20.0;
-          fmu.pllAngle += (2 * Math.PI * this.options.nominalFrequencyHz + kpPll * phaseError) * dt;
-          if (fmu.pllAngle > 2 * Math.PI) fmu.pllAngle -= 2 * Math.PI;
-          if (fmu.pllAngle < 0) fmu.pllAngle += 2 * Math.PI;
-
-          // Smooth POI voltage magnitude estimate (pu) and compute IEEE 2800 LVRT reactive current
-          const vPeakEstPu = Math.min(2.0, Math.abs(vNorm) * Math.SQRT2);
-          fmu.iReal = 0.98 * fmu.iReal + 0.02 * vPeakEstPu;
-
-          const iRatedPeak = (fmu.ratedMva * 1e6) / (vNomPeak * Math.sqrt(2));
-          const iActivePeak = (fmu.pSetpointMw * 1e6) / (vNomPeak * Math.sqrt(2));
-          const iReactiveBase = (fmu.qSetpointMvar * 1e6) / (vNomPeak * Math.sqrt(2));
-          const vSag = Math.max(0, 0.9 - fmu.iReal);
-          const iReactiveLvrt =
-            vSag > 0 ? Math.min(iRatedPeak, iReactiveBase + 2.0 * vSag * iRatedPeak) : iReactiveBase;
-          fmu.iImag = iReactiveLvrt;
-
-          const iTarget = iActivePeak * Math.sin(fmu.pllAngle) - iReactiveLvrt * Math.cos(fmu.pllAngle);
-
-          // Norton equivalent parallel current injection: i_inj = i_target
-          fmu.iInjected = iTarget;
+      const bTraj = wasmRes.branchTrajectories;
+      if (bTraj) {
+        let ch = 0;
+        for (let i = 0; i < this.rlcStates.length; i++) {
           const phaseIdx = i % this.nPhases;
-          const baseFmu = this.fmuStates[i - phaseIdx]!;
-          if (phaseIdx === 0) {
-            branchCurrents.get(baseFmu.id)![step] = iTarget;
-          } else if (branchPhaseCurrents) {
-            const wf = branchPhaseCurrents.get(baseFmu.id)!;
-            if (phaseIdx === 1) wf.b[step] = iTarget;
-            else wf.c[step] = iTarget;
+          const baseBranch = this.rlcStates[i - phaseIdx]!;
+          const src = bTraj[ch++]!;
+          if (phaseIdx === 0) branchCurrents.get(baseBranch.id)!.set(src);
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseBranch.id)!;
+            if (phaseIdx === 1) wf.b.set(src);
+            else wf.c.set(src);
           }
+        }
+        for (let i = 0; i < this.xfmrWindings.length; i++) {
+          const w = this.xfmrWindings[i]!;
+          const baseWinding = this.xfmrWindings[i - w.phaseIndex]!;
+          const src = bTraj[ch++]!;
+          if (w.phaseIndex === 0) branchCurrents.get(baseWinding.id)!.set(src);
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseWinding.id)!;
+            if (w.phaseIndex === 1) wf.b.set(src);
+            else wf.c.set(src);
+          }
+        }
+        ch += this.satXfmrStates.length; // skip saturable transformer internal leakage windings
+        for (let i = 0; i < this.breakerPoles.length; i++) {
+          const bp = this.breakerPoles[i]!;
+          const basePole = this.breakerPoles[i - bp.phaseIndex]!;
+          const src = bTraj[ch++]!;
+          if (bp.phaseIndex === 0) branchCurrents.get(basePole.id)!.set(src);
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(basePole.id)!;
+            if (bp.phaseIndex === 1) wf.b.set(src);
+            else wf.c.set(src);
+          }
+        }
+        for (let i = 0; i < this.arresterStates.length; i++) {
+          const mov = this.arresterStates[i]!;
+          const baseMov = this.arresterStates[i - mov.phaseIndex]!;
+          const src = bTraj[ch++]!;
+          if (mov.phaseIndex === 0) branchCurrents.get(baseMov.id)!.set(src);
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseMov.id)!;
+            if (mov.phaseIndex === 1) wf.b.set(src);
+            else wf.c.set(src);
+          }
+        }
+        for (const sm of this.syncMachineStates) {
+          branchCurrents.get(sm.config.id)!.set(bTraj[ch]!);
+          if (branchPhaseCurrents && sm.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(sm.config.id)!;
+            wf.b.set(bTraj[ch + 1]!);
+            wf.c.set(bTraj[ch + 2]!);
+          }
+          ch += 3;
+        }
+        for (const im of this.indMachineStates) {
+          branchCurrents.get(im.config.id)!.set(bTraj[ch]!);
+          if (branchPhaseCurrents && im.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(im.config.id)!;
+            wf.b.set(bTraj[ch + 1]!);
+            wf.c.set(bTraj[ch + 2]!);
+          }
+          ch += 3;
+        }
+        for (const conv of this.converterStates) {
+          branchCurrents.get(conv.config.id)!.set(bTraj[ch]!);
+          if (branchPhaseCurrents && conv.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(conv.config.id)!;
+            wf.b.set(bTraj[ch + 1]!);
+            wf.c.set(bTraj[ch + 2]!);
+          }
+          ch += 3;
+        }
+        for (const mfd of this.modalFdLineStates) {
+          branchCurrents.get(mfd.config.id)!.set(bTraj[ch]!);
+          if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(mfd.config.id)!;
+            wf.b.set(bTraj[ch + 1]!);
+            wf.c.set(bTraj[ch + 2]!);
+          }
+          ch += 3;
         }
       }
 
-      // K. Evaluate Custom Fortran blocks
-      for (const fb of this.fortranBlocks) {
-        const inputLookup = (portName: string): number => {
-          const inp = fb.inputs.find(
-            (i) => i.portName === portName || i.portName.toLowerCase() === portName.toLowerCase(),
-          );
-          if (!inp || !inp.sourceId) return 0;
-          const srcId = inp.sourceId;
-
-          // 1. Bus voltage
-          const bIdx = this.busMap.get(srcId);
-          if (bIdx !== undefined) {
-            return vVec[bIdx * this.nPhases] ?? 0;
-          }
-
-          // 2. Branch current
-          const branchCur = branchCurrents.get(srcId);
-          if (branchCur) {
-            return branchCur[step] ?? 0;
-          }
-
-          // 3. CSMF control block output
-          if (this.csmfGraph && this.csmfGraph.blockMap.has(srcId)) {
-            return this.csmfGraph.getOutput(srcId);
-          }
-
-          // 4. Other Fortran block output
-          for (const otherFb of this.fortranBlocks) {
-            if (otherFb.currentOutputs.has(srcId)) {
-              return otherFb.currentOutputs.get(srcId) ?? 0;
-            }
-            for (const out of otherFb.outputs) {
-              if (out.targetId === srcId || `${otherFb.id}_${out.portName}` === srcId) {
-                return otherFb.currentOutputs.get(out.portName) ?? 0;
-              }
-            }
-          }
-
-          return 0;
-        };
-
-        const setOutput = (portName: string, val: number): void => {
-          fb.currentOutputs.set(portName, val);
-          const out = fb.outputs.find(
-            (o) => o.portName === portName || o.portName.toLowerCase() === portName.toLowerCase(),
-          );
-          const sigId = out?.targetId ?? `${fb.id}_${portName}`;
-          if (controlSignals) {
-            const arr = controlSignals.get(sigId);
-            if (arr) arr[step] = val;
-            const mainArr = controlSignals.get(fb.id);
-            if (mainArr) mainArr[step] = val;
-          }
-        };
-
-        fb.stepFn({
-          time: t,
-          dt,
-          firstStep: step === 0,
-          inputs: inputLookup,
-          setOutput,
-          storf: fb.storf,
-          stori: fb.stori,
-        });
-
-        // Apply any actuator feedback directly bound to this Fortran block's outputs
-        for (const out of fb.outputs) {
-          if (!out.targetId) continue;
-          const val = fb.currentOutputs.get(out.portName) ?? 0;
-          for (const bp of this.breakerPoles) {
-            if (bp.id === out.targetId || bp.id.startsWith(`${out.targetId}_ph`)) {
-              if (val > 0.5) {
-                bp.pendingClose = false;
-                if (bp.isClosed) bp.pendingOpen = true;
-              } else {
-                bp.pendingOpen = false;
-                if (!bp.isClosed) bp.pendingClose = true;
-              }
-            }
-          }
-          for (const src of this.sources) {
-            if (src.id === out.targetId || src.id.startsWith(`${out.targetId}_ph`)) {
-              src.vPeakKv = val;
-            }
+      if (wasmRes.ctrlTrajectories && this.csmfGraph && controlSignals) {
+        const blocks = this.csmfGraph.blocks;
+        for (let bi = 0; bi < blocks.length; bi++) {
+          const arr = controlSignals.get(blocks[bi]!.config.id);
+          if (arr && wasmRes.ctrlTrajectories[bi]) {
+            arr.set(wasmRes.ctrlTrajectories[bi]!);
           }
         }
       }
+    } else {
+      // 5B. Co-simulation step-by-step WASM path (customFortranBlocks, FMU IBRs, or extended CSMF)
+      timePoints = new Float64Array(totalSteps);
 
-      // External signal provider for CSMF graph reading from Fortran blocks
-      const getFortranSignal = (sigId: string): number | undefined => {
+      for (let step = 0; step < totalSteps; step++) {
+        const t = step * dt;
+        timePoints[step] = t;
+
+        for (let i = 0; i < this.fmuStates.length; i++) {
+          bridge.setExternalNortonCurrent(fmuPortIndices[i]!, this.fmuStates[i]!.iInjected);
+        }
+
+        bridge.step();
+        const vVec = bridge.getVoltages();
+
+        // Record bus voltages & WASM element currents for this step
+        for (let b = 0; b < this.nBuses; b++) {
+          const name = this.busNames[b]!;
+          if (!this.isThreePhase) {
+            busVoltages.get(name)![step] = vVec[b]!;
+          } else {
+            const wf = busPhaseVoltages!.get(name)!;
+            wf.a[step] = vVec[b * 3]!;
+            wf.b[step] = vVec[b * 3 + 1]!;
+            wf.c[step] = vVec[b * 3 + 2]!;
+          }
+        }
+        for (let i = 0; i < this.rlcStates.length; i++) {
+          const phaseIdx = i % this.nPhases;
+          const baseBranch = this.rlcStates[i - phaseIdx]!;
+          const cur = bridge.getBranchCurrent(i);
+          if (phaseIdx === 0) branchCurrents.get(baseBranch.id)![step] = cur;
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseBranch.id)!;
+            if (phaseIdx === 1) wf.b[step] = cur;
+            else wf.c[step] = cur;
+          }
+        }
+        for (let i = 0; i < this.xfmrWindings.length; i++) {
+          const w = this.xfmrWindings[i]!;
+          const baseWinding = this.xfmrWindings[i - w.phaseIndex]!;
+          const cur = bridge.getXfmrCurrent(i);
+          if (w.phaseIndex === 0) branchCurrents.get(baseWinding.id)![step] = cur;
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseWinding.id)!;
+            if (w.phaseIndex === 1) wf.b[step] = cur;
+            else wf.c[step] = cur;
+          }
+        }
+        for (let i = 0; i < this.breakerPoles.length; i++) {
+          const bp = this.breakerPoles[i]!;
+          const basePole = this.breakerPoles[i - bp.phaseIndex]!;
+          const cur = bridge.getBreakerCurrent(i);
+          if (bp.phaseIndex === 0) branchCurrents.get(basePole.id)![step] = cur;
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(basePole.id)!;
+            if (bp.phaseIndex === 1) wf.b[step] = cur;
+            else wf.c[step] = cur;
+          }
+        }
+        for (let i = 0; i < this.arresterStates.length; i++) {
+          const mov = this.arresterStates[i]!;
+          const baseMov = this.arresterStates[i - mov.phaseIndex]!;
+          const cur = bridge.getArresterCurrent(i);
+          if (mov.phaseIndex === 0) branchCurrents.get(baseMov.id)![step] = cur;
+          else if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(baseMov.id)!;
+            if (mov.phaseIndex === 1) wf.b[step] = cur;
+            else wf.c[step] = cur;
+          }
+        }
+        for (let i = 0; i < this.syncMachineStates.length; i++) {
+          const sm = this.syncMachineStates[i]!;
+          branchCurrents.get(sm.config.id)![step] = bridge.getMachineTerminalCurrent(i, 0);
+          if (branchPhaseCurrents && sm.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(sm.config.id)!;
+            wf.b[step] = bridge.getMachineTerminalCurrent(i, 1);
+            wf.c[step] = bridge.getMachineTerminalCurrent(i, 2);
+          }
+        }
+        for (let i = 0; i < this.indMachineStates.length; i++) {
+          const im = this.indMachineStates[i]!;
+          branchCurrents.get(im.config.id)![step] = bridge.getInductionMachineTerminalCurrent(i, 0);
+          if (branchPhaseCurrents && im.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(im.config.id)!;
+            wf.b[step] = bridge.getInductionMachineTerminalCurrent(i, 1);
+            wf.c[step] = bridge.getInductionMachineTerminalCurrent(i, 2);
+          }
+        }
+        for (let i = 0; i < this.converterStates.length; i++) {
+          const conv = this.converterStates[i]!;
+          branchCurrents.get(conv.config.id)![step] = bridge.getConverterTerminalCurrent(i, 0);
+          if (branchPhaseCurrents && conv.nodes.length === 3) {
+            const wf = branchPhaseCurrents.get(conv.config.id)!;
+            wf.b[step] = bridge.getConverterTerminalCurrent(i, 1);
+            wf.c[step] = bridge.getConverterTerminalCurrent(i, 2);
+          }
+        }
+        for (let i = 0; i < this.modalFdLineStates.length; i++) {
+          const mfd = this.modalFdLineStates[i]!;
+          branchCurrents.get(mfd.config.id)![step] = bridge.getModalFdLineCurrent(i, 0);
+          if (branchPhaseCurrents) {
+            const wf = branchPhaseCurrents.get(mfd.config.id)!;
+            wf.b[step] = bridge.getModalFdLineCurrent(i, 1);
+            wf.c[step] = bridge.getModalFdLineCurrent(i, 2);
+          }
+        }
+
+        // Advance Black-Box FMU IBR controllers (closed-loop PLL & IEEE 2800 LVRT current injection)
+        for (let i = 0; i < this.fmuStates.length; i++) {
+          const fmu = this.fmuStates[i]!;
+          if (fmu.node >= 0) {
+            const vPoi = vVec[fmu.node]!;
+            const vNomPeak = Math.max(1.0, fmu.ratedKv * 1e3);
+            const vNorm = vPoi / vNomPeak;
+
+            const phaseError = vNorm * Math.cos(fmu.pllAngle);
+            const kpPll = 20.0;
+            fmu.pllAngle += (2 * Math.PI * this.options.nominalFrequencyHz + kpPll * phaseError) * dt;
+            if (fmu.pllAngle > 2 * Math.PI) fmu.pllAngle -= 2 * Math.PI;
+            if (fmu.pllAngle < 0) fmu.pllAngle += 2 * Math.PI;
+
+            const vPeakEstPu = Math.min(2.0, Math.abs(vNorm) * Math.SQRT2);
+            fmu.iReal = 0.98 * fmu.iReal + 0.02 * vPeakEstPu;
+
+            const iRatedPeak = (fmu.ratedMva * 1e6) / (vNomPeak * Math.sqrt(2));
+            const iActivePeak = (fmu.pSetpointMw * 1e6) / (vNomPeak * Math.sqrt(2));
+            const iReactiveBase = (fmu.qSetpointMvar * 1e6) / (vNomPeak * Math.sqrt(2));
+            const vSag = Math.max(0, 0.9 - fmu.iReal);
+            const iReactiveLvrt =
+              vSag > 0 ? Math.min(iRatedPeak, iReactiveBase + 2.0 * vSag * iRatedPeak) : iReactiveBase;
+            fmu.iImag = iReactiveLvrt;
+
+            const iTarget = iActivePeak * Math.sin(fmu.pllAngle) - iReactiveLvrt * Math.cos(fmu.pllAngle);
+            fmu.iInjected = iTarget;
+
+            const phaseIdx = i % this.nPhases;
+            const baseFmu = this.fmuStates[i - phaseIdx]!;
+            if (phaseIdx === 0) branchCurrents.get(baseFmu.id)![step] = iTarget;
+            else if (branchPhaseCurrents) {
+              const wf = branchPhaseCurrents.get(baseFmu.id)!;
+              if (phaseIdx === 1) wf.b[step] = iTarget;
+              else wf.c[step] = iTarget;
+            }
+          }
+        }
+
+        // Evaluate Custom Fortran blocks & drive WASM actuators
         for (const fb of this.fortranBlocks) {
-          if (fb.id === sigId) {
-            const firstPort = fb.outputs[0]?.portName;
-            if (firstPort && fb.currentOutputs.has(firstPort)) {
-              return fb.currentOutputs.get(firstPort);
+          const inputLookup = (portName: string): number => {
+            const inp = fb.inputs.find(
+              (inpItem) => inpItem.portName === portName || inpItem.portName.toLowerCase() === portName.toLowerCase(),
+            );
+            if (!inp || !inp.sourceId) return 0;
+            const srcId = inp.sourceId;
+
+            const bIdx = this.busMap.get(srcId);
+            if (bIdx !== undefined) return vVec[bIdx * this.nPhases] ?? 0;
+
+            const branchCur = branchCurrents.get(srcId);
+            if (branchCur) return branchCur[step] ?? 0;
+
+            if (this.csmfGraph && this.csmfGraph.blockMap.has(srcId)) {
+              return this.csmfGraph.getOutput(srcId);
             }
-          }
-          if (fb.currentOutputs.has(sigId)) {
-            return fb.currentOutputs.get(sigId);
-          }
+
+            for (const otherFb of this.fortranBlocks) {
+              if (otherFb.currentOutputs.has(srcId)) {
+                return otherFb.currentOutputs.get(srcId) ?? 0;
+              }
+              for (const out of otherFb.outputs) {
+                if (out.targetId === srcId || `${otherFb.id}_${out.portName}` === srcId) {
+                  return otherFb.currentOutputs.get(out.portName) ?? 0;
+                }
+              }
+            }
+            return 0;
+          };
+
+          const setOutput = (portName: string, val: number): void => {
+            fb.currentOutputs.set(portName, val);
+            const out = fb.outputs.find(
+              (o) => o.portName === portName || o.portName.toLowerCase() === portName.toLowerCase(),
+            );
+            const sigId = out?.targetId ?? `${fb.id}_${portName}`;
+            if (controlSignals) {
+              const arr = controlSignals.get(sigId);
+              if (arr) arr[step] = val;
+              const mainArr = controlSignals.get(fb.id);
+              if (mainArr) mainArr[step] = val;
+            }
+          };
+
+          fb.stepFn({
+            time: t,
+            dt,
+            firstStep: step === 0,
+            inputs: inputLookup,
+            setOutput,
+            storf: fb.storf,
+            stori: fb.stori,
+          });
+
           for (const out of fb.outputs) {
-            if (out.targetId === sigId || `${fb.id}_${out.portName}` === sigId) {
-              return fb.currentOutputs.get(out.portName);
+            if (!out.targetId) continue;
+            const val = fb.currentOutputs.get(out.portName) ?? 0;
+            for (let bi = 0; bi < this.breakerPoles.length; bi++) {
+              const bp = this.breakerPoles[bi]!;
+              if (bp.id === out.targetId || bp.id.startsWith(`${out.targetId}_ph`)) {
+                bridge.setBreakerCommand(bi, val > 0.5 ? 2 : 3);
+              }
+            }
+            for (let si = 0; si < this.sources.length; si++) {
+              const src = this.sources[si]!;
+              if (src.id === out.targetId || src.id.startsWith(`${out.targetId}_ph`)) {
+                bridge.setSourceVPeakKv(si, val);
+              }
             }
           }
         }
-        return undefined;
-      };
 
-      // Evaluate Continuous System Model Functions (CSMF) control blocks & apply feedback actuators
-      if (this.csmfGraph && controlSignals) {
-        this.csmfGraph.step(
-          (busName, phaseIdx = 0) => {
-            const bIdx = this.busMap.get(busName);
-            if (bIdx === undefined) return 0;
-            const nodeIdx = bIdx * this.nPhases + Math.min(phaseIdx, this.nPhases - 1);
-            return vVec[nodeIdx] ?? 0;
-          },
-          (branchId, phaseIdx = 0) => {
-            if (!this.isThreePhase || phaseIdx === 0) {
-              const arr = branchCurrents.get(branchId);
-              return arr ? (arr[step] ?? 0) : 0;
+        // Evaluate CSMF graph & drive WASM / FMU actuators
+        const getFortranSignal = (sigId: string): number | undefined => {
+          for (const fb of this.fortranBlocks) {
+            if (fb.id === sigId) {
+              const firstPort = fb.outputs[0]?.portName;
+              if (firstPort && fb.currentOutputs.has(firstPort)) {
+                return fb.currentOutputs.get(firstPort);
+              }
             }
-            const wf = branchPhaseCurrents?.get(branchId);
-            if (!wf) return 0;
-            return phaseIdx === 1 ? (wf.b[step] ?? 0) : (wf.c[step] ?? 0);
-          },
-          getFortranSignal,
-        );
+            if (fb.currentOutputs.has(sigId)) {
+              return fb.currentOutputs.get(sigId);
+            }
+            for (const out of fb.outputs) {
+              if (out.targetId === sigId || `${fb.id}_${out.portName}` === sigId) {
+                return fb.currentOutputs.get(out.portName);
+              }
+            }
+          }
+          return undefined;
+        };
 
-        for (const blockId of this.csmfGraph.getBlockIds()) {
-          const arr = controlSignals.get(blockId);
-          if (arr) arr[step] = this.csmfGraph.getOutput(blockId);
-        }
+        if (this.csmfGraph && controlSignals) {
+          this.csmfGraph.step(
+            (busName, phaseIdx = 0) => {
+              const bIdx = this.busMap.get(busName);
+              if (bIdx === undefined) return 0;
+              const nodeIdx = bIdx * this.nPhases + Math.min(phaseIdx, this.nPhases - 1);
+              return vVec[nodeIdx] ?? 0;
+            },
+            (branchId, phaseIdx = 0) => {
+              if (!this.isThreePhase || phaseIdx === 0) {
+                const arr = branchCurrents.get(branchId);
+                return arr ? (arr[step] ?? 0) : 0;
+              }
+              const wf = branchPhaseCurrents?.get(branchId);
+              if (!wf) return 0;
+              return phaseIdx === 1 ? (wf.b[step] ?? 0) : (wf.c[step] ?? 0);
+            },
+            getFortranSignal,
+          );
 
-        for (const act of this.csmfGraph.getActuators()) {
-          if (act.type === "breaker_trip" && act.value > 0.5) {
-            for (const bp of this.breakerPoles) {
-              if (bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`)) {
-                if (bp.isClosed) {
-                  bp.pendingOpen = true;
+          for (const blockId of this.csmfGraph.getBlockIds()) {
+            const arr = controlSignals.get(blockId);
+            if (arr) arr[step] = this.csmfGraph.getOutput(blockId);
+          }
+
+          for (const act of this.csmfGraph.getActuators()) {
+            if (act.type === "breaker_trip" && act.value > 0.5) {
+              for (let bi = 0; bi < this.breakerPoles.length; bi++) {
+                const bp = this.breakerPoles[bi]!;
+                if (bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`)) {
+                  bridge.setBreakerCommand(bi, 1);
                 }
               }
-            }
-          } else if (act.type === "breaker_status") {
-            // Level-driven: status > 0.5 = open, otherwise closed (reclose is allowed).
-            for (const bp of this.breakerPoles) {
-              if (bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`)) {
-                if (act.value > 0.5) {
-                  bp.pendingClose = false;
-                  if (bp.isClosed) bp.pendingOpen = true;
-                } else {
-                  bp.pendingOpen = false;
-                  if (!bp.isClosed) bp.pendingClose = true;
+            } else if (act.type === "breaker_status") {
+              for (let bi = 0; bi < this.breakerPoles.length; bi++) {
+                const bp = this.breakerPoles[bi]!;
+                if (bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`)) {
+                  bridge.setBreakerCommand(bi, act.value > 0.5 ? 2 : 3);
                 }
               }
-            }
-          } else if (act.type === "fmu_p_mw") {
-            for (const fmu of this.fmuStates) {
-              if (fmu.id === act.targetId || fmu.id.startsWith(`${act.targetId}_ph`)) {
-                fmu.pSetpointMw = act.value;
+            } else if (act.type === "fmu_p_mw") {
+              for (const fmu of this.fmuStates) {
+                if (fmu.id === act.targetId || fmu.id.startsWith(`${act.targetId}_ph`)) {
+                  fmu.pSetpointMw = act.value;
+                }
               }
-            }
-          } else if (act.type === "fmu_q_mvar") {
-            for (const fmu of this.fmuStates) {
-              if (fmu.id === act.targetId || fmu.id.startsWith(`${act.targetId}_ph`)) {
-                fmu.qSetpointMvar = act.value;
+            } else if (act.type === "fmu_q_mvar") {
+              for (const fmu of this.fmuStates) {
+                if (fmu.id === act.targetId || fmu.id.startsWith(`${act.targetId}_ph`)) {
+                  fmu.qSetpointMvar = act.value;
+                }
               }
-            }
-          } else if (act.type === "source_v_kv") {
-            for (const src of this.sources) {
-              if (src.id === act.targetId || src.id.startsWith(`${act.targetId}_ph`)) {
-                src.vPeakKv = act.value;
+            } else if (act.type === "source_v_kv") {
+              for (let si = 0; si < this.sources.length; si++) {
+                const src = this.sources[si]!;
+                if (src.id === act.targetId || src.id.startsWith(`${act.targetId}_ph`)) {
+                  bridge.setSourceVPeakKv(si, act.value);
+                }
               }
             }
           }
@@ -2122,7 +1835,10 @@ export class EmtSolver {
       }
     }
 
-    // 4. Compute Symmetrical Components (V0, V1, V2) via 1-cycle sliding fundamental DFT when in 3-phase mode
+    // 6. Synchronize scalar/terminal element states back from WASM
+    this.syncElementStatesFromWasm(bridge);
+
+    // 7. Compute Symmetrical Components (V0, V1, V2) via 1-cycle sliding fundamental DFT when in 3-phase mode
     let sequenceVoltages: Map<string, SequenceWaveform> | undefined;
     if (this.isThreePhase && busPhaseVoltages) {
       sequenceVoltages = this.computeSequenceVoltages(busPhaseVoltages, totalSteps, dt);
@@ -2141,12 +1857,453 @@ export class EmtSolver {
       metrics: {
         totalSteps,
         wallClockTimeMs,
-        factorizationCount,
-        subsystemCount: companionSys.subsystemCount,
-        totalNonlinearIterations,
-        backend: "ts",
+        factorizationCount: bridge.getFactorizationCount(),
+        subsystemCount: this.computeSubsystemCount(),
+        totalNonlinearIterations: bridge.getTotalNonlinearIterations(),
+        backend: "wasm",
       },
     };
+  }
+
+  private computeSubsystemCount(): number {
+    if (this.nNodes <= 0) return 0;
+    const parent = new Int32Array(this.nNodes);
+    for (let i = 0; i < this.nNodes; i++) parent[i] = i;
+
+    const find = (x: number): number => {
+      let root = x;
+      while (parent[root] !== root) root = parent[root]!;
+      let cur = x;
+      while (cur !== root) {
+        const nxt = parent[cur]!;
+        parent[cur] = root;
+        cur = nxt;
+      }
+      return root;
+    };
+    const unite = (a: number, b: number) => {
+      if (a < 0 || b < 0 || a >= this.nNodes || b >= this.nNodes) return;
+      const ra = find(a);
+      const rb = find(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+    const uniteGroup = (nodes: number[]) => {
+      let anchor = -1;
+      for (const n of nodes) {
+        if (n >= 0 && n < this.nNodes) {
+          if (anchor < 0) anchor = n;
+          else unite(anchor, n);
+        }
+      }
+    };
+
+    for (let i = 0; i < this.rlcStates.length; i++) {
+      const b = this.rlcStates[i]!;
+      unite(b.fromNode, b.toNode);
+      if (b.hasZeroSeq && this.isThreePhase && i % 3 === 0 && i + 2 < this.rlcStates.length) {
+        const b1 = this.rlcStates[i + 1]!;
+        const b2 = this.rlcStates[i + 2]!;
+        uniteGroup([b.fromNode, b.toNode, b1.fromNode, b1.toNode, b2.fromNode, b2.toNode]);
+      }
+    }
+    for (const w of this.xfmrWindings) {
+      uniteGroup([w.pPosNode, w.pNegNode, w.sPosNode, w.sNegNode]);
+    }
+    for (const bp of this.breakerPoles) {
+      unite(bp.fromNode, bp.toNode);
+    }
+    for (const f of this.faultStates) {
+      unite(f.nodeA, f.nodeB);
+    }
+    for (const sat of this.satXfmrStates) {
+      unite(sat.config.primaryNode, sat.config.secondaryNode);
+    }
+    for (const mfd of this.modalFdLineStates) {
+      uniteGroup(mfd.fromNodes);
+      uniteGroup(mfd.toNodes);
+    }
+
+    const roots = new Set<number>();
+    for (let i = 0; i < this.nNodes; i++) {
+      roots.add(find(i));
+    }
+    return roots.size;
+  }
+
+  private resolveCsmfCurrentSensor(target: string, phaseIdx: number): { kind: 0 | 1 | 2; idx: number } | undefined {
+    const targetId = phaseIdx === 0 || !this.isThreePhase ? target : `${target}_ph${phaseIdx}`;
+    for (let i = 0; i < this.rlcStates.length; i++) {
+      if (this.rlcStates[i]!.id === targetId) return { kind: 0, idx: i };
+    }
+    for (let i = 0; i < this.breakerPoles.length; i++) {
+      if (this.breakerPoles[i]!.id === targetId) return { kind: 1, idx: i };
+    }
+    for (let i = 0; i < this.xfmrWindings.length; i++) {
+      if (this.xfmrWindings[i]!.id === targetId) return { kind: 2, idx: i };
+    }
+    return undefined;
+  }
+
+  private canRunCsmfInWasm(): boolean {
+    if (!this.csmfGraph) return true;
+    const blocks = this.csmfGraph.blocks;
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i]!;
+      const cfg = b.config;
+      const p = cfg.params ?? {};
+
+      // Native WASM evaluator processes blocks sequentially in single-pass topological order without cycles
+      for (const inIdx of b.inputIndices) {
+        if (inIdx < 0 || inIdx >= i) return false;
+      }
+
+      switch (cfg.kind) {
+        case "const":
+        case "gain":
+        case "mult":
+        case "div":
+        case "limit":
+        case "pi":
+          break;
+        case "sum": {
+          const count = Math.max(b.inputIndices.length, cfg.inputs?.length ?? 0);
+          if (count === 0 || count > 2) return false;
+          if (count === 2) {
+            const s0 = b.signs[0] ?? 1.0;
+            const s1 = b.signs[1] ?? 1.0;
+            if (s0 === 0 || s1 === 0) return false;
+          }
+          break;
+        }
+        case "lag":
+        case "leadlag": {
+          const g = Number(cfg.kp ?? p["K"] ?? p["G"] ?? 1.0);
+          if (g === 0) return false;
+          break;
+        }
+        case "compar": {
+          const highVal = Number(p["high"] ?? 1.0);
+          if (highVal === 0) return false;
+          break;
+        }
+        case "tbreakn": {
+          const nums = Math.trunc(Number(p["NUMS"] ?? 1));
+          if (nums > 2) return false;
+          break;
+        }
+        case "sensor_v":
+        case "sensor_i": {
+          const scale = cfg.kp ?? (p["K"] !== undefined ? Number(p["K"]) : 1.0);
+          if (scale <= 0) return false;
+          if (cfg.kind === "sensor_i") {
+            const target = String(cfg.sensorTarget ?? p["branch"] ?? "");
+            const phaseIdx = Number(p["phase"] ?? 0);
+            if (target !== "" && !this.resolveCsmfCurrentSensor(target, phaseIdx)) {
+              return false;
+            }
+          }
+          break;
+        }
+        default:
+          return false;
+      }
+
+      const act = cfg.actuator;
+      if (act) {
+        if (act.type === "breaker_trip" || act.type === "breaker_status") {
+          let matches = 0;
+          for (const bp of this.breakerPoles) {
+            if (bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`)) matches++;
+          }
+          if (matches !== 1) return false;
+        } else if (act.type === "source_v_kv") {
+          let matches = 0;
+          for (const src of this.sources) {
+            if (src.id === act.targetId || src.id.startsWith(`${act.targetId}_ph`)) matches++;
+          }
+          if (matches !== 1) return false;
+        } else {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private registerCsmfInWasm(bridge: WasmEmtBridge): void {
+    if (!this.csmfGraph) return;
+    const dt = this.options.timeStepSec;
+    const rmsWin = Math.max(2, Math.round(1.0 / (this.options.nominalFrequencyHz * dt)));
+
+    for (const b of this.csmfGraph.blocks) {
+      const cfg = b.config;
+      const p = cfg.params ?? {};
+      const minOut = Number(cfg.minOut ?? p["min"] ?? p["LL"] ?? -1e9);
+      const maxOut = Number(cfg.maxOut ?? p["max"] ?? p["UL"] ?? 1e9);
+      const clampedMin = Number.isFinite(minOut) ? minOut : -1e9;
+      const clampedMax = Number.isFinite(maxOut) ? maxOut : 1e9;
+      let wasmIdx = -1;
+
+      switch (cfg.kind) {
+        case "const": {
+          const val = Number(cfg.value ?? p["value"] ?? p["K"] ?? p["k"] ?? 0);
+          wasmIdx = bridge.addControlBlock({ type: "const", p0: val, minOut: clampedMin, maxOut: clampedMax });
+          break;
+        }
+        case "gain": {
+          const gainK = Number(cfg.kp ?? cfg.value ?? p["K"] ?? p["k"] ?? p["G"] ?? 1.0);
+          wasmIdx = bridge.addControlBlock({
+            type: "gain",
+            in1: b.inputIndices[0] ?? -1,
+            p0: gainK,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "sum": {
+          const count = Math.max(b.inputIndices.length, cfg.inputs?.length ?? 0);
+          if (count === 1) {
+            wasmIdx = bridge.addControlBlock({
+              type: "gain",
+              in1: b.inputIndices[0] ?? -1,
+              p0: b.signs[0] ?? 1.0,
+              minOut: clampedMin,
+              maxOut: clampedMax,
+            });
+          } else {
+            const s0 = b.signs[0] ?? 1.0;
+            const s1 = b.signs[1] ?? 1.0;
+            if (s0 === 1.0 && s1 === -1.0) {
+              wasmIdx = bridge.addControlBlock({
+                type: "sub",
+                in1: b.inputIndices[0] ?? -1,
+                in2: b.inputIndices[1] ?? -1,
+                minOut: clampedMin,
+                maxOut: clampedMax,
+              });
+            } else {
+              wasmIdx = bridge.addControlBlock({
+                type: "sum",
+                in1: b.inputIndices[0] ?? -1,
+                in2: b.inputIndices[1] ?? -1,
+                p0: s0,
+                p1: s1,
+                minOut: clampedMin,
+                maxOut: clampedMax,
+              });
+            }
+          }
+          break;
+        }
+        case "mult":
+          wasmIdx = bridge.addControlBlock({
+            type: "mult",
+            in1: b.inputIndices[0] ?? -1,
+            in2: b.inputIndices[1] ?? -1,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        case "div":
+          wasmIdx = bridge.addControlBlock({
+            type: "div",
+            in1: b.inputIndices[0] ?? -1,
+            in2: b.inputIndices[1] ?? -1,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        case "limit":
+          wasmIdx = bridge.addControlBlock({
+            type: "limit",
+            in1: b.inputIndices[0] ?? -1,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        case "pi": {
+          const kp = Number(cfg.kp ?? p["Kp"] ?? p["kp"] ?? p["GP"] ?? 1.0);
+          const ti = Number(cfg.tiSec ?? p["Ti"] ?? p["ti"] ?? p["TI"] ?? 0);
+          const ki = Number(cfg.ki ?? p["Ki"] ?? p["ki"] ?? (ti > 0 ? 1.0 / ti : 1.0));
+          wasmIdx = bridge.addControlBlock({
+            type: "pi",
+            in1: b.inputIndices[0] ?? -1,
+            p0: kp,
+            p1: ki,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "lag": {
+          const g = Number(cfg.kp ?? p["K"] ?? p["G"] ?? 1.0);
+          const t1 = Math.max(1e-9, Number(cfg.t1Sec ?? p["T"] ?? p["T1"] ?? 0.01));
+          wasmIdx = bridge.addControlBlock({
+            type: "lag",
+            in1: b.inputIndices[0] ?? -1,
+            p0: g,
+            p1: t1,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "leadlag": {
+          const g = Number(cfg.kp ?? p["K"] ?? p["G"] ?? 1.0);
+          const t1 = Math.max(0, Number(cfg.t1Sec ?? p["T1"] ?? 0.01));
+          const t2 = Math.max(1e-9, Number(cfg.t2Sec ?? p["T2"] ?? 0.01));
+          wasmIdx = bridge.addControlBlock({
+            type: "leadlag",
+            in1: b.inputIndices[0] ?? -1,
+            p0: g,
+            p1: t1,
+            p2: t2,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "compar": {
+          const highVal = Number(p["high"] ?? 1.0);
+          const lowVal = Number(p["low"] ?? 0.0);
+          const thresh = Number(cfg.value ?? p["threshold"] ?? p["value"] ?? 0);
+          wasmIdx = bridge.addControlBlock({
+            type: "compar",
+            in1: b.inputIndices[0] ?? -1,
+            in2: b.inputIndices[1] ?? -1,
+            p0: thresh,
+            p1: highVal,
+            p2: lowVal,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "tbreakn": {
+          const initClosed = Number(p["INIT"] ?? 1) === 1;
+          const nums = Math.trunc(Number(p["NUMS"] ?? 1));
+          const p0 = initClosed ? 0.0 : 1.0;
+          const p1 = nums >= 1 ? Number(p["TO1"] ?? 0) : -1.0;
+          const p2 = nums >= 2 ? Number(p["TO2"] ?? 0) : -1.0;
+          wasmIdx = bridge.addControlBlock({
+            type: "tbreakn",
+            p0,
+            p1,
+            p2,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          break;
+        }
+        case "sensor_v": {
+          const target = String(cfg.sensorTarget ?? p["bus"] ?? "");
+          const phaseIdx = Number(p["phase"] ?? 0);
+          const bIdx = this.busMap.get(target);
+          const nodeIdx = bIdx !== undefined ? bIdx * this.nPhases + Math.min(phaseIdx, this.nPhases - 1) : -1;
+          const scale = cfg.kp ?? (p["K"] !== undefined ? Number(p["K"]) : 1.0);
+          const modeStr = String(p["mode"] ?? (cfg.sensorRms ? "rms" : "instant")).toLowerCase();
+          const sensorMode = modeStr === "rms" ? 2 : modeStr === "peak" || modeStr === "abs" ? 1 : 0;
+          wasmIdx = bridge.addControlBlock({
+            type: "sensor_v",
+            in1: nodeIdx,
+            p0: scale,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          bridge.configControlSensor(wasmIdx, 0, sensorMode, sensorMode === 2 ? rmsWin : 0);
+          break;
+        }
+        case "sensor_i": {
+          const target = String(cfg.sensorTarget ?? p["branch"] ?? "");
+          const phaseIdx = Number(p["phase"] ?? 0);
+          const resolved = this.resolveCsmfCurrentSensor(target, phaseIdx);
+          const scale = cfg.kp ?? (p["K"] !== undefined ? Number(p["K"]) : 1.0);
+          const modeStr = String(p["mode"] ?? (cfg.sensorRms ? "rms" : "instant")).toLowerCase();
+          const sensorMode = modeStr === "rms" ? 2 : modeStr === "peak" || modeStr === "abs" ? 1 : 0;
+          wasmIdx = bridge.addControlBlock({
+            type: "sensor_i",
+            in1: resolved ? resolved.idx : -1,
+            p0: scale,
+            minOut: clampedMin,
+            maxOut: clampedMax,
+          });
+          bridge.configControlSensor(wasmIdx, resolved ? resolved.kind : 0, sensorMode, sensorMode === 2 ? rmsWin : 0);
+          break;
+        }
+      }
+
+      const act = cfg.actuator;
+      if (act && wasmIdx >= 0) {
+        if (act.type === "breaker_trip" || act.type === "breaker_status") {
+          const idx = this.breakerPoles.findIndex(
+            (bp) => bp.id === act.targetId || bp.id.startsWith(`${act.targetId}_ph`),
+          );
+          if (idx >= 0) {
+            bridge.bindControlActuator(wasmIdx, act.type === "breaker_trip" ? 1 : 2, idx);
+          }
+        } else if (act.type === "source_v_kv") {
+          const idx = this.sources.findIndex(
+            (src) => src.id === act.targetId || src.id.startsWith(`${act.targetId}_ph`),
+          );
+          if (idx >= 0) {
+            bridge.bindControlActuator(wasmIdx, 3, idx);
+          }
+        }
+      }
+    }
+  }
+
+  private syncElementStatesFromWasm(bridge: WasmEmtBridge): void {
+    for (let i = 0; i < this.breakerPoles.length; i++) {
+      const bp = this.breakerPoles[i]!;
+      bp.isClosed = bridge.getBreakerStatus(i) !== 0;
+      bp.current = bridge.getBreakerCurrent(i);
+    }
+    for (let i = 0; i < this.arresterStates.length; i++) {
+      const mov = this.arresterStates[i]!;
+      mov.current = bridge.getArresterCurrent(i);
+      mov.energyJoules = bridge.getArresterEnergy(i);
+    }
+    for (let i = 0; i < this.syncMachineStates.length; i++) {
+      const sm = this.syncMachineStates[i]!;
+      sm.omegaPu = bridge.getMachineSpeedPu(i);
+      sm.deltaRad = (bridge.getMachineAngleDeg(i) * Math.PI) / 180.0;
+      sm.elecTorquePu = bridge.getMachineTorquePu(i);
+      sm.eqPrimePu = bridge.getMachineEqPrimePu(i);
+      sm.edPrimePu = bridge.getMachineEdPrimePu(i);
+      sm.eqDoublePrimePu = bridge.getMachineEqSubPu(i);
+      sm.edDoublePrimePu = bridge.getMachineEdSubPu(i);
+      for (let p = 0; p < sm.iTerminalPhase.length; p++) {
+        sm.iTerminalPhase[p] = bridge.getMachineTerminalCurrent(i, p);
+      }
+    }
+    for (let i = 0; i < this.indMachineStates.length; i++) {
+      const im = this.indMachineStates[i]!;
+      im.omegaRotorPu = bridge.getInductionMachineSpeedPu(i);
+      im.slip = 1.0 - im.omegaRotorPu;
+      im.elecTorquePu = bridge.getInductionMachineTorquePu(i);
+      im.crowbarActive = bridge.isInductionMachineCrowbarActive(i);
+      im.rotorCurrentMagPu = bridge.getInductionMachineRotorCurrentPu(i);
+      im.eqPrimePu = bridge.getInductionMachineEqPrimePu(i);
+      im.edPrimePu = bridge.getInductionMachineEdPrimePu(i);
+      for (let p = 0; p < im.iTerminalPhase.length; p++) {
+        im.iTerminalPhase[p] = bridge.getInductionMachineTerminalCurrent(i, p);
+      }
+    }
+    for (let i = 0; i < this.converterStates.length; i++) {
+      const conv = this.converterStates[i]!;
+      conv.vDcVolts = bridge.getConverterDcVoltageKv(i) * 1e3;
+      conv.iDcAmp = bridge.getConverterIDcAmp(i);
+      conv.pAcWatts = bridge.getConverterPAcWatts(i);
+      conv.dutyCycleA = bridge.getConverterDutyA(i);
+      conv.overlapAngleRad = bridge.getConverterOverlapRad(i);
+      conv.activeSubmodulesUpperA = bridge.getConverterActiveSmUpperA(i);
+      conv.submoduleVoltageSpreadPct = bridge.getConverterSmSpreadPct(i);
+      for (let p = 0; p < conv.iTerminalPhase.length; p++) {
+        conv.iTerminalPhase[p] = bridge.getConverterTerminalCurrent(i, p);
+      }
+    }
   }
 
   private computeSequenceVoltages(
@@ -2249,288 +2406,5 @@ export class EmtSolver {
       sequenceVoltages.set(busName, { v0, v1, v2 });
     }
     return sequenceVoltages;
-  }
-
-  /**
-   * Executes the full EMT simulation using the high-performance native WebAssembly kernel.
-   */
-  private solveWasm(): EmtSimulationResult | null {
-    const exports = getDefaultWasmExports() as { memory: WebAssembly.Memory; emt_create?: unknown } | null;
-    if (!exports || typeof exports.emt_create !== "function") {
-      return null;
-    }
-    if (
-      this.rlcStates.some((b) => isSeriesRlcBranch(b)) ||
-      this.currentSources.length > 0 ||
-      this.breakerPoles.some((bp) => bp.diode)
-    ) {
-      return null;
-    }
-
-    const startTime = Date.now();
-    const dt = this.options.timeStepSec;
-    const totalSteps = Math.ceil(this.options.durationSec / dt);
-
-    const bridge = new WasmEmtBridge(
-      this.nNodes,
-      dt,
-      Math.max(this.rlcStates.length + this.xfmrWindings.length * 2, 16),
-      Math.max(this.sources.length, 4),
-    );
-    try {
-      // 1. Sources
-      for (const src of this.sources) {
-        bridge.addSource({
-          node: src.node,
-          vPeakKv: src.vPeakKv,
-          freqHz: src.omega > 0 ? src.omega / (2 * Math.PI) : 0,
-          phaseRad: src.phase,
-          gSource: src.gSource,
-          isDc: src.omega === 0,
-        });
-      }
-
-      // 2. RLC branches
-      for (const br of this.rlcStates) {
-        bridge.addBranch(br.fromNode, br.toNode, br.r, br.l, br.c);
-      }
-
-      // 3. Bergeron transmission lines
-      for (const line of this.lineStates) {
-        bridge.addBergeronLine(line.fromNode, line.toNode, line.zc, line.tauSec, line.rTotal);
-      }
-
-      // 4. Transformer windings
-      for (const w of this.xfmrWindings) {
-        bridge.addTransformerWinding(
-          w.pPosNode,
-          w.pNegNode,
-          w.sPosNode,
-          w.sNegNode,
-          w.gLeakage,
-          w.alphaL,
-          w.turnsRatio,
-        );
-      }
-
-      // 5. Faults
-      for (const f of this.faultStates) {
-        bridge.addFault(f.nodeA, f.nodeB, f.startSec, f.endSec, f.gFault > 0 ? 1.0 / f.gFault : 1e-3);
-      }
-
-      // 6. Breakers
-      for (const b of this.breakerPoles) {
-        bridge.addBreaker(b.fromNode, b.toNode, {
-          rClosedOhm: b.gClosed > 0 ? 1.0 / b.gClosed : 1e-3,
-          rOpenOhm: b.gOpen > 0 ? 1.0 / b.gOpen : 1e9,
-          closedInitially: b.isClosed,
-          openTimeSec: b.openTimeSec,
-          closeTimeSec: b.closeTimeSec,
-          choppingCurrentAmp: b.choppingCurrentAmp,
-        });
-      }
-
-      // 7. Saturable cores
-      for (const sat of this.satXfmrStates) {
-        bridge.addSaturableCore(
-          sat.config.primaryNode,
-          sat.config.lUnsatH,
-          sat.config.lSatH,
-          sat.config.kneeFluxWb,
-          0.0,
-        );
-      }
-
-      // 8. Surge arresters
-      for (const arr of this.arresterStates) {
-        bridge.addSurgeArrester(arr.node, -1, arr.vRefVolts);
-      }
-
-      // 9. Synchronous machines
-      for (const sm of this.syncMachineStates) {
-        bridge.addSynchronousMachine({
-          nodeA: sm.nodes[0] ?? -1,
-          nodeB: sm.nodes[1] ?? -1,
-          nodeC: sm.nodes[2] ?? -1,
-          sBaseMva: sm.config.ratedMva,
-          vBaseKvLL: sm.config.ratedKv,
-          freqHz: sm.config.nominalFreqHz,
-          xd: sm.config.xdPu,
-          xq: sm.config.xqPu,
-          xdPrime: sm.config.xdPrimePu,
-          xqPrime: sm.config.xqPrimePu,
-          xdSub: sm.config.xdDoublePrimePu,
-          td0Prime: sm.config.td0PrimeSec,
-          tq0Prime: sm.config.tq0PrimeSec,
-          td0Sub: sm.config.td0DoublePrimeSec,
-          tq0Sub: sm.config.tq0DoublePrimeSec,
-          hInertia: sm.config.inertiaConstantH,
-          dampingD: sm.config.dampingD,
-          pmPu: sm.config.mechanicalPowerPu,
-          efPu: sm.config.fieldVoltagePu,
-        });
-      }
-
-      // 10. Induction machines
-      for (const im of this.indMachineStates) {
-        bridge.addInductionMachine({
-          nodeA: im.nodes[0] ?? -1,
-          nodeB: im.nodes[1] ?? -1,
-          nodeC: im.nodes[2] ?? -1,
-          sBaseMva: im.config.ratedMva,
-          vBaseKvLL: im.config.ratedKv,
-          freqHz: im.config.nominalFreqHz,
-          rsPu: im.config.rsPu,
-          xsPu: im.config.xsPu,
-          xmPu: im.config.xmPu,
-          rrPu: im.config.rrPu,
-          xrPu: im.config.xrPu,
-          hInertia: im.config.inertiaConstantH,
-          dampingD: im.config.dampingD,
-          tmLoadPu: im.config.mechanicalTorquePu,
-          isDfig: im.config.machineType === "dfig",
-          crowbarThresholdPu: im.config.crowbarTriggerCurrentPu ?? 2.0,
-        });
-      }
-
-      // 11. Converter bridges
-      for (const conv of this.converterStates) {
-        const mode =
-          conv.config.topology === "lcc_6pulse"
-            ? "lcc_6pulse"
-            : conv.config.topology === "mmc_thevenin"
-              ? "mmc_thevenin"
-              : "vsc_pwm";
-        bridge.addConverterBridge({
-          nodeA: conv.nodes[0] ?? -1,
-          nodeB: conv.nodes[1] ?? -1,
-          nodeC: conv.nodes[2] ?? -1,
-          nodeDcPos: -1,
-          nodeDcNeg: -1,
-          mode,
-          freqHz: conv.config.nominalFreqHz,
-          modulationIndex: conv.config.modulationIndex ?? 0.85,
-          firingAngleDeg: conv.config.firingAngleDeg ?? 15.0,
-          nSubmodulesPerArm: conv.config.numSubmodulesPerArm ?? 20,
-          cSubmoduleFarad: conv.config.submoduleCapacitanceF ?? 0.01,
-          vSmInitVolts: conv.config.nominalDcKv
-            ? (conv.config.nominalDcKv * 1e3) / (conv.config.numSubmodulesPerArm ?? 20)
-            : 2000.0,
-          lArmHenry: conv.config.armInductanceH ?? 0.05,
-          rArmOhm: conv.config.armResistanceOhm ?? 0.5,
-        });
-      }
-
-      // 12. FD lines
-      for (const fd of this.fdLineStates) {
-        bridge.addFrequencyDependentLine({
-          fromNode: fd.config.fromNode,
-          toNode: fd.config.toNode,
-          gInf: fd.gc,
-          tauSec: fd.config.tauSec,
-          yPoles: fd.config.yPoles,
-          hPoles: fd.config.hPoles,
-        });
-      }
-
-      bridge.setNonlinearIterationOptions(this.options.maxNonlinearIterations, this.options.nonlinearToleranceVolts);
-
-      const ok = bridge.buildAndFactorize();
-      if (!ok) {
-        return null;
-      }
-
-      const wasmRes = bridge.solve(totalSteps);
-
-      const busVoltages = new Map<string, Float64Array>();
-      const busPhaseVoltages = this.isThreePhase ? new Map<string, ThreePhaseWaveform>() : undefined;
-
-      for (let b = 0; b < this.nBuses; b++) {
-        const busName = this.busNames[b]!;
-        if (this.isThreePhase) {
-          const vA = wasmRes.voltages[b * 3 + 0] ?? new Float64Array(totalSteps);
-          const vB = wasmRes.voltages[b * 3 + 1] ?? new Float64Array(totalSteps);
-          const vC = wasmRes.voltages[b * 3 + 2] ?? new Float64Array(totalSteps);
-          busPhaseVoltages!.set(busName, { a: vA, b: vB, c: vC });
-          busVoltages.set(busName, vA);
-        } else {
-          const v0 = wasmRes.voltages[b] ?? new Float64Array(totalSteps);
-          busVoltages.set(busName, v0);
-        }
-      }
-
-      const branchCurrents = new Map<string, Float64Array>();
-      const branchPhaseCurrents = this.isThreePhase ? new Map<string, ThreePhaseWaveform>() : undefined;
-
-      for (let i = 0; i < this.rlcStates.length; i++) {
-        const rlc = this.rlcStates[i]!;
-        const iBr = new Float64Array(totalSteps);
-        const fromNode = rlc.fromNode;
-        const toNode = rlc.toNode;
-        let iHistL = 0;
-        let iHistC = 0;
-        for (let s = 0; s < totalSteps; s++) {
-          const vF = fromNode >= 0 ? (wasmRes.voltages[fromNode]?.[s] ?? 0) : 0;
-          const vT = toNode >= 0 ? (wasmRes.voltages[toNode]?.[s] ?? 0) : 0;
-          const dv = vF - vT;
-          let cur = 0;
-          if (rlc.l > 0) {
-            const iL = rlc.gL * dv + iHistL;
-            iHistL = rlc.alphaL * iL + rlc.gL * dv;
-            cur += iL;
-          }
-          if (rlc.c > 0) {
-            const iC = rlc.gC * dv + iHistC;
-            iHistC = -iC - rlc.gC * dv;
-            cur += iC;
-          }
-          if (rlc.l === 0 && rlc.r > 0) {
-            cur += dv / rlc.r;
-          }
-          iBr[s] = cur;
-        }
-        const phaseIdx = i % this.nPhases;
-        const baseId = this.rlcStates[i - phaseIdx]!.id;
-        if (phaseIdx === 0) {
-          branchCurrents.set(baseId, iBr);
-          if (branchPhaseCurrents) {
-            branchPhaseCurrents.set(baseId, {
-              a: iBr,
-              b: new Float64Array(totalSteps),
-              c: new Float64Array(totalSteps),
-            });
-          }
-        } else if (branchPhaseCurrents) {
-          const wf = branchPhaseCurrents.get(baseId)!;
-          if (phaseIdx === 1) wf.b.set(iBr);
-          else wf.c.set(iBr);
-        }
-      }
-
-      let sequenceVoltages: Map<string, SequenceWaveform> | undefined;
-      if (this.isThreePhase && busPhaseVoltages) {
-        sequenceVoltages = this.computeSequenceVoltages(busPhaseVoltages, totalSteps, dt);
-      }
-
-      return {
-        time: wasmRes.timePoints,
-        busVoltages,
-        busPhaseVoltages,
-        sequenceVoltages,
-        branchCurrents,
-        branchPhaseCurrents,
-        controlSignals: new Map<string, Float64Array>(),
-        metrics: {
-          totalSteps: wasmRes.stepCount,
-          wallClockTimeMs: Date.now() - startTime,
-          factorizationCount: wasmRes.factorizationCount,
-          subsystemCount: 1,
-          totalNonlinearIterations: wasmRes.totalNonlinearIterations,
-          backend: "wasm",
-        },
-      };
-    } finally {
-      bridge.reset();
-    }
   }
 }

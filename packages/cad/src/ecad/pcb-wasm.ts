@@ -6,47 +6,16 @@
  * backed directly by WebAssembly linear memory (`PcbWasmSceneArena`).
  */
 
+import { QUAT_IDENTITY, quatFromYaw, type Quat4 } from "../math/transform.js";
+import type { Vec3 } from "../types.js";
 import type { PcbCadComponent } from "./pcb-3d-scene.js";
 import { PCB_KERNEL_WASM_BASE64 } from "./pcb-wasm-bytes.generated.js";
 
-export type Vec3 = readonly [number, number, number];
-export type Quat4 = readonly [number, number, number, number];
+export type { Quat4, Vec3 };
 
-export const IDENTITY_QUAT: Quat4 = [0, 0, 0, 1];
+export const IDENTITY_QUAT: Quat4 = QUAT_IDENTITY;
 
-/**
- * Unit quaternion for a yaw rotation `rotRad` in the XZ plane matching local
- * `U = (cos(rotRad), 0, sin(rotRad))`, `W = (-sin(rotRad), 0, cos(rotRad))`.
- */
-export function quatFromYaw(rotRad: number): Quat4 {
-  const half = rotRad * 0.5;
-  return [0, -Math.sin(half), 0, Math.cos(half)];
-}
-
-export function quatFromAxisAngle(ax: number, ay: number, az: number, rad: number): Quat4 {
-  const half = rad * 0.5;
-  const s = Math.sin(half) / (Math.hypot(ax, ay, az) || 1);
-  return [ax * s, ay * s, az * s, Math.cos(half)];
-}
-
-export function quatMultiply(a: Quat4, b: Quat4): Quat4 {
-  const [ax, ay, az, aw] = a;
-  const [bx, by, bz, bw] = b;
-  return [
-    aw * bx + ax * bw + ay * bz - az * by,
-    aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bw,
-    aw * bw - ax * bx - ay * by - az * bz,
-  ];
-}
-
-export function quatFromEulerXYZ(rxDeg: number, ryDeg: number, rzDeg: number): Quat4 {
-  const deg = Math.PI / 180;
-  const qx = quatFromAxisAngle(1, 0, 0, rxDeg * deg);
-  const qy = quatFromAxisAngle(0, 1, 0, ryDeg * deg);
-  const qz = quatFromAxisAngle(0, 0, 1, rzDeg * deg);
-  return quatMultiply(qz, quatMultiply(qy, qx));
-}
+export { quatFromYaw };
 
 export const enum PcbBucket {
   Substrate = 0,

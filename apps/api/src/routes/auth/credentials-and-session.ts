@@ -9,6 +9,7 @@ import { isAccountBlocked, JWT_SECRET, optionalAuth, requireAuth } from "../../m
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { defaultRegistrationLimiter } from "../../middleware/registration-limiter.js";
+import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
 import { defaultOidcService } from "../../services/oidc.js";
 import { verifyCaptchaToken } from "../../util/captcha.js";
@@ -16,10 +17,12 @@ import { getClientIp } from "../../util/client-ip.js";
 import { enforceExportCompliance } from "../../util/compliance.js";
 import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken, verifyEmailVerificationToken } from "../../util/email-verification.js";
+import { publicErrorMessage } from "../../util/http-error.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
-import { publicErrorMessage } from "../../utils/http-error.js";
+import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
+  AUTH_USER_SCHEMA,
   clearSessionCookie,
   CSRF_COOKIE_NAME,
   DUMMY_BCRYPT_HASH,
@@ -325,58 +328,125 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
    *
    * Resends email verification link to unverified accounts.
    */
-  router.post("/resend-verification", authRateLimiter, async (req: Request, res: Response) => {
-    const { email } = req.body || {};
-    if (!email || typeof email !== "string") {
-      res.status(400).json({ error: "Email address is required" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/resend-verification",
+      summary: "Resend email verification link",
+      tags: ["auth"],
+      middleware: [authRateLimiter],
+      body: {
+        type: "object",
+        properties: {
+          email: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Generic confirmation returned regardless of whether the account exists",
+          schema: {
+            type: "object",
+            properties: {
+              message: { type: "string", required: true },
+              verificationToken: { type: "string" },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ res, body, send }): Promise<void> => {
+      const { email } = body || {};
+      if (!email || typeof email !== "string") {
+        res.status(400).json({ error: "Email address is required" });
+        return;
+      }
 
-    try {
-      const user = database.getUserByEmail(email.toLowerCase().trim());
-      // Return 200 even if user not found to prevent user enumeration
-      if (!user) {
-        res.status(200).json({
+      try {
+        const user = database.getUserByEmail(email.toLowerCase().trim());
+        // Return 200 even if user not found to prevent user enumeration
+        if (!user) {
+          send(200, {
+            message: "If an account exists with this email address, a verification link has been sent.",
+          });
+          return;
+        }
+
+        if (user.email_verified === 1) {
+          res.status(400).json({ error: "Email address is already verified" });
+          return;
+        }
+
+        const verificationToken = signEmailVerificationToken(user.id, user.email);
+        const instanceName = resolveBrandInstanceName(database);
+        await defaultMailer.sendVerificationEmail(user.email, user.username, verificationToken, { instanceName });
+
+        const isProduction = process.env["NODE_ENV"] === "production";
+        const tokenPayload = isProduction ? undefined : verificationToken;
+
+        send(200, {
           message: "If an account exists with this email address, a verification link has been sent.",
+          ...(tokenPayload ? { verificationToken: tokenPayload } : {}),
         });
-        return;
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to resend verification email") });
       }
+    },
+  );
 
-      if (user.email_verified === 1) {
-        res.status(400).json({ error: "Email address is already verified" });
-        return;
-      }
-
-      const verificationToken = signEmailVerificationToken(user.id, user.email);
-      const instanceName = resolveBrandInstanceName(database);
-      await defaultMailer.sendVerificationEmail(user.email, user.username, verificationToken, { instanceName });
-
-      const isProduction = process.env["NODE_ENV"] === "production";
-      const tokenPayload = isProduction ? undefined : verificationToken;
-
-      res.status(200).json({
-        message: "If an account exists with this email address, a verification link has been sent.",
-        ...(tokenPayload ? { verificationToken: tokenPayload } : {}),
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Failed to resend verification email") });
-    }
-  });
+  const VERIFY_EMAIL_RESPONSE_SCHEMA = {
+    type: "object",
+    properties: {
+      success: { type: "boolean", required: true },
+      message: { type: "string", required: true },
+      creditsGranted: { type: "number", required: true },
+      user: {
+        type: "object",
+        required: true,
+        properties: {
+          id: { type: "number", required: true },
+          username: { type: "string", required: true },
+          email: { type: "string", required: true },
+          email_verified: { type: "number" },
+          status: { type: "string" },
+          credit_balance: { type: "number" },
+        },
+      },
+    },
+  } as const;
 
   /**
    * GET/POST /api/v1/auth/verify-email
    *
    * Verifies email address using signed HMAC token.
    */
-  const handleVerifyEmail = async (req: Request, res: Response): Promise<void> => {
-    const token = ((req.body?.token || req.query["token"]) as string) || "";
-
-    if (!token) {
+  const handleVerifyEmail = (
+    tokenRaw: string,
+    res: Response,
+    send: (
+      status: 200,
+      payload: {
+        success: boolean;
+        message: string;
+        creditsGranted: number;
+        user: {
+          id: number;
+          username: string;
+          email: string;
+          email_verified?: number | undefined;
+          status?: string | undefined;
+          credit_balance?: number | undefined;
+        };
+      },
+    ) => void,
+  ): void => {
+    if (!tokenRaw) {
       res.status(400).json({ error: "Email verification token is required" });
       return;
     }
 
-    const verification = verifyEmailVerificationToken(token);
+    const verification = verifyEmailVerificationToken(tokenRaw);
     if (!verification.valid || !verification.userId) {
       res.status(400).json({ error: verification.error || "Invalid or expired email verification token" });
       return;
@@ -394,7 +464,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       return;
     }
 
-    res.status(200).json({
+    send(200, {
       success: true,
       message: "Email address verified successfully.",
       creditsGranted: result.creditsGranted,
@@ -409,8 +479,64 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
     });
   };
 
-  router.get("/verify-email", handleVerifyEmail);
-  router.post("/verify-email", handleVerifyEmail);
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/auth",
+      path: "/verify-email",
+      summary: "Verify email address using query token",
+      tags: ["auth"],
+      query: {
+        type: "object",
+        properties: {
+          token: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Email verified successfully",
+          schema: VERIFY_EMAIL_RESPONSE_SCHEMA,
+        },
+      },
+    },
+    ({ query, res, send }): void => {
+      handleVerifyEmail(query.token || "", res, send);
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/verify-email",
+      summary: "Verify email address using verification token",
+      tags: ["auth"],
+      query: {
+        type: "object",
+        properties: {
+          token: { type: "string" },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          token: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Email verified successfully",
+          schema: VERIFY_EMAIL_RESPONSE_SCHEMA,
+        },
+      },
+    },
+    ({ query, body, res, send }): void => {
+      const token = (typeof body?.token === "string" ? body.token : "") || query.token || "";
+      handleVerifyEmail(token, res, send);
+    },
+  );
 
   /**
    * POST /api/v1/auth/login
@@ -422,195 +548,250 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
    * - Immediate suspension check
    * - Token versioning for instant session revocation
    */
-  router.post("/login", async (req: Request, res: Response): Promise<void> => {
-    const { email, password } = req.body;
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/login",
+      summary: "Authenticate with email and password",
+      tags: ["auth"],
+      body: {
+        type: "object",
+        properties: {
+          email: { type: "string", required: true },
+          password: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Authentication succeeded or two-factor authentication challenge required",
+          schema: {
+            type: "object",
+            properties: {
+              token: { type: "string" },
+              user: AUTH_USER_SCHEMA,
+              requires2FA: { type: "boolean" },
+              tempToken: { type: "string" },
+              message: { type: "string" },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, res, body, send }) => {
+      const { email, password } = body || {};
 
-    if (!email || !password) {
-      res.status(400).json({ error: "Email and password are required" });
-      return;
-    }
-    if (typeof password !== "string" || Buffer.byteLength(password, "utf8") > 72) {
-      res.status(400).json({ error: "Password must not exceed 72 bytes" });
-      return;
-    }
-
-    const clientIp = getClientIp(req);
-    const loginIpBlock = database.checkIpBlock(clientIp);
-    if (loginIpBlock && loginIpBlock.severity === "no_access") {
-      res.status(403).json({
-        error: loginIpBlock.comment || "Access from your network address is blocked by instance policy.",
-      });
-      return;
-    }
-    const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
-    const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
-
-    if (!bypassRateLimit) {
-      const rateCheck = defaultLoginLimiter.check(clientIp, cleanEmail);
-      if (!rateCheck.allowed) {
-        res.status(429).json({
-          error: "Too many failed login attempts. Please try again in 15 minutes.",
-          retryAfterSeconds: Math.ceil(rateCheck.resetInMs / 1000),
-        });
+      if (!email || !password) {
+        res.status(400).json({ error: "Email and password are required" });
         return;
       }
-    }
-
-    try {
-      const user = database.getUserByEmail(cleanEmail);
-
-      // Non-existent user timing attack mitigation
-      if (!user) {
-        await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
-        defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
-        database.logAudit({
-          actorId: null,
-          action: "auth_login_failure",
-          resourceType: "auth",
-          ipAddress: clientIp,
-          details: { email: cleanEmail, reason: "user_not_found" },
-        });
-        res.status(401).json({ error: "Invalid email or password" });
+      if (typeof password !== "string" || Buffer.byteLength(password, "utf8") > 72) {
+        res.status(400).json({ error: "Password must not exceed 72 bytes" });
         return;
       }
 
-      // OAuth / SSO account with no password set
-      if (!user.password_hash) {
-        await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
-        defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
-        database.logAudit({
-          actorId: user.id,
-          action: "auth_login_failure",
-          resourceType: "auth",
-          resourceId: String(user.id),
-          ipAddress: clientIp,
-          details: { email: cleanEmail, reason: "oauth_only_account" },
+      const clientIp = getClientIp(req);
+      const loginIpBlock = database.checkIpBlock(clientIp);
+      if (loginIpBlock && loginIpBlock.severity === "no_access") {
+        res.status(403).json({
+          error: loginIpBlock.comment || "Access from your network address is blocked by instance policy.",
         });
-        res.status(401).json({ error: "Invalid email or password" });
         return;
       }
+      const cleanEmail = typeof email === "string" ? email.toLowerCase().trim() : "";
+      const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
-      const valid = await bcrypt.compare(password, user.password_hash);
-      if (!valid) {
-        defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
-        database.logAudit({
-          actorId: user.id,
-          action: "auth_login_failure",
-          resourceType: "auth",
-          resourceId: String(user.id),
-          ipAddress: clientIp,
-          details: { email: cleanEmail, reason: "invalid_password" },
-        });
-        res.status(401).json({ error: "Invalid email or password" });
-        return;
+      if (!bypassRateLimit) {
+        const rateCheck = defaultLoginLimiter.check(clientIp, cleanEmail);
+        if (!rateCheck.allowed) {
+          res.status(429).json({
+            error: "Too many failed login attempts. Please try again in 15 minutes.",
+            retryAfterSeconds: Math.ceil(rateCheck.resetInMs / 1000),
+          });
+          return;
+        }
       }
 
-      if (isAccountBlocked(user.status)) {
-        database.logAudit({
-          actorId: user.id,
-          action: "auth_login_failure",
-          resourceType: "auth",
-          resourceId: String(user.id),
-          ipAddress: clientIp,
-          details: { email: cleanEmail, reason: `account_${user.status}` },
-        });
-        res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
-        return;
-      }
+      try {
+        const user = database.getUserByEmail(cleanEmail);
 
-      // Check if user has Two-Factor Authentication enabled
-      if (user.totp_enabled === 1) {
-        const tempToken = jwt.sign(
-          {
-            id: user.id,
-            username: user.username,
-            email: user.email,
-            scope: "2fa_challenge",
-            tokenVersion: user.token_version ?? 1,
-          },
+        // Non-existent user timing attack mitigation
+        if (!user) {
+          await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+          defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
+          database.logAudit({
+            actorId: null,
+            action: "auth_login_failure",
+            resourceType: "auth",
+            ipAddress: clientIp,
+            details: { email: cleanEmail, reason: "user_not_found" },
+          });
+          res.status(401).json({ error: "Invalid email or password" });
+          return;
+        }
+
+        // OAuth / SSO account with no password set
+        if (!user.password_hash) {
+          await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
+          defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
+          database.logAudit({
+            actorId: user.id,
+            action: "auth_login_failure",
+            resourceType: "auth",
+            resourceId: String(user.id),
+            ipAddress: clientIp,
+            details: { email: cleanEmail, reason: "oauth_only_account" },
+          });
+          res.status(401).json({ error: "Invalid email or password" });
+          return;
+        }
+
+        const valid = await bcrypt.compare(password, user.password_hash);
+        if (!valid) {
+          defaultLoginLimiter.recordFailure(clientIp, cleanEmail);
+          database.logAudit({
+            actorId: user.id,
+            action: "auth_login_failure",
+            resourceType: "auth",
+            resourceId: String(user.id),
+            ipAddress: clientIp,
+            details: { email: cleanEmail, reason: "invalid_password" },
+          });
+          res.status(401).json({ error: "Invalid email or password" });
+          return;
+        }
+
+        if (isAccountBlocked(user.status)) {
+          database.logAudit({
+            actorId: user.id,
+            action: "auth_login_failure",
+            resourceType: "auth",
+            resourceId: String(user.id),
+            ipAddress: clientIp,
+            details: { email: cleanEmail, reason: `account_${user.status}` },
+          });
+          res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
+          return;
+        }
+
+        // Check if user has Two-Factor Authentication enabled
+        if (user.totp_enabled === 1) {
+          const tempToken = jwt.sign(
+            {
+              id: user.id,
+              username: user.username,
+              email: user.email,
+              scope: "2fa_challenge",
+              tokenVersion: user.token_version ?? 1,
+            },
+            JWT_SECRET,
+            {
+              expiresIn: "5m",
+            },
+          );
+
+          send(200, {
+            requires2FA: true,
+            tempToken,
+            message: "Please enter your 6-digit authenticator code or backup recovery code to complete sign in.",
+          });
+          return;
+        }
+
+        defaultLoginLimiter.recordSuccess(clientIp, cleanEmail);
+
+        const token = jwt.sign(
+          { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
           JWT_SECRET,
           {
-            expiresIn: "5m",
+            expiresIn: "7d",
           },
         );
 
-        res.json({
-          requires2FA: true,
-          tempToken,
-          message: "Please enter your 6-digit authenticator code or backup recovery code to complete sign in.",
+        setSessionCookie(res, token);
+
+        database.logAudit({
+          actorId: user.id,
+          action: "auth_login_success",
+          resourceType: "auth",
+          resourceId: String(user.id),
+          ipAddress: clientIp,
+          details: { method: "password" },
         });
-        return;
+
+        const {
+          password_hash,
+          github_token: _gh,
+          gitlab_token: _gl,
+          totp_secret: _,
+          backup_codes: __,
+          ...safeUser
+        } = user;
+
+        send(200, {
+          token,
+          user: {
+            ...safeUser,
+            banner_url: user.banner_url ?? null,
+            credit_balance: user.credit_balance ?? 0,
+            has_password: Boolean(password_hash),
+            totp_enabled: Boolean(user.totp_enabled),
+            email_verified: user.email_verified ?? 1,
+          },
+        });
+      } catch (err) {
+        res.status(500).json({ error: publicErrorMessage(err, "Login failed") });
       }
-
-      defaultLoginLimiter.recordSuccess(clientIp, cleanEmail);
-
-      const token = jwt.sign(
-        { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
-        JWT_SECRET,
-        {
-          expiresIn: "7d",
-        },
-      );
-
-      setSessionCookie(res, token);
-
-      database.logAudit({
-        actorId: user.id,
-        action: "auth_login_success",
-        resourceType: "auth",
-        resourceId: String(user.id),
-        ipAddress: clientIp,
-        details: { method: "password" },
-      });
-
-      const {
-        password_hash,
-        github_token: _gh,
-        gitlab_token: _gl,
-        totp_secret: _,
-        backup_codes: __,
-        ...safeUser
-      } = user;
-
-      res.json({
-        token,
-        user: {
-          ...safeUser,
-          banner_url: user.banner_url ?? null,
-          credit_balance: user.credit_balance ?? 0,
-          has_password: Boolean(password_hash),
-          totp_enabled: Boolean(user.totp_enabled),
-          email_verified: user.email_verified ?? 1,
-        },
-      });
-    } catch (err) {
-      res.status(500).json({ error: publicErrorMessage(err, "Login failed") });
-    }
-  });
+    },
+  );
 
   /**
    * POST /api/v1/auth/logout
    *
    * Clears the HttpOnly session cookie and logs audit event.
    */
-  router.post("/logout", optionalAuth, (req: Request, res: Response): void => {
-    clearSessionCookie(res);
-    const clientIp = getClientIp(req);
-    if (req.user?.id) {
-      try {
-        database.incrementTokenVersion(req.user.id);
-      } catch {
-        // Non-fatal: session cookie has already been cleared
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/logout",
+      summary: "Sign out and clear session cookie",
+      tags: ["auth"],
+      middleware: [optionalAuth],
+      responses: {
+        200: {
+          description: "Signed out successfully",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              message: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
+      clearSessionCookie(res);
+      const clientIp = getClientIp(req);
+      if (req.user?.id) {
+        try {
+          database.incrementTokenVersion(req.user.id);
+        } catch {
+          // Non-fatal: session cookie has already been cleared
+        }
       }
-    }
-    database.logAudit({
-      actorId: req.user?.id ?? null,
-      action: "auth_logout",
-      resourceType: "auth",
-      ipAddress: clientIp,
-    });
-    res.json({ success: true, message: "Signed out successfully" });
-  });
+      database.logAudit({
+        actorId: req.user?.id ?? null,
+        action: "auth_logout",
+        resourceType: "auth",
+        ipAddress: clientIp,
+      });
+      send(200, { success: true, message: "Signed out successfully" });
+    },
+  );
 
   /**
    * POST /api/v1/auth/revoke-sessions
@@ -618,40 +799,65 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
    * Increments the user's token_version to invalidate all existing sessions.
    * Returns a fresh JWT for the current client.
    */
-  router.post("/revoke-sessions", requireAuth, (req: Request, res: Response): void => {
-    if (isScopedApiToken(req)) {
-      res.status(403).json({ error: "Personal access tokens cannot revoke interactive user sessions" });
-      return;
-    }
-    try {
-      const newVersion = database.incrementTokenVersion(req.user!.id);
-      const user = database.getUserById(req.user!.id);
-      const newToken = jwt.sign(
-        { id: user!.id, username: user!.username, email: user!.email, tokenVersion: newVersion },
-        JWT_SECRET,
-        { expiresIn: "7d" },
-      );
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/revoke-sessions",
+      summary: "Revoke all other active sessions",
+      tags: ["auth"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      responses: {
+        200: {
+          description: "All other sessions revoked and fresh session token issued",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              message: { type: "string", required: true },
+              token: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }): void => {
+      if (isScopedApiToken(req)) {
+        res.status(403).json({ error: "Personal access tokens cannot revoke interactive user sessions" });
+        return;
+      }
+      try {
+        const newVersion = database.incrementTokenVersion(req.user!.id);
+        const user = database.getUserById(req.user!.id);
+        const newToken = jwt.sign(
+          { id: user!.id, username: user!.username, email: user!.email, tokenVersion: newVersion },
+          JWT_SECRET,
+          { expiresIn: "7d" },
+        );
 
-      setSessionCookie(res, newToken);
+        setSessionCookie(res, newToken);
 
-      database.logAudit({
-        actorId: req.user!.id,
-        action: "auth_session_revoked",
-        resourceType: "auth",
-        resourceId: String(req.user!.id),
-        ipAddress: getClientIp(req),
-        details: { newVersion },
-      });
+        database.logAudit({
+          actorId: req.user!.id,
+          action: "auth_session_revoked",
+          resourceType: "auth",
+          resourceId: String(req.user!.id),
+          ipAddress: getClientIp(req),
+          details: { newVersion },
+        });
 
-      res.json({
-        success: true,
-        message: "All other sessions have been revoked.",
-        token: newToken,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Failed to revoke sessions") });
-    }
-  });
+        send(200, {
+          success: true,
+          message: "All other sessions have been revoked.",
+          token: newToken,
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to revoke sessions") });
+      }
+    },
+  );
 
   return router;
 }

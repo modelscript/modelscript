@@ -24,6 +24,7 @@ export interface WasmEmtSourceDef {
   phaseRad?: number | undefined;
   gSource?: number | undefined;
   isDc?: boolean | undefined;
+  isCurrent?: boolean | undefined;
 }
 
 export interface WasmEmtSimulationResult {
@@ -35,6 +36,8 @@ export interface WasmEmtSimulationResult {
   stepsPerSecond: number;
   timePoints: Float64Array;
   voltages: Float64Array[]; // Array of Float64Array for each node [0..nNodes-1]
+  branchTrajectories?: Float64Array[] | undefined;
+  ctrlTrajectories?: Float64Array[] | undefined;
 }
 
 export interface WasmEmtExports {
@@ -125,17 +128,22 @@ export interface WasmEmtExports {
     nodeA: number,
     nodeB: number,
     nodeC: number,
-    nodeDcPos: number,
-    nodeDcNeg: number,
-    modeCode: number,
+    topology: number,
+    vBaseKvLL: number,
+    vdcKv: number,
     freqHz: number,
-    modulationIndex: number,
-    firingAngleDeg: number,
-    nSubmodulesPerArm: number,
-    cSubmoduleFarad: number,
-    vSmInitVolts: number,
-    lArmHenry: number,
-    rArmOhm: number,
+    carrierFreqHz: number,
+    phaseAngleRad: number,
+    alphaDeg: number,
+    modIndex: number,
+    numSubmodules: number,
+    cSubmoduleF: number,
+    lFilterOrArmH: number,
+    rFilterOrArmOhm: number,
+    dcCapacitanceF: number,
+    dcLoadConductanceS: number,
+    dcCurrentSourceAmp: number,
+    enableCcsc: boolean,
   ): number;
   emt_get_converter_dc_voltage_kv?(solverPtr: number, convIdx: number): number;
   emt_add_induction_machine(
@@ -246,6 +254,109 @@ export interface WasmEmtExports {
     numPartitions: number,
     outNodePartPtr: number,
   ): number;
+  emt_set_solver_options?(solverPtr: number, enableCda: boolean, enableInterpolation: boolean): void;
+  emt_add_zero_seq_branch?(
+    solverPtr: number,
+    fromA: number,
+    toA: number,
+    fromB: number,
+    toB: number,
+    fromC: number,
+    toC: number,
+    r1: number,
+    l1: number,
+    c1: number,
+    r0: number,
+    l0: number,
+    c0: number,
+  ): number;
+  emt_set_source_v_peak_kv?(solverPtr: number, srcIdx: number, vPeakKv: number): void;
+  emt_set_breaker_diode?(solverPtr: number, brkIdx: number, isDiode: boolean): void;
+  emt_set_breaker_command?(solverPtr: number, brkIdx: number, cmd: number): void;
+  emt_set_arrester_power_law?(
+    solverPtr: number,
+    arrIdx: number,
+    iRefAmp: number,
+    alphaLeak: number,
+    alphaClamp: number,
+    alphaUpturn: number,
+  ): void;
+  emt_set_induction_machine_params?(
+    solverPtr: number,
+    indIdx: number,
+    initialSlip: number,
+    vRotorDPu: number,
+    vRotorQPu: number,
+    crowbarResistancePu: number,
+    vBasePeakOverride: number,
+    gEqOverride: number,
+  ): void;
+  emt_add_modal_fd_line?(
+    solverPtr: number,
+    fromA: number,
+    fromB: number,
+    fromC: number,
+    toA: number,
+    toB: number,
+    toC: number,
+    mode0Idx: number,
+    modeAlphaIdx: number,
+    modeBetaIdx: number,
+  ): number;
+  emt_config_control_sensor?(
+    solverPtr: number,
+    blockIdx: number,
+    sensorKind: number,
+    sensorMode: number,
+    rmsWinLen: number,
+  ): void;
+  emt_bind_control_actuator?(solverPtr: number, blockIdx: number, actType: number, targetIdx: number): void;
+  emt_add_external_norton_port?(solverPtr: number, node: number, gEq: number): number;
+  emt_set_external_norton_current?(solverPtr: number, portIdx: number, iInjAmp: number): void;
+  emt_set_node_voltage?(solverPtr: number, nodeIdx: number, vVolts: number): void;
+  emt_set_branch_state?(
+    solverPtr: number,
+    branchIdx: number,
+    iHistL: number,
+    iHistC: number,
+    current: number,
+    vCap: number,
+    iPrev: number,
+    iHistL0: number,
+    iHistC0: number,
+    vCap0: number,
+    iPrev0: number,
+  ): void;
+  emt_set_xfmr_state?(solverPtr: number, xfmrIdx: number, iHistP: number, currentP: number): void;
+  emt_set_breaker_current?(solverPtr: number, brkIdx: number, current: number): void;
+  emt_set_bergeron_sample?(solverPtr: number, lineIdx: number, sampleIdx: number, valFrom: number, valTo: number): void;
+  emt_set_bergeron_idx?(solverPtr: number, lineIdx: number, bufIdx: number): void;
+  emt_set_sat_core_state?(solverPtr: number, scIdx: number, fluxWb: number, vPrev: number): void;
+  emt_alloc_branch_trajectory?(solverPtr: number, maxSteps: number): number;
+  emt_get_branch_trajectory_stride?(solverPtr: number): number;
+  emt_alloc_ctrl_trajectory?(solverPtr: number, maxSteps: number): number;
+  emt_get_breaker_status?(solverPtr: number, brkIdx: number): number;
+  emt_get_breaker_current?(solverPtr: number, brkIdx: number): number;
+  emt_get_xfmr_current?(solverPtr: number, xfmrIdx: number): number;
+  emt_get_arrester_current?(solverPtr: number, arrIdx: number): number;
+  emt_get_machine_torque_pu?(solverPtr: number, macIdx: number): number;
+  emt_get_machine_eq_prime_pu?(solverPtr: number, macIdx: number): number;
+  emt_get_machine_ed_prime_pu?(solverPtr: number, macIdx: number): number;
+  emt_get_machine_eq_sub_pu?(solverPtr: number, macIdx: number): number;
+  emt_get_machine_ed_sub_pu?(solverPtr: number, macIdx: number): number;
+  emt_get_machine_terminal_current?(solverPtr: number, macIdx: number, phase: number): number;
+  emt_get_induction_machine_rotor_current_pu?(solverPtr: number, indIdx: number): number;
+  emt_get_induction_machine_eq_prime_pu?(solverPtr: number, indIdx: number): number;
+  emt_get_induction_machine_ed_prime_pu?(solverPtr: number, indIdx: number): number;
+  emt_get_induction_machine_terminal_current?(solverPtr: number, indIdx: number, phase: number): number;
+  emt_get_converter_i_dc_amp?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_p_ac_watts?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_duty_a?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_overlap_rad?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_active_sm_upper_a?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_sm_spread_pct?(solverPtr: number, convIdx: number): number;
+  emt_get_converter_terminal_current?(solverPtr: number, convIdx: number, phase: number): number;
+  emt_get_modal_fd_line_current?(solverPtr: number, mfdIdx: number, phase: number): number;
   atomicChunkAlloc?(byteLength: number): number;
 }
 
@@ -282,6 +393,10 @@ export class WasmEmtBridge {
 
   private trajectoryPtr: number = 0;
   private maxTrajectorySteps: number = 0;
+  private branchTrajPtr: number = 0;
+  private branchTrajStride: number = 0;
+  private ctrlTrajPtr: number = 0;
+  private ctrlTrajStride: number = 0;
 
   constructor(nNodes: number, dt: number, maxBranches = 128, maxSources = 32, wasmExports?: WasmEmtExports) {
     this.wasm = (wasmExports ?? getDefaultWasmExports()) as WasmEmtExports;
@@ -303,6 +418,15 @@ export class WasmEmtBridge {
   }
 
   /**
+   * Configures CDA damping and sub-step zero-crossing interpolation options.
+   */
+  public setSolverOptions(enableCda: boolean, enableInterpolation: boolean): void {
+    if (typeof this.wasm.emt_set_solver_options === "function") {
+      this.wasm.emt_set_solver_options(this.solverPtr, enableCda, enableInterpolation);
+    }
+  }
+
+  /**
    * Adds an RLC branch to the companion circuit.
    * Nodes >= 0 are active buses, -1 is reference/ground (GND).
    */
@@ -311,10 +435,48 @@ export class WasmEmtBridge {
   }
 
   /**
-   * Adds an AC or DC voltage source to a specific node.
+   * Adds a 3-phase mutually coupled RLC branch with positive-sequence (r1, l1, c1)
+   * and zero-sequence (r0, l0, c0). Returns the base branch index for phase A.
+   */
+  public addThreePhaseZeroSeqBranch(
+    fromA: number,
+    toA: number,
+    fromB: number,
+    toB: number,
+    fromC: number,
+    toC: number,
+    r1: number,
+    l1: number,
+    c1: number,
+    r0: number,
+    l0: number,
+    c0: number,
+  ): number {
+    if (typeof this.wasm.emt_add_zero_seq_branch === "function") {
+      return this.wasm.emt_add_zero_seq_branch(
+        this.solverPtr,
+        fromA,
+        toA,
+        fromB,
+        toB,
+        fromC,
+        toC,
+        r1,
+        l1,
+        c1,
+        r0,
+        l0,
+        c0,
+      );
+    }
+    return -1;
+  }
+
+  /**
+   * Adds an AC or DC voltage/current source to a specific node.
    */
   public addSource(source: WasmEmtSourceDef): number {
-    const type = source.isDc ? 2 : 1; // 1: AC, 2: DC
+    const type = source.isCurrent ? (source.isDc ? 4 : 3) : source.isDc ? 2 : 1;
     return this.wasm.emt_add_source(
       this.solverPtr,
       source.node,
@@ -324,6 +486,15 @@ export class WasmEmtBridge {
       source.gSource ?? 1000.0,
       type,
     );
+  }
+
+  /**
+   * Updates peak voltage magnitude (kV) for voltage source `srcIdx`.
+   */
+  public setSourceVPeakKv(srcIdx: number, vPeakKv: number): void {
+    if (typeof this.wasm.emt_set_source_v_peak_kv === "function") {
+      this.wasm.emt_set_source_v_peak_kv(this.solverPtr, srcIdx, vPeakKv);
+    }
   }
 
   /**
@@ -357,7 +528,8 @@ export class WasmEmtBridge {
   }
 
   /**
-   * Adds a circuit breaker pole with physical current zero-crossing arc extinction and sub-step interpolation.
+   * Adds a circuit breaker pole with physical current zero-crossing arc extinction,
+   * optional ideal diode switching, and sub-step interpolation.
    */
   public addBreaker(
     fromNode: number,
@@ -369,11 +541,12 @@ export class WasmEmtBridge {
       openTimeSec?: number | undefined;
       closeTimeSec?: number | undefined;
       choppingCurrentAmp?: number | undefined;
+      diode?: boolean | undefined;
     },
   ): number {
     const gClosed = 1.0 / Math.max(1e-6, options?.rClosedOhm ?? 1e-3);
     const gOpen = 1.0 / Math.max(1.0, options?.rOpenOhm ?? 1e9);
-    return this.wasm.emt_add_breaker(
+    const brkIdx = this.wasm.emt_add_breaker(
       this.solverPtr,
       fromNode,
       toNode,
@@ -384,6 +557,19 @@ export class WasmEmtBridge {
       options?.closeTimeSec ?? 1e9,
       options?.choppingCurrentAmp ?? 0.5,
     );
+    if (brkIdx >= 0 && options?.diode && typeof this.wasm.emt_set_breaker_diode === "function") {
+      this.wasm.emt_set_breaker_diode(this.solverPtr, brkIdx, true);
+    }
+    return brkIdx;
+  }
+
+  /**
+   * Applies an external open/close command to breaker `brkIdx` (1=trip, 2=status_open, 3=status_close).
+   */
+  public setBreakerCommand(brkIdx: number, cmd: 1 | 2 | 3): void {
+    if (typeof this.wasm.emt_set_breaker_command === "function") {
+      this.wasm.emt_set_breaker_command(this.solverPtr, brkIdx, cmd);
+    }
   }
 
   /**
@@ -404,6 +590,21 @@ export class WasmEmtBridge {
    */
   public addSurgeArrester(fromNode: number, toNode: number, vRefVolts: number): number {
     return this.wasm.emt_add_surge_arrester(this.solverPtr, fromNode, toNode, vRefVolts);
+  }
+
+  /**
+   * Configures surge arrester `arrIdx` to use the continuous 3-segment power-law V-I curve.
+   */
+  public setArresterPowerLaw(
+    arrIdx: number,
+    iRefAmp: number,
+    alphaLeakage: number,
+    alphaClamping: number,
+    alphaUpturn: number,
+  ): void {
+    if (typeof this.wasm.emt_set_arrester_power_law === "function") {
+      this.wasm.emt_set_arrester_power_law(this.solverPtr, arrIdx, iRefAmp, alphaLeakage, alphaClamping, alphaUpturn);
+    }
   }
 
   /**
@@ -481,10 +682,14 @@ export class WasmEmtBridge {
     nodeA: number;
     nodeB: number;
     nodeC: number;
-    nodeDcPos: number;
-    nodeDcNeg: number;
+    nodeDcPos?: number | undefined;
+    nodeDcNeg?: number | undefined;
     mode?: "vsc_pwm" | "lcc_6pulse" | "mmc_thevenin" | undefined;
+    vBaseKvLL?: number | undefined;
+    vdcKv?: number | undefined;
     freqHz?: number | undefined;
+    carrierFreqHz?: number | undefined;
+    phaseAngleRad?: number | undefined;
     modulationIndex?: number | undefined;
     firingAngleDeg?: number | undefined;
     nSubmodulesPerArm?: number | undefined;
@@ -492,24 +697,47 @@ export class WasmEmtBridge {
     vSmInitVolts?: number | undefined;
     lArmHenry?: number | undefined;
     rArmOhm?: number | undefined;
+    lFilterH?: number | undefined;
+    rFilterOhm?: number | undefined;
+    dcCapacitanceF?: number | undefined;
+    dcLoadConductanceS?: number | undefined;
+    dcCurrentSourceAmp?: number | undefined;
+    enableCcsc?: boolean | undefined;
   }): number {
-    const modeCode = options.mode === "lcc_6pulse" ? 2 : options.mode === "mmc_thevenin" ? 3 : 1;
+    const mode = options.mode ?? "vsc_pwm";
+    const topology = mode === "lcc_6pulse" ? 1 : mode === "mmc_thevenin" ? 2 : 0;
+    const nSm = options.nSubmodulesPerArm ?? 32;
+    const vdcKv = options.vdcKv ?? (options.vSmInitVolts !== undefined ? (nSm * options.vSmInitVolts) / 1000.0 : 400.0);
+    const lFilterOrArmH =
+      topology === 2
+        ? (options.lArmHenry ?? (options.lFilterH !== undefined ? 2.0 * options.lFilterH : 0.01))
+        : (options.lFilterH ?? options.lArmHenry ?? 0.02);
+    const rFilterOrArmOhm =
+      topology === 2
+        ? (options.rArmOhm ?? (options.rFilterOhm !== undefined ? 2.0 * options.rFilterOhm : 0.1))
+        : (options.rFilterOhm ?? options.rArmOhm ?? 0.2);
+
     return this.wasm.emt_add_converter_bridge(
       this.solverPtr,
       options.nodeA,
       options.nodeB,
       options.nodeC,
-      options.nodeDcPos,
-      options.nodeDcNeg,
-      modeCode,
+      topology,
+      options.vBaseKvLL ?? 230.0,
+      vdcKv,
       options.freqHz ?? 60.0,
-      options.modulationIndex ?? 0.85,
-      options.firingAngleDeg ?? 15.0,
-      options.nSubmodulesPerArm ?? 20,
+      options.carrierFreqHz ?? 2500.0,
+      options.phaseAngleRad ?? 0.15,
+      options.firingAngleDeg ?? 18.0,
+      options.modulationIndex ?? 0.9,
+      nSm,
       options.cSubmoduleFarad ?? 0.01,
-      options.vSmInitVolts ?? 2000.0,
-      options.lArmHenry ?? 0.05,
-      options.rArmOhm ?? 0.5,
+      lFilterOrArmH,
+      rFilterOrArmOhm,
+      options.dcCapacitanceF ?? 2000e-6,
+      options.dcLoadConductanceS ?? 0.02,
+      options.dcCurrentSourceAmp ?? 0.0,
+      options.enableCcsc ?? true,
     );
   }
 
@@ -521,6 +749,48 @@ export class WasmEmtBridge {
       return this.wasm.emt_get_converter_dc_voltage_kv(this.solverPtr, convIdx);
     }
     return 0.0;
+  }
+
+  public getConverterIDcAmp(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_i_dc_amp === "function"
+      ? this.wasm.emt_get_converter_i_dc_amp(this.solverPtr, convIdx)
+      : 0.0;
+  }
+
+  public getConverterPAcWatts(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_p_ac_watts === "function"
+      ? this.wasm.emt_get_converter_p_ac_watts(this.solverPtr, convIdx)
+      : 0.0;
+  }
+
+  public getConverterDutyA(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_duty_a === "function"
+      ? this.wasm.emt_get_converter_duty_a(this.solverPtr, convIdx)
+      : 0.5;
+  }
+
+  public getConverterOverlapRad(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_overlap_rad === "function"
+      ? this.wasm.emt_get_converter_overlap_rad(this.solverPtr, convIdx)
+      : 0.0;
+  }
+
+  public getConverterActiveSmUpperA(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_active_sm_upper_a === "function"
+      ? this.wasm.emt_get_converter_active_sm_upper_a(this.solverPtr, convIdx)
+      : 0;
+  }
+
+  public getConverterSmSpreadPct(convIdx: number): number {
+    return typeof this.wasm.emt_get_converter_sm_spread_pct === "function"
+      ? this.wasm.emt_get_converter_sm_spread_pct(this.solverPtr, convIdx)
+      : 0.0;
+  }
+
+  public getConverterTerminalCurrent(convIdx: number, phase: number): number {
+    return typeof this.wasm.emt_get_converter_terminal_current === "function"
+      ? this.wasm.emt_get_converter_terminal_current(this.solverPtr, convIdx, phase)
+      : 0.0;
   }
 
   /**
@@ -596,6 +866,53 @@ export class WasmEmtBridge {
     return false;
   }
 
+  public setInductionMachineParams(
+    indIdx: number,
+    initialSlip: number,
+    vRotorDPu: number,
+    vRotorQPu: number,
+    crowbarResistancePu: number,
+    vBasePeakOverride = 0.0,
+    gEqOverride = 0.0,
+  ): void {
+    if (typeof this.wasm.emt_set_induction_machine_params === "function") {
+      this.wasm.emt_set_induction_machine_params(
+        this.solverPtr,
+        indIdx,
+        initialSlip,
+        vRotorDPu,
+        vRotorQPu,
+        crowbarResistancePu,
+        vBasePeakOverride,
+        gEqOverride,
+      );
+    }
+  }
+
+  public getInductionMachineRotorCurrentPu(indIdx: number): number {
+    return typeof this.wasm.emt_get_induction_machine_rotor_current_pu === "function"
+      ? this.wasm.emt_get_induction_machine_rotor_current_pu(this.solverPtr, indIdx)
+      : 0.0;
+  }
+
+  public getInductionMachineEqPrimePu(indIdx: number): number {
+    return typeof this.wasm.emt_get_induction_machine_eq_prime_pu === "function"
+      ? this.wasm.emt_get_induction_machine_eq_prime_pu(this.solverPtr, indIdx)
+      : 0.0;
+  }
+
+  public getInductionMachineEdPrimePu(indIdx: number): number {
+    return typeof this.wasm.emt_get_induction_machine_ed_prime_pu === "function"
+      ? this.wasm.emt_get_induction_machine_ed_prime_pu(this.solverPtr, indIdx)
+      : 0.0;
+  }
+
+  public getInductionMachineTerminalCurrent(indIdx: number, phase: number): number {
+    return typeof this.wasm.emt_get_induction_machine_terminal_current === "function"
+      ? this.wasm.emt_get_induction_machine_terminal_current(this.solverPtr, indIdx, phase)
+      : 0.0;
+  }
+
   /**
    * Adds a J. Marti / Vector-Fitted Frequency-Dependent Transmission Line (FD-Line)
    * with recursive convolution poles for characteristic admittance Y_c(s) and propagation H(s).
@@ -665,6 +982,43 @@ export class WasmEmtBridge {
   }
 
   /**
+   * Adds a 3-phase coupled Modal FD-Line from 3 previously registered modal FD lines (0, alpha, beta).
+   */
+  public addModalFdLine(
+    fromA: number,
+    fromB: number,
+    fromC: number,
+    toA: number,
+    toB: number,
+    toC: number,
+    mode0Idx: number,
+    modeAlphaIdx: number,
+    modeBetaIdx: number,
+  ): number {
+    if (typeof this.wasm.emt_add_modal_fd_line === "function") {
+      return this.wasm.emt_add_modal_fd_line(
+        this.solverPtr,
+        fromA,
+        fromB,
+        fromC,
+        toA,
+        toB,
+        toC,
+        mode0Idx,
+        modeAlphaIdx,
+        modeBetaIdx,
+      );
+    }
+    return -1;
+  }
+
+  public getModalFdLineCurrent(mfdIdx: number, phase: number): number {
+    return typeof this.wasm.emt_get_modal_fd_line_current === "function"
+      ? this.wasm.emt_get_modal_fd_line_current(this.solverPtr, mfdIdx, phase)
+      : 0.0;
+  }
+
+  /**
    * Adds a CSMF (Continuous System Modeling Functions) control block executed inside WASM at each step.
    */
   public addControlBlock(options: {
@@ -679,9 +1033,14 @@ export class WasmEmtBridge {
       | "pi"
       | "lag"
       | "lead_lag"
+      | "leadlag"
       | "cmp"
+      | "compar"
       | "node_v_sensor"
-      | "branch_i_sensor";
+      | "branch_i_sensor"
+      | "sensor_v"
+      | "sensor_i"
+      | "tbreakn";
     in1?: number | undefined;
     in2?: number | undefined;
     k1?: number | undefined;
@@ -705,14 +1064,21 @@ export class WasmEmtBridge {
       pi: 7,
       lag: 8,
       lead_lag: 9,
+      leadlag: 9,
       cmp: 10,
+      compar: 10,
       node_v_sensor: 11,
+      sensor_v: 11,
       branch_i_sensor: 12,
+      sensor_i: 12,
+      tbreakn: 13,
     };
     const p0 = options.p0 ?? options.k1 ?? 1.0;
     const p1 =
       options.p1 ??
-      (options.type === "lag" || options.type === "lead_lag" ? (options.t1 ?? 0.05) : (options.k2 ?? 0.0));
+      (options.type === "lag" || options.type === "lead_lag" || options.type === "leadlag"
+        ? (options.t1 ?? 0.05)
+        : (options.k2 ?? 0.0));
     const p2 = options.p2 ?? options.t2 ?? 0.0;
     return this.wasm.emt_add_control_block(
       this.solverPtr,
@@ -725,6 +1091,97 @@ export class WasmEmtBridge {
       options.minOut ?? -1e9,
       options.maxOut ?? 1e9,
     );
+  }
+
+  /** Configures sensor mode (`0=instant, 1=peak, 2=rms`) and target kind (`0=rlc, 1=breaker, 2=xfmr`) on a CSMF sensor block. */
+  public configControlSensor(blockIdx: number, sensorKind: number, sensorMode: number, rmsWinLen = 0): void {
+    if (typeof this.wasm.emt_config_control_sensor === "function") {
+      this.wasm.emt_config_control_sensor(this.solverPtr, blockIdx, sensorKind, sensorMode, rmsWinLen);
+    }
+  }
+
+  /** Binds an actuator (`1=breaker_trip`, `2=breaker_status`, `3=source_v_kv`) to a CSMF control block. */
+  public bindControlActuator(blockIdx: number, actType: 1 | 2 | 3, targetIdx: number): void {
+    if (typeof this.wasm.emt_bind_control_actuator === "function") {
+      this.wasm.emt_bind_control_actuator(this.solverPtr, blockIdx, actType, targetIdx);
+    }
+  }
+
+  public addExternalNortonPort(node: number, gEq: number): number {
+    return typeof this.wasm.emt_add_external_norton_port === "function"
+      ? this.wasm.emt_add_external_norton_port(this.solverPtr, node, gEq)
+      : -1;
+  }
+
+  public setExternalNortonCurrent(portIdx: number, iInjAmp: number): void {
+    if (typeof this.wasm.emt_set_external_norton_current === "function") {
+      this.wasm.emt_set_external_norton_current(this.solverPtr, portIdx, iInjAmp);
+    }
+  }
+
+  public setNodeVoltage(nodeIdx: number, vVolts: number): void {
+    if (typeof this.wasm.emt_set_node_voltage === "function") {
+      this.wasm.emt_set_node_voltage(this.solverPtr, nodeIdx, vVolts);
+    }
+  }
+
+  public setBranchState(
+    branchIdx: number,
+    iHistL: number,
+    iHistC: number,
+    current: number,
+    vCap = 0,
+    iPrev = 0,
+    iHistL0 = 0,
+    iHistC0 = 0,
+    vCap0 = 0,
+    iPrev0 = 0,
+  ): void {
+    if (typeof this.wasm.emt_set_branch_state === "function") {
+      this.wasm.emt_set_branch_state(
+        this.solverPtr,
+        branchIdx,
+        iHistL,
+        iHistC,
+        current,
+        vCap,
+        iPrev,
+        iHistL0,
+        iHistC0,
+        vCap0,
+        iPrev0,
+      );
+    }
+  }
+
+  public setXfmrState(xfmrIdx: number, iHistP: number, currentP: number): void {
+    if (typeof this.wasm.emt_set_xfmr_state === "function") {
+      this.wasm.emt_set_xfmr_state(this.solverPtr, xfmrIdx, iHistP, currentP);
+    }
+  }
+
+  public setBreakerCurrent(brkIdx: number, current: number): void {
+    if (typeof this.wasm.emt_set_breaker_current === "function") {
+      this.wasm.emt_set_breaker_current(this.solverPtr, brkIdx, current);
+    }
+  }
+
+  public setBergeronSample(lineIdx: number, sampleIdx: number, valFrom: number, valTo: number): void {
+    if (typeof this.wasm.emt_set_bergeron_sample === "function") {
+      this.wasm.emt_set_bergeron_sample(this.solverPtr, lineIdx, sampleIdx, valFrom, valTo);
+    }
+  }
+
+  public setBergeronIdx(lineIdx: number, bufIdx: number): void {
+    if (typeof this.wasm.emt_set_bergeron_idx === "function") {
+      this.wasm.emt_set_bergeron_idx(this.solverPtr, lineIdx, bufIdx);
+    }
+  }
+
+  public setSatCoreState(scIdx: number, fluxWb: number, vPrev: number): void {
+    if (typeof this.wasm.emt_set_sat_core_state === "function") {
+      this.wasm.emt_set_sat_core_state(this.solverPtr, scIdx, fluxWb, vPrev);
+    }
   }
 
   /**
@@ -922,12 +1379,113 @@ export class WasmEmtBridge {
     return 0.0;
   }
 
+  public getBreakerStatus(brkIdx: number): number {
+    return typeof this.wasm.emt_get_breaker_status === "function"
+      ? this.wasm.emt_get_breaker_status(this.solverPtr, brkIdx)
+      : 0;
+  }
+
+  public getBreakerCurrent(brkIdx: number): number {
+    return typeof this.wasm.emt_get_breaker_current === "function"
+      ? this.wasm.emt_get_breaker_current(this.solverPtr, brkIdx)
+      : 0.0;
+  }
+
+  public getXfmrCurrent(xfmrIdx: number): number {
+    return typeof this.wasm.emt_get_xfmr_current === "function"
+      ? this.wasm.emt_get_xfmr_current(this.solverPtr, xfmrIdx)
+      : 0.0;
+  }
+
+  public getArresterCurrent(arrIdx: number): number {
+    return typeof this.wasm.emt_get_arrester_current === "function"
+      ? this.wasm.emt_get_arrester_current(this.solverPtr, arrIdx)
+      : 0.0;
+  }
+
+  public getMachineTorquePu(macIdx: number): number {
+    return typeof this.wasm.emt_get_machine_torque_pu === "function"
+      ? this.wasm.emt_get_machine_torque_pu(this.solverPtr, macIdx)
+      : 0.0;
+  }
+
+  public getMachineEqPrimePu(macIdx: number): number {
+    return typeof this.wasm.emt_get_machine_eq_prime_pu === "function"
+      ? this.wasm.emt_get_machine_eq_prime_pu(this.solverPtr, macIdx)
+      : 0.0;
+  }
+
+  public getMachineEdPrimePu(macIdx: number): number {
+    return typeof this.wasm.emt_get_machine_ed_prime_pu === "function"
+      ? this.wasm.emt_get_machine_ed_prime_pu(this.solverPtr, macIdx)
+      : 0.0;
+  }
+
+  public getMachineEqSubPu(macIdx: number): number {
+    return typeof this.wasm.emt_get_machine_eq_sub_pu === "function"
+      ? this.wasm.emt_get_machine_eq_sub_pu(this.solverPtr, macIdx)
+      : 0.0;
+  }
+
+  public getMachineEdSubPu(macIdx: number): number {
+    return typeof this.wasm.emt_get_machine_ed_sub_pu === "function"
+      ? this.wasm.emt_get_machine_ed_sub_pu(this.solverPtr, macIdx)
+      : 0.0;
+  }
+
+  public getMachineTerminalCurrent(macIdx: number, phase: number): number {
+    return typeof this.wasm.emt_get_machine_terminal_current === "function"
+      ? this.wasm.emt_get_machine_terminal_current(this.solverPtr, macIdx, phase)
+      : 0.0;
+  }
+
+  /**
+   * Allocates linear-memory branch trajectory recording buffer for `maxSteps`.
+   * Returns total channel stride per step.
+   */
+  public allocateBranchTrajectory(maxSteps: number): number {
+    if (typeof this.wasm.emt_alloc_branch_trajectory === "function") {
+      this.branchTrajStride = this.wasm.emt_get_branch_trajectory_stride?.(this.solverPtr) ?? 0;
+      this.branchTrajPtr =
+        this.branchTrajStride > 0 ? this.wasm.emt_alloc_branch_trajectory(this.solverPtr, maxSteps) : 0;
+      return this.branchTrajStride;
+    }
+    return 0;
+  }
+
+  /**
+   * Allocates linear-memory CSMF control signal trajectory recording buffer for `maxSteps`.
+   */
+  public allocateCtrlTrajectory(maxSteps: number, nCtrlBlocks: number): number {
+    if (nCtrlBlocks > 0 && typeof this.wasm.emt_alloc_ctrl_trajectory === "function") {
+      this.ctrlTrajStride = nCtrlBlocks;
+      this.ctrlTrajPtr = this.wasm.emt_alloc_ctrl_trajectory(this.solverPtr, maxSteps);
+      return this.ctrlTrajStride;
+    }
+    return 0;
+  }
+
   /**
    * Executes a complete transient simulation for totalSteps with zero GC pauses,
-   * returning unpackaged or zero-copy trajectory arrays.
+   * returning unpacked trajectory arrays.
    */
-  public solve(totalSteps: number): WasmEmtSimulationResult {
-    this.allocateTrajectory(totalSteps);
+  public solve(
+    totalSteps: number,
+    options?: {
+      recordBranchCurrents?: boolean | undefined;
+      nCtrlBlocks?: number | undefined;
+      skipAllocate?: boolean | undefined;
+    },
+  ): WasmEmtSimulationResult {
+    if (!options?.skipAllocate) {
+      this.allocateTrajectory(totalSteps);
+      if (options?.recordBranchCurrents) {
+        this.allocateBranchTrajectory(totalSteps);
+      }
+      if ((options?.nCtrlBlocks ?? 0) > 0) {
+        this.allocateCtrlTrajectory(totalSteps, options!.nCtrlBlocks!);
+      }
+    }
 
     const tStart = performance.now();
     this.runSteps(totalSteps);
@@ -952,6 +1510,36 @@ export class WasmEmtBridge {
       }
     }
 
+    let branchTrajectories: Float64Array[] | undefined;
+    if (options?.recordBranchCurrents && this.branchTrajPtr !== 0 && this.branchTrajStride > 0) {
+      const bRaw = new Float64Array(this.memory.buffer, this.branchTrajPtr, recordedCount * this.branchTrajStride);
+      branchTrajectories = [];
+      for (let c = 0; c < this.branchTrajStride; c++) {
+        branchTrajectories.push(new Float64Array(recordedCount));
+      }
+      for (let k = 0; k < recordedCount; k++) {
+        const base = k * this.branchTrajStride;
+        for (let c = 0; c < this.branchTrajStride; c++) {
+          branchTrajectories[c]![k] = bRaw[base + c]!;
+        }
+      }
+    }
+
+    let ctrlTrajectories: Float64Array[] | undefined;
+    if ((options?.nCtrlBlocks ?? 0) > 0 && this.ctrlTrajPtr !== 0 && this.ctrlTrajStride > 0) {
+      const cRaw = new Float64Array(this.memory.buffer, this.ctrlTrajPtr, recordedCount * this.ctrlTrajStride);
+      ctrlTrajectories = [];
+      for (let c = 0; c < this.ctrlTrajStride; c++) {
+        ctrlTrajectories.push(new Float64Array(recordedCount));
+      }
+      for (let k = 0; k < recordedCount; k++) {
+        const base = k * this.ctrlTrajStride;
+        for (let c = 0; c < this.ctrlTrajStride; c++) {
+          ctrlTrajectories[c]![k] = cRaw[base + c]!;
+        }
+      }
+    }
+
     const stepsPerSecond = executionTimeMs > 0 ? recordedCount / (executionTimeMs / 1000) : 0;
 
     return {
@@ -963,6 +1551,8 @@ export class WasmEmtBridge {
       stepsPerSecond,
       timePoints,
       voltages,
+      branchTrajectories,
+      ctrlTrajectories,
     };
   }
 

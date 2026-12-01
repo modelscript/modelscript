@@ -10,9 +10,8 @@ import { DEFAULT_FRONTEND_FLAGS } from "../src/FeatureFlagContext.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("Feeds Page Feature Flag Gating", () => {
-  it("verifies feeds_page and rss_feeds flags are disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
+  it("verifies feeds_page flag is disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.feeds_page, false, "feeds_page must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.rss_feeds, false, "rss_feeds must be false by default");
   });
 
   it("verifies Sidebar.tsx conditionally renders the Feeds link based on hasFeeds feature flag", () => {
@@ -20,9 +19,8 @@ describe("Feeds Page Feature Flag Gating", () => {
     const content = fs.readFileSync(sidebarPath, "utf-8");
 
     assert.ok(
-      content.includes('const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);') ||
-        content.includes('const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");'),
-      "Sidebar.tsx must check hasFeeds using feeds_page and rss_feeds feature flags",
+      content.includes('const hasFeeds = useFeatureFlag("feeds_page");'),
+      "Sidebar.tsx must check hasFeeds using feeds_page feature flag",
     );
     assert.ok(
       content.includes("if (hasFeeds)") &&
@@ -36,8 +34,7 @@ describe("Feeds Page Feature Flag Gating", () => {
     const content = fs.readFileSync(appShellPath, "utf-8");
 
     assert.ok(
-      content.includes('const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);') ||
-        content.includes('const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");'),
+      content.includes('const hasFeeds = useFeatureFlag("feeds_page");'),
       "AppShell.tsx must evaluate hasFeeds flag",
     );
     assert.ok(
@@ -51,8 +48,7 @@ describe("Feeds Page Feature Flag Gating", () => {
     const content = fs.readFileSync(appPath, "utf-8");
 
     assert.ok(
-      content.includes('const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);') ||
-        content.includes('const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");'),
+      content.includes('const hasFeeds = useFeatureFlag("feeds_page");'),
       "App.tsx must evaluate hasFeeds flag in App() and GlobalModals",
     );
     assert.ok(
@@ -72,8 +68,7 @@ describe("Feeds Page Feature Flag Gating", () => {
     const content = fs.readFileSync(modalPath, "utf-8");
 
     assert.ok(
-      content.includes('const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);') ||
-        content.includes('const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");'),
+      content.includes('const hasFeeds = useFeatureFlag("feeds_page");'),
       "KeyboardShortcutsModal.tsx must evaluate hasFeeds",
     );
     assert.ok(
@@ -86,22 +81,17 @@ describe("Feeds Page Feature Flag Gating", () => {
     const feedsPagePath = path.resolve(__dirname, "../src/pages/FeedsPage.tsx");
     const content = fs.readFileSync(feedsPagePath, "utf-8");
 
-    assert.ok(
-      content.includes('const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);') ||
-        content.includes('const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");'),
-      "FeedsPage.tsx must check hasFeeds",
-    );
+    assert.ok(content.includes('const hasFeeds = useFeatureFlag("feeds_page");'), "FeedsPage.tsx must check hasFeeds");
     assert.ok(
       content.includes('if (!hasFeeds) {\n    return <Navigate to="/" replace />;\n  }'),
       "FeedsPage.tsx must redirect when hasFeeds is false",
     );
   });
 
-  it("verifies DevFlagsModal.tsx registers metadata for feeds_page and rss_feeds", () => {
+  it("verifies DevFlagsModal.tsx registers metadata for feeds_page", () => {
     const devFlagsPath = path.resolve(__dirname, "../src/components/DevFlagsModal.tsx");
     const content = fs.readFileSync(devFlagsPath, "utf-8");
 
     assert.ok(content.includes("feeds_page: {"), "DevFlagsModal must define feeds_page metadata");
-    assert.ok(content.includes("rss_feeds: {"), "DevFlagsModal must define rss_feeds metadata");
   });
 });

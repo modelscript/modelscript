@@ -21,6 +21,10 @@ export interface ModelicaClassInfo {
   depth: number;
   /** True when the class (not a nested one) carries `annotation(experiment(...))`. */
   hasExperiment: boolean;
+  /** True when the class has diagram annotations or connect equations. */
+  hasDiagram?: boolean | undefined;
+  /** True when the class is non-partial and has equations/algorithms/extends/connect. */
+  hasSimulation?: boolean | undefined;
 }
 
 const KINDS = new Set<string>(["model", "block", "class", "connector", "record", "package", "function", "type"]);

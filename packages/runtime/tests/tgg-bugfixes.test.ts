@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { tggComplement, tggCompute, tggEq, tggInvertible, tggNot, tggRule } from "@modelscript/dsl";
-import { compileTGGRules, planTGGRules } from "@modelscript/dsl/codegen/compile_tgg.js";
+import { compileTGGRules, planTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import { compileWcojMatcher, planWcojPattern } from "@modelscript/dsl/codegen/rewriting/compile_wcoj";
 import { registerNodeDomain, runCPA } from "@modelscript/dsl/codegen/rewriting/cpa";
 import assert from "node:assert";

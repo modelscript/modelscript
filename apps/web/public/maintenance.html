@@ -195,7 +195,9 @@
 
       <div class="actions">
         <a href="/editor" class="btn btn-primary">Launch Offline WASM Editor</a>
-        <button type="button" class="btn" onclick="checkNow()">Check Status Now</button>
+        <button type="button" class="btn" id="check-status-btn" data-health-endpoint="/api/v1/instance/banner">
+          Check Status Now
+        </button>
       </div>
 
       <div class="footer" id="poll-status">
@@ -203,36 +205,6 @@
       </div>
     </main>
 
-    <script>
-      async function checkNow() {
-        const statusEl = document.getElementById("poll-status");
-        if (statusEl) statusEl.textContent = "Checking server health…";
-        try {
-          const res = await fetch("/api/v1/instance/banner", { cache: "no-store" });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.instanceName) {
-              document.getElementById("inst-name").textContent = data.instanceName;
-            }
-            if (data.announcementBanner) {
-              document.getElementById("maint-desc").textContent = data.announcementBanner;
-            }
-            if (!data.maintenanceMode && data.maintenanceLevel !== "lockdown") {
-              window.location.reload();
-              return;
-            }
-            document.getElementById("api-status").textContent =
-              data.maintenanceLevel === "lockdown" ? "Lockdown Maintenance" : "Read-Only Maintenance";
-          }
-        } catch (_e) {
-          // Server still restarting
-        }
-        if (statusEl) {
-          statusEl.textContent = "Last checked at " + new Date().toLocaleTimeString() + " — Retrying in 10s…";
-        }
-      }
-      setInterval(checkNow, 10000);
-      checkNow();
-    </script>
+    <script src="/maintenance.js"></script>
   </body>
 </html>

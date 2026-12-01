@@ -99,7 +99,9 @@ export function jedecToVhdl(
           : `not (${sopExpr})`
       : sopExpr;
 
-    if (eq.oeTerm && !eq.oeTerm.alwaysTrue) {
+    if (eq.outputDisabled) {
+      lines.push(`  ${eq.signalName} <= 'Z'; -- pin ${eq.pin} (configured as input)`);
+    } else if (eq.oeTerm && !eq.oeTerm.alwaysTrue) {
       if (eq.oeTerm.alwaysFalse) {
         lines.push(`  ${eq.signalName} <= 'Z'; -- pin ${eq.pin} (OE disabled)`);
       } else {

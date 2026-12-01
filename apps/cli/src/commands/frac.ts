@@ -22,6 +22,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 // Default standard horizontal shale wellbore for quick CLI simulation
 const DEFAULT_CLI_WELLBORE: WellboreGeometry = {
@@ -96,21 +97,16 @@ export const FracCommand: CommandModule<Record<string, unknown>, Record<string, 
     const units = (argv["units"] as "FIELD" | "SI") ?? "FIELD";
     const outPath = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[frac] No input file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[frac] No input file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[frac] File not found: ${absPath}`,
+    });
 
-    const filePath = path.resolve(process.cwd(), files[0]!);
-    if (!fs.existsSync(filePath)) {
-      console.error(`[frac] File not found: ${filePath}`);
-      process.exit(1);
-    }
+    const { absPath: filePath, content: fileContent } = inputs[0]!;
 
     // 1. Inspect JSON file
     if (action === "inspect") {
-      const content = fs.readFileSync(filePath, "utf-8");
-      const parsed = JSON.parse(content);
+      const parsed = JSON.parse(fileContent);
       console.log(`[frac inspect] File: ${path.basename(filePath)}`);
       console.log(JSON.stringify(parsed, null, 2));
       return;
@@ -130,8 +126,7 @@ export const FracCommand: CommandModule<Record<string, unknown>, Record<string, 
     }
 
     // Load CSV telemetry
-    const csvContent = fs.readFileSync(filePath, "utf-8");
-    const samples = parseFracTelemetryCsv(csvContent, units);
+    const samples = parseFracTelemetryCsv(fileContent, units);
     if (samples.length === 0) {
       console.error(`[frac] No valid telemetry samples parsed from: ${filePath}`);
       process.exit(1);
@@ -207,9 +202,9 @@ export const FracCommand: CommandModule<Record<string, unknown>, Record<string, 
     }
 
     if (outPath) {
-      const resolvedOut = path.resolve(process.cwd(), outPath);
-      fs.writeFileSync(resolvedOut, JSON.stringify({ summary: lastSnap, snapshots }, null, 2), "utf-8");
-      console.log(`[frac] Simulation report saved to: ${resolvedOut}`);
+      writeOrPreviewTextOutput(JSON.stringify({ summary: lastSnap, snapshots }, null, 2), outPath, {
+        writtenMessage: (resolvedOut) => `[frac] Simulation report saved to: ${resolvedOut}`,
+      });
     }
   },
 };

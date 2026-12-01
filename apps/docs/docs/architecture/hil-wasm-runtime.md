@@ -23,7 +23,7 @@ This guide documents ModelScript's unified SIL and HIL architecture based on **e
        ▼                                                   ▼
 1. BROWSER SOFT HIL                                 2. HARD REAL-TIME HIL
 (Chrome / Edge Web APIs)                           (Linux RT-PREEMPT / WAMR)
-- AudioWorklet real-time clock                      - SCHED_FIFO Priority 99
+- AudioWorklet real-time clock                      - SCHED_FIFO Priority 80
 - WebSerial (SLCAN / COBS / JSON)                   - mlockall (Zero page faults)
 - Dedicated Web Worker sandbox                      - Linux SocketCAN (can0)
 - 10 Hz – 200 Hz control loops                      - > 1 kHz, < 50 µs jitter
@@ -134,4 +134,4 @@ For multi-rate co-simulation between compiled FMUs, ModelScript provides a high-
 
 - **Zero-Copy Memory-Mapped Ring Buffers**: Uses POSIX shared memory (`/dev/shm` on Linux) and named shared memory segments on Windows with cache-line-aligned (64-byte) atomic variables.
 - **Spinlock & Futex Synchronization**: State exchanges achieve > 500,000 steps/sec with sub-2µs latency, bypassing TCP/loopback network stack overheads.
-- **Local Agent Proxy (`local-agent-proxy.ts`)**: Couples proprietary or legacy simulation executables into ModelScript's `CoSimOrchestrator` via shared-memory participants with dead-reckoning extrapolation and interface Jacobian negotiation.
+- **Local Agent Proxy (`packages/exchange/src/cosim/participants/local-agent-proxy.ts`)**: Couples proprietary or legacy simulation executables into ModelScript's `CoSimOrchestrator` via shared-memory participants with dead-reckoning extrapolation and interface Jacobian negotiation.

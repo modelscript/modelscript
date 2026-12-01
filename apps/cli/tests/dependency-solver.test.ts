@@ -11,6 +11,14 @@ test("DependencySolver (PubGrub / SemVer Diamond Resolution & Modelica Parity)",
     FlightAvionics: {
       versions: ["1.0.0", "1.1.0"],
       manifests: {
+        "1.0.0": {
+          name: "FlightAvionics",
+          version: "1.0.0",
+          dependencies: {
+            Modelica: "^4.0.0",
+            NavSensors: "^2.0.0",
+          },
+        },
         "1.1.0": {
           name: "FlightAvionics",
           version: "1.1.0",
@@ -24,6 +32,20 @@ test("DependencySolver (PubGrub / SemVer Diamond Resolution & Modelica Parity)",
     NavSensors: {
       versions: ["2.0.0", "2.1.0", "2.2.0"],
       manifests: {
+        "2.0.0": {
+          name: "NavSensors",
+          version: "2.0.0",
+          dependencies: {
+            MathLib: "^1.0.0",
+          },
+        },
+        "2.1.0": {
+          name: "NavSensors",
+          version: "2.1.0",
+          dependencies: {
+            MathLib: "^1.0.0",
+          },
+        },
         "2.2.0": {
           name: "NavSensors",
           version: "2.2.0",
@@ -180,5 +202,50 @@ test("DependencySolver (PubGrub / SemVer Diamond Resolution & Modelica Parity)",
     assert.strictEqual(result.packages["LibA"]?.version, "1.0.0");
     assert.strictEqual(result.packages["LibB"]?.version, "1.0.0");
     assert.strictEqual(result.packages["Common"]?.version, "1.5.0");
+  });
+
+  await t.test("Backtracks when greedy highest-version choice leads to downstream conflict", async () => {
+    const reg: Record<string, { versions: string[]; manifests: Record<string, PackageManifest> }> = {
+      A: {
+        versions: ["1.1.0", "1.2.0"],
+        manifests: {
+          "1.2.0": { name: "A", version: "1.2.0", dependencies: { C: "^2.0.0" } },
+          "1.1.0": { name: "A", version: "1.1.0", dependencies: { C: "^1.0.0" } },
+        },
+      },
+      B: {
+        versions: ["1.0.0"],
+        manifests: {
+          "1.0.0": { name: "B", version: "1.0.0", dependencies: { C: "^1.0.0" } },
+        },
+      },
+      C: {
+        versions: ["1.0.0", "2.0.0"],
+        manifests: {
+          "2.0.0": { name: "C", version: "2.0.0", dependencies: {} },
+          "1.0.0": { name: "C", version: "1.0.0", dependencies: {} },
+        },
+      },
+    };
+
+    const prov: PackageVersionProvider = {
+      async getVersions(name: string): Promise<string[]> {
+        return reg[name]?.versions || [];
+      },
+      async getManifest(name: string, ver: string): Promise<PackageManifest | null> {
+        return reg[name]?.manifests[ver] || { name, version: ver };
+      },
+    };
+
+    const solver = new DependencySolver(prov);
+    const result = await solver.solve([
+      { name: "A", range: "^1.0.0" },
+      { name: "B", range: "^1.0.0" },
+    ]);
+
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.packages["A"]?.version, "1.1.0");
+    assert.strictEqual(result.packages["B"]?.version, "1.0.0");
+    assert.strictEqual(result.packages["C"]?.version, "1.0.0");
   });
 });

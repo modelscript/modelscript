@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import {
   CompletionItem,
   CompletionItemKind,
@@ -9,7 +10,6 @@ import {
   Position,
   Range,
 } from "vscode-languageserver";
-import type { SyntaxNode, Tree } from "../utils/cst-facade.js";
 
 const IDENT_TEXT_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const QUOTED_KEYWORD_RE = /^"[a-zA-Z_][a-zA-Z0-9_-]*"$/;

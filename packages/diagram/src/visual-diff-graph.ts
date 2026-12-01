@@ -6,7 +6,14 @@
 // preserving the reviewer's spatial mental map.
 
 import { computeIncrementalStabilization, type NodePosition } from "./incremental-layout.js";
-import type { CoordinateSystem, DiagramData, DiagramEdge, DiagramNode, X6Markup } from "./protocol.js";
+import type {
+  CoordinateSystem,
+  DiagramData,
+  DiagramEdge,
+  DiagramEdgeEndpoint,
+  DiagramNode,
+  X6Markup,
+} from "./protocol.js";
 
 export type DiffStatus = "added" | "deleted" | "modified" | "unchanged";
 
@@ -99,18 +106,22 @@ function getNodeKey(node: DiagramNode): string {
 /**
  * Extracts source or target cell id from edge endpoint.
  */
-function getEndpointCell(endpoint: string | { cell?: string | undefined } | null | undefined): string {
+function getEndpointCell(
+  endpoint: string | DiagramEdgeEndpoint | { cell?: string | undefined } | null | undefined,
+): string {
   if (!endpoint) return "";
   if (typeof endpoint === "string") return endpoint;
-  return endpoint.cell || "";
+  return "cell" in endpoint && endpoint.cell ? endpoint.cell : "";
 }
 
 /**
  * Extracts source or target port id from edge endpoint.
  */
-function getEndpointPort(endpoint: string | { port?: string | undefined } | null | undefined): string {
+function getEndpointPort(
+  endpoint: string | DiagramEdgeEndpoint | { port?: string | undefined } | null | undefined,
+): string {
   if (!endpoint) return "";
-  if (typeof endpoint === "object") return endpoint.port || "";
+  if (typeof endpoint === "object" && "port" in endpoint && endpoint.port) return endpoint.port;
   return "";
 }
 

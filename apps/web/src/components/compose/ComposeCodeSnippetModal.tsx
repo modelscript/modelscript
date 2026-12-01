@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import type { CodeEditorHandle } from "@modelscript/editor/workbench/Code";
 import { getLanguageInfo, useVisibleEditorLanguages } from "@modelscript/editor/workbench/constants";
 import {
@@ -17,8 +19,6 @@ import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createArtifactView } from "../../api";
 import type { NotebookCell } from "../../util/notebook";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import {
   analyzeSnippetDiagnostics,
   extractPrimaryConstructInfo,
@@ -49,7 +49,7 @@ export interface ComposeCodeSnippetModalProps {
   insertMarkdownSnippet: (cellId: string, snippet: string) => void;
   content: string;
   setContent: (val: string) => void;
-  attachArtifactToComposer: (id: number, title?: string) => void;
+  attachArtifactToComposer: (id: number | string, title?: string) => void;
   onReplaceFencedBlock?: ((fencedBlock: string) => void) | undefined;
   isEditingExistingBlock?: boolean | undefined;
 }

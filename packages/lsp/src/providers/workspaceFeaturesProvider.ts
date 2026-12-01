@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CstUnparser, type SyntaxNode } from "@modelscript/dsl";
+import type { Tree } from "@modelscript/dsl/utils";
 import {
   CodeAction,
   CodeActionKind,
@@ -13,7 +14,6 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { resolveCstNameSpan } from "../services/workspace-manager.js";
 import { findCstNodesByType, type CstNodeLike, type CstTreeLike } from "../utils/ast-utils.js";
-import type { Tree } from "../utils/cst-facade.js";
 import {
   extractLeafSymbolName,
   extractWordAtOffset,

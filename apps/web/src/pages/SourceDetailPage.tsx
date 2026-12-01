@@ -37,6 +37,16 @@ import {
   type ScholarlyWorkDto,
 } from "../api/references";
 import { useAuth } from "../AuthContext";
+import {
+  Button,
+  Chip,
+  ChipRow,
+  Code,
+  IconButton,
+  Preview,
+  PreviewCopy,
+  PreviewText,
+} from "../components/citations/citationUi";
 import { CiteButton } from "../components/citations/CiteButton";
 import { ToastContext } from "../components/ToastContext";
 import { useFeatureFlag } from "../FeatureFlagContext";
@@ -91,7 +101,7 @@ import {
 } from "./sourceDetailUi";
 
 export const SourceDetailPage: React.FC = () => {
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
+  const hasReferences = useFeatureFlag("references");
 
   const params = useParams<{ identifier?: string; "*"?: string }>();
   const [searchParams] = useSearchParams();

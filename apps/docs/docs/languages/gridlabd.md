@@ -40,6 +40,20 @@ const dssScript = projectGridlabdToOpenDss(model);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a GridLAB-D distribution model
+msx lint feeder.glm
+msx inspect feeder.glm
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="gridlabd" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="gridlabd" />

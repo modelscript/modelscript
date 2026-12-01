@@ -53,7 +53,7 @@ test("Unified Cloud Gateway API Lifecycle", async (t) => {
   await t.test("GET /api/v1/cloud/balance returns user wallet balance", async () => {
     const res = await request(app).get("/api/v1/cloud/balance");
     assert.equal(res.status, 200);
-    assert.ok(res.body.balance !== undefined);
+    assert.ok(res.body.creditBalance !== undefined);
   });
 
   await t.test("POST /api/v1/cloud/dispatch rejects missing name with 400", async () => {

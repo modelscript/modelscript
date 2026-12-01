@@ -59,9 +59,13 @@ Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** c
 # Validate and lint 3D Systems STL files
 msx lint sample.stl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/stl test
+# Inspect parsed symbols and model summary
+msx inspect sample.stl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="stl" />
 
 ---
 

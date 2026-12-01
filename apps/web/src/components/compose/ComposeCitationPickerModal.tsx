@@ -335,7 +335,7 @@ export const ComposeCitationPickerModal: React.FC<ComposeCitationPickerModalProp
                         <div style={{ fontSize: "12px", color: "var(--color-text-secondary)", marginTop: "3px" }}>
                           {work.authors?.map((a) => a.name).join(", ") || "Unknown authors"}
                           {work.publicationYear ? ` · ${work.publicationYear}` : ""}
-                          {work.venue ? ` · ${work.venue}` : ""}
+                          {work.venueName ? ` · ${work.venueName}` : ""}
                         </div>
                         <div
                           style={{
@@ -371,7 +371,7 @@ export const ComposeCitationPickerModal: React.FC<ComposeCitationPickerModalProp
                               <FileIcon size={11} /> Local PDF Hosted
                             </span>
                           )}
-                          {work.openAccessUrl && (
+                          {work.oaUrl && (
                             <span
                               style={{
                                 fontSize: "10.5px",

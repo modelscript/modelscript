@@ -27,9 +27,13 @@ import {
   solveHostingCapacity,
   solveReliability,
 } from "@modelscript/opendss";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const OpenDssCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "opendss <action> [files...]",
@@ -86,19 +90,12 @@ export const OpenDssCommand: CommandModule<Record<string, unknown>, Record<strin
     const files = (argv["files"] as string[]) ?? [];
     const out = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[opendss] No OpenDSS circuit file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[opendss] No OpenDSS circuit file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[opendss] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[opendss] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, content } of inputs) {
       const deck = parseOpenDss(content, path.basename(absPath));
 
       switch (action) {
@@ -128,8 +125,9 @@ export const OpenDssCommand: CommandModule<Record<string, unknown>, Record<strin
             console.log("✓ No issues detected (0 diagnostics).");
           } else {
             for (const d of diags) {
-              const prefix = d.severity === "error" ? "ERROR" : "WARNING";
-              console.log(`[${prefix}] [M${d.code}] Line ${d.range.startLine}: ${d.message}`);
+              console.log(
+                `${formatLintSeverity(d.severity, "bracket")} [M${d.code}] Line ${d.range.startLine}: ${d.message}`,
+              );
             }
           }
           break;
@@ -298,14 +296,9 @@ export const OpenDssCommand: CommandModule<Record<string, unknown>, Record<strin
 
         case "to-modelica": {
           const moCode = openDssToModelica(deck);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(outPath), { recursive: true });
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[opendss] Exported Modelica model to ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (outPath) => `[opendss] Exported Modelica model to ${outPath}`,
+          });
           break;
         }
 

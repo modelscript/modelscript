@@ -8,96 +8,20 @@
  * multiplication when chained.
  */
 
+import {
+  IDENTITY,
+  mat4Multiply,
+  mirrorMatrix,
+  rotationMatrix,
+  scaleMatrix,
+  translationMatrix,
+} from "./math/transform.js";
 import type { Mat4, Solid, SolidSourceMetadata, TransformSolid, Vec3 } from "./types.js";
 import { SolidKind } from "./types.js";
 
 // ── Matrix helpers ───────────────────────────────────────────────────────
 
-/** The 4×4 identity matrix. */
-export const IDENTITY: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-
-/** Multiply two 4×4 column-major matrices: result = A · B. */
-export function mat4Multiply(a: Mat4, b: Mat4): Mat4 {
-  const r = new Array<number>(16);
-  for (let col = 0; col < 4; col++) {
-    for (let row = 0; row < 4; row++) {
-      r[col * 4 + row] =
-        (a[0 * 4 + row] as number) * (b[col * 4 + 0] as number) +
-        (a[1 * 4 + row] as number) * (b[col * 4 + 1] as number) +
-        (a[2 * 4 + row] as number) * (b[col * 4 + 2] as number) +
-        (a[3 * 4 + row] as number) * (b[col * 4 + 3] as number);
-    }
-  }
-  return r as unknown as Mat4;
-}
-
-/** Build a translation matrix. */
-export function translationMatrix(offset: Vec3): Mat4 {
-  return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, offset[0], offset[1], offset[2], 1];
-}
-
-/** Build a rotation matrix around an arbitrary axis (angle in radians). */
-export function rotationMatrix(axis: Vec3, angle: number): Mat4 {
-  const len = Math.sqrt(axis[0] ** 2 + axis[1] ** 2 + axis[2] ** 2);
-  if (len < 1e-12) return [...IDENTITY] as Mat4;
-  const x = axis[0] / len,
-    y = axis[1] / len,
-    z = axis[2] / len;
-  const c = Math.cos(angle),
-    s = Math.sin(angle),
-    t = 1 - c;
-  return [
-    t * x * x + c,
-    t * x * y + s * z,
-    t * x * z - s * y,
-    0,
-    t * x * y - s * z,
-    t * y * y + c,
-    t * y * z + s * x,
-    0,
-    t * x * z + s * y,
-    t * y * z - s * x,
-    t * z * z + c,
-    0,
-    0,
-    0,
-    0,
-    1,
-  ];
-}
-
-/** Build a uniform or non-uniform scale matrix. */
-export function scaleMatrix(factor: Vec3 | number): Mat4 {
-  const [sx, sy, sz] = typeof factor === "number" ? [factor, factor, factor] : factor;
-  return [sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 1];
-}
-
-/** Build a mirror matrix across a plane defined by its normal. */
-export function mirrorMatrix(planeNormal: Vec3): Mat4 {
-  const len = Math.sqrt(planeNormal[0] ** 2 + planeNormal[1] ** 2 + planeNormal[2] ** 2);
-  if (len < 1e-12) return [...IDENTITY] as Mat4;
-  const nx = planeNormal[0] / len,
-    ny = planeNormal[1] / len,
-    nz = planeNormal[2] / len;
-  return [
-    1 - 2 * nx * nx,
-    -2 * nx * ny,
-    -2 * nx * nz,
-    0,
-    -2 * nx * ny,
-    1 - 2 * ny * ny,
-    -2 * ny * nz,
-    0,
-    -2 * nx * nz,
-    -2 * ny * nz,
-    1 - 2 * nz * nz,
-    0,
-    0,
-    0,
-    0,
-    1,
-  ];
-}
+export { IDENTITY, mat4Multiply, mirrorMatrix, rotationMatrix, scaleMatrix, translationMatrix };
 
 // ── Transform constructors ───────────────────────────────────────────────
 

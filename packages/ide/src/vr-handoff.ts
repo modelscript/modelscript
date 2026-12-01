@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  decodeUtf8Base64Url as decodeUtf8Base64UrlShared,
+  decodeVrBoardJsonFromHash,
+} from "@modelscript/editor/internal/vr-handoff-hash.js";
 import * as vscode from "vscode";
 
 /** Default public ModelScript / ModelScript Web host for external top-level WebXR sessions. */
@@ -7,9 +11,6 @@ export const DEFAULT_VR_HOST_URL = "https://modelscript.net";
 
 /** Maximum UTF-8 byte length of `.mscanvas` JSON safely embedded in `#vrBoard=...`. */
 export const DEFAULT_MAX_VR_BOARD_BYTES = 128 * 1024;
-
-/** Maximum encoded base64url hash character length accepted by `decodeVrBoardFromHash`. */
-const MAX_DECODE_HASH_CHARS = 2 * 1024 * 1024;
 
 /** BroadcastChannel name used to relay unsaved local files and full `.mscanvas` boards to top-level `/canvas` tabs. */
 export const VR_HANDOFF_BROADCAST_CHANNEL = "modelscript-vr-handoff";
@@ -175,25 +176,7 @@ export function encodeUtf8Base64Url(input: string): string {
  * Returns `null` if the input is empty, malformed, or invalid UTF-8.
  */
 export function decodeUtf8Base64Url(encoded: string): string | null {
-  if (!encoded || typeof encoded !== "string") return null;
-  const trimmed = encoded.trim();
-  if (!trimmed || trimmed.length > MAX_DECODE_HASH_CHARS) return null;
-  if (!/^[A-Za-z0-9\-_]+={0,2}$/.test(trimmed)) return null;
-
-  const base64 = trimmed.replace(/-/g, "+").replace(/_/g, "/");
-  const padLen = (4 - (base64.length % 4)) % 4;
-  const padded = base64 + "=".repeat(padLen);
-
-  try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
+  return decodeUtf8Base64UrlShared(encoded);
 }
 
 /**
@@ -355,18 +338,7 @@ export function buildExternalVrRotundaUrl(opts: VrHandoffOptions = {}): string {
  * Returns `null` when no `#vrBoard=` parameter is present or the payload is invalid.
  */
 export function decodeVrBoardFromHash(hash: string): string | null {
-  if (!hash || typeof hash !== "string") return null;
-
-  const hashIdx = hash.indexOf("#");
-  const fragment = hashIdx >= 0 ? hash.slice(hashIdx + 1) : hash;
-  const trimmed = fragment.trim();
-  if (!trimmed) return null;
-
-  const params = new URLSearchParams(trimmed);
-  const encoded = params.get("vrBoard");
-  if (!encoded) return null;
-
-  return decodeUtf8Base64Url(encoded);
+  return decodeVrBoardJsonFromHash(hash);
 }
 
 /**

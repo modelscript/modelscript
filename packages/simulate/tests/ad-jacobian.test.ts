@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateAdJacobian } from "@modelscript/dsl/codegen/ad_jacobian";
+import { generateAdJacobian } from "@modelscript/dsl/codegen/analysis/ad_jacobian.js";
 import expect from "expect";
 import { describe, it } from "node:test";
 

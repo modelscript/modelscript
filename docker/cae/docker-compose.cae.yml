@@ -5,6 +5,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.calculix
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - /tmp/modelscript-cae:/workspace:rw
     deploy:
@@ -12,12 +23,24 @@ services:
         limits:
           cpus: "8"
           memory: 16G
+          pids: 256
 
   solver-su2:
     image: ghcr.io/modelscript/solver-su2:latest
     build:
       context: .
       dockerfile: Dockerfile.su2
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - /tmp/modelscript-cae:/workspace:rw
     deploy:
@@ -25,3 +48,4 @@ services:
         limits:
           cpus: "16"
           memory: 32G
+          pids: 256

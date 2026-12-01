@@ -241,4 +241,41 @@ FINISH
       `First modal frequency relErr=${f1Err} (got ${modal.modes[0]!.frequencyHz} vs ${expectedF1})`,
     );
   });
+
+  it("matches ANSYS VM1 statically indeterminate 3-bar LINK180 reaction forces (EGEN + D range)", () => {
+    const src = `
+/PREP7
+/TITLE, VM1, STATICALLY INDETERMINATE REACTION FORCE ANALYSIS
+C***      STR. OF MATL., TIMOSHENKO, PART 1, 3RD ED., PAGE 26, PROB.10
+ET,1,LINK180
+SECTYPE,1,LINK
+SECDATA,1
+MP,EX,1,30E6
+N,1
+N,2,,4
+N,3,,7
+N,4,,10
+E,1,2
+EGEN,3,1,1
+D,1,ALL,,,4,3
+F,2,FY,-500
+F,3,FY,-1000
+FINISH
+/SOLU
+ANTYPE,STATIC
+SOLVE
+FINISH
+`;
+    const model = expandApdlMacros(src);
+    assert.strictEqual(model.nodes.size, 4);
+    assert.strictEqual(model.elements.size, 3);
+    assert.strictEqual(model.constraints.length, 2);
+
+    const sol = solveApdlStatic(model);
+    assert.strictEqual(sol.converged, true);
+    const r1 = Math.abs(sol.reactions.get(1)?.fy ?? NaN);
+    const r4 = Math.abs(sol.reactions.get(4)?.fy ?? NaN);
+    assert.ok(relErr(r1, 600.0) < 1e-10, `Expected |R1|=600.0, got ${r1}`);
+    assert.ok(relErr(r4, 900.0) < 1e-10, `Expected |R4|=900.0, got ${r4}`);
+  });
 });

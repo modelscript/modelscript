@@ -28,9 +28,13 @@ ModelScript **Alpha** language package for **GDSII** (Calma Graphic Design Syste
 # Validate and lint GDSII models
 msx lint model.gds
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/gdsii test
+# Inspect parsed symbols and model summary
+msx inspect model.gds
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="gdsii" />
 
 ---
 

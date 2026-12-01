@@ -18,9 +18,13 @@ import {
   parseEclipse,
   solveReservoirDepletion,
 } from "@modelscript/eclipse";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const EclipseCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "eclipse <action> [files...]",
@@ -55,19 +59,12 @@ export const EclipseCommand: CommandModule<Record<string, unknown>, Record<strin
     const out = argv["out"] as string | undefined;
     const days = argv["days"] as number | undefined;
 
-    if (files.length === 0) {
-      console.error("[eclipse] No ECLIPSE deck file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[eclipse] No ECLIPSE deck file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[eclipse] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[eclipse] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, baseName, content } of inputs) {
       const deck = parseEclipse(content, path.basename(absPath));
 
       switch (action) {
@@ -99,8 +96,7 @@ export const EclipseCommand: CommandModule<Record<string, unknown>, Record<strin
           } else {
             console.log(`[eclipse] Found ${diagnostics.length} diagnostic(s) in ${path.basename(file)}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : d.severity === "warning" ? "WARN" : "INFO";
-              console.log(`  [M${d.code}] ${prefix} (${d.rule}): ${d.message}`);
+              console.log(`  [M${d.code}] ${formatLintSeverity(d.severity, "plain")} (${d.rule}): ${d.message}`);
             }
           }
           break;
@@ -136,15 +132,11 @@ export const EclipseCommand: CommandModule<Record<string, unknown>, Record<strin
         }
 
         case "to-modelica": {
-          const modelName = path.basename(file, path.extname(file)).replace(/[^a-zA-Z0-9_]/g, "_");
+          const modelName = baseName.replace(/[^a-zA-Z0-9_]/g, "_");
           const moCode = eclipseToModelica(deck, modelName);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[eclipse] Modelica model written to: ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (resolvedPath) => `[eclipse] Modelica model written to: ${resolvedPath}`,
+          });
           break;
         }
 

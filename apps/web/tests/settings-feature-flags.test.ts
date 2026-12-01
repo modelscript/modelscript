@@ -12,40 +12,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_SRC_DIR = path.resolve(__dirname, "../src");
 
 describe("Settings Feature Flag Gating (AI Bots, Billing, Organizations, Invites)", () => {
-  it("defaults ai bots, billing, organizations, and invites flags to disabled in DEFAULT_FRONTEND_FLAGS", () => {
+  it("defaults bot_accounts, billing_stripe_live, organizations, and invites flags to disabled in DEFAULT_FRONTEND_FLAGS", () => {
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.bot_accounts, false, "bot_accounts must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.ai_bots, false, "ai_bots must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.bots, false, "bots must be false by default");
-
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.billing, false, "billing must be false by default");
     assert.strictEqual(
       DEFAULT_FRONTEND_FLAGS.billing_stripe_live,
       false,
       "billing_stripe_live must be false by default",
     );
-
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.organizations, false, "organizations must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.orgs, false, "orgs must be false by default");
-
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.invites, false, "invites must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.user_invites, false, "user_invites must be false by default");
   });
 
-  it("verifies api/feature-flags.ts defines flags and aliases for bots, billing, organizations, and invites", () => {
+  it("verifies api/feature-flags.ts defines canonical flags for bots, billing, organizations, and invites", () => {
     assert.ok(FEATURE_FLAGS.bot_accounts, "api FEATURE_FLAGS must define bot_accounts");
     assert.strictEqual(FEATURE_FLAGS.bot_accounts.defaultValue, false, "bot_accounts must default to false");
 
-    assert.ok(FEATURE_FLAGS.ai_bots, "api FEATURE_FLAGS must define ai_bots alias");
-    assert.ok(FEATURE_FLAGS.bots, "api FEATURE_FLAGS must define bots alias");
-
     assert.ok(FEATURE_FLAGS.billing_stripe_live, "api FEATURE_FLAGS must define billing_stripe_live");
-    assert.ok(FEATURE_FLAGS.billing, "api FEATURE_FLAGS must define billing alias");
 
     assert.ok(FEATURE_FLAGS.organizations, "api FEATURE_FLAGS must define organizations");
-    assert.ok(FEATURE_FLAGS.orgs, "api FEATURE_FLAGS must define orgs alias");
 
     assert.ok(FEATURE_FLAGS.invites, "api FEATURE_FLAGS must define invites");
-    assert.ok(FEATURE_FLAGS.user_invites, "api FEATURE_FLAGS must define user_invites alias");
   });
 
   it("verifies DevFlagsModal.tsx registers metadata for all settings flags", () => {
@@ -53,17 +39,9 @@ describe("Settings Feature Flag Gating (AI Bots, Billing, Organizations, Invites
     const content = fs.readFileSync(devFlagsPath, "utf-8");
 
     assert.ok(content.includes("bot_accounts: {"), "DevFlagsModal must define bot_accounts metadata");
-    assert.ok(content.includes("ai_bots: {"), "DevFlagsModal must define ai_bots metadata");
-    assert.ok(content.includes("bots: {"), "DevFlagsModal must define bots metadata");
-
-    assert.ok(content.includes("billing: {"), "DevFlagsModal must define billing metadata");
     assert.ok(content.includes("billing_stripe_live: {"), "DevFlagsModal must define billing_stripe_live metadata");
-
     assert.ok(content.includes("organizations: {"), "DevFlagsModal must define organizations metadata");
-    assert.ok(content.includes("orgs: {"), "DevFlagsModal must define orgs metadata");
-
     assert.ok(content.includes("invites: {"), "DevFlagsModal must define invites metadata");
-    assert.ok(content.includes("user_invites: {"), "DevFlagsModal must define user_invites metadata");
   });
 
   it("verifies SettingsPage.tsx checks feature flags for bots, billing, organizations, and invites", () => {
@@ -71,20 +49,20 @@ describe("Settings Feature Flag Gating (AI Bots, Billing, Organizations, Invites
     const content = fs.readFileSync(settingsPath, "utf-8");
 
     assert.ok(
-      content.includes('const hasBots = useFeatureFlag(["bot_accounts", "ai_bots", "bots"]);'),
-      "SettingsPage.tsx must evaluate hasBots using bot_accounts, ai_bots, bots flags",
+      content.includes('const hasBots = useFeatureFlag("bot_accounts");'),
+      "SettingsPage.tsx must evaluate hasBots using bot_accounts flag",
     );
     assert.ok(
-      content.includes('const hasBilling = useFeatureFlag(["billing", "billing_stripe_live"]);'),
-      "SettingsPage.tsx must evaluate hasBilling using billing, billing_stripe_live flags",
+      content.includes('const hasBilling = useFeatureFlag("billing_stripe_live");'),
+      "SettingsPage.tsx must evaluate hasBilling using billing_stripe_live flag",
     );
     assert.ok(
-      content.includes('const hasOrganizations = useFeatureFlag(["organizations", "orgs"]);'),
-      "SettingsPage.tsx must evaluate hasOrganizations using organizations, orgs flags",
+      content.includes('const hasOrganizations = useFeatureFlag("organizations");'),
+      "SettingsPage.tsx must evaluate hasOrganizations using organizations flag",
     );
     assert.ok(
-      content.includes('const hasInvites = useFeatureFlag(["invites", "user_invites"]);'),
-      "SettingsPage.tsx must evaluate hasInvites using invites, user_invites flags",
+      content.includes('const hasInvites = useFeatureFlag("invites");'),
+      "SettingsPage.tsx must evaluate hasInvites using invites flag",
     );
   });
 
@@ -190,7 +168,7 @@ describe("Settings Feature Flag Gating (AI Bots, Billing, Organizations, Invites
     const content = fs.readFileSync(orgTabPath, "utf-8");
 
     assert.ok(
-      content.includes('useFeatureFlag(["billing", "billing_stripe_live"])'),
+      content.includes('useFeatureFlag("billing_stripe_live")'),
       "OrganizationTab.tsx must check billing feature flag",
     );
     assert.ok(

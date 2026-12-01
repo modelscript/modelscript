@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* eslint-disable @typescript-eslint/no-namespace */
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { DownloadIcon, PackageIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, IconButton, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
-import Box from "../Box";
-import Spinner from "../Spinner";
 
 export interface UsdViewConfig {
   url?: string | undefined;

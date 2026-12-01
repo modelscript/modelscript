@@ -51,7 +51,7 @@ const DialectSelect = styled.select`
 interface EditorComposeModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAttach: (artifact: { id?: number | undefined; code: string; title: string; dialect: string }) => void;
+  onAttach: (artifact: { id?: number | string | undefined; code: string; title: string; dialect: string }) => void;
   initialCode?: string | undefined;
   initialDialect?: string | undefined;
 }

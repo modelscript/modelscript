@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseIbis, serializeIbis } from "../src/index.js";
+import { lintIbis, lowerIbisToDae, parseIbis, resolveIbisModel, serializeIbis } from "../src/index.js";
 
 const SAMPLE_IBIS = `[IBIS Ver] 3.2
 [File Name] sample_parser.ibs
@@ -38,10 +38,10 @@ C_comp 2.5pF 1.8pF 3.2pF
 
 [Pullup]
 | Voltage   I(typ)       I(min)       I(max)
--3.300      -0.0700      -0.0450      -0.1000
+-3.300       0.0700       0.0450       0.1000
  0.000       0.0000       0.0000       0.0000
- 0.400       0.0150       0.0090       0.0220
- 3.300       0.0480       0.0320       0.0650
+ 0.400      -0.0150      -0.0090      -0.0220
+ 3.300      -0.0480      -0.0320      -0.0650
 
 [GND Clamp]
 -1.000      -0.0500      -0.0300      -0.0800
@@ -100,4 +100,82 @@ test("IBIS Parser: serializes and roundtrips without information loss", () => {
   const reparsed = parseIbis(text);
   assert.equal(reparsed.components.size, 1);
   assert.equal(reparsed.models.size, 2);
+});
+
+test("IBIS Parser: parses [Model Selector] and resolves default sub-model without breaking pin->model APIs", () => {
+  const selectorIbis = `[IBIS Ver] 3.2
+[File Name] selector_test.ibs
+[Component] USB_CHIP
+[Package]
+R_pkg 0.1 0.05 0.15
+L_pkg 1.0nH 0.5nH 1.5nH
+C_pkg 0.5pF 0.3pF 0.8pF
+[Pin] signal_name model_name R_pin L_pin C_pin
+D18 dmns BUSB6AU 31m 3.33nH 0.45pF
+E17 dpls BUSB6AU 20m 2.48nH 0.39pF
+
+[Model Selector] BUSB6AU
+BUSB6AU_HIGH_SPEED USB_HIGH_SPEED
+BUSB6AU_LOW_SPEED  USB_LOW_SPEED
+
+[Model] BUSB6AU_HIGH_SPEED
+Model_type I/O
+C_comp 1.5pF 1.0pF 2.0pF
+[Voltage Range] 3.3V 3.0V 3.6V
+[Pulldown]
+0.0 0.000 0.000 0.000
+0.6 0.012 0.010 0.015
+3.3 0.050 0.040 0.060
+[Pullup]
+0.0  0.000  0.000  0.000
+0.6 -0.012 -0.010 -0.015
+3.3 -0.050 -0.040 -0.060
+
+[Model] BUSB6AU_LOW_SPEED
+Model_type I/O
+C_comp 2.0pF 1.5pF 2.5pF
+[Voltage Range] 3.3V 3.0V 3.6V
+[Pulldown]
+0.0 0.000 0.000 0.000
+0.6 0.006 0.004 0.008
+3.3 0.025 0.020 0.030
+[Pullup]
+0.0  0.000  0.000  0.000
+0.6 -0.006 -0.004 -0.008
+3.3 -0.025 -0.020 -0.030
+[End]
+`;
+
+  const deck = parseIbis(selectorIbis, "selector_test.ibs");
+  assert.equal(deck.models.size, 2);
+  assert.equal(deck.modelSelectors?.size, 1);
+
+  const sel = deck.modelSelectors?.get("BUSB6AU");
+  assert.ok(sel);
+  assert.equal(sel.defaultModelName, "BUSB6AU_HIGH_SPEED");
+  assert.equal(sel.entries.length, 2);
+  assert.equal(sel.entries[0]?.description, "USB_HIGH_SPEED");
+  assert.equal(sel.entries[1]?.modelName, "BUSB6AU_LOW_SPEED");
+
+  const comp = deck.components.get("USB_CHIP")!;
+  assert.equal(comp.pins.get("D18")?.modelName, "BUSB6AU");
+  assert.equal(comp.pins.get("E17")?.modelName, "BUSB6AU");
+
+  const resolved = resolveIbisModel(deck, comp.pins.get("D18")!.modelName);
+  assert.equal(resolved?.name, "BUSB6AU_HIGH_SPEED");
+
+  // Linter must emit zero M8305 errors for pins bound to [Model Selector]
+  const diags = lintIbis(deck);
+  assert.equal(diags.filter((d) => d.code === 8305).length, 0, `Unexpected M8305 errors: ${JSON.stringify(diags)}`);
+
+  // DAE lowering resolves selector pins to default model
+  const dae = lowerIbisToDae(deck);
+  assert.notEqual(dae.lookupVariable("v_pin_USB_CHIP_D18"), -1);
+  assert.notEqual(dae.lookupVariable("v_pin_USB_CHIP_E17"), -1);
+
+  // Serialization preserves [Model Selector]
+  const serialized = serializeIbis(deck);
+  assert.ok(serialized.includes("[Model Selector] BUSB6AU"));
+  const reparsed = parseIbis(serialized);
+  assert.equal(reparsed.modelSelectors?.get("BUSB6AU")?.entries.length, 2);
 });

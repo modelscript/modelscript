@@ -2,6 +2,7 @@
 
 import type { CitationExportFormatId, CitationStyleId } from "../util/citations";
 import { api } from "./client";
+import { typedApiRequest, type TypedApiOptions } from "./typed-client";
 
 export interface ScholarlyAuthorDto {
   name: string;
@@ -186,13 +187,23 @@ export async function searchScholarlyReferences(params: {
   perPage: number;
   searchEngine?: string;
 }> {
-  const { data } = await api.get("/references/search", { params });
-  return data;
+  const query: TypedApiOptions<"/api/v1/references/search", "get">["query"] = {};
+  if (params.q !== undefined) query.q = params.q;
+  if (params.type !== undefined) query.type = params.type;
+  if (params.author !== undefined) query.author = params.author;
+  if (params.topic !== undefined) query.topic = params.topic;
+  if (params.venue !== undefined) query.venue = params.venue;
+  if (params.oa !== undefined) query.oa = String(params.oa);
+  if (params.local_pdf !== undefined) query.local_pdf = String(params.local_pdf);
+  if (params.year !== undefined) query.year = String(params.year);
+  if (params.sort !== undefined) query.sort = params.sort;
+  if (params.page !== undefined) query.page = String(params.page);
+  if (params.per_page !== undefined) query.per_page = String(params.per_page);
+  return typedApiRequest("get", "/api/v1/references/search", { query });
 }
 
 export async function fetchScholarlyFacets(): Promise<ScholarlyFacetsDto> {
-  const { data } = await api.get("/references/facets");
-  return data;
+  return typedApiRequest("get", "/api/v1/references/facets");
 }
 
 export async function resolveCitationSource(urnOrId: string): Promise<ResolvedSourceResponseDto> {
@@ -213,8 +224,8 @@ export async function saveToReferenceLibrary(payload: {
   tags?: string[];
   localPdfUrl?: string | null;
 }): Promise<{ item: ReferenceLibraryItemDto }> {
-  const { data } = await api.post("/references/library", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/library", { body: payload });
+  return data as unknown as { item: ReferenceLibraryItemDto };
 }
 
 export async function fetchReferenceLibrary(params?: {
@@ -223,8 +234,17 @@ export async function fetchReferenceLibrary(params?: {
   favorite?: boolean;
   q?: string;
 }): Promise<{ items: ReferenceLibraryItemDto[]; totalCount: number }> {
-  const { data } = await api.get("/references/library", { params });
-  return data;
+  const query: TypedApiOptions<"/api/v1/references/library", "get">["query"] = {};
+  if (params?.collection_id !== undefined && params.collection_id !== null) {
+    query.collection_id = String(params.collection_id);
+  }
+  if (params?.status !== undefined) query.status = params.status;
+  if (params?.favorite !== undefined) query.favorite = String(params.favorite);
+  if (params?.q !== undefined) query.q = params.q;
+  const data = await typedApiRequest("get", "/api/v1/references/library", {
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+  });
+  return data as unknown as { items: ReferenceLibraryItemDto[]; totalCount: number };
 }
 
 export async function updateReferenceLibraryItem(
@@ -240,18 +260,22 @@ export async function updateReferenceLibraryItem(
     localPdfUrl: string | null;
   }>,
 ): Promise<{ item: ReferenceLibraryItemDto }> {
-  const { data } = await api.patch(`/references/library/${itemId}`, payload);
-  return data;
+  const data = await typedApiRequest("patch", "/api/v1/references/library/{id}", {
+    params: { id: String(itemId) },
+    body: payload,
+  });
+  return data as unknown as { item: ReferenceLibraryItemDto };
 }
 
 export async function removeReferenceLibraryItem(itemId: number): Promise<{ success: boolean }> {
-  const { data } = await api.delete(`/references/library/${itemId}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/references/library/{id}", {
+    params: { id: String(itemId) },
+  });
 }
 
 export async function fetchReferenceCollections(): Promise<{ collections: ReferenceCollectionDto[] }> {
-  const { data } = await api.get("/references/collections");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/references/collections");
+  return data as unknown as { collections: ReferenceCollectionDto[] };
 }
 
 export async function createReferenceCollection(payload: {
@@ -260,13 +284,14 @@ export async function createReferenceCollection(payload: {
   color?: string;
   isPublic?: boolean;
 }): Promise<{ collection: ReferenceCollectionDto }> {
-  const { data } = await api.post("/references/collections", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/collections", { body: payload });
+  return data as unknown as { collection: ReferenceCollectionDto };
 }
 
 export async function deleteReferenceCollection(collectionId: number): Promise<{ success: boolean }> {
-  const { data } = await api.delete(`/references/collections/${collectionId}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/references/collections/{id}", {
+    params: { id: String(collectionId) },
+  });
 }
 
 export async function importScholarlyReferences(payload: {
@@ -276,8 +301,23 @@ export async function importScholarlyReferences(payload: {
   collectionId?: number | null;
   addToLibrary?: boolean;
 }): Promise<{ importedCount: number; works: ScholarlyWorkDto[] }> {
-  const { data } = await api.post("/references/import", payload);
-  return data;
+  const { identifiers, ...rest } = payload;
+  const body: TypedApiOptions<"/api/v1/references/import", "post">["body"] = {
+    ...rest,
+    ...(identifiers !== undefined
+      ? {
+          identifiers:
+            typeof identifiers === "string"
+              ? identifiers
+                  .split(/[\r\n,;\s]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              : identifiers,
+        }
+      : {}),
+  };
+  const data = await typedApiRequest("post", "/api/v1/references/import", { body });
+  return data as unknown as { importedCount: number; works: ScholarlyWorkDto[] };
 }
 
 export async function attachLocalPdfToWork(payload: {
@@ -285,8 +325,8 @@ export async function attachLocalPdfToWork(payload: {
   localPdfUrl: string;
   localArtifactId?: number | null;
 }): Promise<{ work: ScholarlyWorkDto }> {
-  const { data } = await api.post("/references/local-pdf", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/local-pdf", { body: payload });
+  return data as unknown as { work: ScholarlyWorkDto };
 }
 
 export async function createCustomScholarlyWork(payload: Partial<ScholarlyWorkDto> & { title: string }): Promise<{
@@ -294,8 +334,13 @@ export async function createCustomScholarlyWork(payload: Partial<ScholarlyWorkDt
   citations: Record<CitationStyleId, string>;
   exports: Record<CitationExportFormatId, string>;
 }> {
-  const { data } = await api.post("/references/works", payload);
-  return data;
+  const body = payload as unknown as TypedApiOptions<"/api/v1/references/works", "post">["body"];
+  const data = await typedApiRequest("post", "/api/v1/references/works", { body });
+  return data as unknown as {
+    work: ScholarlyWorkDto;
+    citations: Record<CitationStyleId, string>;
+    exports: Record<CitationExportFormatId, string>;
+  };
 }
 
 export async function exportBatchReferences(params: {
@@ -391,8 +436,8 @@ export interface OpenAlexS3SyncStatusDto {
 }
 
 export async function fetchOpenAlexS3SyncStatus(): Promise<OpenAlexS3SyncStatusDto> {
-  const { data } = await api.get("/references/s3-sync/status");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/references/s3-sync/status");
+  return data as unknown as OpenAlexS3SyncStatusDto;
 }
 
 export async function preloadOpenAlexFirstSlice(payload?: {
@@ -409,8 +454,7 @@ export async function preloadOpenAlexFirstSlice(payload?: {
   fromCache?: boolean;
   sampleUrns: string[];
 }> {
-  const { data } = await api.post("/references/s3-sync/preload-first-slice", payload || {});
-  return data;
+  return typedApiRequest("post", "/api/v1/references/s3-sync/preload-first-slice", { body: payload || {} });
 }
 
 export async function syncOpenAlexS3Manifest(payload?: { entity?: string; limit?: number }): Promise<{
@@ -419,8 +463,13 @@ export async function syncOpenAlexS3Manifest(payload?: { entity?: string; limit?
   entity: string;
   partitions: OpenAlexS3PartitionDto[];
 }> {
-  const { data } = await api.post("/references/s3-sync/manifest/sync", payload || {});
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/s3-sync/manifest/sync", { body: payload || {} });
+  return data as unknown as {
+    syncedCount: number;
+    manifestSource: "live-s3" | "offline-catalog";
+    entity: string;
+    partitions: OpenAlexS3PartitionDto[];
+  };
 }
 
 export async function loadOpenAlexS3Partitions(payload: {
@@ -439,8 +488,13 @@ export async function loadOpenAlexS3Partitions(payload: {
   openalexDbSizeBytes: number;
   partitions: OpenAlexS3PartitionDto[];
 }> {
-  const { data } = await api.post("/references/s3-sync/partitions/load", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/s3-sync/partitions/load", { body: payload });
+  return data as unknown as {
+    loadedPartitions: number;
+    totalImportedWorks: number;
+    openalexDbSizeBytes: number;
+    partitions: OpenAlexS3PartitionDto[];
+  };
 }
 
 export async function unloadOpenAlexS3Partitions(payload: { s3Urls?: string[]; unloadAll?: boolean }): Promise<{
@@ -448,8 +502,12 @@ export async function unloadOpenAlexS3Partitions(payload: { s3Urls?: string[]; u
   openalexDbSizeBytes: number;
   partitions: OpenAlexS3PartitionDto[];
 }> {
-  const { data } = await api.post("/references/s3-sync/partitions/unload", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/references/s3-sync/partitions/unload", { body: payload });
+  return data as unknown as {
+    removedWorks: number;
+    openalexDbSizeBytes: number;
+    partitions: OpenAlexS3PartitionDto[];
+  };
 }
 
 export async function optimizeOpenAlexFts5(): Promise<{
@@ -458,6 +516,5 @@ export async function optimizeOpenAlexFts5(): Promise<{
   openalexDbSizeBytes: number;
   durationMs: number;
 }> {
-  const { data } = await api.post("/references/s3-sync/fts-optimize", {});
-  return data;
+  return typedApiRequest("post", "/api/v1/references/s3-sync/fts-optimize", { body: {} });
 }

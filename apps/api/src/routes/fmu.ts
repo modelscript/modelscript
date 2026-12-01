@@ -13,6 +13,7 @@ import { FmuStorage } from "@modelscript/exchange/cosim";
 import express from "express";
 import path from "node:path";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 
 export const defaultFmuStorage = new FmuStorage(
   process.env["FMU_STORAGE_DIR"] || path.resolve(process.cwd(), "data", "fmus"),
@@ -88,20 +89,56 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
   );
 
   // GET /api/v1/fmus — List all uploaded FMUs
-  router.get("/", (_req, res) => {
-    const fmus = fmuStorage.list();
-    res.json({
-      fmus: fmus.map((f: StoredFmu) => ({
-        id: f.id,
-        filename: f.filename,
-        modelName: f.modelDescription.modelName,
-        supportsCoSimulation: f.modelDescription.supportsCoSimulation,
-        variableCount: f.modelDescription.variables.length,
-        sizeBytes: f.sizeBytes,
-        uploadedAt: f.uploadedAt,
-      })),
-    });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/fmus",
+      path: "/",
+      summary: "List all uploaded FMU archives",
+      tags: ["fmu"],
+      responses: {
+        200: {
+          description: "Uploaded FMU archives",
+          schema: {
+            type: "object",
+            properties: {
+              fmus: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string", required: true },
+                    filename: { type: "string", required: true },
+                    modelName: { type: "string", required: true },
+                    supportsCoSimulation: { type: "boolean", required: true },
+                    variableCount: { type: "number", required: true },
+                    sizeBytes: { type: "number", required: true },
+                    uploadedAt: { type: "string", required: true },
+                  },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ send }) => {
+      const fmus = fmuStorage.list();
+      send(200, {
+        fmus: fmus.map((f: StoredFmu) => ({
+          id: f.id,
+          filename: f.filename,
+          modelName: f.modelDescription.modelName,
+          supportsCoSimulation: f.modelDescription.supportsCoSimulation,
+          variableCount: f.modelDescription.variables.length,
+          sizeBytes: f.sizeBytes,
+          uploadedAt: f.uploadedAt,
+        })),
+      });
+    },
+  );
 
   // GET /api/v1/fmus/:id — Get FMU metadata (full parsed modelDescription.xml)
   router.get("/:id", (req, res) => {

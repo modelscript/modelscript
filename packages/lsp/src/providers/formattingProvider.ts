@@ -4,7 +4,7 @@ import { Connection, TextDocuments, TextEdit } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 
-import type { Tree } from "../utils/cst-facade.js";
+import type { Tree } from "@modelscript/dsl/utils";
 import { formatWasmCstDocument } from "./cst-formatter.js";
 
 export { formatModelicaTree, restructureModelicaTree, type ModelicaFormatOptions } from "@modelscript/modelica";

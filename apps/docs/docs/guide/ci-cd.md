@@ -191,16 +191,16 @@ msx olga verify subsea/Tieback.opi
 When a CI pipeline needs to run a 10,000-shot Monte Carlo uncertainty study or a multi-hour 3D CFD/FEA co-simulation, dispatch the job to a remote Slurm HPC cluster using `MODELSCRIPT_API_URL` and `MODELSCRIPT_TOKEN`:
 
 ```bash
-# Dispatch a high-CPU simulation job to the ModelScript Cloud Slurm cluster
+# Dispatch a high-memory simulation job to the ModelScript Cloud Slurm cluster
 msx simulate ThermalGrid models/ThermalGrid.mo \
   --cloud \
-  --profile high-cpu \
+  --profile high-memory \
   --stop-time 3600 \
   --output-dir ./artifacts/thermal
 
 # Or inspect and download artifacts from an asynchronous cloud job
 msx cloud status job_01j8x9k2m
-msx cloud download job_01j8x9k2m ./artifacts
+msx cloud download job_01j8x9k2m -o ./artifacts
 ```
 
 ---

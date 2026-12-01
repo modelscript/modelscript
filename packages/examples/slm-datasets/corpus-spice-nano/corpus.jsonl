@@ -1,0 +1,12 @@
+{"id":"sp-01","model":"rc_lowpass","gates":4,"text":"* RC Low-Pass Filter\nVin in 0 PULSE(0 5 0 1n 1n 10u 20u)\nR1 in out 1k\nC1 out 0 1n\n.tran 10n 50u\n.end"}
+{"id":"sp-02","model":"rlc_bandpass","gates":4,"text":"* Series RLC Bandpass\nVin in 0 AC 1\nR1 in n1 50\nL1 n1 n2 100u\nC1 n2 out 10n\nRload out 0 1k\n.ac dec 20 1k 10Meg\n.end"}
+{"id":"sp-03","model":"buck_converter_12v_5v","gates":4,"text":"* Synchronous Buck Converter 12V to 5V\nVin vin 0 12\nVsw sw 0 PULSE(0 12 0 5n 5n 4.16u 10u)\nL1 sw out 47u\nC1 out 0 100u\nRload out 0 5\n.tran 50n 2m\n.end"}
+{"id":"sp-04","model":"voltage_divider_dc","gates":4,"text":"* Precision DC Divider\nVdd vdd 0 3.3\nRtop vdd vmid 10k\nRbot vmid 0 10k\n.op\n.end"}
+{"id":"sp-05","model":"boost_stage","gates":4,"text":"* DC-DC Boost Power Stage\nVin vin 0 5\nL1 vin sw 33u\nD1 sw out DMOD\nC1 out 0 47u\nRload out 0 24\n.model DMOD D(IS=1e-12 RS=0.05)\n.tran 50n 2m\n.end"}
+{"id":"sp-06","model":"second_order_lc_filter","gates":4,"text":"* LC Output Ripple Filter\nVsrc in 0 PULSE(0 12 0 10n 10n 2u 5u)\nL1 in n1 22u\nRser n1 n2 0.08\nC1 n2 0 47u\nRload n2 0 4\n.tran 20n 500u\n.end"}
+{"id":"sp-07","model":"diode_clamp","gates":4,"text":"* Schottky Input Clamp\nVin in 0 SIN(0 6 10k)\nR1 in out 470\nD1 out vdd DCLAMP\nVdd vdd 0 3.3\n.model DCLAMP D(IS=1e-9 N=1.05)\n.tran 1u 200u\n.end"}
+{"id":"sp-08","model":"nmos_inverter","gates":4,"text":"* Resistive Load NMOS Stage\nVdd vdd 0 3.3\nVin in 0 PULSE(0 3.3 0 2n 2n 50n 100n)\nRd vdd out 2k\nM1 out in 0 0 NMOS1 W=10u L=1u\n.model NMOS1 NMOS(VTO=0.7 KP=120u)\n.tran 1n 250n\n.end"}
+{"id":"sp-09","model":"pi_emi_filter","gates":4,"text":"* Differential Pi EMI Filter\nVin in 0 AC 1\nC1 in 0 10u\nL1 in out 10u\nC2 out 0 10u\nRload out 0 10\n.ac dec 20 100 10Meg\n.end"}
+{"id":"sp-10","model":"current_sense_shunt","gates":4,"text":"* High-Side Shunt Monitor\nVbus bus 0 24\nRshunt bus load 0.05\nRload load 0 4\n.op\n.end"}
+{"id":"sp-11","model":"rc_snubber","gates":4,"text":"* Switch-Node RC Snubber\nVsw sw 0 PULSE(0 24 0 5n 5n 2u 5u)\nRsnub sw mid 4.7\nCsnub mid 0 2.2n\n.tran 5n 20u\n.end"}
+{"id":"sp-12","model":"thevenin_bridge","gates":4,"text":"* Wheatstone Sensor Bridge\nVexc vcc 0 5\nR1 vcc a 1k\nR2 a 0 1k\nR3 vcc b 1k\nR4 b 0 1.05k\n.op\n.end"}

@@ -42,7 +42,9 @@ import {
   type CadFeatureNode,
   type ScadFeatureOverrides,
 } from "@modelscript/cad-viewer/scad-feature-tree";
+import type { ApiHypergraphOverride, LinearConstraintSpec } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import {
+  useEditorHost,
   useEditorModelingPreferences,
   useEditorFeatureFlag as useFeatureFlag,
   useEditorToast as useToast,
@@ -54,7 +56,6 @@ import {
   useEditorToolbarActions,
   useEditorZonotopeState,
 } from "./hooks";
-import { useEditorHost } from "./ModelScriptEditorHostContext";
 import { COLLAPSED_DIAGNOSTICS_HEIGHT, EditorDiagnosticsPanel } from "./panels/EditorDiagnosticsPanel";
 import { EditorFloatingDock } from "./panels/EditorFloatingDock";
 import { EditorLeftSidebar } from "./panels/EditorLeftSidebar";
@@ -67,7 +68,6 @@ import { EditorView as View } from "./panels/types";
 import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
 import ParameterSliderRibbon, { type ParameterRibbonItem } from "./ParameterSliderRibbon";
 import { formatMonacoMarkers, type EditorToolHost } from "./util/editor-tool-bridge";
-import type { ApiHypergraphOverride, LinearConstraintSpec } from "./util/zonotope-workbench-state";
 
 const EditorAiPanel = React.lazy(() => import("./panels/EditorAiPanel").then((m) => ({ default: m.EditorAiPanel })));
 const CodeEditor = React.lazy(() => import("./Code"));

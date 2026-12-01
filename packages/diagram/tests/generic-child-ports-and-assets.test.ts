@@ -8,7 +8,7 @@ import { buildPolyglotDiagram } from "../src/polyglot-diagram-builder.js";
 
 test("Generic Child Port Extraction with custom portRules", () => {
   const config: DiagramConfig = {
-    nodes: {
+    entities: {
       Module: {
         shape: "rect",
         role: "node",
@@ -78,7 +78,7 @@ test("Generic Child Port Extraction with custom portRules", () => {
 
 test("Procedural 3D Gradients and Bitmap Raster Icons", () => {
   const config: DiagramConfig = {
-    nodes: {
+    entities: {
       Tank: {
         shape: "rect",
         style: {
@@ -145,7 +145,7 @@ test("Procedural 3D Gradients and Bitmap Raster Icons", () => {
 
 test("DynamicSelect simulation animation channels extraction", () => {
   const config: DiagramConfig = {
-    nodes: {
+    entities: {
       Actuator: {
         shape: "rect",
       },
@@ -498,7 +498,7 @@ test("SysML v2 Two-tone card architecture, stereotype normalization, and high-co
 
 test("Derives port causality and group side from DAE linear arena and ScopeResolver", () => {
   const config: DiagramConfig = {
-    nodes: {
+    entities: {
       Module: {
         shape: "rect",
         role: "node",

@@ -5,6 +5,7 @@ import type { MappedGateCell, MappedGateNetlist } from "../synth/synthesize.js";
 import { runElectrostaticGlobalPlacement, type CellRegionBox } from "./electrostatic-place.js";
 import {
   buildPlaHardMacro,
+  buildRegFileHardMacro,
   buildSramHardMacro,
   CLEANROOM_STDCELLS,
   ROW_HEIGHT_DB,
@@ -33,6 +34,21 @@ export interface PlacedIoPin {
   padYDb: number;
 }
 
+export interface PlacementRoutingChannel {
+  x0Db: number;
+  y0Db: number;
+  x1Db: number;
+  y1Db: number;
+  orientation: "horizontal" | "vertical";
+}
+
+export interface PlacedTapCell {
+  name: string;
+  xDb: number;
+  yDb: number;
+  reflectX: boolean;
+}
+
 export interface PlacementResult {
   netlist: MappedGateNetlist;
   coreX0Db: number;
@@ -42,11 +58,16 @@ export interface PlacementResult {
   dieWidthDb: number;
   dieHeightDb: number;
   numRows: number;
+  siteWidthDb?: number | undefined;
+  rowHeightDb?: number | undefined;
   utilization: number;
   cells: PlacedCellInstance[];
   fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }>;
+  tapCells?: PlacedTapCell[] | undefined;
   ioPins: PlacedIoPin[];
   hpwlUm: number;
+  /** Optional reserved inter-region whitespace routing channels. */
+  routingChannels?: PlacementRoutingChannel[] | undefined;
 }
 
 export interface PlacementRegion {
@@ -79,12 +100,20 @@ export interface PlaceGateNetlistOptions {
   structuredFloorplan?: boolean | undefined;
   /** Explicit normalized placement regions overriding auto-derived floorplan zones. */
   regions?: readonly PlacementRegion[] | undefined;
-  /** Align vector datapath cells by bit index into vertical columns (default: `true` when structured). */
+  /** Align vector datapath cells by bit index into vertical columns or horizontal stripes (default: `true` when structured). */
   bitSliceAlignment?: boolean | undefined;
+  /** Bit-slice lane orientation: `"horizontal"` (classic 6502/ARM1 8-stripe datapath) or `"vertical"` columns. */
+  bitSliceAxis?: "horizontal" | "vertical" | undefined;
+  /** Reserve open inter-region whitespace gutters for parallel bus routing (default: `2` rows when structured). */
+  routingChannelRows?: number | undefined;
   /** Group multi-bit IO buses contiguously around the pad ring (default: `true`). */
   busGroupedIo?: boolean | undefined;
   /** Optional per-port or per-bus-root IO edge assignment constraints. */
   ioPinConstraints?: Record<string, IoPinConstraint> | undefined;
+  /** Optional foundry well-tap cell macro name (e.g. `"sky130_fd_sc_hd__tapvpwrvgnd_1"`). */
+  tapCellName?: string | undefined;
+  /** Horizontal spacing between staggered well-tap columns in db units (default: `14000` = 14 um). */
+  tapCellPitchDb?: number | undefined;
   checkCancelled?: (() => void) | undefined;
 }
 
@@ -101,6 +130,8 @@ function buildPlacementResult(
   dieHeightDb: number,
   numRows: number,
   totalOccupiedRowWidthDb: number,
+  siteWidthDb = SITE_WIDTH_DB,
+  rowHeightDb = ROW_HEIGHT_DB,
 ): PlacementResult {
   const netBounds = new Map<string, { minX: number; maxX: number; minY: number; maxY: number }>();
   const addNetPt = (net: string, x: number, y: number) => {
@@ -139,6 +170,8 @@ function buildPlacementResult(
     dieWidthDb,
     dieHeightDb,
     numRows,
+    siteWidthDb,
+    rowHeightDb,
     utilization: Number(actualUtil.toFixed(3)),
     cells: placedCells,
     fillers,
@@ -162,6 +195,7 @@ function finalizePlacementResult(
   rowHeightDb: number,
   numRows: number,
   totalCellWidthDb: number,
+  siteWidthDb = SITE_WIDTH_DB,
 ): PlacementResult {
   const placedCells: PlacedCellInstance[] = [];
   const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
@@ -212,7 +246,54 @@ function finalizePlacementResult(
     dieHeightDb,
     numRows,
     totalCellWidthDb,
+    siteWidthDb,
+    rowHeightDb,
   );
+}
+
+function reserveStaggeredTapCells(
+  tapMacro: StdCellMacro,
+  tapPitchDb: number,
+  numRows: number,
+  sitesPerRow: number,
+  siteWidthDb: number,
+  rowHeightDb: number,
+  coreX0Db: number,
+  coreY0Db: number,
+  rowSiteOcc: Uint8Array,
+  rowFreeSites?: Int32Array,
+): PlacedTapCell[] {
+  const tapCells: PlacedTapCell[] = [];
+  const tapSites = Math.max(1, Math.ceil(tapMacro.widthDb / siteWidthDb));
+  const pitchSites = Math.max(tapSites + 2, Math.round(tapPitchDb / siteWidthDb));
+  const staggerSites = Math.floor(pitchSites * 0.5);
+  for (let r = 0; r < numRows; r++) {
+    const reflectX = r % 2 === 1;
+    const rowYDb = reflectX ? coreY0Db + (r + 1) * rowHeightDb : coreY0Db + r * rowHeightDb;
+    const rowBase = r * sitesPerRow;
+    const startSite = r % 2 === 1 ? staggerSites : Math.min(2, Math.max(0, sitesPerRow - tapSites));
+    for (let s = startSite; s + tapSites <= sitesPerRow; s += pitchSites) {
+      let free = true;
+      for (let k = 0; k < tapSites; k++) {
+        if (rowSiteOcc[rowBase + s + k] !== 0) {
+          free = false;
+          break;
+        }
+      }
+      if (!free) continue;
+      for (let k = 0; k < tapSites; k++) {
+        rowSiteOcc[rowBase + s + k] = 1;
+        if (rowFreeSites) rowFreeSites[r] = rowFreeSites[r]! - 1;
+      }
+      tapCells.push({
+        name: tapMacro.name,
+        xDb: coreX0Db + s * siteWidthDb,
+        yDb: rowYDb,
+        reflectX,
+      });
+    }
+  }
+  return tapCells;
 }
 
 /**
@@ -238,6 +319,14 @@ function legalizeWithMultiRowMacros(
   numRows: number,
   totalOccupiedRowWidthDb: number,
   checkCancelled?: () => void,
+  legalizeOpts?: {
+    routingChannelRows?: number | undefined;
+    bitSliceTargetX?: Float64Array | undefined;
+    bitSliceTargetY?: Float64Array | undefined;
+    cellRegions?: ReadonlyArray<CellRegionBox | null> | undefined;
+    tapMacro?: StdCellMacro | undefined;
+    tapCellPitchDb?: number | undefined;
+  },
 ): PlacementResult {
   const sitesPerRow = Math.max(1, Math.floor(coreWidthDb / siteWidthDb));
   // 0 = free, 1 = cell/macro body, 2 = 1-site lateral halo around multi-row macro
@@ -377,6 +466,83 @@ function legalizeWithMultiRowMacros(
     });
   }
 
+  // Reserve staggered foundry well-tap cells before placing macros/stdcells so taps never collide
+  const tapCells = legalizeOpts?.tapMacro
+    ? reserveStaggeredTapCells(
+        legalizeOpts.tapMacro,
+        legalizeOpts.tapCellPitchDb ?? 14000,
+        numRows,
+        sitesPerRow,
+        siteWidthDb,
+        rowHeightDb,
+        coreX0Db,
+        coreY0Db,
+        rowSiteOcc,
+        rowFreeSites,
+      )
+    : [];
+
+  // Reserve explicit inter-region routing gutters (no standard cells or fillers) so buses
+  // form clean highways between PLA, Control, Datapath, and ALU blocks.
+  const routingChannels: PlacementRoutingChannel[] = [];
+  const chRows = legalizeOpts?.routingChannelRows ?? 0;
+  if (chRows > 0 && numRows >= 24 && sitesPerRow >= 32) {
+    const reserveHorizontalGutter = (startRow: number, count: number) => {
+      const r0 = Math.max(2, Math.min(numRows - count - 2, startRow));
+      for (let r = r0; r < r0 + count && r < numRows; r++) {
+        const rowBase = r * sitesPerRow;
+        for (let s = 0; s < sitesPerRow; s++) {
+          if (rowSiteOcc[rowBase + s] === 0) {
+            rowSiteOcc[rowBase + s] = 2;
+            rowFreeSites[r] = rowFreeSites[r]! - 1;
+          }
+        }
+      }
+      routingChannels.push({
+        x0Db: coreX0Db,
+        y0Db: coreY0Db + r0 * rowHeightDb,
+        x1Db: coreX0Db + coreWidthDb,
+        y1Db: coreY0Db + (r0 + count) * rowHeightDb,
+        orientation: "horizontal",
+      });
+    };
+
+    // Gutter 1: directly beneath top PLA_ROM macro (if present)
+    let plaBottomRow = -1;
+    for (const pc of placedCells) {
+      if (pc.cellType === "PLA_ROM") {
+        plaBottomRow = plaBottomRow < 0 ? pc.rowIndex : Math.min(plaBottomRow, pc.rowIndex);
+      }
+    }
+    if (plaBottomRow >= chRows + 4) {
+      reserveHorizontalGutter(plaBottomRow - chRows, chRows);
+    }
+
+    // Gutter 2: horizontal bus highway separating Control band from Datapath/ALU band
+    const midRow = Math.round(numRows * 0.48);
+    reserveHorizontalGutter(midRow, chRows);
+
+    // Gutter 3: vertical bus highway separating SW Datapath from SE ALU in lower half
+    const vGutterSites = 4;
+    const vStart = Math.max(4, Math.min(sitesPerRow - vGutterSites - 4, Math.round(sitesPerRow * 0.65)));
+    for (let r = 0; r < midRow; r++) {
+      const rowBase = r * sitesPerRow;
+      for (let s = vStart; s < vStart + vGutterSites; s++) {
+        if (rowSiteOcc[rowBase + s] === 0) {
+          rowSiteOcc[rowBase + s] = 2;
+          rowFreeSites[r] = rowFreeSites[r]! - 1;
+        }
+      }
+    }
+    routingChannels.push({
+      x0Db: coreX0Db + vStart * siteWidthDb,
+      y0Db: coreY0Db,
+      x1Db: coreX0Db + (vStart + vGutterSites) * siteWidthDb,
+      y1Db: coreY0Db + midRow * rowHeightDb,
+      orientation: "vertical",
+    });
+  }
+
   stdCellIndices.sort((a, b) => cy[a]! - cy[b]! || cx[a]! - cx[b]!);
 
   const findStdCellSlot = (
@@ -384,9 +550,13 @@ function legalizeWithMultiRowMacros(
     tRow: number,
     tSite: number,
     allowHalo: boolean,
+    minSiteBound = 0,
+    maxSiteBound = sitesPerRow - wSites,
   ): { bestR: number; bestS: number } => {
-    const maxStartSite = sitesPerRow - wSites;
-    if (maxStartSite < 0) return { bestR: -1, bestS: -1 };
+    const loSite = Math.max(0, minSiteBound);
+    const hiSite = Math.min(sitesPerRow - wSites, maxSiteBound);
+    if (hiSite < loSite) return { bestR: -1, bestS: -1 };
+    const clampedTSite = Math.max(loSite, Math.min(hiSite, tSite));
     let bestR = -1;
     let bestS = -1;
     let bestCostDb = Infinity;
@@ -400,14 +570,14 @@ function legalizeWithMultiRowMacros(
         if (!allowHalo && rowFreeSites[r]! < wSites) continue;
         const rowCost = dr * rowHeightDb;
         const rowBase = r * sitesPerRow;
-        const maxSiteDist = Math.max(tSite, maxStartSite - tSite);
+        const maxSiteDist = Math.max(clampedTSite - loSite, hiSite - clampedTSite);
         for (let ds = 0; ds <= maxSiteDist; ds++) {
           const candCost = rowCost + ds * siteWidthDb;
           if (candCost >= bestCostDb) break;
-          const siteCands = ds === 0 ? [tSite] : [tSite - ds, tSite + ds];
+          const siteCands = ds === 0 ? [clampedTSite] : [clampedTSite - ds, clampedTSite + ds];
           let foundInRow = false;
           for (const s of siteCands) {
-            if (s < 0 || s > maxStartSite) continue;
+            if (s < loSite || s > hiSite) continue;
             let free = true;
             for (let k = 0; k < wSites; k++) {
               const occ = rowSiteOcc[rowBase + s + k]!;
@@ -431,28 +601,10 @@ function legalizeWithMultiRowMacros(
     return { bestR, bestS };
   };
 
-  for (let si = 0; si < stdCellIndices.length; si++) {
-    if ((si & 255) === 0) checkCancelled?.();
-    const idx = stdCellIndices[si]!;
+  const commitStdCell = (idx: number, bestR: number, bestS: number): void => {
     const rawCell = netlist.cells[idx]!;
     const macro = macros[idx]!;
     const wSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
-    const maxStartSite = Math.max(0, sitesPerRow - wSites);
-    const tRow = Math.max(0, Math.min(numRows - 1, Math.round((cy[idx]! - coreY0Db) / rowHeightDb)));
-    const tSite = Math.max(
-      0,
-      Math.min(maxStartSite, Math.round((cx[idx]! - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
-    );
-
-    let slot = findStdCellSlot(wSites, tRow, tSite, false);
-    if (slot.bestR < 0) {
-      slot = findStdCellSlot(wSites, tRow, tSite, true);
-    }
-    if (slot.bestR < 0) {
-      slot = { bestR: tRow, bestS: tSite };
-    }
-
-    const { bestR, bestS } = slot;
     const bestBase = bestR * sitesPerRow;
     for (let k = 0; k < wSites && bestS + k < sitesPerRow; k++) {
       if (rowSiteOcc[bestBase + bestS + k] === 0) {
@@ -460,7 +612,6 @@ function legalizeWithMultiRowMacros(
       }
       rowSiteOcc[bestBase + bestS + k] = 1;
     }
-
     const reflectX = bestR % 2 === 1;
     const rowYDb = reflectX ? coreY0Db + (bestR + 1) * rowHeightDb : coreY0Db + bestR * rowHeightDb;
     placedCells.push({
@@ -474,6 +625,137 @@ function legalizeWithMultiRowMacros(
       inputs: rawCell.inputs,
       outputs: rawCell.outputs,
     });
+  };
+
+  // Structured Register-Bank Pass:
+  // - When `bitSliceTargetY` is active (horizontal 8-stripe datapath like MOS 6502): align bits of each
+  //   vector register into a crisp VERTICAL column (same X site, each bit on its horizontal bit-slice row).
+  // - Otherwise (vertical bit-slice columns): align bits of each vector register onto the same horizontal row.
+  const placedMask = new Uint8Array(netlist.cells.length);
+  const bitSliceTargetX = legalizeOpts?.bitSliceTargetX;
+  const bitSliceTargetY = legalizeOpts?.bitSliceTargetY;
+  if (bitSliceTargetX || bitSliceTargetY) {
+    const regBanks = new Map<string, Array<{ idx: number; bit: number }>>();
+    for (const idx of stdCellIndices) {
+      const c = netlist.cells[idx]!;
+      if (c.cellType !== "DFF_X1" && c.cellType !== "DFFR_X1") continue;
+      if (c.bitSlice === undefined) continue;
+      const qNet = c.outputs["Q"];
+      if (!qNet) continue;
+      const m = /^(.+)\[(\d+)\]$/.exec(qNet);
+      if (!m) continue;
+      const bankKey = `${m[1]!}::${Math.floor(Number(m[2]) / 8)}`;
+      let list = regBanks.get(bankKey);
+      if (!list) {
+        list = [];
+        regBanks.set(bankKey, list);
+      }
+      list.push({ idx, bit: Number(m[2]) });
+    }
+    const laneHalfSites = Math.max(8, Math.round(sitesPerRow / 14));
+    for (const bank of regBanks.values()) {
+      if (bank.length < 4) continue;
+      bank.sort((a, b) => a.bit - b.bit);
+      if (bitSliceTargetY) {
+        // Horizontal bit-slices: lock all bits of this register to one vertical column X, each on its bit-slice row
+        let sumX = 0;
+        for (const item of bank) {
+          const sx = bitSliceTargetX ? bitSliceTargetX[item.idx]! : Number.NaN;
+          sumX += Number.isFinite(sx) ? sx : cx[item.idx]!;
+        }
+        const colTargetX = sumX / bank.length;
+        for (const { idx } of bank) {
+          const macro = macros[idx]!;
+          const wSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
+          const maxStartSite = Math.max(0, sitesPerRow - wSites);
+          const sy = bitSliceTargetY[idx]!;
+          const targetY = Number.isFinite(sy) ? sy : cy[idx]!;
+          const tRow = Math.max(0, Math.min(numRows - 1, Math.round((targetY - coreY0Db) / rowHeightDb)));
+          const tSite = Math.max(
+            0,
+            Math.min(maxStartSite, Math.round((colTargetX - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
+          );
+          let slot = findStdCellSlot(wSites, tRow, tSite, false, tSite - 6, tSite + 6);
+          if (slot.bestR < 0) slot = findStdCellSlot(wSites, tRow, tSite, false);
+          if (slot.bestR < 0) slot = findStdCellSlot(wSites, tRow, tSite, true);
+          if (slot.bestR < 0) slot = { bestR: tRow, bestS: tSite };
+          commitStdCell(idx, slot.bestR, slot.bestS);
+          placedMask[idx] = 1;
+        }
+      } else {
+        let sumY = 0;
+        for (const item of bank) sumY += cy[item.idx]!;
+        const bankTargetRow = Math.max(
+          0,
+          Math.min(numRows - 1, Math.round((sumY / bank.length - coreY0Db) / rowHeightDb)),
+        );
+        let chosenRow = bankTargetRow;
+        const totalBankSites = bank.reduce(
+          (acc, it) => acc + Math.max(1, Math.ceil(macros[it.idx]!.widthDb / siteWidthDb)),
+          0,
+        );
+        for (let dr = 0; dr < numRows; dr++) {
+          const cands = dr === 0 ? [bankTargetRow] : [bankTargetRow - dr, bankTargetRow + dr];
+          let found = false;
+          for (const r of cands) {
+            if (r >= 0 && r < numRows && rowFreeSites[r]! >= totalBankSites) {
+              chosenRow = r;
+              found = true;
+              break;
+            }
+          }
+          if (found) break;
+        }
+        for (const { idx } of bank) {
+          const macro = macros[idx]!;
+          const wSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
+          const maxStartSite = Math.max(0, sitesPerRow - wSites);
+          const sx = bitSliceTargetX ? bitSliceTargetX[idx]! : Number.NaN;
+          const targetX = Number.isFinite(sx) ? sx : cx[idx]!;
+          const tSite = Math.max(
+            0,
+            Math.min(maxStartSite, Math.round((targetX - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
+          );
+          let slot = findStdCellSlot(wSites, chosenRow, tSite, false, tSite - laneHalfSites, tSite + laneHalfSites);
+          if (slot.bestR < 0) slot = findStdCellSlot(wSites, chosenRow, tSite, false);
+          if (slot.bestR < 0) slot = findStdCellSlot(wSites, chosenRow, tSite, true);
+          if (slot.bestR < 0) slot = { bestR: chosenRow, bestS: tSite };
+          commitStdCell(idx, slot.bestR, slot.bestS);
+          placedMask[idx] = 1;
+        }
+      }
+    }
+  }
+
+  const laneHalfSites = Math.max(8, Math.round(sitesPerRow / 14));
+  for (let si = 0; si < stdCellIndices.length; si++) {
+    if ((si & 255) === 0) checkCancelled?.();
+    const idx = stdCellIndices[si]!;
+    if (placedMask[idx]) continue;
+    const macro = macros[idx]!;
+    const wSites = Math.max(1, Math.ceil(macro.widthDb / siteWidthDb));
+    const maxStartSite = Math.max(0, sitesPerRow - wSites);
+    const tRow = Math.max(0, Math.min(numRows - 1, Math.round((cy[idx]! - coreY0Db) / rowHeightDb)));
+    const sx = bitSliceTargetX ? bitSliceTargetX[idx]! : Number.NaN;
+    const targetX = Number.isFinite(sx) ? sx : cx[idx]!;
+    const tSite = Math.max(
+      0,
+      Math.min(maxStartSite, Math.round((targetX - macro.widthDb * 0.5 - coreX0Db) / siteWidthDb)),
+    );
+
+    let slot = Number.isFinite(sx)
+      ? findStdCellSlot(wSites, tRow, tSite, false, tSite - laneHalfSites, tSite + laneHalfSites)
+      : { bestR: -1, bestS: -1 };
+    if (slot.bestR < 0) {
+      slot = findStdCellSlot(wSites, tRow, tSite, false);
+    }
+    if (slot.bestR < 0) {
+      slot = findStdCellSlot(wSites, tRow, tSite, true);
+    }
+    if (slot.bestR < 0) {
+      slot = { bestR: tRow, bestS: tSite };
+    }
+    commitStdCell(idx, slot.bestR, slot.bestS);
   }
 
   // Emit FILL_X1 fillers strictly across maximal free contiguous gaps in each row
@@ -504,7 +786,7 @@ function legalizeWithMultiRowMacros(
     }
   }
 
-  return buildPlacementResult(
+  const res = buildPlacementResult(
     netlist,
     placedCells,
     fillers,
@@ -517,7 +799,16 @@ function legalizeWithMultiRowMacros(
     dieHeightDb,
     numRows,
     totalOccupiedRowWidthDb,
+    siteWidthDb,
+    rowHeightDb,
   );
+  if (routingChannels.length > 0) {
+    res.routingChannels = routingChannels;
+  }
+  if (tapCells.length > 0) {
+    res.tapCells = tapCells;
+  }
+  return res;
 }
 
 export function getPlacedPinPosition(
@@ -538,8 +829,10 @@ export function getPlacedPinPosition(
  * followed by zero-overlap legalization.
  */
 export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGateNetlistOptions): PlacementResult {
+  const hasPlaInNetlist = netlist.cells.some((c) => c.cellType === "PLA_ROM");
+  const defaultAspect = hasPlaInNetlist && options?.structuredFloorplan !== false ? 0.86 : 1.0;
   const utilization = Math.min(0.9, Math.max(0.2, options?.utilization ?? 0.65));
-  const aspectRatio = Math.max(0.4, Math.min(2.5, options?.aspectRatio ?? 1.0));
+  const aspectRatio = Math.max(0.4, Math.min(2.5, options?.aspectRatio ?? defaultAspect));
   const siteWidthDb = Math.max(10, Math.round(options?.siteWidthDb ?? SITE_WIDTH_DB));
   const rowHeightDb = Math.max(100, Math.round(options?.rowHeightDb ?? ROW_HEIGHT_DB));
   const customMacroCache = new Map<string, StdCellMacro>();
@@ -577,7 +870,9 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
               }
             : built;
       } else if (custom.addrBits !== undefined || custom.dataWidth !== undefined || cell.cellType === "SRAM_1RW") {
-        const built = buildSramHardMacro(key, custom.addrBits ?? 4, custom.dataWidth ?? 8);
+        const built = key.startsWith("REGFILE_")
+          ? buildRegFileHardMacro(key, custom.addrBits ?? 2, custom.dataWidth ?? 8)
+          : buildSramHardMacro(key, custom.addrBits ?? 4, custom.dataWidth ?? 8);
         resolved =
           custom.widthDb > 0 && custom.heightDb > 0 && Object.keys(custom.pins).length > 0
             ? {
@@ -659,10 +954,16 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
     if (m.widthDb > maxCellWidthDb) maxCellWidthDb = m.widthDb;
   }
 
-  const demandWidthDb = hasMultiRowMacros ? totalOccupiedRowWidthDb + multiRowHaloAreaWidthDb : totalCellWidthDb;
+  const tapMacro = options?.tapCellName ? options?.cellMacros?.[options.tapCellName] : undefined;
+  const tapPitchDb = Math.max(siteWidthDb * 8, options?.tapCellPitchDb ?? 14000);
+  const estTapDensity = tapMacro ? tapMacro.widthDb / tapPitchDb : 0;
+
+  const demandWidthDb =
+    (hasMultiRowMacros ? totalOccupiedRowWidthDb + multiRowHaloAreaWidthDb : totalCellWidthDb) *
+    (1 + estTapDensity * 1.25);
   const targetCoreAreaDb2 = Math.max(demandWidthDb * rowHeightDb, 16 * siteWidthDb * rowHeightDb) / utilization;
   const idealHeightDb = Math.sqrt(targetCoreAreaDb2 / aspectRatio);
-  const minIoRows = Math.ceil((Math.max(netlist.inputs.length, netlist.outputs.length) * 400) / rowHeightDb);
+  const minIoRows = Math.ceil((Math.max(netlist.inputs.length, netlist.outputs.length) * siteWidthDb) / rowHeightDb);
   const computedNumRows = Math.max(2, minIoRows, maxMacroRows, Math.round(idealHeightDb / rowHeightDb));
   const rawRowWidth = Math.max(
     hasMultiRowMacros ? maxCellWidthDb + 6 * siteWidthDb : maxCellWidthDb * 2,
@@ -683,20 +984,21 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const coreWidthDb = fixedFits ? fixed.coreWidthDb : computedCoreWidthDb;
   const coreHeightDb = fixedFits ? fixed.coreHeightDb : computedCoreHeightDb;
 
-  const padMarginDb = 10000; // 10 um ring for IO pads + seal ring
+  const padMarginDb = Math.ceil(10000 / siteWidthDb) * siteWidthDb; // ~10 um ring snapped to routing track pitch
   const coreX0Db = padMarginDb;
   const coreY0Db = padMarginDb;
   const dieWidthDb = coreWidthDb + 2 * padMarginDb;
   const dieHeightDb = coreHeightDb + 2 * padMarginDb;
 
-  // Place perimeter IO pins snapped to 400nm routing tracks:
+  // Place perimeter IO pins snapped to PDK routing track pitch (`siteWidthDb`):
   // Use a 4-sided SOTA ASIC pad ring (West/South inputs, East/North outputs) when >=8 IOs fit cleanly;
   // keep West/East for tiny <8-pin blocks.
-  const ioTrackPitch = 400;
+  const ioTrackPitch = siteWidthDb;
+  const ioTapOffset = 2 * siteWidthDb;
   const ioPins: PlacedIoPin[] = [];
   const totalIoCount = netlist.inputs.length + netlist.outputs.length;
   const useFourSidedRing = totalIoCount >= 8 && coreWidthDb >= 12000 && coreHeightDb >= 12000;
-  const edgeClearDb = 2000;
+  const edgeClearDb = Math.ceil(2000 / siteWidthDb) * siteWidthDb;
   const spanXDb = Math.max(ioTrackPitch, coreWidthDb - 2 * edgeClearDb);
   const spanYDb = Math.max(ioTrackPitch, coreHeightDb - 2 * edgeClearDb);
 
@@ -712,7 +1014,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
         ioPins.push({
           name,
           direction: dir,
-          xDb: coreX0Db - 800,
+          xDb: coreX0Db - ioTapOffset,
           yDb: py,
           padXDb: 2000,
           padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
@@ -722,7 +1024,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
         ioPins.push({
           name,
           direction: dir,
-          xDb: coreX0Db + coreWidthDb + 800,
+          xDb: coreX0Db + coreWidthDb + ioTapOffset,
           yDb: py,
           padXDb: dieWidthDb - 8000,
           padYDb: Math.max(2000, Math.min(dieHeightDb - 8000, py - 3000)),
@@ -733,7 +1035,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
           name,
           direction: dir,
           xDb: px,
-          yDb: coreY0Db - 800,
+          yDb: coreY0Db - ioTapOffset,
           padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
           padYDb: 2000,
         });
@@ -743,7 +1045,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
           name,
           direction: dir,
           xDb: px,
-          yDb: coreY0Db + coreHeightDb + 800,
+          yDb: coreY0Db + coreHeightDb + ioTapOffset,
           padXDb: Math.max(2000, Math.min(dieWidthDb - 8000, px - 3000)),
           padYDb: dieHeightDb - 8000,
         });
@@ -820,6 +1122,9 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       edgeBuckets[targetEdge].push(...grp);
     }
 
+    // Orient East-edge buses top-to-bottom (bit 0 at top -> bit 7 at bottom) to align directly
+    // with horizontal datapath bit-slice stripes (like DB0..DB7 on the MOS 6502).
+    edgeBuckets.east.reverse();
     placeEdge("west", edgeBuckets.west);
     placeEdge("south", edgeBuckets.south);
     placeEdge("east", edgeBuckets.east);
@@ -858,7 +1163,13 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const fillerW = (options?.cellMacros?.["FILL_X1"] ?? CLEANROOM_STDCELLS.FILL_X1).widthDb;
 
   // Incremental ECO Whitespace Legalizer fast-path: preserve matched cell & macro coordinates & place only new ECO cells in gaps
-  if (fixedFits && options?.warmStartCoords && options.warmStartCoords.size > 0 && netlist.cells.length > 0) {
+  if (
+    !tapMacro &&
+    fixedFits &&
+    options?.warmStartCoords &&
+    options.warmStartCoords.size > 0 &&
+    netlist.cells.length > 0
+  ) {
     const warmCoords = options.warmStartCoords;
     let ecoMatchedCount = 0;
     for (let i = 0; i < netlist.cells.length; i++) {
@@ -1102,6 +1413,8 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
             dieHeightDb,
             numRows,
             totalOccupiedRowWidthDb,
+            siteWidthDb,
+            rowHeightDb,
           );
         }
 
@@ -1130,6 +1443,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
           rowHeightDb,
           numRows,
           totalCellWidthDb,
+          siteWidthDb,
         );
       }
     }
@@ -1138,9 +1452,10 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
   const mode = options?.placerMode ?? "auto";
   const useElectrostatic = mode === "electrostatic" || (mode === "auto" && netlist.cells.length > 200);
 
-  // Build hierarchical floorplan region boxes & bit-slice column targets when structured floorplanning is enabled
+  // Build hierarchical floorplan region boxes & bit-slice targets when structured floorplanning is enabled
   let cellRegions: Array<CellRegionBox | null> | undefined;
   let bitSliceTargetX: Float64Array | undefined;
+  let bitSliceTargetY: Float64Array | undefined;
   const wantStructured = options?.structuredFloorplan !== false && netlist.cells.length >= 48;
   if (wantStructured || (options?.regions && options.regions.length > 0)) {
     const groupCounts = new Map<string, number>();
@@ -1152,19 +1467,76 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       if (c.bitSlice !== undefined && c.bitSlice > maxBitSlice) maxBitSlice = c.bitSlice;
     }
 
-    const activeRegions: readonly PlacementRegion[] =
-      options?.regions && options.regions.length > 0
-        ? options.regions
-        : hasPlaMacro || groupCounts.size >= 2
-          ? [
-              // Classic microprocessor floorplan (e.g. MOS 6502):
-              // Decode PLA at North, random control in Middle, bit-sliced registers SW, ALU SE
-              { group: "pla", xMin: 0.05, xMax: 0.95, yMin: 0.78, yMax: 1.0, strength: 1.4 },
-              { group: "control", xMin: 0.02, xMax: 0.98, yMin: 0.5, yMax: 0.78, strength: 0.85 },
-              { group: "datapath", xMin: 0.0, xMax: 0.68, yMin: 0.0, yMax: 0.5, strength: 0.9 },
-              { group: "alu", xMin: 0.68, xMax: 1.0, yMin: 0.0, yMax: 0.5, strength: 0.95 },
-            ]
-          : [];
+    const subGroups = [...groupCounts.keys()]
+      .filter((g) => g.startsWith("sub:"))
+      .sort((a, b) => (groupCounts.get(b) ?? 0) - (groupCounts.get(a) ?? 0));
+
+    let activeRegions: PlacementRegion[];
+    if (options?.regions && options.regions.length > 0) {
+      activeRegions = [...options.regions];
+    } else if (subGroups.length >= 4) {
+      // 2D Tiled Multi-Core / GPU Shader-Array Floorplan:
+      // Arrange >= 4 instantiated submodules (`sub:*`) into an M x N 2D tile grid with
+      // inter-tile routing channel margins and an optional North dispatch/control band.
+      const orderedSubs = [...subGroups].sort();
+      const hasTopGlue =
+        hasPlaMacro || (groupCounts.get("control") ?? 0) >= 8 || (groupCounts.get("datapath") ?? 0) >= 8;
+      const tileTopY = hasTopGlue ? 0.8 : 1.0;
+      const cols = Math.ceil(Math.sqrt(orderedSubs.length));
+      const rows = Math.ceil(orderedSubs.length / cols);
+      const gapX = 0.02;
+      const gapY = 0.02;
+      const tileW = (1.0 - gapX * (cols - 1)) / cols;
+      const tileH = (tileTopY - gapY * (rows - 1)) / rows;
+
+      activeRegions = [];
+      if (hasTopGlue) {
+        activeRegions.push(
+          { group: "pla", xMin: 0.04, xMax: 0.96, yMin: 0.86, yMax: 1.0, strength: 1.4 },
+          { group: "control", xMin: 0.02, xMax: 0.5, yMin: 0.82, yMax: 1.0, strength: 0.85 },
+          { group: "datapath", xMin: 0.5, xMax: 0.98, yMin: 0.82, yMax: 1.0, strength: 0.85 },
+        );
+      }
+      for (let ti = 0; ti < orderedSubs.length; ti++) {
+        const col = ti % cols;
+        const row = Math.floor(ti / cols);
+        const x0 = col * (tileW + gapX);
+        const y0 = row * (tileH + gapY);
+        activeRegions.push({
+          group: orderedSubs[ti]!,
+          xMin: x0,
+          xMax: Math.min(1.0, x0 + tileW),
+          yMin: y0,
+          yMax: Math.min(tileTopY, y0 + tileH),
+          strength: 1.0,
+        });
+      }
+    } else if (hasPlaMacro || groupCounts.size >= 2) {
+      // Generic single-core microprocessor floorplan:
+      // - Decode PLA at North (if present)
+      // - Control logic in Upper-Middle band
+      // - Bit-sliced datapath in Lower-West (or full lower width when no submodules exist)
+      // - Any instantiated submodules (`sub:*`) tiled cleanly into Lower-East
+      const dpMaxX = subGroups.length > 0 ? 0.66 : 1.0;
+      activeRegions = [
+        { group: "pla", xMin: 0.04, xMax: 0.96, yMin: 0.78, yMax: 1.0, strength: 1.4 },
+        { group: "control", xMin: 0.02, xMax: 0.98, yMin: 0.5, yMax: 0.76, strength: 0.85 },
+        { group: "datapath", xMin: 0.0, xMax: dpMaxX, yMin: 0.0, yMax: 0.48, strength: 0.9 },
+      ];
+      for (let si = 0; si < subGroups.length; si++) {
+        const ySpan = 0.48 / subGroups.length;
+        activeRegions.push({
+          group: subGroups[si]!,
+          xMin: 0.68,
+          xMax: 1.0,
+          yMin: si * ySpan,
+          yMax: (si + 1) * ySpan,
+          strength: 0.95,
+        });
+      }
+    } else {
+      activeRegions = [];
+    }
 
     if (activeRegions.length > 0) {
       const regionByGroup = new Map<string, CellRegionBox>();
@@ -1180,17 +1552,66 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       cellRegions = netlist.cells.map((c) => (c.regionGroup ? (regionByGroup.get(c.regionGroup) ?? null) : null));
 
       if (options?.bitSliceAlignment !== false && maxBitSlice >= 3) {
-        bitSliceTargetX = new Float64Array(netlist.cells.length);
-        bitSliceTargetX.fill(Number.NaN);
-        const numLanes = maxBitSlice + 1;
-        for (let i = 0; i < netlist.cells.length; i++) {
-          const c = netlist.cells[i]!;
-          if (c.bitSlice === undefined) continue;
-          const reg = cellRegions[i];
-          const x0 = reg ? reg.x0 : coreX0Db;
-          const x1 = reg ? reg.x1 : coreX0Db + coreWidthDb;
-          const laneFrac = (c.bitSlice + 0.5) / numLanes;
-          bitSliceTargetX[i] = x0 + laneFrac * (x1 - x0);
+        const axis = options?.bitSliceAxis ?? (hasPlaMacro ? "horizontal" : "vertical");
+        if (axis === "horizontal") {
+          // 8 horizontal bit-slice stripes stacked top-to-bottom (bit 0 near top of datapath -> bit 7 at bottom),
+          // crossed by vertical register columns (Y, X, S, A, PC, AB, ALU).
+          bitSliceTargetY = new Float64Array(netlist.cells.length);
+          bitSliceTargetY.fill(Number.NaN);
+          bitSliceTargetX = new Float64Array(netlist.cells.length);
+          bitSliceTargetX.fill(Number.NaN);
+
+          const numStripes = maxBitSlice >= 7 ? 8 : maxBitSlice + 1;
+          const regRootOrder = new Map<string, number>();
+          for (const c of netlist.cells) {
+            if (c.cellType !== "DFF_X1" && c.cellType !== "DFFR_X1") continue;
+            if (c.bitSlice === undefined) continue;
+            const qNet = c.outputs["Q"];
+            const m = qNet ? /^(.+)\[(\d+)\]$/.exec(qNet) : null;
+            if (m && !regRootOrder.has(m[1]!)) {
+              regRootOrder.set(m[1]!, regRootOrder.size);
+            }
+          }
+          const numRegCols = Math.max(1, regRootOrder.size);
+
+          for (let i = 0; i < netlist.cells.length; i++) {
+            const c = netlist.cells[i]!;
+            if (c.bitSlice === undefined) continue;
+            const reg = cellRegions[i];
+            const y0 = reg ? reg.y0 : coreY0Db;
+            const y1 = reg ? reg.y1 : coreY0Db + coreHeightDb * 0.48;
+            const lane = c.bitSlice % numStripes;
+            // bit 0 at top of datapath, bit 7 at bottom (matching DB0..DB7 on East edge)
+            const laneFrac = 1 - (lane + 0.5) / numStripes;
+            bitSliceTargetY[i] = y0 + laneFrac * (y1 - y0);
+
+            // Vertical column target for vector register DFFs
+            if (c.cellType === "DFF_X1" || c.cellType === "DFFR_X1") {
+              const qNet = c.outputs["Q"];
+              const m = qNet ? /^(.+)\[(\d+)\]$/.exec(qNet) : null;
+              if (m) {
+                const colIdx = regRootOrder.get(m[1]!);
+                if (colIdx !== undefined) {
+                  const x0 = reg ? reg.x0 : coreX0Db;
+                  const x1 = reg ? reg.x1 : coreX0Db + coreWidthDb;
+                  bitSliceTargetX[i] = x0 + ((colIdx + 0.5) / numRegCols) * (x1 - x0);
+                }
+              }
+            }
+          }
+        } else {
+          bitSliceTargetX = new Float64Array(netlist.cells.length);
+          bitSliceTargetX.fill(Number.NaN);
+          const numLanes = maxBitSlice + 1;
+          for (let i = 0; i < netlist.cells.length; i++) {
+            const c = netlist.cells[i]!;
+            if (c.bitSlice === undefined) continue;
+            const reg = cellRegions[i];
+            const x0 = reg ? reg.x0 : coreX0Db;
+            const x1 = reg ? reg.x1 : coreX0Db + coreWidthDb;
+            const laneFrac = (c.bitSlice + 0.5) / numLanes;
+            bitSliceTargetX[i] = x0 + laneFrac * (x1 - x0);
+          }
         }
       }
     }
@@ -1210,6 +1631,7 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       warmStartCoords: options?.warmStartCoords,
       cellRegions,
       bitSliceTargetX,
+      bitSliceTargetY,
       checkCancelled: options?.checkCancelled,
     });
     cx = elec.cx;
@@ -1387,17 +1809,40 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
     }
   }
 
-  if (hasMultiRowMacros) {
-    // Anchor inferred PLA_ROM decode macros cleanly at the top-center of the core (classic 1975 6502 floorplan)
-    if (options?.structuredFloorplan !== false) {
+  if (hasMultiRowMacros || tapMacro) {
+    // Anchor inferred PLA_ROM decode macros at top-center, REGFILE_* in SW datapath,
+    // and multi-bank SRAM_1RW cache macros distributed cleanly along perimeter edges.
+    if (hasMultiRowMacros && options?.structuredFloorplan !== false) {
+      const sramIndices: number[] = [];
       for (let i = 0; i < netlist.cells.length; i++) {
-        if (netlist.cells[i]!.cellType === "PLA_ROM") {
-          const m = macros[i]!;
+        const c = netlist.cells[i]!;
+        const m = macros[i]!;
+        if (c.cellType === "PLA_ROM") {
           cx[i] = coreX0Db + coreWidthDb * 0.5;
           cy[i] = coreY0Db + coreHeightDb - m.heightDb;
+        } else if (c.macroName?.startsWith("REGFILE_")) {
+          cx[i] = coreX0Db + coreWidthDb * 0.3;
+          cy[i] = coreY0Db + coreHeightDb * 0.24;
+        } else if (c.cellType === "SRAM_1RW") {
+          sramIndices.push(i);
+        }
+      }
+      if (sramIndices.length >= 2) {
+        for (let si = 0; si < sramIndices.length; si++) {
+          const idx = sramIndices[si]!;
+          const m = macros[idx]!;
+          const frac = (si + 0.5) / sramIndices.length;
+          cx[idx] = coreX0Db + frac * coreWidthDb;
+          cy[idx] = si % 2 === 0 ? coreY0Db : coreY0Db + coreHeightDb - m.heightDb;
         }
       }
     }
+    const wantChannels =
+      options?.routingChannelRows !== undefined
+        ? options.routingChannelRows
+        : options?.structuredFloorplan !== false && cellRegions !== undefined
+          ? 2
+          : 0;
     return legalizeWithMultiRowMacros(
       netlist,
       macros,
@@ -1416,6 +1861,14 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
       numRows,
       totalOccupiedRowWidthDb,
       options?.checkCancelled,
+      {
+        routingChannelRows: wantChannels,
+        bitSliceTargetX,
+        bitSliceTargetY,
+        cellRegions,
+        tapMacro,
+        tapCellPitchDb: tapPitchDb,
+      },
     );
   }
 
@@ -1474,5 +1927,6 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
     rowHeightDb,
     numRows,
     totalCellWidthDb,
+    siteWidthDb,
   );
 }

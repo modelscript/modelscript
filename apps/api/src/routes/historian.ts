@@ -5,8 +5,10 @@ import { HistorianReplayer } from "@modelscript/exchange/cosim";
 import express from "express";
 import type { Pool } from "pg";
 import { optionalAuth } from "../middleware/auth-middleware.js";
-import { publicErrorMessage } from "../utils/http-error.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
+import { publicErrorMessage } from "../util/http-error.js";
 import { getCosimSessionForHistorian, listCosimSessionsForHistorian } from "./cosim.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 /** Historian query parameters. */
 interface HistorianQueryParams {
@@ -44,28 +46,65 @@ export function historianRouter(pool: Pool | null, mqttClient?: CosimMqttClient 
   };
 
   // GET /api/v1/historian/sessions — List recorded sessions
-  router.get("/sessions", requireHistorianAuthInProd, async (_req, res) => {
-    if (!pool) return res.json({ sessions: listCosimSessionsForHistorian() });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/historian",
+      path: "/sessions",
+      summary: "List recorded historian telemetry sessions",
+      tags: ["historian"],
+      security: AUTH_SECURITY,
+      middleware: [requireHistorianAuthInProd],
+      responses: {
+        200: {
+          description: "Recorded historian sessions",
+          schema: {
+            type: "object",
+            properties: {
+              sessions: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string", required: true },
+                    startTime: { type: "string", required: true, nullable: true },
+                    stopTime: { type: "string", required: true, nullable: true },
+                    state: { type: "string", required: true },
+                  },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ res, send }) => {
+      if (!pool) {
+        send(200, { sessions: listCosimSessionsForHistorian() });
+        return;
+      }
 
-    try {
-      const result = await pool.query(
-        `SELECT id, start_time, stop_time, state FROM sessions ORDER BY start_time DESC LIMIT 500`,
-      );
-      res.json({
-        sessions: result.rows.map(
-          (r: { id: string; start_time: Date | null; stop_time: Date | null; state: string }) => ({
-            id: r.id,
-            startTime: r.start_time?.toISOString() ?? null,
-            stopTime: r.stop_time?.toISOString() ?? null,
-            state: r.state,
-          }),
-        ),
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Database error") });
-    }
-    return;
-  });
+      try {
+        const result = await pool.query(
+          `SELECT id, start_time, stop_time, state FROM sessions ORDER BY start_time DESC LIMIT 500`,
+        );
+        send(200, {
+          sessions: result.rows.map(
+            (r: { id: string; start_time: Date | null; stop_time: Date | null; state: string }) => ({
+              id: r.id,
+              startTime: r.start_time?.toISOString() ?? null,
+              stopTime: r.stop_time?.toISOString() ?? null,
+              state: r.state,
+            }),
+          ),
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Database error") });
+      }
+    },
+  );
 
   // GET /api/v1/historian/sessions/:id — Get session metadata
   router.get("/sessions/:id", requireHistorianAuthInProd, async (req, res) => {
@@ -272,66 +311,104 @@ export function historianRouter(pool: Pool | null, mqttClient?: CosimMqttClient 
   });
 
   // POST /api/v1/historian/replay — Start replaying a session
-  router.post("/replay", requireHistorianAuthInProd, (req, res) => {
-    const {
-      sessionId,
-      from,
-      to,
-      speedFactor = 1.0,
-    } = req.body as {
-      sessionId?: string | undefined;
-      from?: string | undefined;
-      to?: string | undefined;
-      speedFactor?: number | undefined;
-    };
-
-    if (!sessionId) {
-      return res.status(400).json({ error: "Missing required field: sessionId" });
-    }
-    if (activeReplayers.size >= 50) {
-      return res.status(503).json({ error: "Too many active replay sessions" });
-    }
-
-    if (!pool || !mqttClient) {
-      return res.status(503).json({ error: "Historian replay requires TimescaleDB and MQTT" });
-    }
-
-    const safeSpeedFactor = Math.min(Math.max(Number(speedFactor) || 1.0, 0.01), 100);
-    const replayId = `replay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const replayer = new HistorianReplayer(
-      pool as unknown as ConstructorParameters<typeof HistorianReplayer>[0],
-      mqttClient,
-    );
-    activeReplayers.set(replayId, replayer);
-
-    // Start replay asynchronously (bounded to max 7-day window; defaults to 1h lookback)
-    const replayTo = to ? new Date(to) : new Date();
-    const rawFrom = from ? new Date(from) : new Date(replayTo.getTime() - 3600_000);
-    const maxWindowMs = 7 * 24 * 3600_000;
-    const replayFrom =
-      replayTo.getTime() - rawFrom.getTime() > maxWindowMs ? new Date(replayTo.getTime() - maxWindowMs) : rawFrom;
-
-    void replayer
-      .replay({
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/historian",
+      path: "/replay",
+      summary: "Start historian replay of a recorded session",
+      tags: ["historian"],
+      security: AUTH_SECURITY,
+      middleware: [requireHistorianAuthInProd],
+      body: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string", required: true },
+          from: { type: "string" },
+          to: { type: "string" },
+          speedFactor: { type: "number" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Historian replay started",
+          schema: {
+            type: "object",
+            properties: {
+              ok: { type: "boolean", required: true },
+              replayId: { type: "string", required: true },
+              sessionId: { type: "string", required: true },
+              speedFactor: { type: "number", required: true },
+              state: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, body, send }) => {
+      const {
         sessionId,
-        from: replayFrom,
-        to: replayTo,
-        speedFactor: safeSpeedFactor,
-      })
-      .then(() => {
-        // Auto-cleanup on completion
-        if (replayer.state === "completed" || replayer.state === "error") {
-          activeReplayers.delete(replayId);
-        }
-      })
-      .catch((err: unknown) => {
-        activeReplayers.delete(replayId);
-        console.error("[Historian] Replay error:", err);
-      });
+        from,
+        to,
+        speedFactor = 1.0,
+      } = (body ?? {}) as {
+        sessionId?: string | undefined;
+        from?: string | undefined;
+        to?: string | undefined;
+        speedFactor?: number | undefined;
+      };
 
-    res.json({ ok: true, replayId, sessionId, speedFactor: safeSpeedFactor, state: replayer.state });
-    return;
-  });
+      if (!sessionId) {
+        res.status(400).json({ error: "Missing required field: sessionId" });
+        return;
+      }
+      if (activeReplayers.size >= 50) {
+        res.status(503).json({ error: "Too many active replay sessions" });
+        return;
+      }
+
+      if (!pool || !mqttClient) {
+        res.status(503).json({ error: "Historian replay requires TimescaleDB and MQTT" });
+        return;
+      }
+
+      const safeSpeedFactor = Math.min(Math.max(Number(speedFactor) || 1.0, 0.01), 100);
+      const replayId = `replay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const replayer = new HistorianReplayer(
+        pool as unknown as ConstructorParameters<typeof HistorianReplayer>[0],
+        mqttClient,
+      );
+      activeReplayers.set(replayId, replayer);
+
+      // Start replay asynchronously (bounded to max 7-day window; defaults to 1h lookback)
+      const replayTo = to ? new Date(to) : new Date();
+      const rawFrom = from ? new Date(from) : new Date(replayTo.getTime() - 3600_000);
+      const maxWindowMs = 7 * 24 * 3600_000;
+      const replayFrom =
+        replayTo.getTime() - rawFrom.getTime() > maxWindowMs ? new Date(replayTo.getTime() - maxWindowMs) : rawFrom;
+
+      void replayer
+        .replay({
+          sessionId,
+          from: replayFrom,
+          to: replayTo,
+          speedFactor: safeSpeedFactor,
+        })
+        .then(() => {
+          // Auto-cleanup on completion
+          if (replayer.state === "completed" || replayer.state === "error") {
+            activeReplayers.delete(replayId);
+          }
+        })
+        .catch((err: unknown) => {
+          activeReplayers.delete(replayId);
+          console.error("[Historian] Replay error:", err);
+        });
+
+      send(200, { ok: true, replayId, sessionId, speedFactor: safeSpeedFactor, state: replayer.state });
+    },
+  );
 
   // POST /api/v1/historian/replay/:id/pause — Pause replay
   router.post("/replay/:id/pause", requireHistorianAuthInProd, (req, res) => {

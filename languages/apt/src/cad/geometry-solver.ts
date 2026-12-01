@@ -9,8 +9,10 @@
  * radius offsets (`TO`, `ON`, `PAST`, `TANTO`).
  */
 
+import { evalScalarExpr } from "../parser/scalar-expr.js";
 import type {
   AptGeometryDef,
+  AptGeometryKind,
   AptMotionStmt,
   AptPostProcessorStmt,
   AptProgram,
@@ -20,16 +22,71 @@ import type {
   ClDataRecord,
   ClDataSolverError,
   Line2D,
+  Matrix3D,
   PaternResolved,
+  Plane3D,
   ResolvedGeometry,
 } from "../types.js";
 
 const EPS = 1e-9;
+const EMPTY_SCALARS = new Map<string, number>();
 
-function parseNum(tok: string | undefined): number | null {
-  if (tok === undefined) return null;
-  const n = Number(tok);
-  return Number.isFinite(n) ? n : null;
+type Matrix3x4 = Matrix3D["elements"];
+const IDENTITY_MATRIX: Matrix3x4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+function parseNum(tok: string | undefined, scalars: ReadonlyMap<string, number> = EMPTY_SCALARS): number | null {
+  return evalScalarExpr(tok, scalars);
+}
+
+function mulMatrix3x4(a: Matrix3x4, b: Matrix3x4): Matrix3x4 {
+  return [
+    a[0] * b[0] + a[1] * b[4] + a[2] * b[8],
+    a[0] * b[1] + a[1] * b[5] + a[2] * b[9],
+    a[0] * b[2] + a[1] * b[6] + a[2] * b[10],
+    a[0] * b[3] + a[1] * b[7] + a[2] * b[11] + a[3],
+    a[4] * b[0] + a[5] * b[4] + a[6] * b[8],
+    a[4] * b[1] + a[5] * b[5] + a[6] * b[9],
+    a[4] * b[2] + a[5] * b[6] + a[6] * b[10],
+    a[4] * b[3] + a[5] * b[7] + a[6] * b[11] + a[7],
+    a[8] * b[0] + a[9] * b[4] + a[10] * b[8],
+    a[8] * b[1] + a[9] * b[5] + a[10] * b[9],
+    a[8] * b[2] + a[9] * b[6] + a[10] * b[10],
+    a[8] * b[3] + a[9] * b[7] + a[10] * b[11] + a[11],
+  ];
+}
+
+function transformPt(x: number, y: number, z: number, mat: Matrix3x4 | null): { x: number; y: number; z: number } {
+  if (!mat) return { x, y, z };
+  return {
+    x: mat[0] * x + mat[1] * y + mat[2] * z + mat[3],
+    y: mat[4] * x + mat[5] * y + mat[6] * z + mat[7],
+    z: mat[8] * x + mat[9] * y + mat[10] * z + mat[11],
+  };
+}
+
+function splitInlineArgs(argStr: string): string[] {
+  const args: string[] = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < argStr.length; i++) {
+    const ch = argStr[i]!;
+    if (ch === "(") {
+      depth++;
+      cur += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (ch === "," && depth === 0) {
+      const t = cur.trim();
+      if (t) args.push(t);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  const tail = cur.trim();
+  if (tail) args.push(tail);
+  return args;
 }
 
 /**
@@ -128,12 +185,149 @@ function selectByModifier(pts: Array<{ x: number; y: number }>, modifier: string
   return sorted[0]!;
 }
 
+function resolveMatrixDef(
+  def: AptGeometryDef,
+  geoms: Map<string, ResolvedGeometry>,
+  scalars: ReadonlyMap<string, number>,
+  errors: ClDataSolverError[],
+): Matrix3D | null {
+  const args = def.args;
+  const upper = args.map((a) => a.toUpperCase());
+
+  // 12-element explicit 3x4 row-major matrix
+  if (args.length === 12) {
+    const vals = args.map((a) => parseNum(a, scalars));
+    if (vals.every((v): v is number => v !== null)) {
+      return {
+        kind: "MATRIX",
+        label: def.label,
+        elements: vals as unknown as Matrix3x4,
+      };
+    }
+  }
+
+  let cur: Matrix3x4 = IDENTITY_MATRIX;
+  let i = 0;
+  let matchedAny = false;
+
+  while (i < args.length) {
+    const op = upper[i]!;
+    if (op === "XYROT" || op === "YZROT" || op === "ZXROT") {
+      const deg = parseNum(args[i + 1], scalars);
+      if (deg === null) break;
+      const rad = (deg * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      const rot: Matrix3x4 =
+        op === "XYROT"
+          ? [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0]
+          : op === "YZROT"
+            ? [1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0]
+            : [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0];
+      cur = mulMatrix3x4(rot, cur);
+      i += 2;
+      matchedAny = true;
+    } else if (op === "TRANSL") {
+      const dx = parseNum(args[i + 1], scalars);
+      const dy = parseNum(args[i + 2], scalars);
+      if (dx === null || dy === null) break;
+      const maybeDz = parseNum(args[i + 3], scalars);
+      const dz = maybeDz ?? 0;
+      cur = mulMatrix3x4([1, 0, 0, dx, 0, 1, 0, dy, 0, 0, 1, dz], cur);
+      i += maybeDz !== null ? 4 : 3;
+      matchedAny = true;
+    } else if (op === "SCALE") {
+      const sx = parseNum(args[i + 1], scalars);
+      if (sx === null) break;
+      const maybeSy = parseNum(args[i + 2], scalars);
+      const maybeSz = parseNum(args[i + 3], scalars);
+      const sy = maybeSy ?? sx;
+      const sz = maybeSz ?? sx;
+      cur = mulMatrix3x4([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0], cur);
+      i += maybeSy !== null && maybeSz !== null ? 4 : 2;
+      matchedAny = true;
+    } else if (op === "MIRROR") {
+      const plane = upper[i + 1];
+      let m: Matrix3x4 | null = null;
+      if (plane === "XYPLAN") m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0];
+      else if (plane === "YZPLAN" || plane === "YAXIS") m = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+      else if (plane === "ZXPLAN" || plane === "XAXIS") m = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0];
+      if (!m) break;
+      cur = mulMatrix3x4(m, cur);
+      i += 2;
+      matchedAny = true;
+    } else {
+      const refMat = geoms.get(op);
+      if (refMat?.kind === "MATRIX") {
+        cur = mulMatrix3x4(refMat.elements, cur);
+        i += 1;
+        matchedAny = true;
+      } else {
+        break;
+      }
+    }
+  }
+
+  if (!matchedAny || i < args.length) {
+    errors.push({ code: "APT5004", message: `Cannot resolve MATRIX '${def.label}'.`, line: def.line });
+    return null;
+  }
+
+  return { kind: "MATRIX", label: def.label, elements: cur };
+}
+
 /**
- * Resolves a single `AptGeometryDef` using previously resolved geometries.
+ * Resolves either a named geometry reference or an inline parenthesized geometry expression `(KIND / ...)`.
+ */
+function resolveGeomOrInline(
+  arg: string | undefined,
+  geoms: Map<string, ResolvedGeometry>,
+  scalars: ReadonlyMap<string, number>,
+  line: number,
+  errors: ClDataSolverError[],
+): ResolvedGeometry | null {
+  if (!arg) return null;
+  const trimmed = arg.trim();
+  if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+    const inner = trimmed.slice(1, -1).trim();
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*\/\s*(.+)$/.exec(inner);
+    if (m) {
+      const kind = m[1]!.toUpperCase();
+      if (
+        kind === "POINT" ||
+        kind === "LINE" ||
+        kind === "CIRCLE" ||
+        kind === "PLANE" ||
+        kind === "PATERN" ||
+        kind === "MATRIX"
+      ) {
+        const inlineDef: AptGeometryDef = {
+          stmtKind: "geometry",
+          label: "__INLINE__",
+          geometryKind: kind as AptGeometryKind,
+          args: splitInlineArgs(m[2]!),
+          raw: trimmed,
+          line,
+          column: 1,
+          endLine: line,
+          endColumn: 1,
+          startOffset: 0,
+          endOffset: 0,
+        };
+        return resolveGeometryDef(inlineDef, geoms, scalars, errors);
+      }
+    }
+  }
+  return geoms.get(trimmed.toUpperCase()) ?? null;
+}
+
+/**
+ * Resolves a single `AptGeometryDef` using previously resolved geometries and scalar variables.
  */
 function resolveGeometryDef(
   def: AptGeometryDef,
   geoms: Map<string, ResolvedGeometry>,
+  scalars: ReadonlyMap<string, number>,
   errors: ClDataSolverError[],
 ): ResolvedGeometry | null {
   const args = def.args;
@@ -141,10 +335,10 @@ function resolveGeometryDef(
 
   if (def.geometryKind === "POINT") {
     // POINT/x, y[, z]
-    const n0 = parseNum(args[0]);
-    const n1 = parseNum(args[1]);
+    const n0 = parseNum(args[0], scalars);
+    const n1 = parseNum(args[1], scalars);
     if (n0 !== null && n1 !== null) {
-      const z = parseNum(args[2]) ?? 0;
+      const z = parseNum(args[2], scalars) ?? 0;
       return { kind: "POINT", label: def.label, x: n0, y: n1, z };
     }
 
@@ -204,15 +398,21 @@ function resolveGeometryDef(
   }
 
   if (def.geometryKind === "LINE") {
+    // LINE/XAXIS | LINE/YAXIS
+    if (args.length === 1 && upper[0] === "XAXIS") {
+      return makeLine2D(def.label, 0, 0, 1, 0);
+    }
+    if (args.length === 1 && upper[0] === "YAXIS") {
+      return makeLine2D(def.label, 0, 0, 0, 1);
+    }
+
     // LINE/x1, y1, x2, y2
-    if (
-      args.length >= 4 &&
-      parseNum(args[0]) !== null &&
-      parseNum(args[1]) !== null &&
-      parseNum(args[2]) !== null &&
-      parseNum(args[3]) !== null
-    ) {
-      const l = makeLine2D(def.label, Number(args[0]), Number(args[1]), Number(args[2]), Number(args[3]));
+    const lx1 = parseNum(args[0], scalars);
+    const ly1 = parseNum(args[1], scalars);
+    const lx2 = parseNum(args[2], scalars);
+    const ly2 = parseNum(args[3], scalars);
+    if (args.length >= 4 && lx1 !== null && ly1 !== null && lx2 !== null && ly2 !== null) {
+      const l = makeLine2D(def.label, lx1, ly1, lx2, ly2);
       if (!l) {
         errors.push({ code: "APT5004", message: `Degenerate zero-length LINE '${def.label}'.`, line: def.line });
         return null;
@@ -237,7 +437,7 @@ function resolveGeometryDef(
     // LINE/P1, ATANGL, deg
     if (args.length >= 3 && upper[1] === "ATANGL") {
       const p1 = geoms.get(upper[0]!);
-      const deg = parseNum(args[2]);
+      const deg = parseNum(args[2], scalars);
       if (p1?.kind === "POINT" && deg !== null) {
         const rad = (deg * Math.PI) / 180;
         return makeLine2D(def.label, p1.x, p1.y, p1.x + Math.cos(rad), p1.y + Math.sin(rad));
@@ -248,7 +448,7 @@ function resolveGeometryDef(
     if (args.length >= 4 && upper[0] === "PARLEL") {
       const l1 = geoms.get(upper[1]!);
       const mod = upper[2]!;
-      const dist = parseNum(args[3]);
+      const dist = parseNum(args[3], scalars);
       if (l1?.kind === "LINE" && dist !== null) {
         let sign = 1;
         if (mod === "XLARGE") sign = l1.a >= 0 ? 1 : -1;
@@ -275,11 +475,11 @@ function resolveGeometryDef(
 
   if (def.geometryKind === "CIRCLE") {
     // CIRCLE/x, y, r  or  CIRCLE/x, y, z, r
-    const n0 = parseNum(args[0]);
-    const n1 = parseNum(args[1]);
-    const n2 = parseNum(args[2]);
+    const n0 = parseNum(args[0], scalars);
+    const n1 = parseNum(args[1], scalars);
+    const n2 = parseNum(args[2], scalars);
     if (n0 !== null && n1 !== null && n2 !== null) {
-      const n3 = parseNum(args[3]);
+      const n3 = parseNum(args[3], scalars);
       const cz = n3 !== null ? n2 : 0;
       const radius = n3 !== null ? n3 : n2;
       if (radius <= 0) {
@@ -292,7 +492,7 @@ function resolveGeometryDef(
     // CIRCLE/CENTER, P1, RADIUS, r
     if (upper[0] === "CENTER" && upper[2] === "RADIUS" && args.length >= 4) {
       const p1 = geoms.get(upper[1]!);
-      const r = parseNum(args[3]);
+      const r = parseNum(args[3], scalars);
       if (p1?.kind === "POINT" && r !== null && r > 0) {
         return { kind: "CIRCLE", label: def.label, cx: p1.x, cy: p1.y, cz: p1.z, radius: r };
       }
@@ -323,7 +523,7 @@ function resolveGeometryDef(
       const l1 = geoms.get(upper[1]!);
       const mod2 = upper[2]!;
       const l2 = geoms.get(upper[3]!);
-      const r = parseNum(args[5]);
+      const r = parseNum(args[5], scalars);
       if (l1?.kind === "LINE" && l2?.kind === "LINE" && r !== null && r > 0) {
         const signForLine = (l: Line2D, m: string): number => {
           if (m === "XLARGE") return l.a >= 0 ? 1 : -1;
@@ -353,17 +553,17 @@ function resolveGeometryDef(
 
   if (def.geometryKind === "PLANE") {
     // PLANE/a, b, c, d
-    if (args.length >= 4 && parseNum(args[0]) !== null) {
-      const a = Number(args[0]);
-      const b = Number(args[1]);
-      const c = Number(args[2]);
-      const d = Number(args[3]);
-      const norm = Math.hypot(a, b, c);
+    const pa = parseNum(args[0], scalars);
+    const pb = parseNum(args[1], scalars);
+    const pc = parseNum(args[2], scalars);
+    const pd = parseNum(args[3], scalars);
+    if (args.length >= 4 && pa !== null && pb !== null && pc !== null && pd !== null) {
+      const norm = Math.hypot(pa, pb, pc);
       if (norm < EPS) {
         errors.push({ code: "APT5004", message: `Degenerate PLANE '${def.label}' with zero normal.`, line: def.line });
         return null;
       }
-      return { kind: "PLANE", label: def.label, nx: a / norm, ny: b / norm, nz: c / norm, d: d / norm };
+      return { kind: "PLANE", label: def.label, nx: pa / norm, ny: pb / norm, nz: pc / norm, d: pd / norm };
     }
 
     // PLANE/P1, P2, P3
@@ -403,7 +603,7 @@ function resolveGeometryDef(
     if (upper[0] === "LINEAR" && args.length >= 4) {
       const p1 = geoms.get(upper[1]!);
       const p2 = geoms.get(upper[2]!);
-      const count = Math.max(2, Math.round(parseNum(args[3]) ?? 2));
+      const count = Math.max(2, Math.round(parseNum(args[3], scalars) ?? 2));
       if (p1?.kind === "POINT" && p2?.kind === "POINT") {
         const points: Array<{ x: number; y: number; z: number }> = [];
         for (let i = 0; i < count; i++) {
@@ -422,10 +622,10 @@ function resolveGeometryDef(
     // PATERN/ARC, C1, startDeg, endDeg, CLW|CCLW, count
     if (upper[0] === "ARC" && args.length >= 6) {
       const c1 = geoms.get(upper[1]!);
-      const startDeg = parseNum(args[2]);
-      const endDeg = parseNum(args[3]);
+      const startDeg = parseNum(args[2], scalars);
+      const endDeg = parseNum(args[3], scalars);
       const dir = upper[4]!;
-      const count = Math.max(2, Math.round(parseNum(args[5]) ?? 2));
+      const count = Math.max(2, Math.round(parseNum(args[5], scalars) ?? 2));
       if (c1?.kind === "CIRCLE" && startDeg !== null && endDeg !== null) {
         const sRad = (startDeg * Math.PI) / 180;
         let eRad = (endDeg * Math.PI) / 180;
@@ -447,6 +647,10 @@ function resolveGeometryDef(
 
     errors.push({ code: "APT5004", message: `Cannot resolve PATERN '${def.label}'.`, line: def.line });
     return null;
+  }
+
+  if (def.geometryKind === "MATRIX") {
+    return resolveMatrixDef(def, geoms, scalars, errors);
   }
 
   return null;
@@ -500,6 +704,7 @@ export interface SolveClDataOptions {
  */
 export function solveAptToClData(program: AptProgram, options?: SolveClDataOptions): ClDataProgram {
   const geometries = new Map<string, ResolvedGeometry>();
+  const scalars = new Map<string, number>();
   const records: ClDataRecord[] = [];
   const errors: ClDataSolverError[] = [];
 
@@ -511,12 +716,22 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
   const rapidRate = options?.rapidRate ?? (program.units === "MM" ? 3810.0 : 150.0);
   let nextIsRapid = false;
 
+  let activeTracut: Matrix3x4 | null = null;
+  let clearancePlane: Plane3D | null = null;
+  let toolSideMode: "AUTO" | "TLLFT" | "TLRGT" | "TLON" = "AUTO";
+  const openIndexStarts = new Map<number, number>();
+  const indexRanges = new Map<number, { start: number; end: number }>();
+
   let hasPosition = false;
   let tx = 0;
   let ty = 0;
   let tz = 0;
   let hx = 1;
   let hy = 0;
+  let hasEmittedOut = false;
+  let lastOutX = 0;
+  let lastOutY = 0;
+  let lastOutZ = 0;
 
   let totalCuttingLength = 0;
   let totalRapidLength = 0;
@@ -532,35 +747,111 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
     maxZ: -Infinity,
   };
 
-  function emitLinearMove(nx: number, ny: number, nz: number, line: number, comment: string): void {
-    const dx = nx - tx;
-    const dy = ny - ty;
-    const dz = nz - tz;
-    const dist = Math.hypot(dx, dy, dz);
-    const kind = nextIsRapid ? "RAPID" : "LINEAR";
-    nextIsRapid = false;
-
+  function pushOutLinear(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    isRapid: boolean,
+    recFeed: number,
+    line: number,
+    comment: string,
+  ): void {
+    const dist = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
+    const kind = isRapid ? "RAPID" : "LINEAR";
     records.push({
       kind,
       line,
-      x0: tx,
-      y0: ty,
-      z0: tz,
-      x: nx,
-      y: ny,
-      z: nz,
+      x0,
+      y0,
+      z0,
+      x: x1,
+      y: y1,
+      z: z1,
       length: dist,
-      feedRate: kind === "RAPID" ? rapidRate : feedRate,
+      feedRate: isRapid ? rapidRate : recFeed,
       comment,
     });
-
-    if (kind === "RAPID") {
+    if (isRapid) {
       totalRapidLength += dist;
       rapidTimeMin += rapidRate > 0 ? dist / rapidRate : 0;
     } else {
       totalCuttingLength += dist;
-      cuttingTimeMin += feedRate > 0 ? dist / feedRate : 0;
+      cuttingTimeMin += recFeed > 0 ? dist / recFeed : 0;
     }
+    updateBBox(boundingBox, x1, y1, z1);
+    lastOutX = x1;
+    lastOutY = y1;
+    lastOutZ = z1;
+    hasEmittedOut = true;
+  }
+
+  function pushOutArc(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    cx: number,
+    cy: number,
+    isCcw: boolean,
+    recFeed: number,
+    line: number,
+    comment: string,
+  ): void {
+    const rEff = Math.hypot(x0 - cx, y0 - cy);
+    const startAngle = Math.atan2(y0 - cy, x0 - cx);
+    const endAngle = Math.atan2(y1 - cy, x1 - cx);
+    const sweepMag = isCcw ? normalizeAngle(endAngle - startAngle) : normalizeAngle(startAngle - endAngle);
+    const signedSweep = isCcw ? sweepMag : -sweepMag;
+    const arcLength = rEff * sweepMag;
+
+    records.push({
+      kind: isCcw ? "ARC_CCW" : "ARC_CW",
+      line,
+      x0,
+      y0,
+      z0,
+      x: x1,
+      y: y1,
+      z: z1,
+      cx,
+      cy,
+      radius: rEff,
+      startAngle,
+      endAngle,
+      sweepAngle: signedSweep,
+      length: arcLength,
+      feedRate: recFeed,
+      comment,
+    });
+
+    totalCuttingLength += arcLength;
+    cuttingTimeMin += recFeed > 0 ? arcLength / recFeed : 0;
+
+    const steps = Math.max(4, Math.ceil(sweepMag / (Math.PI / 8)));
+    for (let i = 0; i <= steps; i++) {
+      const a = startAngle + (signedSweep * i) / steps;
+      updateBBox(boundingBox, cx + rEff * Math.cos(a), cy + rEff * Math.sin(a), z1);
+    }
+    lastOutX = x1;
+    lastOutY = y1;
+    lastOutZ = z1;
+    hasEmittedOut = true;
+  }
+
+  function emitLinearMove(nx: number, ny: number, nz: number, line: number, comment: string): void {
+    const dx = nx - tx;
+    const dy = ny - ty;
+    const isRapid = nextIsRapid;
+    nextIsRapid = false;
+
+    const p0 = hasEmittedOut ? { x: lastOutX, y: lastOutY, z: lastOutZ } : transformPt(tx, ty, tz, activeTracut);
+    const p1 = transformPt(nx, ny, nz, activeTracut);
+    pushOutLinear(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, isRapid, feedRate, line, comment);
 
     const planarLen = Math.hypot(dx, dy);
     if (planarLen > EPS) {
@@ -570,13 +861,48 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
     tx = nx;
     ty = ny;
     tz = nz;
-    updateBBox(boundingBox, tx, ty, tz);
+  }
+
+  function resolveCopyTransform(args: string[], line: number): { stepMat: Matrix3x4; count: number } | null {
+    const mod = (args[1] ?? "").toUpperCase();
+    if (mod === "TRANSL") {
+      const dx = parseNum(args[2], scalars);
+      const dy = parseNum(args[3], scalars);
+      if (dx === null || dy === null) return null;
+      if (args.length >= 6) {
+        const dz = parseNum(args[4], scalars) ?? 0;
+        const count = Math.max(0, Math.round(parseNum(args[5], scalars) ?? 0));
+        return { stepMat: [1, 0, 0, dx, 0, 1, 0, dy, 0, 0, 1, dz], count };
+      }
+      const count = Math.max(0, Math.round(parseNum(args[4], scalars) ?? 0));
+      return { stepMat: [1, 0, 0, dx, 0, 1, 0, dy, 0, 0, 1, 0], count };
+    }
+    if (mod === "XYROT") {
+      const deg = parseNum(args[2], scalars);
+      const count = Math.max(0, Math.round(parseNum(args[3], scalars) ?? 0));
+      if (deg === null) return null;
+      const rad = (deg * Math.PI) / 180;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      return { stepMat: [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0], count };
+    }
+    if (mod === "MODIFY") {
+      const matGeom = resolveGeomOrInline(args[2], geometries, scalars, line, errors);
+      const count = Math.max(0, Math.round(parseNum(args[3], scalars) ?? 0));
+      if (matGeom?.kind !== "MATRIX") return null;
+      return { stepMat: matGeom.elements, count };
+    }
+    if (mod === "SAME") {
+      const count = Math.max(0, Math.round(parseNum(args[2], scalars) ?? 0));
+      return { stepMat: IDENTITY_MATRIX, count };
+    }
+    return null;
   }
 
   function handlePostProcessor(stmt: AptPostProcessorStmt): void {
     switch (stmt.keyword) {
       case "CUTTER": {
-        const d = parseNum(stmt.args[0]);
+        const d = parseNum(stmt.args[0], scalars);
         if (d !== null && d > 0) {
           cutterDiameter = d;
           cutterRadius = d / 2;
@@ -590,7 +916,7 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
           spindleDirection = "OFF";
           records.push({ kind: "SPINDL", line: stmt.line, value: 0, mode: "OFF", comment: stmt.raw });
         } else {
-          const rpm = parseNum(stmt.args[0]);
+          const rpm = parseNum(stmt.args[0], scalars);
           const dir = (stmt.args[1] ?? "CLW").toUpperCase();
           if (rpm !== null && rpm > 0) {
             spindleRpm = rpm;
@@ -601,7 +927,7 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
         break;
       }
       case "FEDRAT": {
-        const f = parseNum(stmt.args[0]);
+        const f = parseNum(stmt.args[0], scalars);
         if (f !== null && f > 0) {
           feedRate = f;
           records.push({ kind: "FEDRAT", line: stmt.line, value: f, comment: stmt.raw });
@@ -617,6 +943,172 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
         nextIsRapid = true;
         break;
       }
+      case "TLLFT":
+      case "TLRGT":
+      case "TLON": {
+        toolSideMode = stmt.keyword;
+        break;
+      }
+      case "TRACUT": {
+        const arg0 = (stmt.args[0] ?? "").toUpperCase();
+        if (arg0 === "NOMORE") {
+          activeTracut = null;
+        } else {
+          const mat = resolveGeomOrInline(stmt.args[0], geometries, scalars, stmt.line, errors);
+          if (mat?.kind === "MATRIX") {
+            activeTracut = mat.elements;
+          } else {
+            errors.push({
+              code: "APT5004",
+              message: `Cannot resolve TRACUT matrix '${stmt.args[0] ?? ""}'.`,
+              line: stmt.line,
+            });
+          }
+        }
+        break;
+      }
+      case "CLRSRF": {
+        const arg0 = (stmt.args[0] ?? "").toUpperCase();
+        if (arg0 === "NOW") {
+          if (!clearancePlane) {
+            errors.push({
+              code: "APT5004",
+              message: "CLRSRF / NOW called before a clearance surface was defined.",
+              line: stmt.line,
+            });
+            break;
+          }
+          if (!hasPosition) {
+            hasPosition = true;
+          }
+          let nx = tx;
+          let ny = ty;
+          let nz = tz;
+          if (Math.abs(clearancePlane.nz) > EPS) {
+            nz = (clearancePlane.d - clearancePlane.nx * tx - clearancePlane.ny * ty) / clearancePlane.nz;
+          } else {
+            const signedDist =
+              clearancePlane.nx * tx + clearancePlane.ny * ty + clearancePlane.nz * tz - clearancePlane.d;
+            nx = tx - signedDist * clearancePlane.nx;
+            ny = ty - signedDist * clearancePlane.ny;
+            nz = tz - signedDist * clearancePlane.nz;
+          }
+          emitLinearMove(nx, ny, nz, stmt.line, stmt.raw);
+        } else {
+          const pl = resolveGeomOrInline(stmt.args[0], geometries, scalars, stmt.line, errors);
+          if (pl?.kind === "PLANE") {
+            clearancePlane = pl;
+          } else {
+            errors.push({
+              code: "APT5004",
+              message: `Cannot resolve CLRSRF clearance plane '${stmt.args[0] ?? ""}'.`,
+              line: stmt.line,
+            });
+          }
+        }
+        break;
+      }
+      case "INDEX": {
+        const idx = parseNum(stmt.args[0], scalars);
+        if (idx === null) break;
+        const n = Math.round(idx);
+        const mod = (stmt.args[1] ?? "").toUpperCase();
+        if (mod === "NOMORE") {
+          const start = openIndexStarts.get(n);
+          if (start !== undefined) {
+            indexRanges.set(n, { start, end: records.length });
+            openIndexStarts.delete(n);
+          }
+        } else {
+          openIndexStarts.set(n, records.length);
+        }
+        break;
+      }
+      case "COPY": {
+        const idx = parseNum(stmt.args[0], scalars);
+        if (idx === null) {
+          errors.push({ code: "APT5004", message: `Invalid COPY index '${stmt.args[0] ?? ""}'.`, line: stmt.line });
+          break;
+        }
+        const n = Math.round(idx);
+        if (openIndexStarts.has(n) && !indexRanges.has(n)) {
+          indexRanges.set(n, { start: openIndexStarts.get(n)!, end: records.length });
+          openIndexStarts.delete(n);
+        }
+        const range = indexRanges.get(n);
+        const copySpec = resolveCopyTransform(stmt.args, stmt.line);
+        if (!range || !copySpec) {
+          errors.push({ code: "APT5004", message: `Cannot resolve COPY/${stmt.args.join(",")}.`, line: stmt.line });
+          break;
+        }
+
+        const slice = records.slice(range.start, range.end);
+        let cumMat: Matrix3x4 = IDENTITY_MATRIX;
+        for (let k = 1; k <= copySpec.count; k++) {
+          cumMat = mulMatrix3x4(copySpec.stepMat, cumMat);
+          const det2 = cumMat[0] * cumMat[5] - cumMat[1] * cumMat[4];
+          for (const rec of slice) {
+            if (rec.kind === "FROM" && rec.x !== undefined && rec.y !== undefined && rec.z !== undefined) {
+              const p1 = transformPt(rec.x, rec.y, rec.z, cumMat);
+              const p0 = hasEmittedOut ? { x: lastOutX, y: lastOutY, z: lastOutZ } : p1;
+              pushOutLinear(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, true, rapidRate, stmt.line, stmt.raw);
+            } else if (
+              (rec.kind === "RAPID" || rec.kind === "LINEAR") &&
+              rec.x0 !== undefined &&
+              rec.y0 !== undefined &&
+              rec.z0 !== undefined &&
+              rec.x !== undefined &&
+              rec.y !== undefined &&
+              rec.z !== undefined
+            ) {
+              const p0 = transformPt(rec.x0, rec.y0, rec.z0, cumMat);
+              const p1 = transformPt(rec.x, rec.y, rec.z, cumMat);
+              pushOutLinear(
+                p0.x,
+                p0.y,
+                p0.z,
+                p1.x,
+                p1.y,
+                p1.z,
+                rec.kind === "RAPID",
+                rec.feedRate ?? feedRate,
+                stmt.line,
+                rec.comment ?? stmt.raw,
+              );
+            } else if (
+              (rec.kind === "ARC_CW" || rec.kind === "ARC_CCW") &&
+              rec.x0 !== undefined &&
+              rec.y0 !== undefined &&
+              rec.z0 !== undefined &&
+              rec.x !== undefined &&
+              rec.y !== undefined &&
+              rec.z !== undefined &&
+              rec.cx !== undefined &&
+              rec.cy !== undefined
+            ) {
+              const p0 = transformPt(rec.x0, rec.y0, rec.z0, cumMat);
+              const p1 = transformPt(rec.x, rec.y, rec.z, cumMat);
+              const pc = transformPt(rec.cx, rec.cy, rec.z0, cumMat);
+              const isCcw = det2 < 0 ? rec.kind === "ARC_CW" : rec.kind === "ARC_CCW";
+              pushOutArc(
+                p0.x,
+                p0.y,
+                p0.z,
+                p1.x,
+                p1.y,
+                p1.z,
+                pc.x,
+                pc.y,
+                isCcw,
+                rec.feedRate ?? feedRate,
+                stmt.line,
+                rec.comment ?? stmt.raw,
+              );
+            }
+          }
+        }
+        break;
+      }
       case "FINI": {
         records.push({ kind: "FINI", line: stmt.line, comment: stmt.raw });
         break;
@@ -630,36 +1122,54 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
     const kw = stmt.keyword;
     const args = stmt.args;
 
+    if (stmt.modifiers) {
+      for (const mod of stmt.modifiers) {
+        if (mod === "RAPID") nextIsRapid = true;
+        else if (mod === "TLLFT" || mod === "TLRGT" || mod === "TLON") toolSideMode = mod;
+      }
+    }
+
     if (kw === "FROM") {
+      toolSideMode = "AUTO";
       let x = 0;
       let y = 0;
       let z = 0;
-      const g = geometries.get(args[0]!.toUpperCase());
+      const g = resolveGeomOrInline(args[0], geometries, scalars, stmt.line, errors);
       if (g?.kind === "POINT") {
         x = g.x;
         y = g.y;
         z = g.z;
       } else {
-        x = parseNum(args[0]) ?? 0;
-        y = parseNum(args[1]) ?? 0;
-        z = parseNum(args[2]) ?? 0;
+        x = parseNum(args[0], scalars) ?? 0;
+        y = parseNum(args[1], scalars) ?? 0;
+        z = parseNum(args[2], scalars) ?? 0;
       }
       tx = x;
       ty = y;
       tz = z;
       hasPosition = true;
-      updateBBox(boundingBox, tx, ty, tz);
-      records.push({ kind: "FROM", line: stmt.line, x, y, z, comment: stmt.raw });
+      const out = transformPt(x, y, z, activeTracut);
+      updateBBox(boundingBox, out.x, out.y, out.z);
+      lastOutX = out.x;
+      lastOutY = out.y;
+      lastOutZ = out.z;
+      hasEmittedOut = true;
+      records.push({ kind: "FROM", line: stmt.line, x: out.x, y: out.y, z: out.z, comment: stmt.raw });
       return;
     }
 
     if (!hasPosition) {
       hasPosition = true;
-      updateBBox(boundingBox, tx, ty, tz);
+      const out = transformPt(tx, ty, tz, activeTracut);
+      updateBBox(boundingBox, out.x, out.y, out.z);
+      lastOutX = out.x;
+      lastOutY = out.y;
+      lastOutZ = out.z;
+      hasEmittedOut = true;
     }
 
     if (kw === "GOTO") {
-      const g = geometries.get(args[0]!.toUpperCase());
+      const g = resolveGeomOrInline(args[0], geometries, scalars, stmt.line, errors);
       if (g?.kind === "POINT") {
         emitLinearMove(g.x, g.y, g.z, stmt.line, stmt.raw);
       } else if (g?.kind === "PATERN") {
@@ -667,9 +1177,9 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
           emitLinearMove(pt.x, pt.y, pt.z, stmt.line, stmt.raw);
         }
       } else {
-        const nx = parseNum(args[0]);
-        const ny = parseNum(args[1]);
-        const nz = parseNum(args[2]) ?? tz;
+        const nx = parseNum(args[0], scalars);
+        const ny = parseNum(args[1], scalars);
+        const nz = parseNum(args[2], scalars) ?? tz;
         if (nx !== null && ny !== null) {
           emitLinearMove(nx, ny, nz, stmt.line, stmt.raw);
         }
@@ -678,14 +1188,15 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
     }
 
     if (kw === "GODLTA") {
-      const dx = parseNum(args[0]) ?? 0;
-      const dy = parseNum(args[1]) ?? 0;
-      const dz = parseNum(args[2]) ?? 0;
+      const dx = parseNum(args[0], scalars) ?? 0;
+      const dy = parseNum(args[1], scalars) ?? 0;
+      const dz = parseNum(args[2], scalars) ?? 0;
       emitLinearMove(tx + dx, ty + dy, tz + dz, stmt.line, stmt.raw);
       return;
     }
 
     if (kw === "GO") {
+      toolSideMode = "AUTO";
       // GO/mod1, ds[, mod2, psOrCs[, mod3, cs]]
       const r1 = parseSurfaceRefArgs(args, 0);
       if (!r1) return;
@@ -784,9 +1295,20 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
         const ux = ds.ux * dirSign;
         const uy = ds.uy * dirSign;
 
-        // Maintain current cutter offset side relative to drive line ds
-        const dCurr = signedDistancePointLine(ds, tx, ty);
-        const dsOffset = Math.abs(dCurr) < 1e-6 ? 0 : Math.sign(dCurr) * cutterRadius;
+        // Maintain current cutter offset side relative to drive line ds, or apply TLLFT/TLRGT/TLON
+        let dsOffset = 0;
+        if (toolSideMode === "TLON") {
+          dsOffset = 0;
+        } else if (toolSideMode === "TLLFT") {
+          const leftDot = ds.a * -uy + ds.b * ux;
+          dsOffset = (leftDot >= 0 ? 1 : -1) * cutterRadius;
+        } else if (toolSideMode === "TLRGT") {
+          const rightDot = ds.a * uy + ds.b * -ux;
+          dsOffset = (rightDot >= 0 ? 1 : -1) * cutterRadius;
+        } else {
+          const dCurr = signedDistancePointLine(ds, tx, ty);
+          dsOffset = Math.abs(dCurr) < 1e-6 ? 0 : Math.sign(dCurr) * cutterRadius;
+        }
         const offsetDs = offsetLine2D(ds, dsOffset);
 
         if (cs.kind === "LINE") {
@@ -917,48 +1439,22 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
             return;
           }
 
-          const endAngle = Math.atan2(endPt.y - ds.cy, endPt.x - ds.cx);
-          const sweepMag = isCcw ? normalizeAngle(endAngle - startAngle) : normalizeAngle(startAngle - endAngle);
-          const signedSweep = isCcw ? sweepMag : -sweepMag;
-          const arcLength = rEff * sweepMag;
+          const p0 = hasEmittedOut ? { x: lastOutX, y: lastOutY, z: lastOutZ } : transformPt(tx, ty, tz, activeTracut);
+          const p1 = transformPt(endPt.x, endPt.y, tz, activeTracut);
+          const pc = transformPt(ds.cx, ds.cy, tz, activeTracut);
+          const det2 = activeTracut ? activeTracut[0] * activeTracut[5] - activeTracut[1] * activeTracut[4] : 1;
+          const isCcwOut = det2 < 0 ? !isCcw : isCcw;
 
-          records.push({
-            kind: isCcw ? "ARC_CCW" : "ARC_CW",
-            line: stmt.line,
-            x0: tx,
-            y0: ty,
-            z0: tz,
-            x: endPt.x,
-            y: endPt.y,
-            z: tz,
-            cx: ds.cx,
-            cy: ds.cy,
-            radius: rEff,
-            startAngle,
-            endAngle,
-            sweepAngle: signedSweep,
-            length: arcLength,
-            feedRate,
-            comment: stmt.raw,
-          });
+          pushOutArc(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, pc.x, pc.y, isCcwOut, feedRate, stmt.line, stmt.raw);
 
-          totalCuttingLength += arcLength;
-          cuttingTimeMin += feedRate > 0 ? arcLength / feedRate : 0;
-
-          // Update tangent heading at end of arc
+          // Update local tangent heading at end of arc
+          const endAngleLocal = Math.atan2(endPt.y - ds.cy, endPt.x - ds.cx);
           if (isCcw) {
-            hx = -Math.sin(endAngle);
-            hy = Math.cos(endAngle);
+            hx = -Math.sin(endAngleLocal);
+            hy = Math.cos(endAngleLocal);
           } else {
-            hx = Math.sin(endAngle);
-            hy = -Math.cos(endAngle);
-          }
-
-          // Sample intermediate arc points for accurate bounding box
-          const steps = Math.max(4, Math.ceil(sweepMag / (Math.PI / 8)));
-          for (let i = 0; i <= steps; i++) {
-            const a = startAngle + (signedSweep * i) / steps;
-            updateBBox(boundingBox, ds.cx + rEff * Math.cos(a), ds.cy + rEff * Math.sin(a), tz);
+            hx = Math.sin(endAngleLocal);
+            hy = -Math.cos(endAngleLocal);
           }
 
           tx = endPt.x;
@@ -969,8 +1465,19 @@ export function solveAptToClData(program: AptProgram, options?: SolveClDataOptio
   }
 
   for (const stmt of program.statements) {
-    if (stmt.stmtKind === "geometry") {
-      const resolved = resolveGeometryDef(stmt, geometries, errors);
+    if (stmt.stmtKind === "scalar") {
+      const val = evalScalarExpr(stmt.expr, scalars);
+      if (val === null) {
+        errors.push({
+          code: "APT5004",
+          message: `Cannot evaluate scalar assignment '${stmt.label} = ${stmt.expr}'.`,
+          line: stmt.line,
+        });
+      } else {
+        scalars.set(stmt.label, val);
+      }
+    } else if (stmt.stmtKind === "geometry") {
+      const resolved = resolveGeometryDef(stmt, geometries, scalars, errors);
       if (resolved) {
         geometries.set(stmt.label, resolved);
       }

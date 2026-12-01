@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { SyntaxNode, Tree } from "../utils/cst-facade.js";
+import type { SyntaxNode, Tree } from "@modelscript/dsl/utils";
 
 export interface WasmCstFormatOptions {
   tabSize?: number;

@@ -5,20 +5,13 @@
  */
 
 import { DatcomErrorCode, type DatcomDiagnostic } from "../errors.js";
+import { isValidNacaDesignation } from "../parser/naca.js";
 import { solveDatcomCase } from "../solver/aero-solver.js";
 import { KNOWN_NAMELIST_GROUPS, type DatcomCase, type DatcomDeck, type PlanformParams } from "../types.js";
 
 export { DatcomErrorCode, type DatcomDiagnostic };
 
 const KNOWN_GROUPS_SET = new Set<string>(KNOWN_NAMELIST_GROUPS);
-
-function isValidNacaDesignation(series: number, designation: string): boolean {
-  const d = designation.trim().toUpperCase();
-  if (series === 4) return /^\d{4}$/.test(d);
-  if (series === 5) return /^\d{5}$/.test(d);
-  if (series === 6) return /^6\d[A-Z]?\d{3}$/.test(d);
-  return false;
-}
 
 function checkPlanform(group: string, plnf: PlanformParams, line: number | undefined, diags: DatcomDiagnostic[]): void {
   if ((plnf.SSPN !== undefined && plnf.SSPN <= 0) || (plnf.CHRDR !== undefined && plnf.CHRDR <= 0)) {

@@ -64,43 +64,6 @@ export const HoverAvatar = styled(Avatar)`
   }
 `;
 
-export const EngBadge = styled.span<{ $variant?: "verified" | "solver" | "fmu" | "warning" | undefined }>`
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  line-height: 1.45;
-  background: var(--status-${(props) => props.$variant ?? "warning"}-bg);
-  border: 1px solid var(--status-${(props) => props.$variant ?? "warning"}-border);
-  color: var(--color-status-${(props) => props.$variant ?? "warning"});
-`;
-
-export const ModelSpecTag = styled.div`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--color-border-glass);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--color-text-muted);
-  user-select: none;
-
-  .verified-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--color-status-verified);
-    box-shadow: 0 0 6px var(--color-status-verified);
-  }
-`;
-
 export const AiBadge = styled.span<{ $variant?: "generated" | "verified" | "reviewed" | undefined }>`
   font-family: var(--font-mono);
   font-size: 11px;
@@ -131,58 +94,6 @@ export const AiBadge = styled.span<{ $variant?: "generated" | "verified" | "revi
     border: 1px solid var(--status-verified-border);
     color: var(--color-status-verified);
   `}
-`;
-
-export const AiInsightRibbon = styled.div`
-  background: var(--ms-brand-soft);
-  border: 1px solid var(--color-accent-blue-border);
-  border-radius: 8px;
-  padding: 10px 14px;
-  font-size: var(--text-sm);
-  line-height: var(--leading-base);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 10px 0;
-  color: var(--color-text-secondary);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-
-  &:hover {
-    border-color: var(--ms-brand);
-    background: var(--ms-brand-soft);
-  }
-
-  strong {
-    color: var(--ms-brand);
-  }
-`;
-
-export const EngActionButton = styled.button`
-  font-family: inherit;
-  font-size: var(--text-xs);
-  font-weight: var(--ms-fw-semibold);
-  height: 30px;
-  padding: 0 14px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-default);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition:
-    border-color 0.2s,
-    color 0.2s,
-    background 0.2s;
-
-  &:hover {
-    background: var(--ms-brand-soft);
-    border-color: var(--ms-brand);
-    color: var(--ms-brand);
-  }
 `;
 
 export const ContentWarningBox = styled.div`

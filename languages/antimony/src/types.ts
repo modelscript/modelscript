@@ -122,6 +122,13 @@ export interface AntimonyFunctionDefinition {
   range?: AntimonyRange | undefined;
 }
 
+export interface AntimonyAnnotation {
+  subject: string;
+  predicate: string;
+  values: string[];
+  range?: AntimonyRange | undefined;
+}
+
 export interface AntimonyModule {
   id: string;
   name?: string | undefined;
@@ -136,6 +143,8 @@ export interface AntimonyModule {
   submodels: AntimonySubmodel[];
   deletions?: AntimonyDeletion[] | undefined;
   displayNames?: Map<string, string> | undefined;
+  notes?: string | undefined;
+  annotations?: AntimonyAnnotation[] | undefined;
   range?: AntimonyRange | undefined;
 }
 

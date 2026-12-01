@@ -70,7 +70,7 @@
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:stdlib": "node scripts/build-stdlib.js --force",
     "build:wasm": "node scripts/build-wasm.js",
-    "clean": "rimraf dist src-gen as-gen *.wasm",
+    "clean": "rimraf dist build",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

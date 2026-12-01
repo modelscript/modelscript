@@ -8,9 +8,9 @@ import {
   plcopenToSysML,
   VirtualPlc,
 } from "@modelscript/plcopen";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const PlcopenCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "plcopen <action> [files...]",
@@ -48,19 +48,11 @@ export const PlcopenCommand: CommandModule<Record<string, unknown>, Record<strin
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const project = parsePlcopen(content, file);
 
       if (project.pous.length === 0) {
@@ -112,24 +104,18 @@ export const PlcopenCommand: CommandModule<Record<string, unknown>, Record<strin
         case "to-modelica": {
           const moCode = plcopenToModelica(project);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), moCode, "utf-8");
-            console.log(`Saved Modelica code to: ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica code to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml": {
           const sysmlCode = plcopenToSysML(project);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), sysmlCode, "utf-8");
-            console.log(`Saved SysML v2 code to: ${outPath}`);
-          } else {
-            console.log(sysmlCode);
-          }
+          writeOrPreviewTextOutput(sysmlCode, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SysML v2 code to: ${rawOut}`,
+          });
           break;
         }
 

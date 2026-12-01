@@ -12,7 +12,7 @@ import {
 } from "@modelscript/runtime";
 import { extractActivityGraphFromQueryDB, extractActivityGraphFromText, type ActivityGraph } from "./activity-cfa.js";
 import { evaluateSysML2Constraint, parseSysML2Expression, type SysML2ExprAst } from "./evaluator.js";
-import { SysmlExprParser, tokenizeSysml } from "./sysml2-dae-lowerer.js";
+import { lowerSysmlExprSnippet } from "./flattener/expression-lowerer.js";
 
 export interface ParsedActionElement {
   name: string;
@@ -357,9 +357,7 @@ function evaluateDiscreteAssignment(
   const arena = scratchDiscreteArena;
   const snapId = arena.snapshot();
   try {
-    const tokens = tokenizeSysml(trimmed);
-    const parser = new SysmlExprParser(tokens, arena);
-    const rhsExprId = parser.parse();
+    const rhsExprId = lowerSysmlExprSnippet(trimmed, arena);
 
     const targetNameId = arena.interner.intern(target);
     const targetExprId = arena.addName(targetNameId);

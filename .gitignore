@@ -35,6 +35,7 @@ QuotedIdentifier_tmp/
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -78,9 +79,17 @@ yarn-error.log*
 
 # Environment & secrets
 .env
+.env.*
+!.env.example
+!.env.production.example
 .env.production
 *.local
 .keys/
+*.pem
+*.key
+*.p12
+*.pfx
+config/mosquitto.passwd
 
 # OS & editor files
 .DS_Store
@@ -99,6 +108,7 @@ yarn-error.log*
 uploads/
 apps/api/data/
 apps/api/apps/
+apps/cli/data/
 **/public/thumbnails/
 
 # Web & IDE frontend artifacts

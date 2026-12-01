@@ -9,6 +9,8 @@
  * deformation scaling, and a color legend bar.
  */
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import { Html, useProgress } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
@@ -18,8 +20,6 @@ import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { type ColormapPreset, computeScaledScalar, createColormapTexture } from "../../util/colormap";
 import { getErrorMessage } from "../../util/error";
 import { type VtuField, type VtuParseResult, parseVtu } from "../../util/vtu-parser";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import SafeOrbitControls from "./SafeOrbitControls";
 import {

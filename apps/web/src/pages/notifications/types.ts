@@ -80,14 +80,6 @@ const SOCIAL_NOTIFICATION_TYPES = new Set([
 ]);
 const SYSTEM_NOTIFICATION_TYPES = new Set(["security_alert", "credit_warning"]);
 
-export function isEngineeringNotification(notif: Pick<NotificationItem, "type">): boolean {
-  return (
-    ENGINEERING_NOTIFICATION_TYPES.has(notif.type) ||
-    PACKAGE_NOTIFICATION_TYPES.has(notif.type) ||
-    SYSTEM_NOTIFICATION_TYPES.has(notif.type)
-  );
-}
-
 export function matchesNotificationCategory(
   notif: Pick<NotificationItem, "type">,
   category: NotificationCategory,

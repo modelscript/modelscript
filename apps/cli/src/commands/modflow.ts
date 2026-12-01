@@ -10,16 +10,16 @@
  * - `msx modflow to-dae <file>`
  */
 
-import {
-  lintModflow,
-  lowerModflowToDae,
-  parseModflow,
-  solveAquiferBalance,
-} from "@modelscript/modflow";
+import { lintModflow, lowerModflowToDae, parseModflow, solveAquiferBalance } from "@modelscript/modflow";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const ModflowCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "modflow <action> [files...]",
@@ -46,22 +46,15 @@ export const ModflowCommand: CommandModule<Record<string, unknown>, Record<strin
   },
   handler: async (argv) => {
     const action = argv["action"] as string;
-    const files = (argv["files"] as string[]) ?? [];
+    const files = (argv["files"] as string[] | undefined) ?? [];
     const out = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[modflow] No MODFLOW groundwater model file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[modflow] No MODFLOW groundwater model file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[modflow] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[modflow] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, content: text } of inputs) {
       const model = parseModflow(text);
 
       switch (action) {
@@ -72,11 +65,9 @@ export const ModflowCommand: CommandModule<Record<string, unknown>, Record<strin
             console.log("  ✔ No discretization, conductivity, or boundary condition diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
-              console.log(`  ${tag} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
+              console.log(`  ${formatLintSeverity(d.severity, "icon")} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -89,9 +80,7 @@ export const ModflowCommand: CommandModule<Record<string, unknown>, Record<strin
           console.log(
             `  Grid Discretization: ${model.dis.nlay} layers x ${model.dis.nrow} rows x ${model.dis.ncol} cols`,
           );
-          console.log(
-            `  Cell Dimensions:     delr=${model.dis.delr[0] ?? 100} m, delc=${model.dis.delc[0] ?? 100} m`,
-          );
+          console.log(`  Cell Dimensions:     delr=${model.dis.delr[0] ?? 100} m, delc=${model.dis.delc[0] ?? 100} m`);
           console.log(`  Top Elevation:       ${model.dis.top} m`);
           console.log(`  Conductivity (NPF):  K=${model.npf.k} m/d (k33=${model.npf.k33 ?? model.npf.k} m/d)`);
           console.log(`  Pumping Wells (WEL): ${model.wells.length}`);
@@ -123,9 +112,9 @@ export const ModflowCommand: CommandModule<Record<string, unknown>, Record<strin
           console.log(`  Variables: ${arena.getVarCount()}`);
           console.log(`  Equations: ${arena.getEqCount()}`);
           if (out) {
-            const daeText = printArenaDAE(arena);
-            fs.writeFileSync(path.resolve(process.cwd(), out), daeText, "utf-8");
-            console.log(`[modflow] Saved DAE representation to ${out}`);
+            writeOrPreviewTextOutput(printArenaDAE(arena), out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[modflow] Saved DAE representation to ${rawOut}`,
+            });
           }
           break;
         }

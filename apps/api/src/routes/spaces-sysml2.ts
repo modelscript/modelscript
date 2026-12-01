@@ -17,6 +17,7 @@ import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
 import { sysml2EventBus } from "../services/sysml2-event-bus.js";
 import { OMG_SYSML2_CONTEXT, SysML2OmgService } from "../services/sysml2-omg-service.js";
+import { publicErrorMessage } from "../util/http-error.js";
 import { initSseStream } from "../util/sse.js";
 import { sysml2GraphQLRouter } from "./sysml2-graphql.js";
 
@@ -231,8 +232,8 @@ export function createSpaceSysml2Router(database?: LibraryDatabase | null, servi
 
       sendJsonLd(req, res, commit, 201);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      console.error("[SpaceSysML2] Ingest error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to ingest SysML v2 model") });
     }
   });
 

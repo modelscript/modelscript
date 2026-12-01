@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckCircleFillIcon } from "@primer/octicons-react";
 import { Button, Dialog, Flash, FormControl, Select, Text, Textarea, TextInput } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { applyToWaitlist } from "../../api/admin";
-import Box from "../Box";
 
 interface WaitlistModalProps {
   isOpen: boolean;

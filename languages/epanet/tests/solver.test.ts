@@ -117,4 +117,146 @@ describe("EPANET Todini Global Gradient Hydraulic Solver", () => {
     assert(Math.abs((res.linkFlows.get("V1") ?? 0) - 12.0) < 0.5);
     assert(Math.abs((res.linkFlows.get("P1") ?? 0) - 12.0) < 0.5);
   });
+
+  it("converts US Customary (GPM/CFS/MGD/AFD/IMGD) and SI (LPS/LPM/MLD/CMH/CMD) units consistently for H-W and D-W", () => {
+    const FT_PER_M = 1 / 0.3048;
+    const IN_PER_M = 1 / 0.0254;
+    const FLOW_FROM_LPS: Record<string, { factor: number; isUs: boolean }> = {
+      LPS: { factor: 1.0, isUs: false },
+      LPM: { factor: 60.0, isUs: false },
+      MLD: { factor: 86.4 / 1000.0, isUs: false },
+      CMH: { factor: 3.6, isUs: false },
+      CMD: { factor: 86.4, isUs: false },
+      CFS: { factor: 1 / 28.316846592, isUs: true },
+      GPM: { factor: 1 / 0.0630901964, isUs: true },
+      MGD: { factor: 86400.0 / (1e6 * 3.785411784), isUs: true },
+      IMGD: { factor: 86400.0 / (1e6 * 4.54609), isUs: true },
+      AFD: { factor: 86400.0 / (43560.0 * 28.316846592), isUs: true },
+    };
+
+    for (const headloss of ["H-W", "D-W"] as const) {
+      const makeInp = (units: string) => {
+        const cfg = FLOW_FROM_LPS[units]!;
+        const lenScale = cfg.isUs ? FT_PER_M : 1.0;
+        const diamScale = cfg.isUs ? IN_PER_M / 1000.0 : 1.0; // base diam in mm
+        const rough = headloss === "H-W" ? 110.0 : cfg.isUs ? 0.15 * (FT_PER_M / 1.0) : 0.15; // 0.15 mm = 0.15*FT_PER_M millifeet
+        const qDem1 = 15.0 * cfg.factor;
+        const qDem2 = 25.0 * cfg.factor;
+        const qPump = 50.0 * cfg.factor;
+        const hPump = 35.0 * lenScale;
+
+        return `
+[OPTIONS]
+ UNITS ${units}
+ HEADLOSS ${headloss}
+
+[RESERVOIRS]
+ R1 ${(40.0 * lenScale).toFixed(6)}
+
+[TANKS]
+ T1 ${(80.0 * lenScale).toFixed(6)} ${(10.0 * lenScale).toFixed(6)} ${(2.0 * lenScale).toFixed(6)} ${(20.0 * lenScale).toFixed(6)} ${(15.0 * lenScale).toFixed(6)} 0
+
+[JUNCTIONS]
+ J1 ${(30.0 * lenScale).toFixed(6)} ${qDem1.toFixed(8)}
+ J2 ${(35.0 * lenScale).toFixed(6)} ${qDem2.toFixed(8)}
+
+[PUMPS]
+ PMP1 R1 J1 HEAD C1
+
+[PIPES]
+ P1 J1 J2 ${(600.0 * lenScale).toFixed(6)} ${(250.0 * diamScale).toFixed(6)} ${rough.toFixed(6)} 0.5 OPEN
+ P2 J2 T1 ${(400.0 * lenScale).toFixed(6)} ${(200.0 * diamScale).toFixed(6)} ${rough.toFixed(6)} 0.0 OPEN
+
+[CURVES]
+ C1 ${qPump.toFixed(8)} ${hPump.toFixed(6)}
+`;
+      };
+
+      const baseRes = solveHydraulics(parseInp(makeInp("LPS")));
+      assert.strictEqual(baseRes.converged, true);
+
+      const baseH1 = baseRes.nodeHeads.get("J1")!;
+      const baseH2 = baseRes.nodeHeads.get("J2")!;
+      const baseQ1 = baseRes.linkFlows.get("P1")!;
+      const baseQ2 = baseRes.linkFlows.get("P2")!;
+      const baseQPump = baseRes.linkFlows.get("PMP1")!;
+
+      for (const units of Object.keys(FLOW_FROM_LPS)) {
+        const res = solveHydraulics(parseInp(makeInp(units)));
+        assert.strictEqual(res.converged, true, `${units} (${headloss}) failed to converge`);
+        assert(Math.abs(res.nodeHeads.get("J1")! - baseH1) < 1e-4, `${units} (${headloss}) J1 head mismatch`);
+        assert(Math.abs(res.nodeHeads.get("J2")! - baseH2) < 1e-4, `${units} (${headloss}) J2 head mismatch`);
+        assert(Math.abs(res.linkFlows.get("P1")! - baseQ1) < 1e-3, `${units} (${headloss}) P1 flow mismatch`);
+        assert(Math.abs(res.linkFlows.get("P2")! - baseQ2) < 1e-3, `${units} (${headloss}) P2 flow mismatch`);
+        assert(Math.abs(res.linkFlows.get("PMP1")! - baseQPump) < 1e-3, `${units} (${headloss}) PMP1 flow mismatch`);
+      }
+    }
+  });
+
+  it("solves EPANET Net1 (GPM + ft + inches + 1-point pump curve) accurately in SI", () => {
+    const net1Inp = `
+[JUNCTIONS]
+ 10  710  0
+ 11  710  150
+ 12  700  150
+ 13  695  100
+ 21  700  150
+ 22  695  200
+ 23  690  150
+ 31  700  100
+ 32  710  100
+
+[RESERVOIRS]
+ 9   800
+
+[TANKS]
+ 2   850  120  100  150  50.5  0
+
+[PIPES]
+ 10  10  11  10530  18  100  0  Open
+ 11  11  12  5280   14  100  0  Open
+ 12  12  13  5280   10  100  0  Open
+ 21  21  22  5280   10  100  0  Open
+ 22  22  23  5280   12  100  0  Open
+ 31  31  32  5280   6   100  0  Open
+ 110 2   12  200    18  100  0  Open
+ 111 11  21  5280   10  100  0  Open
+ 112 12  22  5280   12  100  0  Open
+ 113 13  23  5280   8   100  0  Open
+ 121 21  31  5280   8   100  0  Open
+ 122 22  32  5280   6   100  0  Open
+
+[PUMPS]
+ 9   9   10  HEAD 1
+
+[CURVES]
+ 1   1500  250
+
+[OPTIONS]
+ Units     GPM
+ Headloss  H-W
+`;
+    const res = solveHydraulics(parseInp(net1Inp));
+    assert.strictEqual(res.converged, true);
+
+    const FT_TO_M = 0.3048;
+    const expectedFt: Record<string, number> = {
+      "10": 1004.35,
+      "11": 985.23,
+      "12": 970.07,
+      "13": 968.87,
+      "21": 971.55,
+      "31": 967.44,
+    };
+    for (const [id, ft] of Object.entries(expectedFt)) {
+      const headM = res.nodeHeads.get(id)!;
+      assert(
+        Math.abs(headM - ft * FT_TO_M) < 0.05,
+        `Node ${id} head ${headM}m vs expected ${(ft * FT_TO_M).toFixed(3)}m`,
+      );
+    }
+    // Tank 2 head = (850 + 120) * 0.3048 = 295.656m; reservoir 9 head = 800 * 0.3048 = 243.84m
+    assert(Math.abs(res.nodeHeads.get("2")! - 970 * FT_TO_M) < 1e-6);
+    assert(Math.abs(res.nodeHeads.get("9")! - 800 * FT_TO_M) < 1e-6);
+  });
 });

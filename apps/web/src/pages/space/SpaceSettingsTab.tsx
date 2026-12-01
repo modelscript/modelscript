@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Flash } from "@primer/react";
 import React from "react";
-import Box from "../../components/Box";
 import { DangerZoneSettingsSection } from "./settings/DangerZoneSettingsSection";
 import { GeneralSettingsSection } from "./settings/GeneralSettingsSection";
 import { GitVaultSettingsSection } from "./settings/GitVaultSettingsSection";

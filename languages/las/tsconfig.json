@@ -1,10 +1,6 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "rootDir": ".",
-    "outDir": "./dist"
-  },
-  "include": ["language.ts", "src/**/*.ts", "src-gen/**/*.ts"],
+  "extends": "../../tsconfig.language.base.json",
+  "include": ["src/**/*.ts", "src-gen/**/*.ts"],
   "exclude": ["node_modules", "dist", "build", "tests"],
   "references": [
     {

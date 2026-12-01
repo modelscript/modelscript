@@ -96,9 +96,14 @@ export interface MateDraft {
 
 export interface CadAnnotation {
   uri: string;
+  feature?: string | undefined;
   position?: [number, number, number] | undefined;
   rotation?: [number, number, number] | undefined;
   scale?: [number, number, number] | undefined;
+  dynamicPosition?: string | undefined;
+  dynamicRotation?: string | undefined;
+  dynamicScale?: string | undefined;
+  dynamicDeformation?: string | undefined;
 }
 
 export interface CadPortAnnotation {

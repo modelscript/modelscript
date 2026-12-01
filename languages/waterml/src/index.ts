@@ -8,6 +8,7 @@
 
 export * from "./analysis/rating-curve.js";
 export * from "./dae/waterml-to-dae.js";
+export * from "./errors.js";
 export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";

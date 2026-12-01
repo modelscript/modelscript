@@ -26,7 +26,18 @@ export function canvasRouter(manager: CanvasRoomManager = defaultCanvasRoomManag
       typeof body["name"] === "string" && body["name"].trim() ? body["name"].trim() : "Untitled System Board";
     const template = body["template"] === "demo" ? "demo" : "empty";
 
-    const doc = manager.createBoard({ id: rawId, name: rawName, template });
+    const isAdmin =
+      req.user?.role === "admin" || req.user?.accountType === "admin" || req.user?.account_type === "admin";
+    const existingBoard = manager.getBoard(rawId);
+    if (existingBoard) {
+      const existingOwner = manager.getBoardOwner(rawId);
+      if (!isAdmin && existingOwner !== req.user?.id) {
+        res.status(409).json({ error: `Canvas board '${rawId}' already exists.` });
+        return;
+      }
+    }
+
+    const doc = manager.createBoard({ id: rawId, name: rawName, template, ownerId: req.user?.id });
     res.status(201).json({ board: doc });
   });
 
@@ -50,6 +61,13 @@ export function canvasRouter(manager: CanvasRoomManager = defaultCanvasRoomManag
     const boardId = typeof req.params["boardId"] === "string" ? req.params["boardId"] : "";
     if (!boardId) {
       res.status(400).json({ error: "Missing boardId" });
+      return;
+    }
+    const isAdmin =
+      req.user?.role === "admin" || req.user?.accountType === "admin" || req.user?.account_type === "admin";
+    const ownerId = manager.getBoardOwner(boardId);
+    if (ownerId !== undefined && req.user?.id !== ownerId && !isAdmin) {
+      res.status(403).json({ error: "Forbidden: only the board owner or an admin can update this canvas board." });
       return;
     }
     const result = manager.replaceBoard(boardId, req.body);

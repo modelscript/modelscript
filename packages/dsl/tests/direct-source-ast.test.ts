@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { buildParser, field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
-import { extractLanguageAST } from "@modelscript/dsl/codegen/ast-loader.js";
+import { extractLanguageAST } from "@modelscript/dsl/codegen/transpiler/ast-loader.js";
 import * as childProcess from "child_process";
 import expect from "expect";
 import * as fs from "fs";

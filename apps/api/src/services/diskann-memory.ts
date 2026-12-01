@@ -1166,13 +1166,20 @@ export class DiskAnnMemoryService {
         ? dotFp32(queryFp32, nvmeVec)
         : dotInt8(queryQuant.int8, queryQuant.scale, node.int8, node.scale);
 
-      // Hybrid symbolic tag match boost + verification-first trust prior
+      // Hybrid symbolic tag match + lexical content overlap boost + verification-first trust prior
       if (queryLowerTerms && queryLowerTerms.size > 0) {
         let symHits = 0;
         for (const tag of node.symbolTags) {
           if (queryLowerTerms.has(tag.toLowerCase())) symHits++;
         }
         if (symHits > 0) score += Math.min(0.25, symHits * 0.08);
+
+        const contentLower = node.content.toLowerCase();
+        let contentHits = 0;
+        for (const term of queryLowerTerms) {
+          if (contentLower.includes(term)) contentHits++;
+        }
+        if (contentHits > 0) score += Math.min(0.15, contentHits * 0.03);
       }
       if (node.formalVerified) {
         score += 0.05;
@@ -1198,7 +1205,9 @@ export class DiskAnnMemoryService {
       });
     }
 
-    reranked.sort((a, b) => b.score - a.score);
+    reranked.sort(
+      (a, b) => b.score - a.score || b.symbolTags.length - a.symbolTags.length || a.chunkId.localeCompare(b.chunkId),
+    );
     const latencyMs = Number((performance.now() - startHr).toFixed(3));
 
     return {

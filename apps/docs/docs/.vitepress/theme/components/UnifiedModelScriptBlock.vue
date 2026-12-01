@@ -17,7 +17,9 @@ const props = withDefaults(
     description?: string;
     badge?: string;
     height?: string;
-    initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector";
+    initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm";
+    slmDatasetsUrl?: string;
+    slmWasmUrl?: string;
     highlightedLines?: string[];
     permalinkToken?: string;
     projectFiles?: Record<string, string>;
@@ -57,6 +59,8 @@ const emit = defineEmits<{
   (e: "select:projectFile", fileName: string): void;
   (e: "update:dialect", dialect: string): void;
   (e: "activeViewChange", view: string): void;
+  (e: "loadSource", source: string, dialect: string, uri?: string): void;
+  (e: "modelRegistered", modelId: string): void;
   (e: "editorMounted"): void;
   (e: "editorReady"): void;
 }>();
@@ -191,6 +195,8 @@ function buildMountProps(): DocsEditorMountProps {
     floatingEmbedPanels: props.floatingEmbedPanels,
     floatingRightInset: props.floatingRightInset,
     lspBasePath: `${rawBase}/lsp`,
+    slmDatasetsUrl: props.slmDatasetsUrl ?? `${rawBase}/assets/slm-datasets/index.json`,
+    slmWasmUrl: props.slmWasmUrl ?? `${rawBase}/lsp/server/dist/slm-release.wasm`,
     editorKey: props.editorKey,
     simulateTriggerCount: props.simulateTriggerCount,
     onCodeChange: (nextCode: string) => {
@@ -209,6 +215,12 @@ function buildMountProps(): DocsEditorMountProps {
     },
     onActiveViewChange: (view: string) => {
       emit("activeViewChange", view);
+    },
+    onLoadGeneratedSource: (source: string, dialect: string, uri?: string) => {
+      emit("loadSource", source, dialect, uri);
+    },
+    onModelRegistered: (modelId: string) => {
+      emit("modelRegistered", modelId);
     },
     onReady: () => {
       markEditorReady();
@@ -276,6 +288,8 @@ function computeMountMetaKey(): string {
     props.filename ?? "",
     props.activeFileName ?? "",
     props.initialView ?? "",
+    props.slmDatasetsUrl ?? "",
+    props.slmWasmUrl ?? "",
     String(props.hideCenterFloatingToolbar),
     String(props.showLeftSidebar),
     String(props.hideProjectFilesInSidebar),
@@ -308,6 +322,8 @@ watch(
     () => props.activeFileName,
     () => props.projectFiles,
     () => props.initialView,
+    () => props.slmDatasetsUrl,
+    () => props.slmWasmUrl,
     () => props.hideCenterFloatingToolbar,
     () => props.showLeftSidebar,
     () => props.hideProjectFilesInSidebar,

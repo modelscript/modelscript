@@ -8,11 +8,15 @@ import {
   lowerAdamsToDae,
   parseAdams,
 } from "@modelscript/adams";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const ADAMS_ACTIONS = [
   "inspect",
@@ -71,19 +75,11 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
     const files = (argv["files"] as string[]) ?? [];
     const outFile = resolveOutputPath(argv);
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      if (!fs.existsSync(file)) {
-        console.error(`Error: File not found: ${file}`);
-        continue;
-      }
-
-      const content = fs.readFileSync(file, "utf-8");
-      const modelTitle = path.basename(file, path.extname(file));
+    for (const { rawFile: file, baseName: modelTitle, content } of inputs) {
       const dataset = parseAdams(content, modelTitle);
 
       if (action === "inspect" || action === "summary") {
@@ -100,9 +96,9 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
         } else {
           console.log(`[DIAGNOSTICS] ${file}: ${diagnostics.length} item(s):`);
           for (const d of diagnostics) {
-            console.log(`  - [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+            console.log(`  - [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
           }
-          if (diagnostics.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diagnostics)) {
             process.exitCode = 1;
           }
         }
@@ -116,12 +112,9 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`Overconstrained Status:      ${mobility.isOverconstrained ? "YES (M < 0)" : "NO"}`);
       } else if (action === "to-modelica") {
         const mo = adamsToModelica(dataset);
-        if (outFile) {
-          fs.writeFileSync(outFile, mo, "utf-8");
-          console.log(`Exported Modelica model to ${outFile}`);
-        } else {
-          console.log(mo);
-        }
+        writeOrPreviewTextOutput(mo, outFile, {
+          writtenMessage: (_resolvedPath, rawOut) => `Exported Modelica model to ${rawOut}`,
+        });
       } else if (action === "to-simpack") {
         const simpack = adamsToSimpack(dataset);
         console.log(`--- Projected SIMPACK Model: ${file} ---`);
@@ -130,8 +123,9 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`Joints:  ${simpack.joints.size}`);
         console.log(`Forces:  ${simpack.forces.size}`);
         if (outFile) {
-          fs.writeFileSync(outFile, JSON.stringify(simpack, null, 2), "utf-8");
-          console.log(`Saved SIMPACK model to ${outFile}`);
+          writeOrPreviewTextOutput(JSON.stringify(simpack, null, 2), outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SIMPACK model to ${rawOut}`,
+          });
         }
       } else if (action === "to-dae") {
         const dae = lowerAdamsToDae(dataset, undefined, {
@@ -141,10 +135,12 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`  DAE Variables: ${dae.varCount}`);
         console.log(`  DAE Equations: ${dae.eqCount}`);
         if (outFile) {
-          fs.writeFileSync(
-            outFile,
+          writeOrPreviewTextOutput(
             JSON.stringify({ model: modelTitle, variables: dae.varCount, equations: dae.eqCount }, null, 2),
-            "utf-8",
+            outFile,
+            {
+              writtenMessage: (_resolvedPath, rawOut) => `Saved DAE summary to ${rawOut}`,
+            },
           );
         }
       } else if (action === "simulate") {
@@ -176,8 +172,9 @@ export const AdamsCommand: CommandModule<Record<string, unknown>, Record<string,
             const row = [result.t[i], ...result.y[i]!].join(",");
             lines.push(row);
           }
-          fs.writeFileSync(outFile, lines.join("\n"), "utf-8");
-          console.log(`Wrote trajectory data to ${outFile}`);
+          writeOrPreviewTextOutput(lines.join("\n"), outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Wrote trajectory data to ${rawOut}`,
+          });
         }
       }
     }

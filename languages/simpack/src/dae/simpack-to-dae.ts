@@ -91,6 +91,7 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
   ensureBuiltInSimpackLibraryRegistered();
   const dae = builder ?? new DAEBuilder(undefined, model.name);
   const isBaumgarte = options?.stabilization === "baumgarte";
+  const isLagrange = options?.stabilization === "lagrange" || options?.includeLagrangeMultipliers === true;
   const omegaN = options?.baumgarteOmega ?? 50.0;
 
   // 1. Emit 6-DOF coordinates and velocities for each body
@@ -426,17 +427,35 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
     const spec = getSimpackJointConstraintSpec(joint);
 
     if (isBaumgarte) {
-      const mA = model.bodies.get(bA)?.mass ?? 10.0;
-      const mB = model.bodies.get(bB)?.mass ?? 10.0;
-      const mEff = isInertialA ? mB : isInertialB ? mA : (mA * mB) / (mA + mB);
-      const kp = mEff * omegaN * omegaN;
-      const kd = 2.0 * mEff * omegaN;
-
-      const iEff = !isInertialA
-        ? (model.bodies.get(bA)?.inertia.ixx ?? 1.0)
-        : (model.bodies.get(bB)?.inertia.ixx ?? 1.0);
-      const kpRot = iEff * omegaN * omegaN;
-      const kdRot = 2.0 * iEff * omegaN;
+      const bodyA = model.bodies.get(bA);
+      const bodyB = model.bodies.get(bB);
+      const getEffectivePointInvMass = (
+        body: typeof bodyA,
+        s: Vector3D,
+        axis: "x" | "y" | "z",
+        inertial: boolean,
+      ): number => {
+        if (inertial || !body) return 0.0;
+        const invM = body.mass > 0 ? 1.0 / body.mass : 0.0;
+        const ixx = body.inertia.ixx > 0 ? body.inertia.ixx : 1.0;
+        const iyy = body.inertia.iyy > 0 ? body.inertia.iyy : 1.0;
+        const izz = body.inertia.izz > 0 ? body.inertia.izz : 1.0;
+        if (axis === "x") return invM + (s.y * s.y) / izz + (s.z * s.z) / iyy;
+        if (axis === "y") return invM + (s.x * s.x) / izz + (s.z * s.z) / ixx;
+        return invM + (s.x * s.x) / iyy + (s.y * s.y) / ixx;
+      };
+      const getEffectiveTransMass = (axis: "x" | "y" | "z"): number => {
+        const invSum =
+          getEffectivePointInvMass(bodyA, sA, axis, isInertialA) +
+          getEffectivePointInvMass(bodyB, sB, axis, isInertialB);
+        return invSum > 0 ? 1.0 / invSum : 10.0;
+      };
+      const getReducedInertia = (rotAxis: "phi" | "theta" | "psi"): number => {
+        const key = rotAxis === "phi" ? "ixx" : rotAxis === "theta" ? "iyy" : "izz";
+        const iA = bodyA?.inertia[key] ?? 1.0;
+        const iB = bodyB?.inertia[key] ?? 1.0;
+        return isInertialA ? iB : isInertialB ? iA : (iA * iB) / (iA + iB);
+      };
 
       const stabForces: Record<"x" | "y" | "z", number> = {
         x: dae.addRealLiteral(0.0),
@@ -445,6 +464,10 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
       };
 
       for (const axis of spec.transAxes) {
+        const mEff = getEffectiveTransMass(axis);
+        const kp = mEff * omegaN * omegaN;
+        const kd = 2.0 * mEff * omegaN;
+
         const posA = getMarkerPos(markerA, axis);
         const posB = getMarkerPos(markerB, axis);
         const velA = getMarkerVel(markerA, axis);
@@ -497,6 +520,10 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
       }
 
       for (const rotAxis of spec.rotAxes) {
+        const iEff = getReducedInertia(rotAxis);
+        const kpRot = iEff * omegaN * omegaN;
+        const kdRot = 2.0 * iEff * omegaN;
+
         const omegaAxis = rotAxisToOmega[rotAxis];
         const angA = getMarkerAngle(markerA, rotAxis);
         const angB = getMarkerAngle(markerB, rotAxis);
@@ -530,7 +557,7 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
           rhs: deltaAng,
         });
       }
-    } else if (options?.stabilization === "lagrange" || options?.includeLagrangeMultipliers === true) {
+    } else if (isLagrange) {
       // Full Lagrange multiplier mode: emit lam_${id}_${k} variables and translational + rotational constraints
       let lamIdx = 0;
       const lamTransExprs: Record<"x" | "y" | "z", number> = {
@@ -602,15 +629,9 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
         });
       }
     } else if (joint.type === "spherical" || joint.type === "revolute" || joint.type === "fixed") {
-      const posA_x = isInertialA ? dae.addRealLiteral(markerA.position.x) : dae.addNameExpr(`${bA}.x`);
-      const posB_x = isInertialB ? dae.addRealLiteral(markerB.position.x) : dae.addNameExpr(`${bB}.x`);
-      const posA_y = isInertialA ? dae.addRealLiteral(markerA.position.y) : dae.addNameExpr(`${bA}.y`);
-      const posB_y = isInertialB ? dae.addRealLiteral(markerB.position.y) : dae.addNameExpr(`${bB}.y`);
-      const posA_z = isInertialA ? dae.addRealLiteral(markerA.position.z) : dae.addNameExpr(`${bA}.z`);
-      const posB_z = isInertialB ? dae.addRealLiteral(markerB.position.z) : dae.addNameExpr(`${bB}.z`);
-      deferredJointConstraintEqs.push({ lhs: posA_x, rhs: posB_x });
-      deferredJointConstraintEqs.push({ lhs: posA_y, rhs: posB_y });
-      deferredJointConstraintEqs.push({ lhs: posA_z, rhs: posB_z });
+      deferredJointConstraintEqs.push({ lhs: getMarkerPos(markerA, "x"), rhs: getMarkerPos(markerB, "x") });
+      deferredJointConstraintEqs.push({ lhs: getMarkerPos(markerA, "y"), rhs: getMarkerPos(markerB, "y") });
+      deferredJointConstraintEqs.push({ lhs: getMarkerPos(markerA, "z"), rhs: getMarkerPos(markerB, "z") });
     }
   }
 
@@ -696,6 +717,27 @@ export function lowerSimpackToDae(model: SimpackModel, builder?: DAEBuilder, opt
   // 5. Emit algebraic kinematic constraint equations for joints
   for (const eq of deferredJointConstraintEqs) {
     dae.addEquation(EqKind.Simple, eq.lhs, eq.rhs);
+  }
+
+  // In algebraic constraint mode for multi-body assemblies, prefer retaining terminal/leaf
+  // body coordinates (joint degree === 1) as dynamic states during affine state reduction.
+  if (!isBaumgarte && !isLagrange && model.bodies.size > 1 && model.joints.size > 0) {
+    const jointDegree = new Map<string, number>();
+    for (const joint of model.joints.values()) {
+      const mA = model.markers.get(joint.fromMarker);
+      const mB = model.markers.get(joint.toMarker);
+      if (mA && !isInertial(mA.bodyId)) jointDegree.set(mA.bodyId, (jointDegree.get(mA.bodyId) ?? 0) + 1);
+      if (mB && !isInertial(mB.bodyId)) jointDegree.set(mB.bodyId, (jointDegree.get(mB.bodyId) ?? 0) + 1);
+    }
+    for (const [bodyId, deg] of jointDegree) {
+      if (deg === 1) {
+        const preferExpr = dae.addIntLiteral(4);
+        for (const axis of ["x", "y", "z"] as const) {
+          const vIdx = dae.lookupVariable(`${bodyId}.${axis}`);
+          if (vIdx >= 0) dae.setVarAttr(vIdx, "stateSelect", preferExpr);
+        }
+      }
+    }
   }
 
   return dae;

@@ -79,32 +79,6 @@ export function resolveLanguageOption(args: Record<string, unknown>): string | u
 }
 
 /**
- * Resolves simulation stop time / duration across all historical CLI flag variants.
- */
-export function resolveStopTime(args: Record<string, unknown>, defaultStopTime?: number): number | undefined {
-  for (const key of ["stop-time", "stopTime", "tstop", "t-end", "tEnd", "duration", "horizon"]) {
-    const val = args[key];
-    if (typeof val === "number" && Number.isFinite(val)) {
-      return val;
-    }
-  }
-  return defaultStopTime;
-}
-
-/**
- * Resolves simulation step size / output interval across all historical CLI flag variants.
- */
-export function resolveStepSize(args: Record<string, unknown>, defaultStep?: number): number | undefined {
-  for (const key of ["step", "step-size", "stepSize", "interval", "output-interval", "outputInterval", "tstep", "dt"]) {
-    const val = args[key];
-    if (typeof val === "number" && Number.isFinite(val)) {
-      return val;
-    }
-  }
-  return defaultStep;
-}
-
-/**
  * Normalizes a domain action verb against the set of supported actions for a specific domain command,
  * allowing uniform verbs (`inspect`, `summary`, `info`, `lint`, `check`, `validate`, `to-dae`, `dae`,
  * `to-modelica`, `export-modelica`, `to-sysml2`, `to-sysml`, `sysml`, `to-ssp`, `export-ssp`,

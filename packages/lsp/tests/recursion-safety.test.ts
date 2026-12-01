@@ -25,7 +25,6 @@ describe("LSP Services Recursion Safety", () => {
 
     assert.strictEqual(wm.getQueryEngine("sysml2"), null);
     assert.strictEqual(wm.getQueryEngine("sysml"), null);
-    assert.strictEqual(wm.globalSysML2QueryEngine, null);
   });
 
   it("should break cycles between WorkspaceManager.getQueryEngine and LanguageRegistry.queryEngine getter", () => {

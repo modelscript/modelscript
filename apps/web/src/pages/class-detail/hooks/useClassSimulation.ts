@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { extractParametersFromCode, type ParameterRibbonItem } from "@modelscript/editor/internal/modelica-params";
 import {
   didClose,
   didOpen,
@@ -11,7 +12,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { ClassDetail } from "../../../api";
-import { extractParametersFromCode, type ParameterRibbonItem } from "../../../util/modelica-params";
 import { simulateInWasmWorker } from "../../../util/sim-worker-client";
 
 export interface ExperimentConfig {

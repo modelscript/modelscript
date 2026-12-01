@@ -1,5 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export {
+  DEFAULT_SOLVER_OPTIONS,
+  requiresWasm,
+  resolveSolverOptions,
+  type IntegratorMethod,
+  type JacobianMethod,
+  type LinearMethod,
+  type LpMethod,
+  type NonlinearMethod,
+  type OptimizerMethod,
+  type SolverOptions,
+  type UncertaintyMethod,
+} from "@modelscript/simulate";
 export * from "./ad-codegen.js";
 export * from "./archive.js";
 export * from "./binary-introspect.js";
@@ -37,7 +50,6 @@ export * from "./olga-fmu-exporter.js";
 export * from "./pe-emulator/index.js";
 export * from "./rom-wasm-codegen.js";
 export * from "./sim-c-codegen.js";
-export * from "./solver-options.js";
 export * from "./standalone-codegen.js";
 export * from "./storage.js";
 export * from "./sundials-codegen.js";

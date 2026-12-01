@@ -120,7 +120,11 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
   const blockOffsets = new Map<string, { offset: number; size: number; revision: number }>();
 
   let cumulativeOffset = mapSize;
-  for (let i = 0; i < numBlocks; i++) {
+  const maxMapPos = Math.min(mapSize, data.byteLength);
+  // In Telcordia SR-4731 Rev 2.0, numBlocks counts the Map block itself (so there are
+  // numBlocks - 1 directory entries), whereas Rev 1.0 counts only data blocks.
+  // Stopping when reader.position reaches mapSize handles both formats cleanly.
+  for (let i = 0; i < numBlocks && reader.position < maxMapPos; i++) {
     const bName = reader.readStringNullTerminated();
     const bRev = reader.readUint16();
     const bSize = reader.readInt32();
@@ -129,17 +133,17 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
     cumulativeOffset += bSize;
   }
 
-  // Helper to seek to a block
-  function seekToBlock(name: string): boolean {
+  // Helper to seek to a block and return its directory revision
+  function seekToBlock(name: string): number | undefined {
     const info = blockOffsets.get(name);
-    if (!info) return false;
+    if (!info) return undefined;
     reader.seek(info.offset);
     const header = reader.readStringNullTerminated();
     if (header !== name) {
       // Some vendors omit header inside block or include variation; rewind
       reader.seek(info.offset);
     }
-    return true;
+    return info.revision;
   }
 
   // 2. Parse GenParams
@@ -156,16 +160,28 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
     comments: "",
   };
 
-  if (seekToBlock("GenParams")) {
+  const genRev = seekToBlock("GenParams");
+  if (genRev !== undefined) {
+    const isRev2 = genRev >= 200;
     reader.readFixedString(2); // lang
     const cableId = reader.readStringNullTerminated();
     const fiberId = reader.readStringNullTerminated();
-    const fiberTypeRaw = reader.readFixedString(4);
+    let fiberTypeRaw: string;
+    if (isRev2) {
+      const fiberCode = reader.readUint16();
+      fiberTypeRaw = fiberCode > 0 ? `G.${fiberCode}` : "G.652";
+    } else {
+      fiberTypeRaw = reader.readFixedString(4);
+    }
     const nominalWavelength = reader.readInt16();
     const originLocation = reader.readStringNullTerminated();
     const terminateLocation = reader.readStringNullTerminated();
     const cableCode = reader.readStringNullTerminated();
     const currentCondition = reader.readFixedString(2);
+    if (isRev2) {
+      reader.readInt32(); // userOffset
+      reader.readInt32(); // userOffsetDistance
+    }
     const userOperator = reader.readStringNullTerminated();
     const comments = reader.readStringNullTerminated();
 
@@ -193,7 +209,7 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
     softwareVersion: "",
   };
 
-  if (seekToBlock("SupParams")) {
+  if (seekToBlock("SupParams") !== undefined) {
     const supplierName = reader.readStringNullTerminated();
     const otdrName = reader.readStringNullTerminated();
     const otdrSerialNumber = reader.readStringNullTerminated();
@@ -227,28 +243,47 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
     frontPanelLossDb: 0.0,
   };
 
-  if (seekToBlock("FxdParams")) {
+  const fxdRev = seekToBlock("FxdParams");
+  if (fxdRev !== undefined) {
+    const isRev2 = fxdRev >= 200;
     const epochSec = reader.readUint32();
     const distanceUnitsRaw = reader.readFixedString(2);
     const actualWavelengthRaw = reader.readUint16();
     const acqOffset = reader.readInt32();
     reader.readInt32(); // acqOffsetDist
-    reader.readInt16(); // numPulses
+    const numPulses = Math.max(1, reader.readInt16());
     const pulseWidth = reader.readUint16();
+    for (let p = 1; p < numPulses; p++) reader.readUint16();
     const sampleSpacingRaw = reader.readInt32();
+    for (let p = 1; p < numPulses; p++) reader.readInt32();
     const numDataPoints = reader.readUint32();
+    for (let p = 1; p < numPulses; p++) reader.readUint32();
     const groupIndexRaw = reader.readInt32();
     const backscatterRaw = reader.readInt16();
     const numAverages = reader.readUint32();
     reader.readUint16(); // avgTime
     const rangeRaw = reader.readUint32();
-    const frontPanelLoss = reader.readInt32();
+    let frontPanelLoss = 0;
+    if (isRev2) {
+      reader.readInt32(); // acquisitionRangeDistance
+    } else {
+      frontPanelLoss = reader.readInt32();
+    }
 
     const distanceUnits = (["km", "mt", "mi", "kf"].includes(distanceUnitsRaw) ? distanceUnitsRaw : "km") as
-      | "km"
-      | "mt"
-      | "mi"
-      | "kf";
+      "km" | "mt" | "mi" | "kf";
+    const refractiveIndex = groupIndexRaw > 0 ? groupIndexRaw / 100000 : 1.4682;
+    // SR-4731 Rev 2.0 stores data spacing as 100 ps per 10,000 points (1e-5 ns/unit)
+    // and acquisition range as 100 ps propagation time.
+    const sampleSpacingNs = sampleSpacingRaw > 0 ? sampleSpacingRaw * (isRev2 ? 1e-5 : 1e-4) : 1.0;
+    const rangeKm =
+      rangeRaw > 0
+        ? isRev2
+          ? ((SPEED_OF_LIGHT / (2 * refractiveIndex)) * (rangeRaw * 1e-10)) / 1000
+          : rangeRaw * 1e-4
+        : 20.0;
+    const backscatterCoefficientDb =
+      backscatterRaw !== 0 ? (isRev2 && backscatterRaw > 0 ? -backscatterRaw / 10 : backscatterRaw / 10) : -79.0;
 
     fxdParams = {
       dateTime: epochSec > 0 ? new Date(epochSec * 1000) : new Date(),
@@ -256,12 +291,12 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
       actualWavelengthNm: actualWavelengthRaw > 0 ? actualWavelengthRaw / 10 : 1550,
       acquisitionOffset: acqOffset,
       pulseWidthNs: pulseWidth,
-      sampleSpacingNs: sampleSpacingRaw > 0 ? sampleSpacingRaw * 1e-4 : 1.0, // Scaled by 10000
+      sampleSpacingNs,
       numPoints: numDataPoints,
-      refractiveIndex: groupIndexRaw > 0 ? groupIndexRaw / 100000 : 1.4682,
-      backscatterCoefficientDb: backscatterRaw !== 0 ? backscatterRaw / 10 : -79.0,
+      refractiveIndex,
+      backscatterCoefficientDb,
       numAverages,
-      rangeKm: rangeRaw > 0 ? rangeRaw * 1e-4 : 20.0,
+      rangeKm,
       frontPanelLossDb: frontPanelLoss / 1000,
     };
   }
@@ -274,10 +309,15 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
     distanceMeters: new Float64Array(0),
   };
 
-  if (seekToBlock("DataPts")) {
-    const numPts = reader.readInt32();
+  const dataRev = seekToBlock("DataPts");
+  if (dataRev !== undefined) {
+    const isRev2 = dataRev >= 200;
+    const totalPts = reader.readInt32();
     reader.readInt16(); // numTraces
+    const tracePts = isRev2 ? reader.readInt32() : totalPts;
+    const rawNumPts = tracePts > 0 ? tracePts : totalPts;
     const scaleFactor = reader.readUint16() || 1000;
+    const numPts = Math.max(0, Math.min(rawNumPts, Math.floor(reader.remaining() / 2)));
 
     const powerDb = new Float64Array(numPts);
     const distanceMeters = new Float64Array(numPts);
@@ -303,30 +343,45 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
 
   // 6. Parse KeyEvents
   const keyEvents: SorKeyEvent[] = [];
-  if (seekToBlock("KeyEvents")) {
+  const keyRev = seekToBlock("KeyEvents");
+  if (keyRev !== undefined) {
+    const isRev2 = keyRev >= 200;
     const numEvents = reader.readInt16();
 
     for (let i = 0; i < numEvents; i++) {
       const eventNumber = reader.readInt16();
-      const propTime = reader.readUint32(); // Propagation time (100 ps or sample index)
+      const propTime = reader.readUint32(); // Propagation time (100 ps units)
       const slopeRaw = reader.readInt16();
       const eventLossRaw = reader.readInt16();
-      const reflectanceRaw = reader.readInt16();
-      const eventCode = reader.readFixedString(4);
+      const reflectanceRaw = isRev2 ? reader.readInt32() : reader.readInt16();
+      const eventCode = isRev2 ? reader.readFixedString(6) : reader.readFixedString(4);
       reader.readFixedString(2); // lossTech
-      const leadInLoss = reader.readInt32();
+      let leadInLoss = 0;
+      if (isRev2) {
+        // SR-4731 Rev 2.0 stores 5 event marker locations (int32 each) instead of leadInLoss
+        for (let m = 0; m < 5; m++) reader.readInt32();
+      } else {
+        leadInLoss = reader.readInt32();
+      }
       const comments = reader.readStringNullTerminated();
 
       // Convert propagation time to distance in meters
       const timeSec = propTime * 1e-10;
       const distMeters = (SPEED_OF_LIGHT / (2 * fxdParams.refractiveIndex)) * timeSec;
 
+      const noReflectance = isRev2
+        ? reflectanceRaw === 0 || reflectanceRaw === -2147483648 || reflectanceRaw === -32768
+        : reflectanceRaw === -32768 || reflectanceRaw === 0;
+      const isEndOfFiberCode = eventCode.startsWith("2") || (eventCode.length >= 2 && eventCode[1] === "E");
+
       let eventType: SorEventType = "unknown";
-      if (reflectanceRaw === -32768 || reflectanceRaw === 0) {
-        eventType = "non-reflective";
-      } else if (eventCode.startsWith("2") || i === numEvents - 1) {
+      if (isEndOfFiberCode) {
         eventType = "end-of-fiber";
-      } else if (reflectanceRaw !== -32768) {
+      } else if (noReflectance) {
+        eventType = "non-reflective";
+      } else if (i === numEvents - 1) {
+        eventType = "end-of-fiber";
+      } else {
         eventType = "reflective";
       }
 
@@ -335,7 +390,7 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
         distanceMeters: distMeters,
         slopeDbPerKm: slopeRaw / 1000,
         eventLossDb: eventLossRaw / 1000,
-        reflectanceDb: reflectanceRaw !== -32768 ? reflectanceRaw / 1000 : Number.NEGATIVE_INFINITY,
+        reflectanceDb: !noReflectance ? reflectanceRaw / 1000 : Number.NEGATIVE_INFINITY,
         eventCode,
         eventType,
         leadInLossDb: leadInLoss / 1000,
@@ -346,7 +401,7 @@ export function parseSor(data: ArrayBuffer | Uint8Array): SorDocument {
 
   // 7. Parse Checksum
   let checksum: number | undefined = undefined;
-  if (seekToBlock("Cksum")) {
+  if (seekToBlock("Cksum") !== undefined) {
     checksum = reader.readUint16();
   }
 

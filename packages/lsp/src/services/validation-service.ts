@@ -564,7 +564,9 @@ export class ValidationService {
   ): { syntaxDiags: Diagnostic[]; wasmLintDiags: WasmLintDiagnostic[] } {
     return collectSyntaxErrorsFromRoot(
       {
-        defaultModelicaFacade: this.parserService.facade as SyntaxCollectionContext["defaultModelicaFacade"],
+        defaultModelicaFacade: this.parserService?.getFacade?.(
+          "modelica",
+        ) as SyntaxCollectionContext["defaultModelicaFacade"],
         console: this.connection.console,
       },
       rootNode,
@@ -944,7 +946,8 @@ export class ValidationService {
           const activeFacade = (plugin?.facade ??
             oldTree?.facade ??
             oldTree?.rootNode?.tree?.facade ??
-            this.parserService.facade) as { lastAstRoot?: number; loadSource?: (text: string) => void } | undefined;
+            this.parserService?.getFacade?.(langId)) as
+            { lastAstRoot?: number; loadSource?: (text: string) => void } | undefined;
           const isOldTreeActiveInWasm = isWasmTreeActiveInFacade(oldCached?.tree, activeFacade, uri);
 
           if (oldCached && oldCached.text !== text && isOldTreeActiveInWasm) {
@@ -1137,31 +1140,6 @@ export class ValidationService {
       uri,
       textDocument,
     );
-  }
-
-  /**
-   * Backward-compatible delegation for runSemanticPipeline.
-   */
-  public async runSemanticPipeline(
-    uri: string,
-    text: string,
-    tree: unknown,
-    editRanges: Array<{ startOffset: number; endOffset: number }> | undefined,
-    baseDiagnostics: Diagnostic[],
-    revisionAtStart: number | null,
-    _context: unknown,
-  ): Promise<void> {
-    const plugin = globalLanguageRegistry.getPluginForUri(uri);
-    await this.runUnifiedSemanticPipeline({
-      uri,
-      text,
-      tree,
-      editRanges,
-      baseDiagnostics,
-      revisionAtStart,
-      plugin,
-      langId: plugin?.id ?? "modelica",
-    });
   }
 
   /**
@@ -1724,8 +1702,7 @@ export class ValidationService {
     startOffset: number;
     endOffset: number;
   }> {
-    const engine = (this.workspaceManager?.globalModelicaQueryEngine ??
-      this.workspaceManager?.getQueryEngine?.("modelica")) as { index?: SymbolIndex } | undefined;
+    const engine = this.workspaceManager?.getQueryEngine?.("modelica") as { index?: SymbolIndex } | undefined;
     const symbols = engine?.index?.symbols;
     if (!symbols) return [];
     const norm = (u: string | undefined) => (u ? u.replace(/^([a-z0-9+-]+):\/{1,3}/i, "$1:///") : "");

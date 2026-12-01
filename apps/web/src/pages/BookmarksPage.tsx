@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { BookmarkIcon, SearchIcon, XIcon } from "@primer/octicons-react";
 import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
-import { getBookmarks } from "../api";
+import { getBookmarks, type SocialPostRecord } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
-import Spinner from "../components/Spinner";
 import VirtualPostList from "../components/VirtualPostList";
-import type { PostItem } from "../types/api";
 import { usePageTitle } from "../util/title";
 
 const SearchInputWrapper = styled.div`
@@ -72,7 +71,7 @@ const ClearButton = styled.button`
 const BookmarksPage: React.FC = () => {
   usePageTitle("Bookmarks");
   const { token } = useAuth();
-  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [posts, setPosts] = useState<SocialPostRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -103,7 +102,7 @@ const BookmarksPage: React.FC = () => {
         prev.filter(
           (post) =>
             String(post.id) !== String(detail.postId) &&
-            String((post as PostItem & { repost_post?: { id?: number | string } }).repost_post?.id) !==
+            String((post as SocialPostRecord & { repost_post?: { id?: number | string } }).repost_post?.id) !==
               String(detail.postId),
         ),
       );

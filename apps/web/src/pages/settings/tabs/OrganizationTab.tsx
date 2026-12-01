@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   AlertIcon,
   ArrowLeftIcon,
@@ -28,9 +30,7 @@ import {
   type OrgRole,
 } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
-import Spinner from "../../../components/Spinner";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { getApiErrorMessage } from "../../../util/error";
 import { DetailSubtitle, DetailTitle, Header } from "../settingsStyles";
@@ -200,7 +200,7 @@ export const OrganizationTab: React.FC<OrganizationTabProps> = ({
 }) => {
   const { user } = useAuth();
   const setActiveTab = setActiveTabProp ?? onNavigateTab;
-  const hasBilling = useFeatureFlag(["billing", "billing_stripe_live"]);
+  const hasBilling = useFeatureFlag("billing_stripe_live");
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedOrg, setSelectedOrg] = useState<Organization | null>(null);
   const [members, setMembers] = useState<OrganizationMember[]>([]);

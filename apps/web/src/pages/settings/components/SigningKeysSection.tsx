@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   CheckIcon,
@@ -30,7 +31,6 @@ import {
   type UserSigningKeysResponse,
 } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { useToast } from "../../../components/ToastContext";
 import { getApiErrorMessage } from "../../../util/error";
 import {

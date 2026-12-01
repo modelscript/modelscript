@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookmarkFillIcon,
   BookmarkIcon,
@@ -20,7 +21,6 @@ import React, { useMemo, useRef, useState } from "react";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { buildCitationFromPost } from "../../util/citations";
 import AnimatedCount from "../AnimatedCount";
-import Box from "../Box";
 import { CitationModal } from "../citations/CitationModal";
 import {
   ActionButton,
@@ -28,6 +28,7 @@ import {
   ViewsLink,
   formatFullTimestamp,
   formatNumber,
+  parsePostMetadata,
   parseUtcDate,
   type PostRecord,
 } from "./styles";
@@ -96,21 +97,12 @@ export const PostActionsBar: React.FC<PostActionsBarProps> = ({
       buildCitationFromPost({
         id: displayPost?.id || 0,
         content: displayPost?.content,
-        author_username: displayPost?.username || displayPost?.author_username,
+        author_username: displayPost?.username || displayPost?.author_username || undefined,
         author_display_name: displayPost?.display_name || displayPost?.author_display_name,
         created_at: displayPost?.created_at,
-        metadata: displayPost?.metadata,
+        metadata: parsePostMetadata(displayPost?.metadata),
       }),
-    [
-      displayPost?.id,
-      displayPost?.content,
-      displayPost?.username,
-      displayPost?.author_username,
-      displayPost?.display_name,
-      displayPost?.author_display_name,
-      displayPost?.created_at,
-      displayPost?.metadata,
-    ],
+    [displayPost],
   );
 
   useClickOutside(repostContainerRef, () => setShowRepostMenu(false), showRepostMenu);

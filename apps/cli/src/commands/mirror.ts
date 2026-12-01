@@ -5,9 +5,51 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { DependencySolver, type PackageVersionProvider } from "../solver/solver.js";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 import { computeBufferIntegrity } from "../util/lockfile.js";
 import { defaultPackageStore, type GlobalPackageStore } from "../util/store.js";
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  if (pkgName.startsWith("@")) {
+    const slashIdx = pkgName.indexOf("/");
+    if (slashIdx > 0 && slashIdx < pkgName.length - 1) {
+      return {
+        scope: pkgName.slice(0, slashIdx),
+        name: pkgName.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: pkgName };
+}
+
+async function fetchPackageMetadata(apiUrl: string, pkgName: string, token: string) {
+  const parsed = splitPackageName(pkgName);
+  if (parsed.scope) {
+    return apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}", {
+      params: { scope: parsed.scope, name: parsed.name },
+      token,
+    });
+  }
+  return apiRequest(apiUrl, "get", "/api/v1/packages/{name}", {
+    params: { scope: "", name: parsed.name },
+    token,
+  });
+}
+
+async function fetchPackageVersionMetadata(apiUrl: string, pkgName: string, version: string, token: string) {
+  const parsed = splitPackageName(pkgName);
+  if (parsed.scope) {
+    return apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}/{version}", {
+      params: { scope: parsed.scope, name: parsed.name, version },
+      token,
+    });
+  }
+  return apiRequest(apiUrl, "get", "/api/v1/packages/{name}/{version}", {
+    params: { scope: "", name: parsed.name, version },
+    token,
+  });
+}
 
 export interface MirrorArgs {
   packages?: string[] | undefined;
@@ -294,12 +336,9 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
     const outDir = isZipBundle ? path.join(path.dirname(outTarget), `.mirror-staging-${Date.now()}`) : outTarget;
     const includeSalsa = args.includeSalsa !== false;
 
-    const API_URL = getApiUrl();
+    const API_URL = normalizeApiUrl();
     const token = getToken();
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+    const headers = buildApiHeaders({ token: token ?? "" });
 
     const packagesToResolve: { name: string; version?: string | undefined }[] = [];
     for (const raw of rawPackages) {
@@ -322,16 +361,11 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
 
     const provider: PackageVersionProvider = {
       async getVersions(pkgName: string): Promise<string[]> {
-        const pPath = pkgName.startsWith("@")
-          ? pkgName.split("/").map(encodeURIComponent).join("/")
-          : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
-          if (!res.ok) return [];
-          const data = (await res.json()) as {
-            versions?: (string | { version: string })[] | undefined;
+          const data: {
+            versions?: Array<string | { version: string }> | undefined;
             version?: string | undefined;
-          };
+          } = await fetchPackageMetadata(API_URL, pkgName, token ?? "");
           if (Array.isArray(data.versions)) {
             return data.versions.map((v) => (typeof v === "string" ? v : v.version));
           }
@@ -342,13 +376,8 @@ export const Mirror: CommandModule<{}, MirrorArgs> = {
         }
       },
       async getManifest(pkgName: string, ver: string): ReturnType<PackageVersionProvider["getManifest"]> {
-        const pPath = pkgName.startsWith("@")
-          ? pkgName.split("/").map(encodeURIComponent).join("/")
-          : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}/${encodeURIComponent(ver)}`, { headers });
-          if (!res.ok) return null;
-          return (await res.json()) as Awaited<ReturnType<PackageVersionProvider["getManifest"]>>;
+          return await fetchPackageVersionMetadata(API_URL, pkgName, ver, token ?? "");
         } catch {
           return null;
         }

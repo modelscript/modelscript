@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { getNotifications } from "../api";
 import { getCachedNotificationPreferences, getNotificationSettings } from "../api/account";
 import { useAuth } from "../AuthContext";
-import { groupNotifications } from "../pages/notifications/types";
+import { groupNotifications, type NotificationItem } from "../pages/notifications/types";
 import { useToast } from "./ToastContext";
 
 /**
@@ -118,7 +118,17 @@ export const RealtimeNotificationListener: React.FC = () => {
         }
 
         // Group unseen notifications so multiple likes/reposts on the same post fire a single toast
-        const groupedUnseen = groupNotifications(unseenUnread);
+        const normalizedUnseen: NotificationItem[] = unseenUnread.map((notif) => ({
+          ...notif,
+          read: notif.read ?? false,
+          actor_avatar_url: notif.actor_avatar_url ?? undefined,
+          post_id: notif.post_id ?? undefined,
+          metadata:
+            notif.metadata && typeof notif.metadata === "object"
+              ? (notif.metadata as NotificationItem["metadata"])
+              : undefined,
+        }));
+        const groupedUnseen = groupNotifications(normalizedUnseen);
 
         for (const notif of groupedUnseen) {
           const meta = notif.metadata || {};
@@ -157,7 +167,9 @@ export const RealtimeNotificationListener: React.FC = () => {
             const reason = meta.reason ? `: ${meta.reason}` : "";
             toast.error(`Security alert for ${pkgName}${reason}.`, "Security Warning");
           } else if (type === "credit_warning") {
-            const bal = meta.balance !== undefined ? ` (Balance: ${meta.balance} credits)` : "";
+            const creditBal = meta["creditBalance"];
+            const bal =
+              typeof creditBal === "number" || typeof creditBal === "string" ? ` (Balance: ${creditBal} credits)` : "";
             toast.warning(`Compute wallet balance threshold warning${bal}.`, "Compute Quota");
           } else if (type === "like") {
             toast.info(`${actorSummary} liked your post.`, "New Like");

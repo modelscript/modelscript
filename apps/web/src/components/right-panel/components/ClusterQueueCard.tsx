@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArrowRightIcon, PlayIcon, ServerIcon } from "@primer/octicons-react";
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ClusterStatus, UnifiedJob } from "../../../api";
-import Box from "../../Box";
 import { Card, CardHeader, CardTitle, CloudRunButton, PanelList, SpinSyncIcon, TrendingItem } from "../styles";
 
 export interface ClusterQueueCardProps {

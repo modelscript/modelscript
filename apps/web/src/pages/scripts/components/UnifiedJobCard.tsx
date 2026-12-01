@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowRightIcon,
   BookmarkIcon,
@@ -13,7 +14,6 @@ import {
 } from "@primer/octicons-react";
 import React from "react";
 import { Link } from "react-router-dom";
-import Box from "../../../components/Box";
 import type { UnifiedJobItem } from "../types";
 import { relativeTime } from "../utils";
 

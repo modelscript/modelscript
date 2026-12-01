@@ -1454,9 +1454,9 @@ console.log("=== Testing WebAssembly Hybrid EMT Companion Solver ===");
   );
 }
 
-// 23. Test EmtSolver High-Level API with Native WebAssembly Kernel Backend (backend: "wasm")
+// 23. Test EmtSolver High-Level API with Native WebAssembly Kernel Backend (backend: "auto" & "wasm")
 {
-  console.log("Test 23: EmtSolver High-Level API with Native WebAssembly Kernel (backend: 'wasm')");
+  console.log("Test 23: EmtSolver High-Level API with Native WebAssembly Kernel (backend: 'auto' & 'wasm')");
   const dt = 20e-6;
   const duration = 0.05; // 50 ms
   const circuit: EmtCircuitDefinition = {
@@ -1491,25 +1491,46 @@ console.log("=== Testing WebAssembly Hybrid EMT Companion Solver ===");
   );
   assert.ok(maxV2Kv > 5.0 && maxV2Kv < 15.0, "Bus2 peak voltage must be within physical range ~10 kV");
 
-  // Also verify backend: "ts" reports 'ts'
-  const solverTs = new EmtSolver(circuit, {
+  // Also verify default backend: "auto" dispatches to WASM with identical trajectory
+  const solverAuto = new EmtSolver(circuit, {
     timeStepSec: dt,
     durationSec: duration,
-    backend: "ts",
   });
-  const resTs = solverTs.solve();
-  assert.strictEqual(resTs.metrics.backend, "ts", "EmtSolver must report 'ts' backend when backend: 'ts'");
-  const vBus2Ts = resTs.busVoltages.get("Bus2")!;
-  let maxV2TsKv = 0;
-  for (const v of vBus2Ts) {
-    const kv = Math.abs(v) / 1e3;
-    if (kv > maxV2TsKv) maxV2TsKv = kv;
+  const resAuto = solverAuto.solve();
+  assert.strictEqual(resAuto.metrics.backend, "wasm", "Default backend: 'auto' must report 'wasm'");
+  const vBus2Auto = resAuto.busVoltages.get("Bus2")!;
+  let maxDiffV = 0;
+  for (let k = 0; k < vBus2.length; k++) {
+    maxDiffV = Math.max(maxDiffV, Math.abs(vBus2[k]! - vBus2Auto[k]!));
   }
-  const diffPercent = (Math.abs(maxV2Kv - maxV2TsKv) / maxV2TsKv) * 100;
+  assert.ok(maxDiffV < 1e-9, `backend: 'auto' and 'wasm' must produce identical trajectories, maxDiff=${maxDiffV}`);
+
+  // Also verify steady-state analytical transfer gain (~1.0603 * 10 kV = 10.60 kV) when steadyStateInit: true
+  const solverSteady = new EmtSolver(circuit, {
+    timeStepSec: dt,
+    durationSec: duration,
+    steadyStateInit: true,
+    backend: "wasm",
+  });
+  const resSteady = solverSteady.solve();
+  const vSteady = resSteady.busVoltages.get("Bus2")!;
+  let steadyPeakKv = 0;
+  for (let k = Math.floor(0.01 / dt); k < vSteady.length; k++) {
+    steadyPeakKv = Math.max(steadyPeakKv, Math.abs(vSteady[k]!) / 1e3);
+  }
+  const omega = 2 * Math.PI * 60.0;
+  const xL = omega * 0.02;
+  const bC = omega * 20e-6;
+  const gR = 1.0 / 1000.0;
+  const analyticalPeakKv = 10.0 / Math.hypot(1.0 - xL * bC, xL * gR);
+  const analyticalErrPct = (Math.abs(steadyPeakKv - analyticalPeakKv) / analyticalPeakKv) * 100;
   console.log(
-    `   TS vs WASM Peak Voltage Parity: TS=${maxV2TsKv.toFixed(2)} kV vs WASM=${maxV2Kv.toFixed(2)} kV (diff: ${diffPercent.toFixed(2)}%)`,
+    `   WASM LC Tank Analytical Parity (steadyStateInit): peak=${steadyPeakKv.toFixed(3)} kV vs analytical=${analyticalPeakKv.toFixed(3)} kV (err: ${analyticalErrPct.toFixed(3)}%)`,
   );
-  assert.ok(diffPercent < 5.0, `TS and WASM solutions must agree within 5%, got ${diffPercent.toFixed(2)}%`);
+  assert.ok(
+    analyticalErrPct < 0.5,
+    `WASM steady-state LC tank accuracy must be <0.5%, got ${analyticalErrPct.toFixed(3)}%`,
+  );
 }
 
 console.log("ALL EMT SOLVER TESTS PASSED SUCCESSFULLY! Phases 1, 2, 3, 4, 5, 6, 7, 8, 9 & 10 verified.");

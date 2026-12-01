@@ -6,9 +6,10 @@ import crypto from "node:crypto";
 
 import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
-import { registerOpenApiOperation, validateBody, type ObjectSchema } from "../../middleware/validate.js";
+import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { evaluateRegistrationPolicy } from "../../util/registration-policy.js";
+import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   buildOAuthAuthorizeUrl,
   consumeOAuthExchangeCode,
@@ -20,10 +21,10 @@ import {
 } from "./auth-helpers.js";
 import { exchangeOAuthProviderCode, handleFediverseLogin, type OAuthStateData } from "./oauth-providers.js";
 
-const OAUTH_EXCHANGE_SCHEMA: ObjectSchema = {
+const OAUTH_EXCHANGE_SCHEMA = {
   type: "object",
   description: "Single-use OAuth/OIDC code exchange payload.",
-  required: ["code"],
+  required: ["code"] as const,
   properties: {
     code: {
       type: "string",
@@ -32,17 +33,7 @@ const OAUTH_EXCHANGE_SCHEMA: ObjectSchema = {
       description: "Short-lived opaque single-use OAuth/OIDC exchange code.",
     },
   },
-};
-
-registerOpenApiOperation("post", "/api/v1/auth/oauth/exchange", {
-  summary: "Exchange a single-use OAuth/OIDC code for a session token",
-  tags: ["auth"],
-  requestBody: OAUTH_EXCHANGE_SCHEMA,
-  responses: {
-    "200": { description: "OAuth code exchanged for session or 2FA challenge token." },
-    "400": { description: "Missing, invalid, or expired exchange code." },
-  },
-});
+} as const;
 
 export function createOAuthRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -120,7 +111,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     }
 
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as {
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as {
         id: number;
         scope?: string | undefined;
         purpose?: string | undefined;
@@ -164,60 +155,95 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
    * Expects Authorization: Bearer <token> or modelscript_token cookie.
    * Returns { redirectUrl: string } without leaking tokens into query parameters or referrer headers.
    */
-  router.post("/link/:provider", (req: Request, res: Response) => {
-    const provider =
-      typeof req.params["provider"] === "string" ? req.params["provider"] : String(req.params["provider"] ?? "");
-    const cookieToken = extractSessionCookieToken(req);
-    const authHeader = req.headers.authorization || "";
-    const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const token = bearerToken || cookieToken || (req.body && req.body.token);
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/link/:provider",
+      summary: "Initiate OAuth account linking",
+      tags: ["auth"],
+      security: AUTH_SECURITY,
+      params: {
+        type: "object",
+        properties: {
+          provider: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          token: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "OAuth authorization redirect URL",
+          schema: {
+            type: "object",
+            properties: {
+              redirectUrl: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, params, body, send }) => {
+      const provider = String(params.provider ?? "");
+      const cookieToken = extractSessionCookieToken(req);
+      const authHeader = req.headers.authorization || "";
+      const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const token = bearerToken || cookieToken || (body && body.token);
 
-    if (!token) {
-      res.status(401).json({ error: "Authentication required to link account" });
-      return;
-    }
-
-    const oauthCreds = database.getOAuthCredentials(provider);
-    const clientId = oauthCreds.clientId;
-    if (!clientId) {
-      res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
-      return;
-    }
-
-    try {
-      const decoded = jwt.verify(token, JWT_SECRET) as {
-        id: number;
-        scope?: string | undefined;
-        purpose?: string | undefined;
-        tokenVersion?: number | undefined;
-      };
-      if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
-        res.status(401).json({ error: "Two-factor authentication required" });
+      if (!token) {
+        res.status(401).json({ error: "Authentication required to link account" });
         return;
       }
-      const user = database.getUserById(decoded.id);
-      if (!user || isAccountBlocked(user.status) || (decoded.tokenVersion ?? 1) !== (user.token_version ?? 1)) {
-        res.status(403).json({ error: "Account is inactive or token is invalid" });
+
+      const oauthCreds = database.getOAuthCredentials(provider);
+      const clientId = oauthCreds.clientId;
+      if (!clientId) {
+        res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
       }
-      const signedState = jwt.sign({ action: "link", userId: decoded.id, provider }, JWT_SECRET, { expiresIn: "10m" });
-      res.cookie("oauth_state", signedState, {
-        httpOnly: true,
-        secure: process.env["NODE_ENV"] === "production",
-        sameSite: "lax",
-        maxAge: 10 * 60 * 1000,
-        path: "/",
-      });
-      const authorizeUrl = buildOAuthAuthorizeUrl(req, provider, clientId, signedState, oauthCreds.baseUrl);
-      if (authorizeUrl) {
-        res.json({ redirectUrl: authorizeUrl });
-        return;
+
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as {
+          id: number;
+          scope?: string | undefined;
+          purpose?: string | undefined;
+          tokenVersion?: number | undefined;
+        };
+        if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+          res.status(401).json({ error: "Two-factor authentication required" });
+          return;
+        }
+        const user = database.getUserById(decoded.id);
+        if (!user || isAccountBlocked(user.status) || (decoded.tokenVersion ?? 1) !== (user.token_version ?? 1)) {
+          res.status(403).json({ error: "Account is inactive or token is invalid" });
+          return;
+        }
+        const signedState = jwt.sign({ action: "link", userId: decoded.id, provider }, JWT_SECRET, {
+          expiresIn: "10m",
+        });
+        res.cookie("oauth_state", signedState, {
+          httpOnly: true,
+          secure: process.env["NODE_ENV"] === "production",
+          sameSite: "lax",
+          maxAge: 10 * 60 * 1000,
+          path: "/",
+        });
+        const authorizeUrl = buildOAuthAuthorizeUrl(req, provider, clientId, signedState, oauthCreds.baseUrl);
+        if (authorizeUrl) {
+          send(200, { redirectUrl: authorizeUrl });
+          return;
+        }
+        res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
+      } catch {
+        res.status(401).json({ error: "Invalid or expired authentication token" });
       }
-      res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
-    } catch {
-      res.status(401).json({ error: "Invalid or expired authentication token" });
-    }
-  });
+    },
+  );
 
   /**
    * GET /api/v1/auth/callback/:provider
@@ -251,7 +277,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     let stateData: OAuthStateData | null = null;
     if (stateParam) {
       try {
-        stateData = jwt.verify(decodeURIComponent(stateParam), JWT_SECRET) as OAuthStateData;
+        stateData = jwt.verify(decodeURIComponent(stateParam), JWT_SECRET, { algorithms: ["HS256"] }) as OAuthStateData;
         if (stateData.provider && stateData.provider !== provider) {
           res.redirect(`${frontendUrl}/settings?error=InvalidState`);
           return;
@@ -469,12 +495,35 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
    * token (or 2FA challenge token). Prevents long-lived JWTs from appearing in
    * browser URLs, history, or Referer headers.
    */
-  router.post(
-    "/oauth/exchange",
-    express.json(),
-    validateBody(OAUTH_EXCHANGE_SCHEMA),
-    (req: Request, res: Response): void => {
-      const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/oauth/exchange",
+      summary: "Exchange a single-use OAuth/OIDC code for a session token",
+      tags: ["auth"],
+      middleware: [express.json()],
+      validateRequestBody: true,
+      body: OAUTH_EXCHANGE_SCHEMA,
+      responses: {
+        200: {
+          description: "OAuth code exchanged for session or 2FA challenge token.",
+          schema: {
+            type: "object",
+            properties: {
+              token: { type: "string", required: true },
+              requires2FA: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+      errorResponses: {
+        "400": { description: "Missing, invalid, or expired exchange code." },
+      },
+    },
+    ({ res, body, send }): void => {
+      const code = typeof body?.code === "string" ? body.code.trim() : "";
       if (!code) {
         res.status(400).json({ error: "Exchange code is required" });
         return;
@@ -495,7 +544,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         setSessionCookie(res, entry.token);
       }
 
-      res.json({
+      send(200, {
         token: entry.token,
         requires2FA: Boolean(entry.requires2FA),
       });
@@ -505,93 +554,163 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
   /**
    * GET /api/v1/auth/connected-accounts
    */
-  router.get("/connected-accounts", requireAuth, (req: Request, res: Response): void => {
-    try {
-      const userId = req.user!.id;
-      const linked = database.getPublicOAuthAccounts(userId);
-      const linkedMap = new Map(linked.map((acc) => [acc.provider.toLowerCase(), acc.provider_user_id]));
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/auth",
+      path: "/connected-accounts",
+      summary: "List connected OAuth and SSO accounts",
+      tags: ["auth"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      responses: {
+        200: {
+          description: "Connected accounts and supported linkable providers",
+          schema: {
+            type: "object",
+            properties: {
+              providers: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    provider: { type: "string", required: true },
+                    name: { type: "string", required: true },
+                    connected: { type: "boolean", required: true },
+                    identifier: { type: "string" },
+                  },
+                },
+              },
+              supportedProviders: {
+                type: "array",
+                required: true,
+                items: { type: "string" },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }): void => {
+      try {
+        const userId = req.user!.id;
+        const linked = database.getPublicOAuthAccounts(userId);
+        const linkedMap = new Map(linked.map((acc) => [acc.provider.toLowerCase(), acc.provider_user_id]));
 
-      const providers = [
-        {
-          provider: "oidc",
-          name: "Enterprise Single Sign-On (OIDC)",
-          connected: linkedMap.has("oidc"),
-          identifier: linkedMap.get("oidc") || undefined,
-        },
-        {
-          provider: "github",
-          name: "GitHub",
-          connected: linkedMap.has("github"),
-          identifier: linkedMap.get("github") || undefined,
-        },
-        {
-          provider: "gitlab",
-          name: "GitLab",
-          connected: linkedMap.has("gitlab"),
-          identifier: linkedMap.get("gitlab") || undefined,
-        },
-        {
-          provider: "twitter",
-          name: "X (Twitter)",
-          connected: linkedMap.has("twitter"),
-          identifier: linkedMap.get("twitter") || undefined,
-        },
-      ];
+        const providers = [
+          {
+            provider: "oidc",
+            name: "Enterprise Single Sign-On (OIDC)",
+            connected: linkedMap.has("oidc"),
+            identifier: linkedMap.get("oidc") || undefined,
+          },
+          {
+            provider: "github",
+            name: "GitHub",
+            connected: linkedMap.has("github"),
+            identifier: linkedMap.get("github") || undefined,
+          },
+          {
+            provider: "gitlab",
+            name: "GitLab",
+            connected: linkedMap.has("gitlab"),
+            identifier: linkedMap.get("gitlab") || undefined,
+          },
+          {
+            provider: "twitter",
+            name: "X (Twitter)",
+            connected: linkedMap.has("twitter"),
+            identifier: linkedMap.get("twitter") || undefined,
+          },
+        ];
 
-      const linkableProviders = ["github", "gitlab"] as const;
-      const supportedProviders = linkableProviders.filter((provider) => {
-        const creds = database.getOAuthCredentials(provider);
-        return Boolean(creds.clientId && buildOAuthAuthorizeUrl(req, provider, creds.clientId, "probe", creds.baseUrl));
-      });
+        const linkableProviders = ["github", "gitlab"] as const;
+        const supportedProviders = linkableProviders.filter((provider) => {
+          const creds = database.getOAuthCredentials(provider);
+          return Boolean(
+            creds.clientId && buildOAuthAuthorizeUrl(req, provider, creds.clientId, "probe", creds.baseUrl),
+          );
+        });
 
-      res.json({ providers, supportedProviders });
-    } catch {
-      res.status(500).json({ error: "Failed to fetch connected accounts" });
-    }
-  });
+        send(200, { providers, supportedProviders });
+      } catch {
+        res.status(500).json({ error: "Failed to fetch connected accounts" });
+      }
+    },
+  );
 
   /**
    * DELETE /api/v1/auth/connected-accounts/:provider
    */
-  router.delete("/connected-accounts/:provider", requireAuth, (req: Request, res: Response): void => {
-    if (isScopedApiToken(req)) {
-      res.status(403).json({ error: "Restricted personal access tokens cannot unlink connected accounts" });
-      return;
-    }
-    const rawProvider = req.params["provider"];
-    const provider = (Array.isArray(rawProvider) ? rawProvider[0] : rawProvider)?.toLowerCase();
-    if (!provider) {
-      res.status(400).json({ error: "Provider parameter is required" });
-      return;
-    }
-
-    try {
-      const userId = req.user!.id;
-      const user = database.getUserById(userId);
-      const hasPassword = Boolean(user?.password_hash);
-      const linkedAccounts = database.getPublicOAuthAccounts(userId);
-      const otherLinkedAccounts = linkedAccounts.filter((acc) => acc.provider.toLowerCase() !== provider);
-      if (!hasPassword && otherLinkedAccounts.length === 0) {
-        res.status(400).json({
-          error: "Cannot disconnect your only sign-in method. Set a password first in Your Account settings.",
-        });
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: "/api/v1/auth",
+      path: "/connected-accounts/:provider",
+      summary: "Unlink a connected OAuth or SSO account",
+      tags: ["auth"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          provider: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Connected account unlinked",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }): void => {
+      if (isScopedApiToken(req)) {
+        res.status(403).json({ error: "Restricted personal access tokens cannot unlink connected accounts" });
+        return;
+      }
+      const provider = String(params.provider ?? "").toLowerCase();
+      if (!provider) {
+        res.status(400).json({ error: "Provider parameter is required" });
         return;
       }
 
-      database.unlinkOAuthAccount(userId, provider);
-      database.logAudit({
-        actorId: userId,
-        action: "auth_oauth_unlinked",
-        resourceType: "auth",
-        resourceId: String(userId),
-        ipAddress: getClientIp(req),
-        details: { provider },
-      });
-      res.json({ success: true });
-    } catch {
-      res.status(500).json({ error: "Failed to unlink account" });
-    }
-  });
+      try {
+        const userId = req.user!.id;
+        const user = database.getUserById(userId);
+        const hasPassword = Boolean(user?.password_hash);
+        const linkedAccounts = database.getPublicOAuthAccounts(userId);
+        const otherLinkedAccounts = linkedAccounts.filter((acc) => acc.provider.toLowerCase() !== provider);
+        if (!hasPassword && otherLinkedAccounts.length === 0) {
+          res.status(400).json({
+            error: "Cannot disconnect your only sign-in method. Set a password first in Your Account settings.",
+          });
+          return;
+        }
+
+        database.unlinkOAuthAccount(userId, provider);
+        database.logAudit({
+          actorId: userId,
+          action: "auth_oauth_unlinked",
+          resourceType: "auth",
+          resourceId: String(userId),
+          ipAddress: getClientIp(req),
+          details: { provider },
+        });
+        send(200, { success: true });
+      } catch {
+        res.status(500).json({ error: "Failed to unlink account" });
+      }
+    },
+  );
 
   return router;
 }

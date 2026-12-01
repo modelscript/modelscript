@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { formatBytes } from "@modelscript/editor/internal/format";
 import {
   CheckCircleIcon,
   CpuIcon,
@@ -16,7 +18,6 @@ import {
   fetchAdminPrometheusMetrics,
   sendAdminTestEmail,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, Input, Table } from "../styles";
 import type { AdminSystemHealth } from "../types";
 
@@ -45,14 +46,6 @@ export interface AdminSystemTabProps {
       })
     | null;
   loading: boolean;
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
-  return `${(bytes / Math.pow(k, i)).toFixed(i === 0 ? 0 : 1)} ${sizes[i]}`;
 }
 
 export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({ systemHealth, loading }) => {

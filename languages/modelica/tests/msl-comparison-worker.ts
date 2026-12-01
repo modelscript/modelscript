@@ -647,7 +647,7 @@ print("DIAG_END\\n");
     const omcRes = runOmcWithStats(["omc", tmpMos], { timeout: 45_000 });
     const stdout = omcRes.stdout;
 
-    if (stdout.includes("Error:") && !stdout.includes("COMPS_START_0")) {
+    if (!stdout.includes("DIAG_END") || (stdout.includes("Error:") && !stdout.includes("COMPS_START_0"))) {
       return {
         success: false,
         cached: false,
@@ -658,7 +658,7 @@ print("DIAG_END\\n");
         edgeCount: 0,
         components: [],
         connections: [],
-        error: stdout.slice(0, 300),
+        error: stdout.slice(0, 300) || "OMC diagram query timed out or truncated before DIAG_END",
       };
     }
 
@@ -1731,6 +1731,13 @@ export function resolveReferenceSvg(
   return undefined;
 }
 
+function hasInvalidSvgNaN(svg: string): boolean {
+  if (!svg.includes("NaN")) return false;
+  // Strip embedded data URIs (valid base64 PNGs can contain "NaN") and <text> content.
+  const stripped = svg.replace(/data:[^"'\s<>]+/g, "").replace(/<text\b[^>]*>[\s\S]*?<\/text>/gi, "");
+  return stripped.includes("NaN");
+}
+
 function executeIconStage(context: Context, task: WorkerTask): IconComparisonResult {
   const symId = resolveSymbolId(context, task.modelFqn);
   if (!symId) {
@@ -1776,7 +1783,7 @@ function executeIconStage(context: Context, task: WorkerTask): IconComparisonRes
       };
     }
 
-    const validSvg = svg.startsWith("<svg") && svg.endsWith("</svg>") && !svg.includes("NaN");
+    const validSvg = svg.startsWith("<svg") && svg.endsWith("</svg>") && !hasInvalidSvgNaN(svg);
     const elemMatches = svg.match(/<(path|rect|polygon|polyline|ellipse|line|text|circle|image)\b/gi);
     const elementCount = elemMatches ? elemMatches.length : 0;
     const viewBoxMatch = svg.match(/viewBox="([^"]+)"/);
@@ -1884,7 +1891,7 @@ async function executeDiagramStage(context: Context, task: WorkerTask): Promise<
     const cpuMs = Math.round((cpuDelta.user + cpuDelta.system) / 1000);
     const peakMemoryMB = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(2));
     const validSvg =
-      (fullSvg.startsWith("<svg") && fullSvg.endsWith("</svg>") && !fullSvg.includes("NaN")) ||
+      (fullSvg.startsWith("<svg") && fullSvg.endsWith("</svg>") && !hasInvalidSvgNaN(fullSvg)) ||
       (nodeCount === 0 && edgeCount === 0 && fullSvg.length === 0);
     const svgPreview = validSvg && fullSvg.length <= 80_000 ? fullSvg : undefined;
     const inheritedFqns = collectInheritedClassFqns(cls);

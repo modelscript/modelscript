@@ -37,7 +37,6 @@ export * from "./surrogates/index.js";
 export * from "./surrogates/irka-mor.js";
 export * from "./surrogates/system-mor.js";
 export * from "./sysid/index.js";
-export * from "./sysml2/index.js";
 export * from "./twin/index.js";
 export * from "./uq/advi-nuts.js";
 export * from "./uq/hmc-smc.js";

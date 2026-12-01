@@ -1,13 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { scaleLinear } from "d3-scale";
 import React, { useMemo, useState } from "react";
 import { ComposableMap, Geographies, Geography } from "react-simple-maps";
 import styledImport from "styled-components";
-import Box from "./Box";
 
 const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;
+
+const StyledGeography = styled(Geography)<{ $hasViews: boolean }>`
+  outline: none;
+  transition: fill 0.2s ease;
+
+  &:hover {
+    fill: ${(props) =>
+      props.$hasViews ? "var(--color-accent-cyan)" : "var(--color-map-land-hover, rgba(148, 163, 184, 0.28))"};
+    stroke: ${(props) => (props.$hasViews ? "var(--color-accent-cyan)" : "var(--color-border-strong)")};
+    stroke-width: 1;
+    outline: none;
+    cursor: pointer;
+  }
+
+  &:active {
+    outline: none;
+  }
+`;
 
 const MapContainer = styled(Box)`
   width: 100%;
@@ -618,37 +636,21 @@ const WorldMap: React.FC<WorldMapProps> = ({
           <Geographies geography={geoUrl}>
             {({ geographies }) =>
               geographies.map((geo) => {
-                const countryId = geo.id
-                  ? String(geo.id).padStart(3, "0")
-                  : geo.properties.ISO_A3 || geo.properties.name;
+                const props = geo.properties as { ISO_A3?: string; name?: string } | null | undefined;
+                const countryId = geo.id ? String(geo.id).padStart(3, "0") : props?.ISO_A3 || props?.name || "";
                 const views = dataMap.get(countryId) || 0;
                 const hasViews = views > 0;
 
                 return (
-                  <Geography
+                  <StyledGeography
                     key={geo.rsmKey}
                     geography={geo}
+                    $hasViews={hasViews}
                     fill={hasViews ? colorScale(views) : "var(--color-map-land, rgba(148, 163, 184, 0.16))"}
                     stroke="var(--color-map-stroke, rgba(148, 163, 184, 0.25))"
                     strokeWidth={0.5}
-                    style={{
-                      default: {
-                        outline: "none",
-                        transition: "fill 0.2s ease",
-                      },
-                      hover: {
-                        fill: hasViews
-                          ? "var(--color-accent-cyan)"
-                          : "var(--color-map-land-hover, rgba(148, 163, 184, 0.28))",
-                        stroke: hasViews ? "var(--color-accent-cyan)" : "var(--color-border-strong)",
-                        strokeWidth: 1,
-                        outline: "none",
-                        cursor: "pointer",
-                      },
-                      pressed: { outline: "none" },
-                    }}
                     onMouseEnter={(e) => {
-                      const countryName = geo.properties.name || "Unknown";
+                      const countryName = props?.name || "Unknown";
                       const pct = totalCalculatedViews > 0 ? Math.round((views / totalCalculatedViews) * 100) : 0;
                       setTooltipContent(
                         `${countryName}: ${views} view${views !== 1 ? "s" : ""}${hasViews ? ` (${pct}%)` : ""}`,

@@ -473,12 +473,9 @@ export function tearBltBlock(arena: DAEBuilder, eqIdxs: number[], vars: number[]
     if (kind === EqKind.For) {
       const meta = arena.getForEquationMeta?.(eqIdx);
       if (meta) {
-        const bodyEqs = meta.equations ?? meta.bodyEquations ?? [];
-        for (const bEq of bodyEqs) {
-          const bLhs = "lhs" in bEq ? bEq.lhs : (bEq as { lhsExprId: number }).lhsExprId;
-          const bRhs = "rhs" in bEq ? bEq.rhs : (bEq as { rhsExprId: number }).rhsExprId;
-          collectArenaExprDeps(arena, bLhs, deps, true);
-          collectArenaExprDeps(arena, bRhs, deps, true);
+        for (const bEq of meta.bodyEquations) {
+          collectArenaExprDeps(arena, bEq.lhsExprId, deps, true);
+          collectArenaExprDeps(arena, bEq.rhsExprId, deps, true);
         }
       }
     } else {
@@ -1051,12 +1048,9 @@ export function performBltTransformationArena(
     if (kind === EqKind.For) {
       const meta = arena.getForEquationMeta?.(eqIdx);
       if (meta) {
-        const bodyEqs = meta.equations ?? meta.bodyEquations ?? [];
-        for (const bEq of bodyEqs) {
-          const bLhs = "lhs" in bEq ? bEq.lhs : (bEq as { lhsExprId: number }).lhsExprId;
-          const bRhs = "rhs" in bEq ? bEq.rhs : (bEq as { rhsExprId: number }).rhsExprId;
-          collectArenaExprDeps(arena, bLhs, reusableDeps, true);
-          collectArenaExprDeps(arena, bRhs, reusableDeps, true);
+        for (const bEq of meta.bodyEquations) {
+          collectArenaExprDeps(arena, bEq.lhsExprId, reusableDeps, true);
+          collectArenaExprDeps(arena, bEq.rhsExprId, reusableDeps, true);
         }
       }
     } else {

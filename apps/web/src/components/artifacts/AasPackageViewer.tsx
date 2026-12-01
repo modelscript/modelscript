@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, CopyIcon, DownloadIcon, FileCodeIcon, PackageIcon, ToolsIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { sanitizeHttpUrl } from "../../util/url";
-import Box from "../Box";
 import CadStepViewer from "./CadStepViewer";
 
 export interface AasBomItem {

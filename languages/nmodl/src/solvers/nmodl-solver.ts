@@ -16,6 +16,27 @@ function vtrap(x: number, y: number): number {
   return x / (Math.exp(x / y) - 1);
 }
 
+function conductanceToMilliSiemensPerCm2(val: number, units?: string): number {
+  if (!units) return val;
+  const normalized = units.replace(/\s+/g, "").toLowerCase();
+  if (normalized === "s/cm2" || normalized === "s/cm^2" || normalized === "mho/cm2" || normalized === "mho/cm^2") {
+    return val * 1000.0;
+  }
+  if (normalized === "us/cm2" || normalized === "us/cm^2" || normalized === "umho/cm2" || normalized === "umho/cm^2") {
+    return val * 0.001;
+  }
+  return val;
+}
+
+function potentialToMillivolts(val: number, units?: string): number {
+  if (!units) return val;
+  const normalized = units.replace(/\s+/g, "").toLowerCase();
+  if (normalized === "v" || normalized === "volt" || normalized === "volts") {
+    return val * 1000.0;
+  }
+  return val;
+}
+
 export function solveNmodlActionPotential(doc: NmodlDocument, options?: NmodlSimOptions): NmodlSimResult {
   const model = doc.model;
   const tEnd = options?.tEnd ?? 50.0; // ms
@@ -24,18 +45,25 @@ export function solveNmodlActionPotential(doc: NmodlDocument, options?: NmodlSim
   const stimStart = options?.stimStart ?? 5.0; // ms
   const stimDuration = options?.stimDuration ?? 35.0; // ms
 
-  // Parameter extraction
-  const pMap = new Map<string, number>();
+  // Parameter extraction (conductances normalized to mS/cm2, potentials to mV)
+  const pMap = new Map<string, { val: number; units?: string | undefined }>();
   for (const p of model.parameters) {
-    pMap.set(p.name.toLowerCase(), p.val);
+    pMap.set(p.name.toLowerCase(), { val: p.val, units: p.units });
   }
 
-  const gnabar = pMap.get("gnabar") ?? 120.0; // mS/cm2
-  const gkbar = pMap.get("gkbar") ?? 36.0; // mS/cm2
-  const gl = pMap.get("gl") ?? 0.3; // mS/cm2
-  const ena = pMap.get("ena") ?? 50.0; // mV
-  const ek = pMap.get("ek") ?? -77.0; // mV
-  const el = pMap.get("el") ?? -54.387; // mV
+  const gnaParam = pMap.get("gnabar");
+  const gkParam = pMap.get("gkbar");
+  const glParam = pMap.get("gl");
+  const enaParam = pMap.get("ena");
+  const ekParam = pMap.get("ek");
+  const elParam = pMap.get("el");
+
+  const gnabar = gnaParam ? conductanceToMilliSiemensPerCm2(gnaParam.val, gnaParam.units) : 120.0; // mS/cm2
+  const gkbar = gkParam ? conductanceToMilliSiemensPerCm2(gkParam.val, gkParam.units) : 36.0; // mS/cm2
+  const gl = glParam ? conductanceToMilliSiemensPerCm2(glParam.val, glParam.units) : 0.3; // mS/cm2
+  const ena = enaParam ? potentialToMillivolts(enaParam.val, enaParam.units) : 50.0; // mV
+  const ek = ekParam ? potentialToMillivolts(ekParam.val, ekParam.units) : -77.0; // mV
+  const el = elParam ? potentialToMillivolts(elParam.val, elParam.units) : -54.387; // mV
   const cm = 1.0; // uF/cm2
 
   // Initial membrane potential

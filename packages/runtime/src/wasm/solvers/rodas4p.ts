@@ -321,3 +321,276 @@ export function sim_interpolateRodas4P(
 ): void {
   interpolateRodas4P(tInterp, t0, dt, y0Ptr, kStagesPtr, outPtr, numVars);
 }
+
+// ── Dense Linear-Memory Micro-Kernels (Stage / LU / Error Norm) ──
+
+@inline
+function applyMassMatVec(outPtr: usize, vPtr: usize, mPtr: usize, n: i32): void {
+  for (let i: i32 = 0; i < n; i++) {
+    const mRowPtr = mPtr + (((i * n) as usize) << 3);
+    let sum: f64 = 0.0;
+    for (let j: i32 = 0; j < n; j++) {
+      const jOff = (j as usize) << 3;
+      sum += load<f64>(mRowPtr + jOff) * load<f64>(vPtr + jOff);
+    }
+    store<f64>(outPtr + ((i as usize) << 3), sum);
+  }
+}
+
+/**
+ * Assembles the RODAS4P iteration matrix `W = invGammaH * M - J` (when `hasMass != 0`)
+ * or `W = invGammaH * I - J` (when `hasMass == 0`), where `invGammaH = 1 / (gamma * h)`,
+ * and computes its row-equilibrated dense LU factorization in place into `wPtr` + `pivPtr`.
+ *
+ * Returns 1 on success, 0 if the matrix is singular.
+ */
+export function rodas4p_assemble_and_factor(
+  n: i32,
+  invGammaH: f64,
+  hasMass: i32,
+  mPtr: usize,
+  jPtr: usize,
+  wPtr: usize,
+  pivPtr: usize,
+  scalePtr: usize,
+): i32 {
+  if (n <= 0) return 1;
+
+  if (hasMass != 0) {
+    const nn = n * n;
+    for (let k: i32 = 0; k < nn; k++) {
+      const off = (k as usize) << 3;
+      store<f64>(wPtr + off, invGammaH * load<f64>(mPtr + off) - load<f64>(jPtr + off));
+    }
+  } else {
+    for (let i: i32 = 0; i < n; i++) {
+      const rowBase = i * n;
+      for (let j: i32 = 0; j < n; j++) {
+        const off = ((rowBase + j) as usize) << 3;
+        const diag: f64 = i == j ? invGammaH : 0.0;
+        store<f64>(wPtr + off, diag - load<f64>(jPtr + off));
+      }
+    }
+  }
+
+  return luFactor(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>n) ? 1 : 0;
+}
+
+/**
+ * Executes one stage (`stage` in 1..6) of the 6-stage Steinebach RODAS4P step in linear memory:
+ *   1. Assembles stage RHS into `kBufPtr + (stage - 1) * n * 8`.
+ *   2. Solves `W * k_s = rhs_s` in place via `luSolve`.
+ *   3. For stages 1..4, applies mass matrix `Mk_s = M * k_s` (when `hasMass != 0`) and
+ *      writes the next stage's evaluation state into `yStagePtr`.
+ *   4. For stage 5, applies mass matrix `Mk5` and updates `yStagePtr` with `yEmbedded = yStage + k5`.
+ *   5. For stage 6, solves `k6` in place while preserving `yEmbedded` in `yStagePtr` for `rodas4p_error_norm`.
+ *
+ * Returns 1 on success, 0 if `stage` is invalid.
+ */
+export function rodas4p_stage_step(
+  stage: i32,
+  n: i32,
+  h: f64,
+  hasMass: i32,
+  mPtr: usize,
+  wPtr: usize,
+  pivPtr: usize,
+  scalePtr: usize,
+  yPtr: usize,
+  fStagePtr: usize,
+  dfdtPtr: usize,
+  kBufPtr: usize,
+  mkBufPtr: usize,
+  yStagePtr: usize,
+  luScratchPtr: usize,
+): i32 {
+  if (n <= 0) return 1;
+
+  const stride: usize = (n as usize) << 3;
+  const k1Ptr = kBufPtr;
+  const k2Ptr = kBufPtr + stride;
+  const k3Ptr = kBufPtr + stride * 2;
+  const k4Ptr = kBufPtr + stride * 3;
+  const k5Ptr = kBufPtr + stride * 4;
+  const k6Ptr = kBufPtr + stride * 5;
+
+  const mBase = hasMass != 0 ? mkBufPtr : kBufPtr;
+  const mk1Ptr = mBase;
+  const mk2Ptr = mBase + stride;
+  const mk3Ptr = mBase + stride * 2;
+  const mk4Ptr = mBase + stride * 3;
+  const mk5Ptr = mBase + stride * 4;
+
+  const invH: f64 = 1.0 / h;
+
+  if (stage == 1) {
+    const hD1 = h * D1;
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(k1Ptr + off, load<f64>(fStagePtr + off) + hD1 * load<f64>(dfdtPtr + off));
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k1Ptr, <u32>luScratchPtr, <u32>n);
+    if (hasMass != 0) applyMassMatVec(mk1Ptr, k1Ptr, mPtr, n);
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(yStagePtr + off, load<f64>(yPtr + off) + A21 * load<f64>(k1Ptr + off));
+    }
+    return 1;
+  }
+
+  if (stage == 2) {
+    const hD2 = h * D2;
+    const invHC21 = invH * C21;
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        k2Ptr + off,
+        load<f64>(fStagePtr + off) + invHC21 * load<f64>(mk1Ptr + off) + hD2 * load<f64>(dfdtPtr + off),
+      );
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k2Ptr, <u32>luScratchPtr, <u32>n);
+    if (hasMass != 0) applyMassMatVec(mk2Ptr, k2Ptr, mPtr, n);
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        yStagePtr + off,
+        load<f64>(yPtr + off) + A31 * load<f64>(k1Ptr + off) + A32 * load<f64>(k2Ptr + off),
+      );
+    }
+    return 1;
+  }
+
+  if (stage == 3) {
+    const hD3 = h * D3;
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        k3Ptr + off,
+        load<f64>(fStagePtr + off) +
+          invH * (C31 * load<f64>(mk1Ptr + off) + C32 * load<f64>(mk2Ptr + off)) +
+          hD3 * load<f64>(dfdtPtr + off),
+      );
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k3Ptr, <u32>luScratchPtr, <u32>n);
+    if (hasMass != 0) applyMassMatVec(mk3Ptr, k3Ptr, mPtr, n);
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        yStagePtr + off,
+        load<f64>(yPtr + off) +
+          A41 * load<f64>(k1Ptr + off) +
+          A42 * load<f64>(k2Ptr + off) +
+          A43 * load<f64>(k3Ptr + off),
+      );
+    }
+    return 1;
+  }
+
+  if (stage == 4) {
+    const hD4 = h * D4;
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        k4Ptr + off,
+        load<f64>(fStagePtr + off) +
+          invH *
+            (C41 * load<f64>(mk1Ptr + off) + C42 * load<f64>(mk2Ptr + off) + C43 * load<f64>(mk3Ptr + off)) +
+          hD4 * load<f64>(dfdtPtr + off),
+      );
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k4Ptr, <u32>luScratchPtr, <u32>n);
+    if (hasMass != 0) applyMassMatVec(mk4Ptr, k4Ptr, mPtr, n);
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        yStagePtr + off,
+        load<f64>(yPtr + off) +
+          A51 * load<f64>(k1Ptr + off) +
+          A52 * load<f64>(k2Ptr + off) +
+          A53 * load<f64>(k3Ptr + off) +
+          A54 * load<f64>(k4Ptr + off),
+      );
+    }
+    return 1;
+  }
+
+  if (stage == 5) {
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        k5Ptr + off,
+        load<f64>(fStagePtr + off) +
+          invH *
+            (C51 * load<f64>(mk1Ptr + off) +
+              C52 * load<f64>(mk2Ptr + off) +
+              C53 * load<f64>(mk3Ptr + off) +
+              C54 * load<f64>(mk4Ptr + off)),
+      );
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k5Ptr, <u32>luScratchPtr, <u32>n);
+    if (hasMass != 0) applyMassMatVec(mk5Ptr, k5Ptr, mPtr, n);
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(yStagePtr + off, load<f64>(yStagePtr + off) + load<f64>(k5Ptr + off));
+    }
+    return 1;
+  }
+
+  if (stage == 6) {
+    for (let i: i32 = 0; i < n; i++) {
+      const off = (i as usize) << 3;
+      store<f64>(
+        k6Ptr + off,
+        load<f64>(fStagePtr + off) +
+          invH *
+            (C61 * load<f64>(mk1Ptr + off) +
+              C62 * load<f64>(mk2Ptr + off) +
+              C63 * load<f64>(mk3Ptr + off) +
+              C64 * load<f64>(mk4Ptr + off) +
+              C65 * load<f64>(mk5Ptr + off)),
+      );
+    }
+    luSolve(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>k6Ptr, <u32>luScratchPtr, <u32>n);
+    return 1;
+  }
+
+  return 0;
+}
+
+/**
+ * Computes the 4th-order RODAS4P state update `yNew = yEmbedded + k6`, where the
+ * embedded local error estimate is `err = k6`, and returns the weighted RMS error norm
+ *   `sqrt((1 / max(1, n)) * sum_i (|k6[i]| / (atol + rtol * max(|y[i]|, |yNew[i]|)))^2)`.
+ *
+ * Returns `Infinity` if any component produces a non-finite value.
+ */
+export function rodas4p_error_norm(
+  n: i32,
+  yPtr: usize,
+  yEmbPtr: usize,
+  k6Ptr: usize,
+  yNewPtr: usize,
+  atol: f64,
+  rtol: f64,
+): f64 {
+  if (n <= 0) return 0.0;
+
+  let errSq: f64 = 0.0;
+  for (let i: i32 = 0; i < n; i++) {
+    const off = (i as usize) << 3;
+    const err = load<f64>(k6Ptr + off);
+    const yn = load<f64>(yEmbPtr + off) + err;
+    if (!isFinite(yn)) return Infinity;
+    store<f64>(yNewPtr + off, yn);
+
+    const yAbs = Math.abs(load<f64>(yPtr + off));
+    const ynAbs = Math.abs(yn);
+    const maxY = yAbs > ynAbs ? yAbs : ynAbs;
+    const sc = atol + rtol * maxY;
+    const e = Math.abs(err) / sc;
+    if (!isFinite(e)) return Infinity;
+    errSq += e * e;
+  }
+
+  return Math.sqrt(errSq / <f64>(n > 1 ? n : 1));
+}

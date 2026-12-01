@@ -6,7 +6,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken, requireToken } from "../util/auth.js";
+import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken, requireToken } from "../util/auth.js";
 import {
   buildPackageZip,
   collectPackageFiles,
@@ -29,6 +30,31 @@ interface PublishArgs {
   dryRun?: boolean | undefined;
   tag?: string | undefined;
   noVerify?: boolean | undefined;
+}
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  if (pkgName.startsWith("@")) {
+    const slashIdx = pkgName.indexOf("/");
+    if (slashIdx > 0 && slashIdx < pkgName.length - 1) {
+      return {
+        scope: pkgName.slice(0, slashIdx),
+        name: pkgName.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: pkgName };
+}
+
+async function fetchPackageStatus(apiUrl: string, pkgName: string, version: string) {
+  const parsedPkg = splitPackageName(pkgName);
+  if (parsedPkg.scope) {
+    return apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}/{version}/status", {
+      params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+    });
+  }
+  return apiRequest(apiUrl, "get", "/api/v1/packages/{name}/{version}/status", {
+    params: { scope: "", name: parsedPkg.name, version },
+  });
 }
 
 export const Publish: CommandModule<{}, PublishArgs> = {
@@ -280,26 +306,25 @@ export const Publish: CommandModule<{}, PublishArgs> = {
     }
 
     try {
-      const API_URL = getApiUrl();
+      const API_URL = normalizeApiUrl();
       const endpoint = `${API_URL}/api/v1/packages/${name}/${version}`;
 
-      const headers: Record<string, string> = {
+      const extra: Record<string, string> = {
         "X-Content-SHA256": contentHash,
       };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      } else if (oidcToken) {
-        headers["Authorization"] = `Bearer ${oidcToken}`;
-      }
       if (oidcToken) {
-        headers["X-Package-OIDC-Token"] = oidcToken;
+        extra["X-Package-OIDC-Token"] = oidcToken;
       }
       if (signature) {
-        headers["X-Package-Signature"] = signature;
+        extra["X-Package-Signature"] = signature;
       }
-      if (explicitPublicKey) {
-        headers["X-Package-Public-Key"] = explicitPublicKey;
+      if (explicitPublicKey && !/[\r\n]/.test(explicitPublicKey)) {
+        extra["X-Package-Public-Key"] = explicitPublicKey;
       }
+      const headers = buildApiHeaders({
+        token: token ?? oidcToken ?? "",
+        extra,
+      });
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -324,7 +349,6 @@ export const Publish: CommandModule<{}, PublishArgs> = {
       console.log(`⏳ Processing library (SVG generation + metadata extraction)...`);
 
       // Poll the status endpoint to show progress
-      const statusUrl = `${API_URL}/api/v1/packages/${name}/${version}/status`;
       let done = false;
 
       const MAX_POLL_ATTEMPTS = 150; // 5 minutes max
@@ -341,17 +365,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
         await new Promise((r) => setTimeout(r, 2000));
 
         try {
-          const statusRes = await fetch(statusUrl);
-          if (!statusRes.ok) {
-            // Status endpoint not available yet — keep waiting
-            continue;
-          }
-
-          const status = (await statusRes.json()) as {
-            status?: string | undefined;
-            classesProcessed?: number | undefined;
-            error?: string | undefined;
-          };
+          const status = await fetchPackageStatus(API_URL, name!, version!);
           const classesProcessed = status.classesProcessed ?? 0;
 
           switch (status.status) {

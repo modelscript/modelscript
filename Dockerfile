@@ -12,7 +12,7 @@ ARG PREBUILT=false
 ARG BUNDLE_WEBLLM_MODELS=false
 
 # ---- Shared Alpine base with native build tools ----
-FROM node:25-alpine AS deps
+FROM node:24-alpine AS deps
 RUN apk add --no-cache python3 make g++ zip unzip && corepack enable
 ENV NODE_OPTIONS="--max-old-space-size=8192" \
     PNPM_HOME="/pnpm"
@@ -235,7 +235,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 # ==============================================================================
 # IDE Assets & WebLLM Weights (optional; skipped by default when BUNDLE_WEBLLM_MODELS=false)
 # ==============================================================================
-FROM node:25-alpine AS download-model-true
+FROM node:24-alpine AS download-model-true
 RUN apk add --no-cache curl bash
 WORKDIR /app/apps/ide
 COPY apps/ide/scripts/download-model.sh scripts/download-model.sh
@@ -283,12 +283,12 @@ COPY apps/api apps/api
 FROM build-api-${PREBUILT} AS build-api
 
 # ---- Community Edition API (physically excludes proprietary /app/ee) ----
-FROM node:25-alpine AS api-ce
+FROM node:24-alpine AS api-ce
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
-RUN apk add --no-cache bash git gcc musl-dev
+RUN apk add --no-cache tini bash git gcc musl-dev
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage \
-  && chown -R node:node /app
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
+  && chown -R node:node /app /tmp/sim-jobs
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-api --chown=node:node /app/scripts scripts
@@ -312,16 +312,17 @@ ENV NODE_ENV=production \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:3001/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:3001/health/ready || exit 1
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "apps/api/dist/main.js"]
 
 # ---- Enterprise Edition API (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:25-alpine AS api-ee
+FROM node:24-alpine AS api-ee
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
-RUN apk add --no-cache bash git gcc musl-dev
+RUN apk add --no-cache tini bash git gcc musl-dev
 WORKDIR /app
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage \
-  && chown -R node:node /app
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
+  && chown -R node:node /app /tmp/sim-jobs
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-api --chown=node:node /app/scripts scripts
@@ -346,7 +347,8 @@ ENV NODE_ENV=production \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:3001/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:3001/health/ready || exit 1
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "apps/api/dist/main.js"]
 
 FROM api-ee AS api
@@ -419,7 +421,7 @@ COPY apps/cli apps/cli
 FROM build-cli-${PREBUILT} AS build-cli
 
 # ---- Community Edition CLI (physically excludes proprietary /app/ee) ----
-FROM node:25-alpine AS cli-ce
+FROM node:24-alpine AS cli-ce
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -433,7 +435,7 @@ USER node
 ENTRYPOINT ["node", "apps/cli/dist/main.js"]
 
 # ---- Enterprise Edition CLI (bundles /app/ee with Ed25519 license enforcement) ----
-FROM node:25-alpine AS cli-ee
+FROM node:24-alpine AS cli-ee
 WORKDIR /app
 COPY --from=deps /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps /app/node_modules ./node_modules
@@ -452,14 +454,14 @@ FROM cli-ee AS cli
 # ==============================================================================
 # Hardened Enterprise Intranet Appliance (Single Container for Regulated Utilities)
 # ==============================================================================
-FROM node:25-alpine AS appliance
+FROM node:24-alpine AS appliance
 # gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
-RUN apk add --no-cache bash git gcc musl-dev
+RUN apk add --no-cache tini bash git gcc musl-dev
 WORKDIR /app
 
 # Create unprivileged application user & directories
-RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/uploads /app/apps/api/public/thumbnails \
-  && chown -R node:node /app
+RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
+  && chown -R node:node /app /tmp/sim-jobs
 
 COPY --from=deps --chown=node:node /app/package.json /app/pnpm-lock.yaml ./
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
@@ -502,8 +504,31 @@ ENV NODE_ENV=production \
 VOLUME ["/app/apps/api/data", "/app/apps/api/uploads"]
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/health || exit 1
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/health/ready || exit 1
 
-ENTRYPOINT ["node", "apps/api/dist/main.js"]
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "apps/api/dist/main.js"]
+
+# ==============================================================================
+# Hardened Simulation Runner Sidecar (Zero-Egress / Read-Only Sandbox)
+# ==============================================================================
+FROM node:24-alpine AS sim-runner
+# gcc + musl-dev are required at runtime to compile & execute Modelica / FMI C binaries
+RUN apk add --no-cache tini bash gcc musl-dev
+WORKDIR /app
+RUN mkdir -p /app/apps/api/dist/services/hpc /tmp/sim-jobs \
+  && chown -R node:node /app /tmp/sim-jobs
+COPY --from=build-api --chown=node:node /app/apps/api/package.json apps/api/package.json
+COPY --from=build-api --chown=node:node /app/apps/api/dist/services/hpc/sidecar-server.js apps/api/dist/services/hpc/sidecar-server.js
+USER node
+EXPOSE 3009
+ENV NODE_ENV=production \
+    PORT=3009 \
+    SIM_SIDECAR_PORT=3009 \
+    SIM_SIDECAR_SCRATCH_ROOT=/tmp/sim-jobs
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget --quiet --tries=1 --spider http://127.0.0.1:3009/health || exit 1
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["node", "apps/api/dist/services/hpc/sidecar-server.js"]
 
 

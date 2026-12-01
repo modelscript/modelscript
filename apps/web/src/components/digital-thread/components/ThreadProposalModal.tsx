@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, FormControl, Text, TextInput, Textarea } from "@primer/react";
 import React from "react";
-import Box from "../../Box";
 import type { DigitalThreadTwin } from "../types";
 
 export interface ThreadProposalModalProps {

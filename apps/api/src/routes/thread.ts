@@ -21,6 +21,40 @@ import { Router, type Request, type Response } from "express";
 import crypto from "node:crypto";
 import type { Database, ThreadAuditLogEntry, ThreadProposal } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
+
+const THREAD_PROPOSAL_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    thread_id: { type: "string", required: true },
+    title: { type: "string", required: true },
+    description: { type: "string", nullable: true, required: true },
+    status: { type: "string", enum: ["open", "approved", "rejected", "applied"] as const, required: true },
+    proposed_by: { type: "string", required: true },
+    diff_summary: { type: "string", required: true },
+    created_at: { type: "string", required: true },
+    resolved_at: { type: "string", nullable: true, required: true },
+    resolved_by: { type: "string", nullable: true, required: true },
+    review_comment: { type: "string", nullable: true, required: true },
+  },
+} as const;
+
+const THREAD_AUDIT_LOG_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    thread_id: { type: "string", required: true },
+    proposal_id: { type: "number", nullable: true, required: true },
+    action: { type: "string", required: true },
+    actor: { type: "string", required: true },
+    safety_standard: { type: "string", nullable: true, required: true },
+    checksum: { type: "string", required: true },
+    metadata: { type: "string", nullable: true, required: true },
+    created_at: { type: "string", required: true },
+  },
+} as const;
 
 export interface ThreadMetadata {
   name?: string | undefined;
@@ -609,41 +643,102 @@ export function threadRouter(
   }
 
   // ── POST /api/v1/threads/proposals ────────────────────────────────────
-  router.post("/proposals", (req, res) => {
-    const authUser = (req as { user?: { username?: string | undefined; email?: string | undefined } | undefined }).user;
-    if (!authUser) {
-      return res.status(401).json({ error: "Authentication required" });
-    }
-    const { threadId, title, description, diffSummary, safetyStandard } = req.body;
-    if (!threadId || !title) {
-      return res.status(400).json({ error: "Missing required fields: threadId, title" });
-    }
-    const proposedBy = authUser?.username || authUser?.email || req.body.proposedBy || "engineer";
-    const proposal = createProposal({
-      threadId: String(threadId),
-      title: String(title),
-      description: description ? String(description) : undefined,
-      proposedBy,
-      diffSummary: diffSummary || {},
-      safetyStandard: safetyStandard || "ISO-26262",
-    });
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/threads",
+      path: "/proposals",
+      summary: "Create a digital thread governance proposal",
+      tags: ["threads"],
+      security: AUTH_SECURITY,
+      body: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", required: true },
+          title: { type: "string", required: true },
+          description: { type: "string" },
+          proposedBy: { type: "string" },
+          diffSummary: { type: "object", properties: {}, additionalProperties: true },
+          safetyStandard: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Thread proposal created",
+          schema: {
+            type: "object",
+            properties: {
+              proposal: { ...THREAD_PROPOSAL_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }): void => {
+      const authUser = (req as { user?: { username?: string | undefined; email?: string | undefined } | undefined })
+        .user;
+      if (!authUser) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+      const { threadId, title, description, diffSummary, safetyStandard, proposedBy: bodyProposedBy } = body ?? {};
+      if (!threadId || !title) {
+        res.status(400).json({ error: "Missing required fields: threadId, title" });
+        return;
+      }
+      const proposedBy = authUser?.username || authUser?.email || bodyProposedBy || "engineer";
+      const proposal = createProposal({
+        threadId: String(threadId),
+        title: String(title),
+        description: description ? String(description) : undefined,
+        proposedBy,
+        diffSummary: diffSummary || {},
+        safetyStandard: safetyStandard || "ISO-26262",
+      });
 
-    broadcastThreadEvent("proposal_created", {
-      proposal,
-      timestamp: new Date().toISOString(),
-    });
+      broadcastThreadEvent("proposal_created", {
+        proposal,
+        timestamp: new Date().toISOString(),
+      });
 
-    res.status(201).json({ proposal });
-    return;
-  });
+      send(201, { proposal });
+    },
+  );
 
   // ── GET /api/v1/threads/proposals ─────────────────────────────────────
-  router.get("/proposals", (req, res) => {
-    const threadId = req.query["threadId"] as string | undefined;
-    const status = req.query["status"] as string | undefined;
-    const proposals = getProposals(threadId, status);
-    res.json({ proposals });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/threads",
+      path: "/proposals",
+      summary: "List digital thread governance proposals",
+      tags: ["threads"],
+      query: {
+        type: "object",
+        properties: {
+          threadId: { type: "string" },
+          status: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "List of thread proposals",
+          schema: {
+            type: "object",
+            properties: {
+              proposals: { type: "array", required: true, items: THREAD_PROPOSAL_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ query, send }): void => {
+      const proposals = getProposals(query.threadId, query.status);
+      send(200, { proposals });
+    },
+  );
 
   // ── GET /api/v1/threads/proposals/:id ─────────────────────────────────
   router.get("/proposals/:id", (req, res) => {
@@ -658,38 +753,114 @@ export function threadRouter(
   });
 
   // ── POST /api/v1/threads/proposals/:id/review ─────────────────────────
-  router.post("/proposals/:id/review", (req, res) => {
-    const authUser = (req as { user?: { username?: string | undefined; email?: string | undefined } | undefined }).user;
-    if (!authUser) {
-      return res.status(401).json({ error: "Authentication required" });
-    }
-    const id = parseInt(req.params.id, 10);
-    const { status, comment, safetyStandard } = req.body;
-    if (!["approved", "rejected", "applied"].includes(status)) {
-      return res.status(400).json({ error: "Invalid status. Must be 'approved', 'rejected', or 'applied'." });
-    }
-    const resolvedBy = authUser?.username || authUser?.email || req.body.resolvedBy || "reviewer";
-    const updated = reviewProposal(id, status, resolvedBy, comment, safetyStandard);
-    if (!updated) {
-      return res.status(404).json({ error: `Proposal ${req.params.id} not found` });
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/threads",
+      path: "/proposals/:id/review",
+      summary: "Review or apply a digital thread governance proposal",
+      tags: ["threads"],
+      security: AUTH_SECURITY,
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          status: { type: "string", enum: ["approved", "rejected", "applied"] as const, required: true },
+          comment: { type: "string" },
+          resolvedBy: { type: "string" },
+          safetyStandard: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Updated thread proposal",
+          schema: {
+            type: "object",
+            properties: {
+              proposal: { ...THREAD_PROPOSAL_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }): void => {
+      const authUser = (req as { user?: { username?: string | undefined; email?: string | undefined } | undefined })
+        .user;
+      if (!authUser) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+      const id = parseInt(params.id, 10);
+      const { status, comment, safetyStandard, resolvedBy: bodyResolvedBy } = body ?? {};
+      if (!status || !["approved", "rejected", "applied"].includes(status)) {
+        res.status(400).json({ error: "Invalid status. Must be 'approved', 'rejected', or 'applied'." });
+        return;
+      }
+      const resolvedBy = authUser?.username || authUser?.email || bodyResolvedBy || "reviewer";
+      const updated = reviewProposal(id, status, resolvedBy, comment, safetyStandard);
+      if (!updated) {
+        res.status(404).json({ error: `Proposal ${params.id} not found` });
+        return;
+      }
 
-    broadcastThreadEvent("proposal_reviewed", {
-      proposal: updated,
-      timestamp: new Date().toISOString(),
-    });
+      broadcastThreadEvent("proposal_reviewed", {
+        proposal: updated,
+        timestamp: new Date().toISOString(),
+      });
 
-    res.json({ proposal: updated });
-    return;
-  });
+      send(200, { proposal: updated });
+    },
+  );
 
   // ── GET /api/v1/threads/audit-log ─────────────────────────────────────
-  router.get("/audit-log", (req, res) => {
-    const threadId = req.query["threadId"] as string | undefined;
-    const auditLogs = getAuditLogs(threadId);
-    const verification = threadId ? verifyAuditChain(threadId) : { valid: true, totalEntries: auditLogs.length };
-    res.json({ auditLogs, verification });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/threads",
+      path: "/audit-log",
+      summary: "List digital thread governance audit log entries",
+      tags: ["threads"],
+      query: {
+        type: "object",
+        properties: {
+          threadId: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Audit log entries and chain verification summary",
+          schema: {
+            type: "object",
+            properties: {
+              auditLogs: { type: "array", required: true, items: THREAD_AUDIT_LOG_SCHEMA },
+              verification: {
+                type: "object",
+                required: true,
+                properties: {
+                  valid: { type: "boolean", required: true },
+                  totalEntries: { type: "number", required: true },
+                  brokenAtId: { type: "number" },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ query, send }): void => {
+      const threadId = query.threadId;
+      const auditLogs = getAuditLogs(threadId);
+      const verification = threadId ? verifyAuditChain(threadId) : { valid: true, totalEntries: auditLogs.length };
+      send(200, { auditLogs, verification });
+    },
+  );
 
   // ── GET /api/v1/threads/audit-log/verify ──────────────────────────────
   router.get("/audit-log/verify", (req, res) => {

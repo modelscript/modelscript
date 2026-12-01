@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertFillIcon,
   AlertIcon,
@@ -30,7 +31,6 @@ import {
   type PackageStats,
   type PendingPackageTransfer,
 } from "../../../api";
-import Box from "../../../components/Box";
 import Breadcrumbs from "../../../components/Breadcrumbs";
 import { CiteButton } from "../../../components/citations/CiteButton";
 import InvertedSvg from "../../../components/InvertedSvg";
@@ -495,7 +495,7 @@ const ScorecardTitle = styled.div`
   margin-right: 4px;
 `;
 
-const ScorecardPill = styled.div<{ $status: "pass" | "warn" | "neutral" }>`
+const ScorecardPill = styled.div<{ $status: "pass" | "warn" | "fail" | "neutral" }>`
   display: inline-flex;
   align-items: center;
   gap: 5px;

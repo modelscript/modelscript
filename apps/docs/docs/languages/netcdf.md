@@ -62,9 +62,13 @@ Native **Unidata NetCDF Classic v1/v2 (CDF1 / CDF2) & CDL (Common Data form Lang
 # Validate and lint NetCDF Classic / CDL files
 msx lint sample.cdl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/netcdf test
+# Inspect parsed symbols and model summary
+msx inspect sample.cdl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="netcdf" />
 
 ---
 

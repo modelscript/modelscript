@@ -148,9 +148,7 @@ test("Capabilities-Driven UI Registry & Feature Gates", async (t) => {
 
       assert.equal(DEFAULT_FRONTEND_FLAGS.package_browser, true);
       assert.equal(DEFAULT_FRONTEND_FLAGS.git_repositories, false);
-      assert.equal(DEFAULT_FRONTEND_FLAGS.repositories, false);
       assert.equal(DEFAULT_FRONTEND_FLAGS.references, false);
-      assert.equal(DEFAULT_FRONTEND_FLAGS.scientific_references, false);
 
       const exploreLandingSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/pages/explore/ExploreLandingView.tsx"),
@@ -168,10 +166,7 @@ test("Capabilities-Driven UI Registry & Feature Gates", async (t) => {
         "utf-8",
       );
       assert.ok(explorePageSrc.includes('useFeatureFlag("package_browser")'));
-      assert.ok(
-        explorePageSrc.includes('useFeatureFlag("git_repositories")') ||
-          explorePageSrc.includes('useFeatureFlag(["git_repositories", "repositories"])'),
-      );
+      assert.ok(explorePageSrc.includes('useFeatureFlag("git_repositories")'));
 
       // Verify Packages and Repositories lists use domain icons and do not repeat package/repo paths
       assert.ok(exploreLandingSrc.includes("<PackageIcon"));
@@ -243,7 +238,6 @@ test("Capabilities-Driven UI Registry & Feature Gates", async (t) => {
 
     // 1. Verify flag is registered and disabled by default
     assert.equal(DEFAULT_FRONTEND_FLAGS.composer_ai_polish, false);
-    assert.equal(DEFAULT_FRONTEND_FLAGS.ai_polish, false);
 
     // 2. Verify ComposeToolbar gates the polish button and presets menu behind isAiPolishFeatureEnabled
     const composeToolbarSrc = fs.readFileSync(

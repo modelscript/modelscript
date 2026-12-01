@@ -15,6 +15,7 @@ import type {
   ComponentPropertyData,
   DiagramData,
   DiagramEdge,
+  DiagramEdgeEndpoint,
   DiagramEdgeLabel,
   DiagramEdgeMarker,
   DiagramNode,
@@ -22,6 +23,7 @@ import type {
   SvgExportOptions,
   X6Markup,
 } from "./protocol.js";
+import { escapeXml } from "./utils/xml.js";
 
 type LooseEdgeEndpoint =
   | string
@@ -32,27 +34,22 @@ type LooseEdgeEndpoint =
       y?: number | undefined;
     };
 
+export type RawGraphCellEndpoint =
+  | string
+  | {
+      cell?: string | undefined;
+      port?: string | undefined;
+      anchor?: string | { name: string; args?: { dx?: number; dy?: number } } | undefined;
+      connectionPoint?: { name: string } | undefined;
+      x?: number | undefined;
+      y?: number | undefined;
+    };
+
 export interface RawGraphCell {
   id: string;
   shape?: string | undefined;
-  source?:
-    | string
-    | {
-        cell: string;
-        port?: string | undefined;
-        anchor?: string | undefined;
-        connectionPoint?: { name: string } | undefined;
-      }
-    | undefined;
-  target?:
-    | string
-    | {
-        cell: string;
-        port?: string | undefined;
-        anchor?: string | undefined;
-        connectionPoint?: { name: string } | undefined;
-      }
-    | undefined;
+  source?: RawGraphCellEndpoint | undefined;
+  target?: RawGraphCellEndpoint | undefined;
   vertices?: { x: number; y: number }[] | undefined;
   connector?: string | undefined;
   router?: string | { name: string; args?: Record<string, unknown> | undefined } | undefined;
@@ -104,19 +101,6 @@ export interface RawGraphCell {
   properties?: ComponentPropertyData | undefined;
 }
 
-/**
- * Escapes XML special characters.
- */
-function escapeXml(str: unknown): string {
-  if (str === null || str === undefined) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
 function stripGuillemets(s: string): string {
   let start = 0;
   while (start < s.length && (s[start] === "«" || s[start] === "<")) start++;
@@ -136,6 +120,89 @@ function isDarkSurfaceColor(color: string): boolean {
   const b = parseInt(hex.slice(4, 6), 16) / 255;
   const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return lum < 0.16;
+}
+
+function isFinitePointEndpoint(ep: unknown): ep is { x: number; y: number } {
+  return (
+    typeof ep === "object" &&
+    ep !== null &&
+    typeof (ep as { x?: unknown }).x === "number" &&
+    Number.isFinite((ep as { x: number }).x) &&
+    typeof (ep as { y?: unknown }).y === "number" &&
+    Number.isFinite((ep as { y: number }).y)
+  );
+}
+
+/**
+ * Normalizes a raw X6/domain edge endpoint to a canonical DiagramEdgeEndpoint,
+ * preserving `{ x, y }` point coordinates when no non-empty `cell` id is present.
+ */
+function toDiagramEdgeEndpoint(ep: RawGraphCellEndpoint | undefined): DiagramEdgeEndpoint {
+  if (typeof ep === "string") {
+    return {
+      cell: ep,
+      port: "",
+      anchor: "center",
+      connectionPoint: { name: "boundary" },
+    };
+  }
+  if (typeof ep === "object" && ep !== null) {
+    if (typeof ep.cell === "string" && ep.cell.length > 0) {
+      return {
+        cell: ep.cell,
+        port: ep.port ?? "",
+        anchor: ep.anchor ?? "center",
+        connectionPoint: ep.connectionPoint ?? { name: "boundary" },
+      };
+    }
+    if (typeof ep.x === "number" && typeof ep.y === "number") {
+      return { x: ep.x, y: ep.y };
+    }
+  }
+  return {
+    cell: "",
+    port: "",
+    anchor: "center",
+    connectionPoint: { name: "boundary" },
+  };
+}
+
+function resolvePortWorldPoint(node: DiagramNode, px: number, py: number, nw: number, nh: number): PointLike {
+  const nx = node.x ?? 0;
+  const ny = node.y ?? 0;
+  const angleDeg = node.angle ?? 0;
+  if (!angleDeg) {
+    return { x: nx + px, y: ny + py };
+  }
+  const cx = nw / 2;
+  const cy = nh / 2;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = px - cx;
+  const dy = py - cy;
+  return {
+    x: nx + cx + dx * cos - dy * sin,
+    y: ny + cy + dx * sin + dy * cos,
+  };
+}
+
+function resolveEdgeEndpointPoint(endpoint: LooseEdgeEndpoint | undefined, node: DiagramNode | undefined): PointLike {
+  if (node) {
+    const w = node.width ?? 120;
+    const h = node.height ?? 60;
+    if (typeof endpoint === "object" && endpoint !== null && endpoint.port && node.ports?.items) {
+      const pt = node.ports.items.find((p) => p.id === endpoint.port);
+      if (pt?.args) {
+        return resolvePortWorldPoint(node, pt.args.x ?? w / 2, pt.args.y ?? h / 2, w, h);
+      }
+    }
+    return { x: (node.x ?? 0) + w / 2, y: (node.y ?? 0) + h / 2 };
+  }
+  if (isFinitePointEndpoint(endpoint)) {
+    return { x: endpoint.x, y: endpoint.y };
+  }
+  return { x: 0, y: 0 };
 }
 
 /**
@@ -213,14 +280,25 @@ export function renderPolyglotDiagramToSvg(diagram: DiagramData, options: SvgExp
     maxY = Math.max(maxY, ny + nh);
   }
 
-  // Include edges in bounds
+  // Include edges (point endpoints and vertices) in bounds
   for (const edge of diagram.edges) {
+    for (const ep of [edge.source as LooseEdgeEndpoint | undefined, edge.target as LooseEdgeEndpoint | undefined]) {
+      const epCellId = typeof ep === "string" ? ep : ep?.cell;
+      if ((!epCellId || !nodeMap.has(epCellId)) && isFinitePointEndpoint(ep)) {
+        minX = Math.min(minX, ep.x);
+        minY = Math.min(minY, ep.y);
+        maxX = Math.max(maxX, ep.x);
+        maxY = Math.max(maxY, ep.y);
+      }
+    }
     if (edge.vertices) {
       for (const v of edge.vertices) {
-        minX = Math.min(minX, v.x);
-        minY = Math.min(minY, v.y);
-        maxX = Math.max(maxX, v.x);
-        maxY = Math.max(maxY, v.y);
+        if (Number.isFinite(v.x) && Number.isFinite(v.y)) {
+          minX = Math.min(minX, v.x);
+          minY = Math.min(minY, v.y);
+          maxX = Math.max(maxX, v.x);
+          maxY = Math.max(maxY, v.y);
+        }
       }
     }
   }
@@ -359,74 +437,16 @@ export function renderPolyglotDiagramToSvg(diagram: DiagramData, options: SvgExp
   }[] = [];
 
   for (const edge of diagram.edges) {
-    const srcEndpoint = edge.source as LooseEdgeEndpoint;
-    const tgtEndpoint = edge.target as LooseEdgeEndpoint;
+    const srcEndpoint = edge.source as LooseEdgeEndpoint | undefined;
+    const tgtEndpoint = edge.target as LooseEdgeEndpoint | undefined;
     const srcId = typeof srcEndpoint === "string" ? srcEndpoint : srcEndpoint?.cell;
     const tgtId = typeof tgtEndpoint === "string" ? tgtEndpoint : tgtEndpoint?.cell;
 
     const srcNode = srcId ? nodeMap.get(srcId) : undefined;
     const tgtNode = tgtId ? nodeMap.get(tgtId) : undefined;
 
-    const resolvePortWorldPoint = (node: DiagramNode, px: number, py: number, nw: number, nh: number): PointLike => {
-      const nx = node.x ?? 0;
-      const ny = node.y ?? 0;
-      const angleDeg = node.angle ?? 0;
-      if (!angleDeg) {
-        return { x: nx + px, y: ny + py };
-      }
-      const cx = nw / 2;
-      const cy = nh / 2;
-      const rad = (angleDeg * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const dx = px - cx;
-      const dy = py - cy;
-      return {
-        x: nx + cx + dx * cos - dy * sin,
-        y: ny + cy + dx * sin + dy * cos,
-      };
-    };
-
-    // Calculate source point
-    let pSrc: PointLike = { x: 0, y: 0 };
-    if (srcNode) {
-      const sw = srcNode.width ?? 120;
-      const sh = srcNode.height ?? 60;
-      pSrc = { x: (srcNode.x ?? 0) + sw / 2, y: (srcNode.y ?? 0) + sh / 2 };
-      // Check port if specified
-      if (typeof srcEndpoint === "object" && srcEndpoint?.port && srcNode.ports?.items) {
-        const pt = srcNode.ports.items.find((p) => p.id === srcEndpoint.port);
-        if (pt?.args) {
-          pSrc = resolvePortWorldPoint(srcNode, pt.args.x ?? sw / 2, pt.args.y ?? sh / 2, sw, sh);
-        }
-      }
-    } else if (
-      typeof srcEndpoint === "object" &&
-      typeof srcEndpoint.x === "number" &&
-      typeof srcEndpoint.y === "number"
-    ) {
-      pSrc = { x: srcEndpoint.x, y: srcEndpoint.y };
-    }
-
-    // Calculate target point
-    let pTgt: PointLike = { x: 0, y: 0 };
-    if (tgtNode) {
-      const tw = tgtNode.width ?? 120;
-      const th = tgtNode.height ?? 60;
-      pTgt = { x: (tgtNode.x ?? 0) + tw / 2, y: (tgtNode.y ?? 0) + th / 2 };
-      if (typeof tgtEndpoint === "object" && tgtEndpoint?.port && tgtNode.ports?.items) {
-        const pt = tgtNode.ports.items.find((p) => p.id === tgtEndpoint.port);
-        if (pt?.args) {
-          pTgt = resolvePortWorldPoint(tgtNode, pt.args.x ?? tw / 2, pt.args.y ?? th / 2, tw, th);
-        }
-      }
-    } else if (
-      typeof tgtEndpoint === "object" &&
-      typeof tgtEndpoint.x === "number" &&
-      typeof tgtEndpoint.y === "number"
-    ) {
-      pTgt = { x: tgtEndpoint.x, y: tgtEndpoint.y };
-    }
+    const pSrc = resolveEdgeEndpointPoint(srcEndpoint, srcNode);
+    const pTgt = resolveEdgeEndpointPoint(tgtEndpoint, tgtNode);
 
     const isSmoothEdge =
       edge.connector === "smooth" ||
@@ -862,34 +882,27 @@ export function cellsToDiagramData(graph: { title?: string | undefined; cells: R
 
   for (const cell of graph.cells) {
     if (cell.shape === "edge" || (cell.source && cell.target)) {
-      const src: DiagramEdge["source"] =
-        typeof cell.source === "object" && cell.source !== null && "cell" in cell.source
-          ? {
-              cell: cell.source.cell,
-              port: cell.source.port ?? "",
-              anchor: "center",
-              connectionPoint: { name: "boundary" },
-            }
-          : {
-              cell: typeof cell.source === "string" ? cell.source : "",
-              port: "",
-              anchor: "center",
-              connectionPoint: { name: "boundary" },
-            };
-      const tgt: DiagramEdge["target"] =
-        typeof cell.target === "object" && cell.target !== null && "cell" in cell.target
-          ? {
-              cell: cell.target.cell,
-              port: cell.target.port ?? "",
-              anchor: "center",
-              connectionPoint: { name: "boundary" },
-            }
-          : {
-              cell: typeof cell.target === "string" ? cell.target : "",
-              port: "",
-              anchor: "center",
-              connectionPoint: { name: "boundary" },
-            };
+      const src = toDiagramEdgeEndpoint(cell.source);
+      const tgt = toDiagramEdgeEndpoint(cell.target);
+
+      for (const ep of [src, tgt]) {
+        if (!("cell" in ep) && isFinitePointEndpoint(ep)) {
+          minX = Math.min(minX, ep.x);
+          minY = Math.min(minY, ep.y);
+          maxX = Math.max(maxX, ep.x);
+          maxY = Math.max(maxY, ep.y);
+        }
+      }
+      if (cell.vertices) {
+        for (const v of cell.vertices) {
+          if (Number.isFinite(v.x) && Number.isFinite(v.y)) {
+            minX = Math.min(minX, v.x);
+            minY = Math.min(minY, v.y);
+            maxX = Math.max(maxX, v.x);
+            maxY = Math.max(maxY, v.y);
+          }
+        }
+      }
 
       const edgeAttrs = cell.attrs ?? {};
       const lineAttrs = edgeAttrs.line ?? {};

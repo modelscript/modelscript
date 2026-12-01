@@ -14,6 +14,12 @@ export interface MipSolveOptions extends LpSolveOptions {
   maxNodes?: number | undefined;
   integralityTolerance?: number | undefined;
   mipGapTolerance?: number | undefined;
+  /**
+   * When true, enforces SOS1 (`S1::`) and SOS2 (`S2::`) Special Ordered Set
+   * constraints via Beale-Tomlin branching in Branch-and-Bound.
+   * Defaults to `false` (branches on `general` and `binary` variables only).
+   */
+  enforceSos?: boolean | undefined;
 }
 
 export interface MipSolution {
@@ -30,12 +36,41 @@ interface BbNode {
   boundEstimate: number;
 }
 
+interface NormalizedSosSet {
+  type: "S1" | "S2";
+  vars: string[];
+}
+
+interface SosBranch {
+  type: "S1" | "S2";
+  vars: string[];
+  split: number;
+}
+
 function cloneBounds(
   src: Map<string, { lower: number; upper: number }>,
 ): Map<string, { lower: number; upper: number }> {
   const copy = new Map<string, { lower: number; upper: number }>();
   for (const [k, v] of src) {
     copy.set(k, { lower: v.lower, upper: v.upper });
+  }
+  return copy;
+}
+
+function fixVarsZero(
+  parentBounds: Map<string, { lower: number; upper: number }>,
+  vars: string[],
+  from: number,
+  toExclusive: number,
+): Map<string, { lower: number; upper: number }> | null {
+  const copy = cloneBounds(parentBounds);
+  for (let i = from; i < toExclusive; i++) {
+    const v = vars[i]!;
+    const cur = copy.get(v) ?? { lower: 0, upper: Infinity };
+    if (cur.lower > 1e-9 || cur.upper < -1e-9) {
+      return null;
+    }
+    copy.set(v, { lower: 0, upper: 0 });
   }
   return copy;
 }
@@ -74,8 +109,17 @@ export function solveCplexLp(model: CplexLpModel, options?: MipSolveOptions): Mi
     baseBounds.set(name, { lower, upper });
   }
 
+  const activeSos: NormalizedSosSet[] = options?.enforceSos
+    ? model.sos
+        .filter((s) => (s.type === "S1" || s.type === "S2") && s.entries.length > 0)
+        .map((s) => ({
+          type: s.type as "S1" | "S2",
+          vars: [...s.entries].sort((a, b) => a.weight - b.weight).map((e) => e.variable),
+        }))
+    : [];
+
   // Pure LP fast path
-  if (intVars.length === 0) {
+  if (intVars.length === 0 && activeSos.length === 0) {
     const lp = solveLpSimplex(model, options);
     return {
       ...lp,
@@ -156,9 +200,53 @@ export function solveCplexLp(model: CplexLpModel, options?: MipSolveOptions): Mi
     return bestVar ? { name: bestVar, value: bestVal } : null;
   };
 
+  // Helper to find violated SOS1/SOS2 constraint for Beale-Tomlin branching
+  const findSosBranch = (vals: Record<string, number>): SosBranch | null => {
+    for (const sosSet of activeSos) {
+      const nonzeroIndices: number[] = [];
+      for (let i = 0; i < sosSet.vars.length; i++) {
+        if (Math.abs(vals[sosSet.vars[i]!] ?? 0) > intTol) {
+          nonzeroIndices.push(i);
+        }
+      }
+      if (sosSet.type === "S1" && nonzeroIndices.length > 1) {
+        const firstNz = nonzeroIndices[0]!;
+        const lastNz = nonzeroIndices[nonzeroIndices.length - 1]!;
+        let sumAbs = 0;
+        let weightedIdx = 0;
+        for (const idx of nonzeroIndices) {
+          const w = Math.abs(vals[sosSet.vars[idx]!] ?? 0);
+          sumAbs += w;
+          weightedIdx += idx * w;
+        }
+        const rawSplit = sumAbs > 0 ? Math.floor(weightedIdx / sumAbs) : firstNz;
+        const split = Math.max(firstNz, Math.min(lastNz - 1, rawSplit));
+        return { type: "S1", vars: sosSet.vars, split };
+      }
+      if (sosSet.type === "S2" && nonzeroIndices.length >= 2) {
+        const firstNz = nonzeroIndices[0]!;
+        const lastNz = nonzeroIndices[nonzeroIndices.length - 1]!;
+        if (lastNz - firstNz > 1) {
+          let sumAbs = 0;
+          let weightedIdx = 0;
+          for (const idx of nonzeroIndices) {
+            const w = Math.abs(vals[sosSet.vars[idx]!] ?? 0);
+            sumAbs += w;
+            weightedIdx += idx * w;
+          }
+          const rawSplit = sumAbs > 0 ? Math.round(weightedIdx / sumAbs) : Math.floor((firstNz + lastNz) / 2);
+          const split = Math.max(firstNz + 1, Math.min(lastNz - 1, rawSplit));
+          return { type: "S2", vars: sosSet.vars, split };
+        }
+      }
+    }
+    return null;
+  };
+
   const rootBranch = findBranchVar(rootLp.values);
-  if (!rootBranch) {
-    // Root relaxation is already integer-feasible!
+  const rootSosBranch = rootBranch ? null : findSosBranch(rootLp.values);
+  if (!rootBranch && !rootSosBranch) {
+    // Root relaxation is already integer- and SOS-feasible!
     const rounded: Record<string, number> = { ...rootLp.values };
     for (const v of intVars) {
       rounded[v] = Math.round(rounded[v] ?? 0);
@@ -198,7 +286,28 @@ export function solveCplexLp(model: CplexLpModel, options?: MipSolveOptions): Mi
     }
   };
 
-  pushChildren(baseBounds, rootBranch.name, rootBranch.value, rootLp.objectiveValue);
+  const pushSosChildren = (
+    parentBounds: Map<string, { lower: number; upper: number }>,
+    sosBranch: SosBranch,
+    parentEst: number,
+  ): void => {
+    const { type, vars, split } = sosBranch;
+    const leftBounds = fixVarsZero(parentBounds, vars, split + 1, vars.length);
+    if (leftBounds) {
+      openNodes.push({ bounds: leftBounds, boundEstimate: parentEst });
+    }
+    const rightEnd = type === "S1" ? split + 1 : split;
+    const rightBounds = fixVarsZero(parentBounds, vars, 0, rightEnd);
+    if (rightBounds) {
+      openNodes.push({ bounds: rightBounds, boundEstimate: parentEst });
+    }
+  };
+
+  if (rootBranch) {
+    pushChildren(baseBounds, rootBranch.name, rootBranch.value, rootLp.objectiveValue);
+  } else if (rootSosBranch) {
+    pushSosChildren(baseBounds, rootSosBranch, rootLp.objectiveValue);
+  }
 
   while (openNodes.length > 0 && nodesExplored < maxNodes) {
     // Select best-bound node
@@ -229,18 +338,25 @@ export function solveCplexLp(model: CplexLpModel, options?: MipSolveOptions): Mi
     }
 
     const branch = findBranchVar(lp.values);
-    if (!branch) {
-      // Integer-feasible solution found
-      if (isBetter(lp.objectiveValue, bestObj)) {
-        bestObj = lp.objectiveValue;
-        const rounded: Record<string, number> = { ...lp.values };
-        for (const v of intVars) {
-          rounded[v] = Math.round(rounded[v] ?? 0);
-        }
-        bestValues = rounded;
-      }
-    } else {
+    if (branch) {
       pushChildren(node.bounds, branch.name, branch.value, lp.objectiveValue);
+      continue;
+    }
+
+    const sosBranch = findSosBranch(lp.values);
+    if (sosBranch) {
+      pushSosChildren(node.bounds, sosBranch, lp.objectiveValue);
+      continue;
+    }
+
+    // Integer- and SOS-feasible solution found
+    if (isBetter(lp.objectiveValue, bestObj)) {
+      bestObj = lp.objectiveValue;
+      const rounded: Record<string, number> = { ...lp.values };
+      for (const v of intVars) {
+        rounded[v] = Math.round(rounded[v] ?? 0);
+      }
+      bestValues = rounded;
     }
   }
 

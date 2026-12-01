@@ -12,9 +12,13 @@
  */
 
 import { jsbsimToModelica, lintJsbsim, lowerJsbsimToDae, parseJsbsim, solveFlightDynamics } from "@modelscript/jsbsim";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const JsbsimCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "jsbsim <action> [files...]",
@@ -61,19 +65,12 @@ export const JsbsimCommand: CommandModule<Record<string, unknown>, Record<string
     const speed = argv["speed"] as number | undefined;
     const altitude = argv["altitude"] as number | undefined;
 
-    if (files.length === 0) {
-      console.error("[jsbsim] No JSBSim file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[jsbsim] No JSBSim file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[jsbsim] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[jsbsim] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, baseName, content } of inputs) {
       const doc = parseJsbsim(content, path.basename(absPath));
       const model = doc.model;
 
@@ -113,8 +110,7 @@ export const JsbsimCommand: CommandModule<Record<string, unknown>, Record<string
           } else {
             console.log(`[jsbsim] Found ${diagnostics.length} diagnostic(s) in ${path.basename(file)}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : d.severity === "warning" ? "WARN" : "INFO";
-              console.log(`  [M${d.code}] ${prefix} (${d.rule}): ${d.message}`);
+              console.log(`  [M${d.code}] ${formatLintSeverity(d.severity, "plain")} (${d.rule}): ${d.message}`);
             }
           }
           break;
@@ -149,15 +145,11 @@ export const JsbsimCommand: CommandModule<Record<string, unknown>, Record<string
         }
 
         case "to-modelica": {
-          const modelName = path.basename(file, path.extname(file)).replace(/[^a-zA-Z0-9_]/g, "_");
+          const modelName = baseName.replace(/[^a-zA-Z0-9_]/g, "_");
           const moCode = jsbsimToModelica(doc, modelName);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[jsbsim] Modelica flight mechanics model written to: ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (outPath) => `[jsbsim] Modelica flight mechanics model written to: ${outPath}`,
+          });
           break;
         }
 

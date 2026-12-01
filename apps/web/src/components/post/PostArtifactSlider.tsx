@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { ChevronLeftIcon, ChevronRightIcon } from "@primer/octicons-react";
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { safeJsonParse } from "../../util/json";
 import { isLongFormArticle } from "../../util/notebook";
 import ArtifactViewCard from "../artifacts/ArtifactViewCard";
-import Spinner from "../Spinner";
+import type { ArtifactCardRecord } from "../artifacts/card/types";
+import type { AnySpatialPin } from "../artifacts/spatial-pin";
 import { PostMarkdownContent } from "./PostMarkdownContent";
 
 const PsseSldViewer = React.lazy(() => import("../artifacts/PsseSldViewer"));
@@ -21,15 +23,15 @@ export interface PostSlideItem {
   code?: string | undefined;
   rawBlock?: string | undefined;
   artifactId?: string | number | undefined;
-  initialArtifactView?: unknown;
+  initialArtifactView?: ArtifactCardRecord | Record<string, unknown> | null | undefined;
   caption?: string | undefined;
   figureNumber?: number | undefined;
 }
 
 export interface PostArtifactSliderProps {
   slides: PostSlideItem[];
-  forkedFromId?: number | null | undefined;
-  onPinCreated?: ((pin: unknown) => void) | undefined;
+  forkedFromId?: string | number | null | undefined;
+  onPinCreated?: ((pin: AnySpatialPin) => void) | undefined;
 }
 
 const SliderContainer = styled.div`
@@ -355,7 +357,7 @@ export const PostArtifactSlider: React.FC<PostArtifactSliderProps> = ({ slides, 
             initialArtifactView={single.initialArtifactView}
             figureNumber={single.figureNumber}
             caption={single.caption}
-            forkedFromId={forkedFromId}
+            forkedFromId={forkedFromId ?? undefined}
             onPinCreated={onPinCreated}
           />
         )}
@@ -459,7 +461,7 @@ export const PostArtifactSlider: React.FC<PostArtifactSliderProps> = ({ slides, 
                     initialArtifactView={slide.initialArtifactView}
                     figureNumber={slide.figureNumber ?? idx + 1}
                     caption={slide.caption}
-                    forkedFromId={forkedFromId}
+                    forkedFromId={forkedFromId ?? undefined}
                     onPinCreated={onPinCreated}
                   />
                 )}
@@ -634,7 +636,12 @@ export function extractShortPostSlides(
     }
   }
 
-  const combinedArtifacts: { id: string; title?: string; caption?: string; initialView?: unknown }[] = [];
+  const combinedArtifacts: {
+    id: string;
+    title?: string;
+    caption?: string;
+    initialView?: ArtifactCardRecord | Record<string, unknown> | undefined;
+  }[] = [];
 
   const addArtifact = (id: string | number, title?: string, caption?: string) => {
     if (!isValidArtifactId(id)) return;
@@ -648,7 +655,11 @@ export function extractShortPostSlides(
         (/^\d{16,}$/.test(strId) &&
           /^\d{16,}$/.test(primaryArtId) &&
           Math.abs(Number(strId) - Number(primaryArtId)) <= 128));
-    const initialView = artViews?.[strId] || (isMatchingPrimary ? postObj["artifact_view"] : undefined);
+    const rawInitialView = artViews?.[strId] || (isMatchingPrimary ? postObj["artifact_view"] : undefined);
+    const initialView =
+      rawInitialView && typeof rawInitialView === "object" && !Array.isArray(rawInitialView)
+        ? (rawInitialView as ArtifactCardRecord | Record<string, unknown>)
+        : undefined;
     combinedArtifacts.push({ id: strId, title, caption, initialView });
   };
 

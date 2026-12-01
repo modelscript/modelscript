@@ -1,0 +1,43 @@
+{
+  "name": "@modelscript/corpus-modelica-nano",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Formally certified Modelica starter pretraining corpus (PID control, circuits, thermal, MultiBody dynamics) for browser WebGPU Nano-SLM training.",
+  "license": "CC-BY-4.0",
+  "modelscript": {
+    "category": "dataset-pretrain",
+    "language": "modelica",
+    "aiGovernance": {
+      "allowRag": true,
+      "allowPretrain": true,
+      "allowPosttrain": true,
+      "tenantScope": "public",
+      "license": "CC-BY-4.0",
+      "attributionRequired": false,
+      "licenseTier": "open-attribution"
+    },
+    "ml": {
+      "kind": "dataset-pretrain",
+      "aiGovernance": {
+        "allowRag": true,
+        "allowPretrain": true,
+        "allowPosttrain": true,
+        "tenantScope": "public",
+        "license": "CC-BY-4.0",
+        "attributionRequired": false,
+        "licenseTier": "open-attribution"
+      },
+      "btx": {
+        "domain": "modelica-control-multiphysics",
+        "splits": {
+          "pretrain": {
+            "recordSet": "corpus.jsonl",
+            "weight": 1,
+            "minFormalGates": 4,
+            "decontaminate": true
+          }
+        }
+      }
+    }
+  }
+}

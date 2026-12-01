@@ -41,8 +41,8 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
         <div>
           <h2>Start building your digital thread today</h2>
           <p>
-            Free AGPL-3.0 Community Edition. Try it in the browser in seconds, install the CLI, or explore Enterprise
-            plans.
+            Free AGPL-3.0 Community Edition. Try it in the browser in seconds<template v-if="isPricingEnabled">, install the CLI, or explore Enterprise
+            plans</template><template v-else> or install the CLI</template>.
           </p>
         </div>
         <div class="cta-right">
@@ -91,7 +91,7 @@ const pillars: { icon: IconName; title: string; body: string }[] = [
       <div class="ms-cta-waitlist">
         <div class="ms-cta-waitlist-copy">
           <h3>Get early access to ModelScript Network &amp; release updates</h3>
-          <p>Drop your work or academic email and primary domain — we send invite codes to modelscript.net continuously.</p>
+          <p>Drop your work or academic email and a non-confidential summary of your primary domain — we send invite codes to modelscript.net continuously (<a href="/privacy">Privacy Policy</a>).</p>
         </div>
         <WaitlistCapture
           mode="inline"

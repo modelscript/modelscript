@@ -2,8 +2,8 @@
 
 import type { RoutingResult } from "../pnr/cts-route.js";
 import type { PlacementResult } from "../pnr/floorplan-place.js";
-import type { AigGraph } from "../synth/aig.js";
 import type { MappedGateNetlist } from "../synth/synthesize.js";
+import { FNV1A_PRIME_32 as FNV_PRIME_32 } from "../utils/hash.js";
 
 const MASK64 = 0xffffffffffffffffn;
 const SPLITMIX_GAMMA = 0x9e3779b97f4a7c15n;
@@ -12,7 +12,6 @@ const SPLITMIX_MUL2 = 0x94d049bb133111ebn;
 
 const FNV_OFFSET_LO = 0x84222325;
 const FNV_OFFSET_HI = 0xcbf29ce4;
-const FNV_PRIME_32 = 0x01000193;
 const MIX_PRIME_HI = 0x85ebca6b;
 
 const floatScratchBuf = new ArrayBuffer(8);
@@ -122,46 +121,6 @@ export class Hasher64 {
  */
 export function hashString64(str: string): string {
   return new Hasher64().mixString(str).digestHex();
-}
-
-/**
- * Computes a deterministic 64-bit structural hash of an `AigGraph`.
- */
-export function hashAig64(aig: AigGraph): string {
-  const h = new Hasher64();
-  h.mixString("aig");
-  h.mixUint32(aig.nodes.length);
-  for (let i = 0; i < aig.nodes.length; i++) {
-    const node = aig.nodes[i]!;
-    if (node.kind === "const0") {
-      h.mixUint32(0);
-    } else if (node.kind === "pi") {
-      h.mixUint32(1);
-      h.mixString(node.name);
-      h.mixBoolean(node.isLatchQ);
-    } else {
-      h.mixUint32(2);
-      h.mixUint32(node.left);
-      h.mixUint32(node.right);
-    }
-  }
-  h.mixUint32(aig.outputs.length);
-  for (let i = 0; i < aig.outputs.length; i++) {
-    const out = aig.outputs[i]!;
-    h.mixString(out.name);
-    h.mixUint32(out.lit);
-  }
-  h.mixUint32(aig.latches.length);
-  for (let i = 0; i < aig.latches.length; i++) {
-    const latch = aig.latches[i]!;
-    h.mixString(latch.name);
-    h.mixUint32(latch.qLit);
-    h.mixUint32(latch.dLit);
-    h.mixString(latch.clockNet);
-    h.mixString(latch.resetNet);
-    h.mixNumber(latch.resetVal ?? -1);
-  }
-  return h.digestHex();
 }
 
 /**

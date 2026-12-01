@@ -161,6 +161,8 @@ export class CvodeSolver {
   private registeredFunctions: number[] = [];
   /** Opaque C pointer to the allocated CVODE solver context in WASM memory. */
   private ctxPtr: number = 0;
+  /** Guards against double-freeing WASM heap and function-table allocations. */
+  private disposed: boolean = false;
 
   /** Number of continuous state variables $n$. */
   public nStates: number;
@@ -341,6 +343,8 @@ export class CvodeSolver {
    * Frees the native CVODE solver context, WASM heap buffers, and registered function-table callbacks.
    */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     if (this.ctxPtr) {
       if (this.module._cvode_free) {
         this.module._cvode_free(this.ctxPtr);
@@ -349,9 +353,18 @@ export class CvodeSolver {
       }
       this.ctxPtr = 0;
     }
-    this.module._free(this.y0Ptr);
-    this.module._free(this.tRetPtr);
-    this.module._free(this.yRetPtr);
+    if (this.y0Ptr) {
+      this.module._free(this.y0Ptr);
+      this.y0Ptr = 0;
+    }
+    if (this.tRetPtr) {
+      this.module._free(this.tRetPtr);
+      this.tRetPtr = 0;
+    }
+    if (this.yRetPtr) {
+      this.module._free(this.yRetPtr);
+      this.yRetPtr = 0;
+    }
     for (const ptr of this.registeredFunctions) {
       try {
         this.module.removeFunction(ptr);
@@ -404,6 +417,8 @@ export class CvodeDaeDirectSolver {
   private varValuesPtr: number = 0;
   /** Deallocator function if `varValuesPtr` was heap-allocated. */
   private freeScratchFn: ((ptr: number) => void) | null = null;
+  /** Guards against double-disposal of CVODE and DAE scratch allocations. */
+  private disposed: boolean = false;
 
   /**
    * Creates a direct In-WASM DAE CVODE solver.
@@ -525,6 +540,8 @@ export class CvodeDaeDirectSolver {
 
   /** Releases all native CVODE resources and WASM allocations. */
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.cvode.dispose();
     if (this.varValuesPtr && this.freeScratchFn) {
       try {
@@ -666,24 +683,26 @@ export async function simulateDaeWithSundials(
   const maxSteps = options.maxSteps ?? 50000;
   let converged = true;
 
-  while (t < tEnd - 1e-12 && steps < maxSteps) {
-    const nextT = Math.min(t + dt, tEnd);
-    const stepRes = solver.step(nextT);
+  try {
+    while (t < tEnd - 1e-12 && steps < maxSteps) {
+      const nextT = Math.min(t + dt, tEnd);
+      const stepRes = solver.step(nextT);
 
-    if (stepRes.flag < 0) {
-      converged = false;
-      break;
-    }
+      if (stepRes.flag < 0) {
+        converged = false;
+        break;
+      }
 
-    t = stepRes.t;
-    times.push(t);
-    for (let i = 0; i < n; i++) {
-      trajectories[`x_${i}`]!.push(stepRes.y[i]!);
+      t = stepRes.t;
+      times.push(t);
+      for (let i = 0; i < n; i++) {
+        trajectories[`x_${i}`]!.push(stepRes.y[i]!);
+      }
+      steps++;
     }
-    steps++;
+  } finally {
+    solver.dispose();
   }
-
-  solver.dispose();
 
   return {
     times,

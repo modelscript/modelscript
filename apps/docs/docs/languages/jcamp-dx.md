@@ -51,9 +51,13 @@ Native **JCAMP-DX (Joint Committee on Atomic and Molecular Physical Data — Dat
 # Validate and lint JCAMP-DX files
 msx lint sample.jdx
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/jcamp-dx test
+# Inspect parsed symbols and model summary
+msx inspect sample.jdx
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="jcamp-dx" />
 
 ---
 

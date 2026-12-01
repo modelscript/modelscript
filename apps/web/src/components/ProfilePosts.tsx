@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../AuthContext";
 import { getUserPosts, updatePost } from "../api";
-import type { PostItem } from "../types/api";
-import Box from "./Box";
 import Post from "./Post";
-import Spinner from "./Spinner";
-import VirtualPostList from "./VirtualPostList";
+import VirtualPostList, { type PostListItem } from "./VirtualPostList";
+import type { PostRecord } from "./post/styles";
+
+type ProfilePostItem = PostRecord & Record<string, unknown>;
 
 function getStoredPinnedIds(username: string): { pinned: string[]; unpinned: string[] } {
   if (typeof window === "undefined" || !username) {
@@ -62,7 +64,7 @@ export default function ProfilePosts({
 }: ProfilePostsProps) {
   const { user, token } = useAuth();
   const canManagePins = isOwnProfile || Boolean(user?.username && user.username === username);
-  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [posts, setPosts] = useState<ProfilePostItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(() => new Set(getStoredPinnedIds(username).pinned));
   const [unpinnedIds, setUnpinnedIds] = useState<Set<string>>(() => new Set(getStoredPinnedIds(username).unpinned));
@@ -84,7 +86,7 @@ export default function ProfilePosts({
       try {
         const data = await getUserPosts(username, type);
         if (!cancelled) {
-          setPosts(data.posts || []);
+          setPosts((data.posts || []) as unknown as ProfilePostItem[]);
         }
       } catch (err) {
         console.error(err);
@@ -101,19 +103,20 @@ export default function ProfilePosts({
   }, [username, token, type]);
 
   const isPostPinned = useCallback(
-    (post: PostItem): boolean => {
+    (post: ProfilePostItem): boolean => {
       const id = String(post.id);
       if (unpinnedIds.has(id)) return false;
       if (pinnedIds.has(id)) return true;
       if (pinnedPostId != null && String(pinnedPostId) === id) return true;
-      const postRecord = post as Record<string, unknown>;
-      return Boolean(postRecord.is_pinned || postRecord.pinned || post.metadata?.is_pinned || post.metadata?.pinned);
+      const meta =
+        post.metadata && typeof post.metadata === "object" ? (post.metadata as Record<string, unknown>) : undefined;
+      return Boolean(post.is_pinned || post.pinned || meta?.is_pinned || meta?.pinned);
     },
     [pinnedIds, unpinnedIds, pinnedPostId],
   );
 
   const handleTogglePin = useCallback(
-    async (post: PostItem) => {
+    async (post: ProfilePostItem) => {
       const id = String(post.id);
       const currentlyPinned = isPostPinned(post);
       const nextPinned = !currentlyPinned;
@@ -134,15 +137,15 @@ export default function ProfilePosts({
       saveStoredPinnedIds(username, nextPinnedSet, nextUnpinnedSet);
 
       setPosts((prev) =>
-        prev.map((p) =>
-          String(p.id) === id
-            ? ({
-                ...p,
-                is_pinned: nextPinned,
-                metadata: { ...(p.metadata || {}), is_pinned: nextPinned },
-              } as PostItem)
-            : p,
-        ),
+        prev.map((p) => {
+          if (String(p.id) !== id) return p;
+          const prevMeta = p.metadata && typeof p.metadata === "object" ? (p.metadata as Record<string, unknown>) : {};
+          return {
+            ...p,
+            is_pinned: nextPinned,
+            metadata: { ...prevMeta, is_pinned: nextPinned },
+          };
+        }),
       );
 
       onPinChange?.(id, nextPinned);
@@ -157,10 +160,12 @@ export default function ProfilePosts({
 
       if (token && canManagePins) {
         try {
+          const postMeta =
+            post.metadata && typeof post.metadata === "object" ? (post.metadata as Record<string, unknown>) : {};
           await updatePost(id, {
             content: post.content,
             is_pinned: nextPinned,
-            metadata: { ...(post.metadata || {}), is_pinned: nextPinned },
+            metadata: { ...postMeta, is_pinned: nextPinned },
           });
         } catch {
           // Local pin state remains active even if backend does not persist is_pinned on update
@@ -198,8 +203,8 @@ export default function ProfilePosts({
 
   const sortedPosts = useMemo(() => {
     if (type !== "posts") return posts;
-    const pinned: PostItem[] = [];
-    const regular: PostItem[] = [];
+    const pinned: ProfilePostItem[] = [];
+    const regular: ProfilePostItem[] = [];
     for (const post of posts) {
       if (isPostPinned(post)) {
         pinned.push(post);
@@ -248,7 +253,7 @@ export default function ProfilePosts({
   }
 
   return (
-    <VirtualPostList
+    <VirtualPostList<ProfilePostItem & PostListItem>
       posts={sortedPosts}
       isPinnedEvaluator={(post) => type === "posts" && isPostPinned(post)}
       renderItem={(post, _index, pinned) => <Post post={post} isPinned={pinned} />}

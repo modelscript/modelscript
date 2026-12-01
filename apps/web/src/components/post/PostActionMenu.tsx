@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BlockedIcon,
   GraphIcon,
@@ -18,7 +19,6 @@ import * as apiModule from "../../api";
 import { useAuth } from "../../AuthContext";
 import { useClickOutside } from "../../hooks/useClickOutside";
 import { buildEditorUrlForArtifact, isEditableCodeOrModelArtifact } from "../../util/editor-routing";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
 import { useToast } from "../ToastContext";
 import { MenuButton, parsePostMetadata, type PostRecord } from "./styles";
@@ -331,16 +331,10 @@ export const PostActionMenu: React.FC<PostActionMenuProps> = ({
                   onClose();
                   navigate(
                     buildEditorUrlForArtifact({
-                      artifactId: displayPost.artifact_view_id,
-                      viewType:
-                        (displayPost as { artifact_type?: string })?.artifact_type ||
-                        (displayPost as { artifact_view?: { view_type?: string } })?.artifact_view?.view_type,
-                      viewConfig:
-                        (displayPost as { artifact_config?: unknown })?.artifact_config ||
-                        (displayPost as { artifact_view?: { view_config?: unknown } })?.artifact_view?.view_config,
-                      title:
-                        (displayPost as { artifact_title?: string })?.artifact_title ||
-                        (displayPost as { artifact_view?: { title?: string } })?.artifact_view?.title,
+                      artifactId: displayPost.artifact_view_id ?? undefined,
+                      viewType: displayPost.artifact_type || displayPost.artifact_view?.view_type,
+                      viewConfig: displayPost.artifact_config || displayPost.artifact_view?.view_config,
+                      title: displayPost.artifact_title || displayPost.artifact_view?.title || undefined,
                       mode: "edit",
                       editPostId: Number(displayPost.id),
                     }),

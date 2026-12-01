@@ -15,7 +15,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
         Port: ($) => "port",
       },
       diagram: {
-        views: {
+        projections: {
           Schematic: {
             label: "Schematic Diagram",
             defaultLayout: "manual",
@@ -25,7 +25,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
             defaultLayout: "dagre",
           },
         },
-        nodes: {
+        entities: {
           Block: {
             label: "Block",
             shape: "rect",
@@ -36,7 +36,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
               rx: 4,
               ry: 4,
             },
-            placement: {
+            spatial: {
               annotationField: "Block",
               schema: "modelica",
               invertY: true,
@@ -54,7 +54,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
             ],
           },
         },
-        edges: {
+        connections: {
           Wire: {
             source: "Wire",
             target: "Wire",
@@ -77,10 +77,10 @@ describe("Declarative 2D Diagram DSL Schema", () => {
 
     assert.strictEqual(testGrammar.name, "CircuitFlow");
     assert.ok(testGrammar.diagram !== undefined);
-    assert.strictEqual(testGrammar.diagram?.views?.Schematic.label, "Schematic Diagram");
-    assert.strictEqual(testGrammar.diagram?.nodes?.Block?.shape, "rect");
-    assert.strictEqual(testGrammar.diagram?.nodes?.Block?.placement?.schema, "modelica");
-    assert.strictEqual(testGrammar.diagram?.edges?.Wire?.style?.connector, "jumpover");
+    assert.strictEqual(testGrammar.diagram?.projections?.Schematic.label, "Schematic Diagram");
+    assert.strictEqual(testGrammar.diagram?.entities?.Block?.shape, "rect");
+    assert.strictEqual(testGrammar.diagram?.entities?.Block?.spatial?.schema, "modelica");
+    assert.strictEqual(testGrammar.diagram?.connections?.Wire?.style?.connector, "jumpover");
     assert.strictEqual(testGrammar.diagram?.mutations?.createEdge?.("A.p", "B.n"), "wire A.p -> B.n;\n");
   });
 
@@ -94,30 +94,30 @@ describe("Declarative 2D Diagram DSL Schema", () => {
       },
       diagram: {
         // 1. SysML2 Views & Viewpoints
-        views: {
+        projections: {
           StructuralView: {
             label: "Structural Hierarchy (BDD)",
-            viewpoint: "StructuralViewpoint",
+            perspective: "StructuralViewpoint",
             expose: ["VehiclePkg::*"],
             filter: (db, node) => db.ast.getType(node) === 1,
             defaultLayout: "dagre",
           },
           InternalInterconnectView: {
             label: "Internal Block Diagram (IBD)",
-            viewpoint: "InterconnectionViewpoint",
+            perspective: "InterconnectionViewpoint",
             expose: ["VehiclePkg::Powertrain::*"],
             filter: (db, node) => db.ast.getType(node) === 1,
             defaultLayout: "manual",
           },
           AnimationView: {
             label: "Simulation Animation (Live 60 FPS)",
-            viewpoint: "DynamicBehaviorViewpoint",
+            perspective: "DynamicBehaviorViewpoint",
             defaultLayout: "manual",
           },
         },
 
         // 2. Nodes with Modelica Parameter Bindings and DynamicSelect Animation Channels
-        nodes: {
+        entities: {
           Component: {
             label: "%name",
             stereotype: "«part»",
@@ -131,7 +131,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
             },
 
             // DynamicSelect Simulation Animation Channels
-            animation: {
+            dynamics: {
               selectFunction: "DynamicSelect",
               channels: [
                 {
@@ -163,7 +163,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
         },
 
         // 3. Edges with flow animation channels
-        edges: {
+        connections: {
           Connection: {
             source: "Component",
             target: "Component",
@@ -171,7 +171,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
               router: "manhattan",
               connector: "jumpover",
             },
-            animation: {
+            dynamics: {
               channels: [
                 {
                   attribute: "stroke",
@@ -189,17 +189,17 @@ describe("Declarative 2D Diagram DSL Schema", () => {
     assert.ok(d !== undefined);
 
     // Verify SysML2 Views & Viewpoints
-    assert.strictEqual(d?.views?.StructuralView.viewpoint, "StructuralViewpoint");
-    assert.deepStrictEqual(d?.views?.StructuralView.expose, ["VehiclePkg::*"]);
-    assert.strictEqual(d?.views?.InternalInterconnectView.defaultLayout, "manual");
+    assert.strictEqual(d?.projections?.StructuralView.perspective, "StructuralViewpoint");
+    assert.deepStrictEqual(d?.projections?.StructuralView.expose, ["VehiclePkg::*"]);
+    assert.strictEqual(d?.projections?.InternalInterconnectView.defaultLayout, "manual");
 
     // Verify Modelica Property Bindings
-    const compNode = d?.nodes?.Component;
+    const compNode = d?.entities?.Component;
     assert.strictEqual(compNode?.propertyBindings?.label, "%name: %R Ω");
     assert.ok(compNode?.propertyBindings?.tooltip?.includes("%name (%class)"));
 
     // Verify DynamicSelect Animation Channels
-    const anim = compNode?.animation;
+    const anim = compNode?.dynamics;
     assert.strictEqual(anim?.selectFunction, "DynamicSelect");
     assert.strictEqual(anim?.channels?.length, 4);
 
@@ -217,7 +217,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
     assert.strictEqual(textChannel?.signal, "voltage");
     assert.strictEqual(textChannel?.transform?.({} as any, 0, 12.3456), "12.35 V");
 
-    const edgeAnim = d?.edges?.Connection?.animation;
+    const edgeAnim = d?.connections?.Connection?.dynamics;
     assert.strictEqual(edgeAnim?.channels?.[0].signal, "current");
     assert.strictEqual(edgeAnim?.channels?.[0].transform?.({} as any, 0, 1.5), "#3b82f6");
     assert.strictEqual(edgeAnim?.channels?.[0].transform?.({} as any, 0, 0.0), "#9ca3af");
@@ -234,11 +234,11 @@ describe("Declarative 2D Diagram DSL Schema", () => {
       },
       diagram: {
         // 1. Dynamic In-Model View & Viewpoint Discovery (SysML2)
-        inModelViews: {
-          viewRule: "ViewUsage",
-          viewpointRule: "ViewpointDef",
+        inModelProjections: {
+          rule: "ViewUsage",
+          perspectiveRule: "ViewpointDef",
           nameField: "name",
-          viewpointField: "viewpoint",
+          perspectiveField: "viewpoint",
           exposeField: "expose",
           filterField: "filter",
           evaluateFilter: () => true,
@@ -260,32 +260,32 @@ describe("Declarative 2D Diagram DSL Schema", () => {
         },
 
         // 3. Dynamic In-Model DynamicSelect Evaluation
-        dynamicSelect: {
-          functionName: "DynamicSelect",
-          extract: () => ({ staticExpr: 10, dynamicExpr: 20 }),
+        dynamics: {
+          selectFunction: "DynamicSelect",
+          extractDynamicSelect: () => ({ staticExpr: 10, dynamicExpr: 20 }),
           evaluateDynamic: (db, exprNode, getState) => (getState("temp") > 100 ? "#ff0000" : "#00ff00"),
         },
       },
     });
 
     const d = dynamicModelLang.diagram;
-    assert.ok(d?.inModelViews !== undefined);
-    assert.strictEqual(d?.inModelViews?.viewRule, "ViewUsage");
-    assert.strictEqual(d?.inModelViews?.nameField, "name");
+    assert.ok(d?.inModelProjections !== undefined);
+    assert.strictEqual(d?.inModelProjections?.rule, "ViewUsage");
+    assert.strictEqual(d?.inModelProjections?.nameField, "name");
 
     assert.ok(d?.annotations !== undefined);
     assert.strictEqual(d?.annotations?.iconSection, "Icon");
     assert.strictEqual(d?.annotations?.primitives?.Rectangle?.extent, "extent");
     assert.strictEqual(d?.annotations?.resolveTemplate?.({} as any, "%name", 1), "Resistor1");
 
-    assert.ok(d?.dynamicSelect !== undefined);
-    assert.strictEqual(d?.dynamicSelect?.functionName, "DynamicSelect");
+    assert.ok(d?.dynamics !== undefined);
+    assert.strictEqual(d?.dynamics?.selectFunction, "DynamicSelect");
     assert.strictEqual(
-      d?.dynamicSelect?.evaluateDynamic?.({} as any, 20, (v) => (v === "temp" ? 150 : 0)),
+      d?.dynamics?.evaluateDynamic?.({} as any, 20, (v) => (v === "temp" ? 150 : 0)),
       "#ff0000",
     );
     assert.strictEqual(
-      d?.dynamicSelect?.evaluateDynamic?.({} as any, 20, (v) => (v === "temp" ? 50 : 0)),
+      d?.dynamics?.evaluateDynamic?.({} as any, 20, (v) => (v === "temp" ? 50 : 0)),
       "#00ff00",
     );
   });
@@ -480,7 +480,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
         Equation: ($) => "equation",
       },
       diagram: {
-        views: {
+        projections: {
           Schematic: {
             label: "Schematic Diagram",
             defaultLayout: "manual",
@@ -490,7 +490,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
             defaultLayout: "dagre",
           },
         },
-        nodes: {
+        entities: {
           ModelDef: {
             label: "name",
             shape: "subsystem",
@@ -522,7 +522,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
               label: "%name: %type",
               tooltip: "Component: %name (%type)",
             },
-            animation: {
+            dynamics: {
               selectFunction: "DynamicSelect",
               channels: [
                 {
@@ -542,7 +542,7 @@ describe("Declarative 2D Diagram DSL Schema", () => {
             },
           },
         },
-        edges: {
+        connections: {
           Equation: {
             source: "lhs",
             target: "rhs",
@@ -563,16 +563,16 @@ describe("Declarative 2D Diagram DSL Schema", () => {
 
     const d = sysModelGrammar.diagram;
     assert.ok(d !== undefined);
-    assert.strictEqual(d?.views?.Schematic.label, "Schematic Diagram");
-    assert.strictEqual(d?.views?.InternalBlockDiagram.defaultLayout, "dagre");
-    assert.strictEqual(d?.nodes?.ModelDef?.shape, "subsystem");
-    assert.strictEqual(d?.nodes?.Decl?.stereotype, "«component»");
-    assert.strictEqual(d?.nodes?.Decl?.ports?.group, "auto");
-    assert.strictEqual(d?.nodes?.Decl?.propertyBindings?.label, "%name: %type");
-    assert.strictEqual(d?.nodes?.Decl?.animation?.channels?.[0].transform?.({} as any, 1, 1.0), "#22c55e");
-    assert.strictEqual(d?.nodes?.Decl?.animation?.channels?.[0].transform?.({} as any, 1, 0.0), "#1e293b");
-    assert.strictEqual(d?.edges?.Equation?.style?.router, "manhattan");
-    assert.strictEqual(d?.edges?.Equation?.style?.connector, "jumpover");
+    assert.strictEqual(d?.projections?.Schematic.label, "Schematic Diagram");
+    assert.strictEqual(d?.projections?.InternalBlockDiagram.defaultLayout, "dagre");
+    assert.strictEqual(d?.entities?.ModelDef?.shape, "subsystem");
+    assert.strictEqual(d?.entities?.Decl?.stereotype, "«component»");
+    assert.strictEqual(d?.entities?.Decl?.ports?.group, "auto");
+    assert.strictEqual(d?.entities?.Decl?.propertyBindings?.label, "%name: %type");
+    assert.strictEqual(d?.entities?.Decl?.dynamics?.channels?.[0].transform?.({} as any, 1, 1.0), "#22c55e");
+    assert.strictEqual(d?.entities?.Decl?.dynamics?.channels?.[0].transform?.({} as any, 1, 0.0), "#1e293b");
+    assert.strictEqual(d?.connections?.Equation?.style?.router, "manhattan");
+    assert.strictEqual(d?.connections?.Equation?.style?.connector, "jumpover");
     assert.strictEqual(d?.mutations?.createNode?.("Real", "voltage", 10, 20), "  Real voltage;\n");
     assert.strictEqual(d?.mutations?.createEdge?.("power", "voltage * current"), "  power = voltage * current;\n");
   });

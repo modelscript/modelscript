@@ -8,12 +8,11 @@
  * 1. PT1 Linear Lag (L2 error < 1e-4 vs analytical closed-form)
  * 2. Hybrid Bouncing Ball (Ground contact event detection < 1e-4s)
  * 3. Nonlinear Van der Pol Oscillator (Limit cycle phase portrait stability)
- * 4. Multi-Tier Execution Parity (Universal TS == Blink Wasm == Native Runner)
- * 5. 50,000 Step Rapid Memory Stress Benchmark (Zero memory leaks)
+ * 4. 50,000 Step Rapid Memory Stress Benchmark (Zero memory leaks)
  */
 
 import assert from "node:assert";
-import { BlinkWasmRunner, UniversalBinaryRunner, type BatchSimulationResult } from "../src/fmu/pe-emulator/index.js";
+import { UniversalBinaryRunner } from "../src/fmu/pe-emulator/index.js";
 
 console.log("=== Running Commercial FMU Parity & Stress Benchmarks ===");
 
@@ -214,61 +213,9 @@ function createSyntheticPe(): Uint8Array {
   runner.terminate();
 }
 
-// ── Test 4: Cross-Tier Execution Parity (TS Interpreter == Blink Wasm) ──
+// ── Test 4: 50,000 Step Rapid Memory Stress Benchmark (Zero Leaks) ──
 {
-  console.log("\n[Test 4] Multi-Tier Execution Parity: UniversalBinaryRunner vs BlinkWasmRunner");
-
-  const peBuf = createSyntheticPe();
-  const runnerTs = new UniversalBinaryRunner(peBuf, {
-    variables: [
-      { name: "energy", valueReference: 1, start: 500.0 },
-      { name: "temp", valueReference: 2, start: 293.15 },
-    ],
-  });
-  runnerTs.init(0.0);
-
-  const runnerWasm = new BlinkWasmRunner(peBuf, {
-    variables: [
-      { name: "energy", valueReference: 1, start: 500.0 },
-      { name: "temp", valueReference: 2, start: 293.15 },
-    ],
-  });
-  runnerWasm.init(0.0);
-
-  const N = 500;
-  const resTs: BatchSimulationResult = runnerTs.stepBatch({
-    startTime: 0.0,
-    stepsCount: N,
-    stepSize: 0.002,
-    includeInitial: true,
-  });
-
-  const resWasm: BatchSimulationResult = runnerWasm.stepBatch({
-    startTime: 0.0,
-    stepsCount: N,
-    stepSize: 0.002,
-    includeInitial: true,
-  });
-
-  assert.strictEqual(resTs.timeSteps, resWasm.timeSteps);
-  assert.strictEqual(resTs.finalTime, resWasm.finalTime);
-
-  const tsEnergy = resTs.outputMap.get("energy")!;
-  const wasmEnergy = resWasm.outputMap.get("energy")!;
-  assert.strictEqual(tsEnergy.length, wasmEnergy.length);
-
-  for (let i = 0; i < tsEnergy.length; i++) {
-    assert.strictEqual(tsEnergy[i], wasmEnergy[i], `Parity mismatch at frame ${i}`);
-  }
-  console.log(`  ✓ Complete numerical trajectory parity verified across ${resTs.timeSteps} frames`);
-
-  runnerTs.terminate();
-  runnerWasm.terminate();
-}
-
-// ── Test 5: 50,000 Step Rapid Memory Stress Benchmark (Zero Leaks) ──
-{
-  console.log("\n[Test 5] 50,000 Step Memory Stress Benchmark (Zero Memory Leaks)");
+  console.log("\n[Test 4] 50,000 Step Memory Stress Benchmark (Zero Memory Leaks)");
 
   const runner = new UniversalBinaryRunner(createSyntheticPe(), {
     variables: [

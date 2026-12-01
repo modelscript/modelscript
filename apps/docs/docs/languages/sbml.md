@@ -71,7 +71,7 @@ $$\frac{d[S_i]}{dt} = \frac{1}{V_{\text{comp}}} \sum_{j=1}^{R} \nu_{ij} \cdot v_
 
 ### 4. Bidirectional Modelica 3.x Projection
 
-- Projects SBML reaction systems into Modelica biochemical components and acausal substance substance-flow models.
+- Projects SBML reaction systems into Modelica biochemical components and acausal substance-flow models.
 
 ---
 

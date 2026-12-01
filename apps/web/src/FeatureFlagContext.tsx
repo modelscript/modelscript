@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  getLanguageFlagKey,
+  isLanguageEnabledInFlags as isEditorLanguageEnabledInFlags,
+  POLYGLOT_LANGUAGE_IDS,
+} from "@modelscript/editor/host";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api from "./api";
 import { useAuth } from "./AuthContext";
 import { isModelScriptOrgHost } from "./util/host-mode";
+
+export { getLanguageFlagKey, POLYGLOT_LANGUAGE_IDS };
 
 export type FeatureFlags = Record<string, boolean>;
 
@@ -19,111 +26,6 @@ export interface FeatureFlagContextType {
 
 export const FeatureFlagContext = createContext<FeatureFlagContextType | null>(null);
 
-export const POLYGLOT_LANGUAGE_IDS = [
-  "modelica",
-  "modelscript",
-  "sysml2",
-  "step",
-  "owl2",
-  "scad",
-  "pscad",
-  "spice",
-  "fea",
-  "cfd",
-  "ssp",
-  "psse",
-  "gensys",
-  "simpack",
-  "verilog-a",
-  "c",
-  "fortran",
-  "plcopen",
-  "autosar",
-  "simulink",
-  "reqif",
-  "magicdraw",
-  "ccsds",
-  "opendrive",
-  "openscenario",
-  "urdf",
-  "adams",
-  "sima",
-  "olga",
-  "lps",
-  "epanet",
-  "swmm",
-  "gtsuite",
-  "easy5",
-  "rocets",
-  "relap5",
-  "energyplus",
-  "aspen",
-  "eclipse",
-  "sbml",
-  "jsbsim",
-  "touchstone",
-  "ibis",
-  "opendss",
-  "csv",
-  "oscal",
-  "qif",
-  "automationml",
-  "three-mf",
-  "gproms",
-  "cantera",
-  "phreeqc",
-  "smiles",
-  "antimony",
-  "bngl",
-  "cellml",
-  "sedml",
-  "sbol",
-  "genbank",
-  "pdb",
-  "nmtran",
-  "opensim",
-  "febio",
-  "dicom-rt",
-  "nifti",
-  "topas",
-  "igtl",
-  "usd",
-  "ampl",
-  "gtfs",
-  "powerfactory",
-  "pslf",
-  "cgmes",
-  "ocpp",
-  "openadr",
-  "tough",
-  "matpower",
-  "comtrade",
-  "scl",
-  "atp",
-  "dnp3",
-  "oneliner",
-  "sel",
-  "optical",
-  "ran",
-  "fiber",
-  "hec-ras",
-  "modflow",
-  "landgem",
-  "hec-hms",
-  "waterml",
-  "asm",
-  "mlxtran",
-  "nmodl",
-] as const;
-
-export function getLanguageFlagKey(langId: string): string {
-  const normalized = langId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_");
-  return `lang_${normalized}`;
-}
-
 const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
   POLYGLOT_LANGUAGE_IDS.map((id) => [getLanguageFlagKey(id), id !== "modelscript"]),
 );
@@ -133,18 +35,13 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   modelscript_editor: true,
   package_browser: true,
   git_repositories: false,
-  repositories: false,
   references: false,
-  scientific_references: false,
   community_social: true,
   cad_step_viewer: true,
   cae_cloud_solver: false,
   billing_stripe_live: false,
-  billing: false,
   organizations: false,
-  orgs: false,
   invites: false,
-  user_invites: false,
   digital_twins: false,
   cosim_mqtt: false,
   timescaledb_historian: false,
@@ -158,34 +55,22 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   package_advanced_exports: false,
   package_quality_scorecard: false,
   bot_accounts: false,
-  ai_bots: false,
-  bots: false,
   sparql_rdf_endpoints: false,
   mcp_gateway_sse: false,
   composer_ai_polish: false,
-  ai_polish: false,
   modelscript_ai: false,
   ml_arena: false,
-  ai_studio: false,
-  rlhf_arena: false,
   vr_rotunda: false,
-  vr: false,
-  webxr_vr: false,
   inspector_calibration: false,
   inspector_rtm_contracts: false,
   inspector_opt_uq: false,
   inspector_repl: false,
   inspector_modelica_diagram: false,
   feeds_page: false,
-  rss_feeds: false,
   spaces_hub: false,
-  spaces: false,
   space_chat: false,
-  chat: false,
   topic_dismissal: true,
-  trending_topic_dismissal: true,
   ...DEFAULT_LANGUAGE_FLAGS,
-  lang_modelscript_msx: false,
 };
 
 const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v2";
@@ -348,190 +233,19 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
         }
 
         // 2. Check local storage / in-memory developer override (e.g., ff_cae_cloud_solver)
-        if (key in overrides) {
-          return overrides[key]!;
-        }
-        if (key === "repositories" && "git_repositories" in overrides) {
-          return overrides["git_repositories"]!;
-        }
-        if (key === "git_repositories" && "repositories" in overrides) {
-          return overrides["repositories"]!;
-        }
-        if (key === "scientific_references" && "references" in overrides) {
-          return overrides["references"]!;
-        }
-        if (key === "references" && "scientific_references" in overrides) {
-          return overrides["scientific_references"]!;
-        }
-        if (key === "feeds_page" && "rss_feeds" in overrides) {
-          return overrides["rss_feeds"]!;
-        }
-        if (key === "rss_feeds" && "feeds_page" in overrides) {
-          return overrides["feeds_page"]!;
-        }
-        if (key === "topic_dismissal" && "trending_topic_dismissal" in overrides) {
-          return overrides["trending_topic_dismissal"]!;
-        }
-        if (key === "trending_topic_dismissal" && "topic_dismissal" in overrides) {
-          return overrides["topic_dismissal"]!;
-        }
-        if (key === "spaces" && "spaces_hub" in overrides) {
-          return overrides["spaces_hub"]!;
-        }
-        if (key === "spaces_hub" && "spaces" in overrides) {
-          return overrides["spaces"]!;
-        }
-        if (key === "chat" && "space_chat" in overrides) {
-          return overrides["space_chat"]!;
-        }
-        if (key === "space_chat" && "chat" in overrides) {
-          return overrides["chat"]!;
-        }
-        if (key === "billing" && "billing_stripe_live" in overrides) {
-          return overrides["billing_stripe_live"]!;
-        }
-        if (key === "billing_stripe_live" && "billing" in overrides) {
-          return overrides["billing"]!;
-        }
-        if (key === "organizations" && "orgs" in overrides) {
-          return overrides["orgs"]!;
-        }
-        if (key === "orgs" && "organizations" in overrides) {
-          return overrides["organizations"]!;
-        }
-        if (key === "invites" && "user_invites" in overrides) {
-          return overrides["user_invites"]!;
-        }
-        if (key === "user_invites" && "invites" in overrides) {
-          return overrides["invites"]!;
-        }
-        if (key === "bot_accounts" || key === "ai_bots" || key === "bots") {
-          if ("bot_accounts" in overrides) return overrides["bot_accounts"]!;
-          if ("ai_bots" in overrides) return overrides["ai_bots"]!;
-          if ("bots" in overrides) return overrides["bots"]!;
-        }
-        if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
-          if ("vr_rotunda" in overrides) return overrides["vr_rotunda"]!;
-          if ("vr" in overrides) return overrides["vr"]!;
-          if ("webxr_vr" in overrides) return overrides["webxr_vr"]!;
-        }
-        if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
-          if ("ml_arena" in overrides) return overrides["ml_arena"]!;
-          if ("ai_studio" in overrides) return overrides["ai_studio"]!;
-          if ("rlhf_arena" in overrides) return overrides["rlhf_arena"]!;
-        }
-        if (key === "composer_ai_polish" && "ai_polish" in overrides) {
-          return overrides["ai_polish"]!;
-        }
-        if (key === "ai_polish" && "composer_ai_polish" in overrides) {
-          return overrides["composer_ai_polish"]!;
+        if (overrides[key] !== undefined) {
+          return overrides[key];
         }
       }
 
       // 3. Fall back to evaluated flags or default
-      if (key === "repositories" && flags["repositories"] === undefined && flags["git_repositories"] !== undefined) {
-        return flags["git_repositories"]!;
-      }
-      if (
-        key === "git_repositories" &&
-        flags["git_repositories"] === undefined &&
-        flags["repositories"] !== undefined
-      ) {
-        return flags["repositories"]!;
-      }
-      if (
-        key === "scientific_references" &&
-        flags["scientific_references"] === undefined &&
-        flags["references"] !== undefined
-      ) {
-        return flags["references"]!;
-      }
-      if (key === "references" && flags["references"] === undefined && flags["scientific_references"] !== undefined) {
-        return flags["scientific_references"]!;
-      }
-      if (key === "feeds_page" && flags["feeds_page"] === undefined && flags["rss_feeds"] !== undefined) {
-        return flags["rss_feeds"]!;
-      }
-      if (key === "rss_feeds" && flags["rss_feeds"] === undefined && flags["feeds_page"] !== undefined) {
-        return flags["feeds_page"]!;
-      }
-      if (
-        key === "topic_dismissal" &&
-        flags["topic_dismissal"] === undefined &&
-        flags["trending_topic_dismissal"] !== undefined
-      ) {
-        return flags["trending_topic_dismissal"]!;
-      }
-      if (
-        key === "trending_topic_dismissal" &&
-        flags["trending_topic_dismissal"] === undefined &&
-        flags["topic_dismissal"] !== undefined
-      ) {
-        return flags["topic_dismissal"]!;
-      }
-      if (key === "spaces" && flags["spaces"] === undefined && flags["spaces_hub"] !== undefined) {
-        return flags["spaces_hub"]!;
-      }
-      if (key === "spaces_hub" && flags["spaces_hub"] === undefined && flags["spaces"] !== undefined) {
-        return flags["spaces"]!;
-      }
-      if (key === "chat" && flags["chat"] === undefined && flags["space_chat"] !== undefined) {
-        return flags["space_chat"]!;
-      }
-      if (key === "space_chat" && flags["space_chat"] === undefined && flags["chat"] !== undefined) {
-        return flags["chat"]!;
-      }
-      if (key === "billing" && flags["billing"] === undefined && flags["billing_stripe_live"] !== undefined) {
-        return flags["billing_stripe_live"]!;
-      }
-      if (
-        key === "billing_stripe_live" &&
-        flags["billing_stripe_live"] === undefined &&
-        flags["billing"] !== undefined
-      ) {
-        return flags["billing"]!;
-      }
-      if (key === "organizations" && flags["organizations"] === undefined && flags["orgs"] !== undefined) {
-        return flags["orgs"]!;
-      }
-      if (key === "orgs" && flags["orgs"] === undefined && flags["organizations"] !== undefined) {
-        return flags["organizations"]!;
-      }
-      if (key === "invites" && flags["invites"] === undefined && flags["user_invites"] !== undefined) {
-        return flags["user_invites"]!;
-      }
-      if (key === "user_invites" && flags["user_invites"] === undefined && flags["invites"] !== undefined) {
-        return flags["invites"]!;
-      }
-      if (key === "bot_accounts" || key === "ai_bots" || key === "bots") {
-        if (flags["bot_accounts"] !== undefined) return flags["bot_accounts"]!;
-        if (flags["ai_bots"] !== undefined) return flags["ai_bots"]!;
-        if (flags["bots"] !== undefined) return flags["bots"]!;
-      }
-      if (key === "vr_rotunda" || key === "vr" || key === "webxr_vr") {
-        if (flags["vr_rotunda"] !== undefined) return flags["vr_rotunda"]!;
-        if (flags["vr"] !== undefined) return flags["vr"]!;
-        if (flags["webxr_vr"] !== undefined) return flags["webxr_vr"]!;
-      }
-      if (key === "ml_arena" || key === "ai_studio" || key === "rlhf_arena") {
-        if (flags["ml_arena"] !== undefined) return flags["ml_arena"]!;
-        if (flags["ai_studio"] !== undefined) return flags["ai_studio"]!;
-        if (flags["rlhf_arena"] !== undefined) return flags["rlhf_arena"]!;
-      }
-      if (
-        key === "composer_ai_polish" &&
-        flags["composer_ai_polish"] === undefined &&
-        flags["ai_polish"] !== undefined
-      ) {
-        return flags["ai_polish"]!;
-      }
-      if (key === "ai_polish" && flags["ai_polish"] === undefined && flags["composer_ai_polish"] !== undefined) {
-        return flags["composer_ai_polish"]!;
+      if (flags[key] !== undefined) {
+        return flags[key];
       }
       if (isEnableAllFlagsEnvActive() && flags[key] === undefined) {
         return true;
       }
-      return flags[key] ?? DEFAULT_FRONTEND_FLAGS[key] ?? false;
+      return DEFAULT_FRONTEND_FLAGS[key] ?? false;
     },
     [flags, overrides],
   );
@@ -584,12 +298,10 @@ export function useFeatureFlags(): FeatureFlagContextType {
 }
 
 export function isLanguageEnabledInFlags(langId: string, isEnabledFn?: (key: string) => boolean): boolean {
-  const key = getLanguageFlagKey(langId);
-  const check = isEnabledFn ?? ((k: string) => DEFAULT_FRONTEND_FLAGS[k] ?? k !== "lang_modelscript");
-  if (langId === "modelscript" || key === "lang_modelscript") {
-    return check("lang_modelscript") || check("lang_modelscript_msx");
-  }
-  return check(key);
+  return isEditorLanguageEnabledInFlags(
+    langId,
+    isEnabledFn ?? ((k: string) => DEFAULT_FRONTEND_FLAGS[k] ?? k !== "lang_modelscript"),
+  );
 }
 
 export function useLanguageEnabled(langId: string): boolean {

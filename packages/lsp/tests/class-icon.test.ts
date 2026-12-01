@@ -55,15 +55,16 @@ describe("Class Icon Tests", () => {
       read: (p: string) => resistorText,
     };
 
-    wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+    const moWs = wm.getWorkspaceIndex("modelica")!;
+    wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
 
     const tree = parser.parse(resistorText);
-    wm.globalWorkspaceIndex.register(
+    moWs.register!(
       "modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo",
       () => tree.rootNode,
       "Modelica.Electrical.Analog.Basic",
     );
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
+    moWs.ensureIndexed!("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
     wm.unifiedWorkspace.ensureChildrenIndexed("Modelica.Electrical.Analog.Basic");
 
     const partialIdx = wm.unifiedWorkspace.getIndex();
@@ -126,19 +127,16 @@ describe("Class Icon Tests", () => {
       },
     };
 
-    wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+    const moWs = wm.getWorkspaceIndex("modelica")!;
+    wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
 
     const electricalTree = (globalThis as any).modelicaParser.parse(electricalText);
-    wm.globalWorkspaceIndex.register(
-      "modelica:/lib/Modelica/Electrical/package.mo",
-      () => electricalTree.rootNode,
-      "Modelica",
-    );
+    moWs.register!("modelica:/lib/Modelica/Electrical/package.mo", () => electricalTree.rootNode, "Modelica");
     const iconsTree = (globalThis as any).modelicaParser.parse(iconsText);
-    wm.globalWorkspaceIndex.register("modelica:/lib/Modelica/Icons.mo", () => iconsTree.rootNode, "Modelica");
+    moWs.register!("modelica:/lib/Modelica/Icons.mo", () => iconsTree.rootNode, "Modelica");
 
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Electrical/package.mo");
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Icons.mo");
+    moWs.ensureIndexed!("modelica:/lib/Modelica/Electrical/package.mo");
+    moWs.ensureIndexed!("modelica:/lib/Modelica/Icons.mo");
     wm.unifiedWorkspace.ensureChildrenIndexed("Modelica");
 
     const cls = wm.resolveModelicaClassInstance("modelica:/lib/Modelica/Electrical/package.mo", "Modelica.Electrical");
@@ -190,25 +188,26 @@ describe("Class Icon Tests", () => {
       },
     };
 
-    wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+    const moWs = wm.getWorkspaceIndex("modelica")!;
+    wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
 
     // Register lazy loaders (simulating on-demand lazy indexing without pre-indexing Icons.mo)
-    wm.globalWorkspaceIndex.register(
+    moWs.register!(
       "modelica:/lib/Modelica/Electrical/package.mo",
       () => (globalThis as any).modelicaParser.parse(electricalText).rootNode,
       "Modelica",
     );
-    wm.globalWorkspaceIndex.register(
+    moWs.register!(
       "modelica:/lib/Modelica/Electrical/Analog/package.mo",
       () => (globalThis as any).modelicaParser.parse(analogText).rootNode,
       "Modelica.Electrical",
     );
-    wm.globalWorkspaceIndex.register(
+    moWs.register!(
       "modelica:/lib/Modelica/Electrical/Analog/Basic/package.mo",
       () => (globalThis as any).modelicaParser.parse(basicText).rootNode,
       "Modelica.Electrical.Analog",
     );
-    wm.globalWorkspaceIndex.register(
+    moWs.register!(
       "modelica:/lib/Modelica/Icons.mo",
       () => (globalThis as any).modelicaParser.parse(iconsText).rootNode,
       "Modelica",
@@ -442,14 +441,15 @@ end External;`;
       },
     };
 
-    wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+    const moWs = wm.getWorkspaceIndex("modelica")!;
+    wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
     const fnTree = (globalThis as any).modelicaParser.parse(fnMo);
-    wm.globalWorkspaceIndex.register("modelica:/workspace/External.mo", () => fnTree.rootNode, "");
+    moWs.register!("modelica:/workspace/External.mo", () => fnTree.rootNode, "");
     const iconsTree = (globalThis as any).modelicaParser.parse(iconsText);
-    wm.globalWorkspaceIndex.register("modelica:/lib/Modelica/Icons.mo", () => iconsTree.rootNode, "Modelica");
+    moWs.register!("modelica:/lib/Modelica/Icons.mo", () => iconsTree.rootNode, "Modelica");
 
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/workspace/External.mo");
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Icons.mo");
+    moWs.ensureIndexed!("modelica:/workspace/External.mo");
+    moWs.ensureIndexed!("modelica:/lib/Modelica/Icons.mo");
     wm.unifiedWorkspace.ensureChildrenIndexed("");
 
     const extPkg = wm.resolveModelicaClassInstance("modelica:/workspace/External.mo", "External");

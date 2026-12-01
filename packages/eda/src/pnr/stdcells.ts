@@ -181,9 +181,92 @@ export function buildSramHardMacro(name: string, addrBits: number, dataWidth: nu
 }
 
 /**
+ * Builds a compact, regular multi-row Register-File array macro (`REGFILE_<depth>x<width>`)
+ * with explicit horizontal register wordlines, vertical bitlines, and DRC-clean M2 perimeter pins.
+ */
+export function buildRegFileHardMacro(name: string, addrBits: number, dataWidth: number): StdCellMacro {
+  const aBits = Math.max(1, addrBits);
+  const dWidth = Math.max(4, dataWidth);
+  const depth = Math.min(32, 1 << Math.min(aBits, 5));
+  const siteCols = Math.max(36, dWidth * 4 + 12);
+  const rowSpan = Math.max(4, Math.min(8, depth + 1));
+  const widthDb = siteCols * SITE_WIDTH_DB;
+  const heightDb = rowSpan * ROW_HEIGHT_DB;
+  const elements: GdsiiElement[] = [];
+
+  // 1. N-Well over upper bitcell half (Layer 1)
+  elements.push(rectBoundary(1, 0, Math.round(heightDb * 0.5), widthDb, heightDb));
+
+  // 2. Regular 2D bitcell matrix: horizontal wordline diffusion rows (Layer 2) x vertical poly bitlines (Layer 3)
+  const y0 = 900;
+  const y1 = heightDb - 900;
+  const wordPitch = Math.max(800, Math.floor((y1 - y0) / Math.max(1, depth)));
+  for (let r = 0; r < depth; r++) {
+    const ry = y0 + r * wordPitch;
+    if (ry + 420 > y1) break;
+    elements.push(rectBoundary(2, 600, ry, widthDb - 600, ry + 420));
+  }
+
+  const x0 = 1200;
+  const x1 = widthDb - 1200;
+  const bitPitch = Math.max(800, Math.floor((x1 - x0) / Math.max(1, dWidth)));
+  for (let b = 0; b < dWidth; b++) {
+    const bx = x0 + b * bitPitch;
+    if (bx + 240 > x1) break;
+    // Dual complementary bitline poly stripes per bit-slice column
+    elements.push(rectBoundary(3, bx, 700, bx + 200, heightDb - 700));
+    if (bx + 520 <= x1) {
+      elements.push(rectBoundary(3, bx + 320, 700, bx + 520, heightDb - 700));
+    }
+    // Bitcell contacts at each (word, bit) intersection
+    for (let r = 0; r < depth; r++) {
+      const cy = y0 + r * wordPitch + 210;
+      if (cy + 80 <= y1) {
+        elements.push(rectBoundary(4, bx + 30, cy - 70, bx + 170, cy + 70));
+      }
+    }
+  }
+
+  // 3. M1 power rails (Layer 5, 160nm wide)
+  elements.push(rectBoundary(5, 0, heightDb - 160, widthDb, heightDb));
+  elements.push(rectBoundary(5, 0, 0, widthDb, 160));
+
+  // 4. Perimeter M2 signal pins (Layer 7, >= 800nm pitch)
+  const pins: Record<string, StdCellPin> = {};
+  const addPin = (pinName: string, px: number, py: number): void => {
+    const cx = Math.max(400, Math.min(widthDb - 400, Math.round(px / 400) * 400));
+    const cy = Math.max(400, Math.min(heightDb - 400, Math.round(py / 400) * 400));
+    elements.push(rectBoundary(7, cx - 120, cy - 120, cx + 120, cy + 120));
+    pins[pinName] = { xDb: cx, yDb: cy, layer: 7 };
+  };
+
+  addPin("CLK", 400, 400);
+  addPin("WE", 1200, 400);
+  for (let i = 0; i < aBits; i++) {
+    addPin(aBits === 1 ? "WADDR" : `WADDR[${i}]`, 2000 + i * 800, 400);
+    addPin(aBits === 1 ? "RADDR" : `RADDR[${i}]`, 2000 + (aBits + i) * 800, 400);
+  }
+  const dataStep = Math.max(800, Math.floor((widthDb - 1600) / Math.max(1, dWidth) / 400) * 400);
+  for (let i = 0; i < dWidth; i++) {
+    const px = 800 + i * dataStep;
+    addPin(dWidth === 1 ? "WDATA" : `WDATA[${i}]`, px, heightDb - 800);
+    addPin(dWidth === 1 ? "RDATA" : `RDATA[${i}]`, px, heightDb - 400);
+  }
+
+  return {
+    name,
+    widthDb,
+    heightDb,
+    areaUm2: Number((widthDb * DB_UNIT_TO_UM * (heightDb * DB_UNIT_TO_UM)).toFixed(4)),
+    pins,
+    structure: { name, elements },
+  };
+}
+
+/**
  * Builds a multi-row hard Programmable Logic Array / Decode ROM macro (`PLA_ROM`)
  * with an iconic AND-plane + OR-plane vertical polysilicon grating, programmed contact matrix,
- * and DRC-clean perimeter M2 pins (`CLK`, `EN`, `IN[*]`, `OUT[*]`).
+ * and DRC-clean perimeter M2 pins (`CLK`, `EN` / `EN[*]`, `IN[*]`, `OUT[*]`).
  */
 export function buildPlaHardMacro(
   name: string,
@@ -195,69 +278,80 @@ export function buildPlaHardMacro(
   const inW = Math.max(2, inputWidth);
   const outW = Math.max(1, outputCount);
   const nTerms = Math.max(4, termCount);
+  const enCount = Math.max(1, plaTable?.enableCount ?? 1);
 
-  // Wide horizontal aspect ratio inspired by classic microprocessor decode PLAs (e.g. MOS 6502).
-  // Reserve generous track spacing between adjacent bottom output pins for congestion-free routing.
+  // Wide horizontal aspect ratio inspired by classic microprocessor decode PLAs (e.g. MOS 6502):
+  // spans ~80-88% of the top core width with segmented sub-bank columns and crisp AND/OR planes.
   const minOutCols = outW * 3 + 6;
-  const minInCols = (inW + 2) * 3 + 6;
-  const termCols = Math.min(260, Math.max(72, nTerms * 4 + 12));
+  const minInCols = (inW + enCount + 1) * 3 + 6;
+  const termCols = Math.min(360, Math.max(260, nTerms * 7 + 20));
   const siteCols = Math.max(minOutCols, minInCols, termCols);
-  const rowSpan = Math.max(8, Math.min(12, Math.ceil((inW + outW) / 2.5)));
+  const rowSpan = Math.max(10, Math.min(14, Math.ceil((inW + outW) / 2.0)));
   const widthDb = siteCols * SITE_WIDTH_DB;
   const heightDb = rowSpan * ROW_HEIGHT_DB;
   const elements: GdsiiElement[] = [];
 
-  // 1. N-Well over upper AND-plane half (Layer 1)
+  // 1. N-Well over upper AND-plane half + perimeter guard frame (Layer 1)
   const midY = Math.round(heightDb * 0.52);
   elements.push(rectBoundary(1, 0, midY, widthDb, heightDb));
+  elements.push(rectBoundary(1, 0, 0, widthDb, 600));
 
-  // 2. Horizontal Active diffusion rails for AND-plane (upper) and OR-plane (lower) (Layer 2)
+  // 2. Horizontal Active diffusion wordlines for AND-plane (upper) and OR-plane (lower) (Layer 2)
   const andRows = Math.min(inW * 2, 16);
-  const andY0 = midY + 400;
+  const andY0 = midY + 450;
   const andY1 = heightDb - 900;
-  const andPitch = Math.max(300, Math.floor((andY1 - andY0) / Math.max(1, andRows)));
+  const andPitch = Math.max(360, Math.floor((andY1 - andY0) / Math.max(1, andRows)));
   for (let r = 0; r < andRows; r++) {
     const ry = andY0 + r * andPitch;
-    if (ry + 180 > andY1) break;
-    elements.push(rectBoundary(2, 400, ry, widthDb - 400, ry + 180));
+    if (ry + 240 > andY1) break;
+    elements.push(rectBoundary(2, 500, ry, widthDb - 500, ry + 240));
   }
 
-  const orRows = Math.min(outW, 12);
+  const orRows = Math.min(outW, 14);
   const orY0 = 900;
-  const orY1 = midY - 400;
-  const orPitch = Math.max(300, Math.floor((orY1 - orY0) / Math.max(1, orRows)));
+  const orY1 = midY - 450;
+  const orPitch = Math.max(360, Math.floor((orY1 - orY0) / Math.max(1, orRows)));
   for (let r = 0; r < orRows; r++) {
     const ry = orY0 + r * orPitch;
-    if (ry + 180 > orY1) break;
-    elements.push(rectBoundary(2, 400, ry, widthDb - 400, ry + 180));
+    if (ry + 240 > orY1) break;
+    elements.push(rectBoundary(2, 500, ry, widthDb - 500, ry + 240));
   }
 
-  // 3. Dense vertical Polysilicon product-term columns across AND & OR planes (Layer 3)
-  const visibleCols = Math.min(nTerms, Math.floor((widthDb - 1200) / 600));
-  const colPitch = Math.max(600, Math.floor((widthDb - 1200) / Math.max(1, visibleCols)));
-  for (let c = 0; c < visibleCols; c++) {
-    const px = 600 + c * colPitch;
-    if (px + 200 > widthDb - 400) break;
-    elements.push(rectBoundary(3, px, 700, px + 200, heightDb - 700));
+  // Mid-plane horizontal M1 buffer divider rail between AND-plane and OR-plane
+  elements.push(rectBoundary(5, 400, midY - 120, widthDb - 400, midY + 120));
 
-    // 4. Programmed contact cuts (Layer 4) from inferred PLA truth table (or regular fallback)
-    const term = plaTable?.terms[c];
+  // 3. Dense vertical Polysilicon product-term columns segmented into 4 regular ROM sub-banks (Layer 3)
+  const visibleCols = Math.min(Math.max(nTerms * 2, 72), Math.floor((widthDb - 1600) / 1000));
+  const colPitch = Math.max(900, Math.floor((widthDb - 1600) / Math.max(1, visibleCols)));
+  const bankPeriod = Math.max(10, Math.round(visibleCols / 4));
+  for (let c = 0; c < visibleCols; c++) {
+    const px = 800 + c * colPitch;
+    if (px + 280 > widthDb - 500) break;
+    // Periodic vertical M1 sub-bank power/clock strap divider every `bankPeriod` columns
+    if (c > 0 && c % bankPeriod === 0) {
+      elements.push(rectBoundary(5, px - 60, 700, px + 340, heightDb - 700));
+      continue;
+    }
+    elements.push(rectBoundary(3, px, 700, px + 260, heightDb - 700));
+
+    // 4. Programmed contact cuts (Layer 4) from inferred PLA truth table (wrapping across duplicated columns)
+    const term = plaTable && plaTable.terms.length > 0 ? plaTable.terms[c % plaTable.terms.length] : undefined;
     if (term) {
       for (let b = 0; b < inW && b * 2 + 1 < andRows; b++) {
         if (((term.mask >>> b) & 1) !== 0) {
           const isOne = ((term.value >>> b) & 1) !== 0;
           const rowIdx = b * 2 + (isOne ? 1 : 0);
-          const cy = andY0 + rowIdx * andPitch + 90;
-          if (cy + 80 <= andY1) {
-            elements.push(rectBoundary(4, px + 20, cy - 70, px + 180, cy + 70));
+          const cy = andY0 + rowIdx * andPitch + 120;
+          if (cy + 100 <= andY1) {
+            elements.push(rectBoundary(4, px + 30, cy - 90, px + 230, cy + 90));
           }
         }
       }
       for (const outAssign of term.outputs) {
         if (outAssign.bitVal === 1 && outAssign.outIdx < orRows) {
-          const cy = orY0 + outAssign.outIdx * orPitch + 90;
-          if (cy + 80 <= orY1) {
-            elements.push(rectBoundary(4, px + 20, cy - 70, px + 180, cy + 70));
+          const cy = orY0 + outAssign.outIdx * orPitch + 120;
+          if (cy + 100 <= orY1) {
+            elements.push(rectBoundary(4, px + 30, cy - 90, px + 230, cy + 90));
           }
         }
       }
@@ -277,13 +371,15 @@ export function buildPlaHardMacro(
     pins[pinName] = { xDb: cx, yDb: cy, layer: 7 };
   };
 
-  // Inputs (CLK, EN, IN[*]) along top edge so address/IR feeds cleanly into the AND-plane
-  const topPinCount = inW + 2;
+  // Inputs (CLK, EN / EN[*], IN[*]) along top edge so address/IR feeds cleanly into the AND-plane
+  const topPinCount = inW + enCount + 1;
   const topStep = Math.max(800, Math.floor((widthDb - 800) / Math.max(1, topPinCount) / 400) * 400);
   addPin("CLK", 400, heightDb - 400);
-  addPin("EN", 400 + topStep, heightDb - 400);
+  for (let e = 0; e < enCount; e++) {
+    addPin(enCount === 1 ? "EN" : `EN[${e}]`, 400 + (e + 1) * topStep, heightDb - 400);
+  }
   for (let i = 0; i < inW; i++) {
-    addPin(inW === 1 ? "IN" : `IN[${i}]`, 400 + (i + 2) * topStep, heightDb - 400);
+    addPin(inW === 1 ? "IN" : `IN[${i}]`, 400 + (i + 1 + enCount) * topStep, heightDb - 400);
   }
 
   // Decoded control outputs (OUT[*]) evenly spread across the bottom edge feeding down into control logic

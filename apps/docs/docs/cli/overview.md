@@ -34,14 +34,14 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 
 ### Environment Variables
 
-| Variable                | Default                  | Description                                                                                                                                                                                    |
-| :---------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NO_COLOR`              | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                               |
-| `MODELSCRIPT_API_URL`   | `http://localhost:3001`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` fallback).                                                                              |
-| `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN`).                     |
-| `MSX_EDITION`           | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.  |
-| `MSX_LICENSE_KEY`       | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`cloud`, `hil`, `attest`, `digital-twin`, `compliance`, `oslc`, `sysmlv2-api`). |
-| `MSX_LICENSE_ENFORCE`   | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                            |
+| Variable                | Default                  | Description                                                                                                                                                                                                                                                                                                                  |
+| :---------------------- | :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NO_COLOR`              | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                                                                                                                                                             |
+| `MODELSCRIPT_API_URL`   | `http://localhost:3001`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` fallback).                                                                                                                                                                                                            |
+| `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN`).                                                                                                                                                   |
+| `MSX_EDITION`           | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.                                                                                                                                |
+| `MSX_LICENSE_KEY`       | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`autosar`, `plcopen`, `oslc`, `reqif`, `ddp`, `simulink`, `gtsuite`, `adams`, `easy5`, `rocets`, `aspen`, `olga`, `relap5`, `eclipse`, `psse`, `pslf`, `powerfactory`, `pf`, `dossier`, `gatekeeper`, `dhf`). |
+| `MSX_LICENSE_ENFORCE`   | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                                                                                                                                                          |
 
 ## Persistent Compiler Daemon (`--daemon`)
 
@@ -65,20 +65,21 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 
 ### 1. Compilation, Simulation & Optimization
 
-| Command                                    | Aliases              | Summary                                                                                                            |
-| :----------------------------------------- | :------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| [`compile`](./commands.md#compile-flatten) | `flatten`, `convert` | Flatten or lower a Modelica, SysML v2, or domain model into a canonical DAE, SSP, or FMU.                          |
-| [`instantiate`](./commands.md#instantiate) | —                    | Instantiate a Modelica class and print its resolved component and equation structure.                              |
-| [`simulate`](./commands.md#simulate)       | `sim`                | Execute numerical DAE/ODE time-domain or steady-state simulations (JS, Arena, WASM, C, JIT, WebGPU, or Cloud HPC). |
-| [`optimize`](./commands.md#optimize)       | —                    | Solve nonlinear Dynamic Optimization and Optimal Control Problems (OCP) via direct collocation.                    |
-| [`bifurcation`](./commands.md#bifurcation) | `bif`                | Trace steady-state equilibrium curves and detect saddle-node (fold) and Hopf bifurcations via PALC continuation.   |
-| [`frac`](./commands.md#frac)               | —                    | Run hydraulic fracturing digital twin simulation (PKN/KGD geometry, proppant transport, Nolte-Smith screen-out).   |
-| [`grad`](./commands.md#grad)               | —                    | Compute forward/adjoint parameter sensitivities ($\partial J / \partial p$) and finite-difference gradients.       |
-| [`surrogate`](./commands.md#surrogate)     | —                    | Run Design of Experiments (DoE), train Neural/Polynomial/RBF surrogates, and export ONNX/C/Modelica ROMs.          |
-| [`mc`](./commands.md#mc)                   | —                    | Execute multi-threaded Monte Carlo uncertainty quantification and reliability sweeps.                              |
-| [`uq`](./commands.md#uq)                   | —                    | Run analytical, spectral, or reliability Uncertainty Quantification (FOSM, UT, Sobol, gPCE, FORM, SORM, Subset).   |
-| [`csg`](./commands.md#csg)                 | —                    | Extract Constructive Solid Geometry (CSG) primitives from Modelica models into 3D CAD meshes.                      |
-| [`benchmark`](./commands.md#benchmark)     | —                    | Run industrial SOTA verification and scalability benchmarks for PSS/E and PSCAD.                                   |
+| Command                                    | Aliases              | Summary                                                                                                                                                                                   |
+| :----------------------------------------- | :------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`compile`](./commands.md#compile-flatten) | `flatten`, `convert` | Flatten or lower a Modelica, SysML v2, or domain model into a canonical DAE, SSP, or FMU.                                                                                                 |
+| [`instantiate`](./commands.md#instantiate) | —                    | Instantiate a Modelica class and print its resolved component and equation structure.                                                                                                     |
+| [`simulate`](./commands.md#simulate)       | `sim`                | Execute numerical DAE/ODE time-domain or steady-state simulations (JS, Arena, WASM, C, JIT, WebGPU, or Cloud HPC).                                                                        |
+| [`optimize`](./commands.md#optimize)       | —                    | Solve nonlinear Dynamic Optimization and Optimal Control Problems (OCP) via direct collocation.                                                                                           |
+| [`bifurcation`](./commands.md#bifurcation) | `bif`                | Trace steady-state equilibrium curves and detect saddle-node (fold) and Hopf bifurcations via PALC continuation.                                                                          |
+| [`frac`](./commands.md#frac)               | —                    | Run hydraulic fracturing digital twin simulation (PKN/KGD geometry, proppant transport, Nolte-Smith screen-out).                                                                          |
+| [`grad`](./commands.md#grad)               | —                    | Compute forward/adjoint parameter sensitivities ($\partial J / \partial p$) and finite-difference gradients.                                                                              |
+| [`surrogate`](./commands.md#surrogate)     | —                    | Run Design of Experiments (DoE), train Neural/Polynomial/RBF surrogates, and export ONNX/C/Modelica ROMs.                                                                                 |
+| [`mc`](./commands.md#mc)                   | —                    | Execute multi-threaded Monte Carlo uncertainty quantification and reliability sweeps.                                                                                                     |
+| [`uq`](./commands.md#uq)                   | —                    | Run analytical, spectral, or reliability Uncertainty Quantification (FOSM, UT, Sobol, gPCE, FORM, SORM, Subset).                                                                          |
+| [`csg`](./commands.md#csg)                 | —                    | Extract Constructive Solid Geometry (CSG) primitives from Modelica models into 3D CAD meshes.                                                                                             |
+| [`benchmark`](./commands.md#benchmark)     | —                    | Run industrial SOTA verification and scalability benchmarks for PSS/E and PSCAD.                                                                                                          |
+| [`algo`](./commands.md#algo)               | —                    | Run advanced algorithm kernels (Welch PSD/Prony, Vector Fitting/DMD, MOR, Fault Tree/CTMC, CBF-QP, GR(1), Nash, RCPSP/STN, Max-Flow, TopOpt, LVS, PCB routing, FBA, Gibbs, optics, dose). |
 
 ### 2. Linting, Formatting, Diffing & Localization
 
@@ -130,7 +131,7 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`psse`](./commands.md#psse)                          | —                      | Inspect, lint, solve AC power flow ($\mathbf{Y}_{\text{bus}}$), short-circuit, and project Siemens PSS/E (`.raw`, `.dyr`).                                  |
 | [`matpower`](./commands.md#matpower)                  | —                      | Inspect, lint (`MP2001`–`MP4001`), solve OPF, and project MATPOWER (`.m`) transmission cases to PSS/E and DAE arenas.                                       |
 | [`opf`](./opf.md)                                     | —                      | Solve DC/AC Optimal Power Flow, export to AMPL or PNNL ExaGO, solve Unit Commitment, and evaluate N-1 contingency redispatch.                               |
-| [`powerfactory`](./commands.md#powerfactory)          | `pf`                   | Parse, lint (`PF1001`–`PF1008`), compile DSL blocks, solve AC power flow, and project DIgSILENT PowerFactory (`.dz`, `.pfd`, `.xml`, `.dsl`).               |
+| [`powerfactory`](./commands.md#powerfactory)          | `pf` (also top-level)  | Parse, lint (`PF1001`–`PF1008`), compile DSL blocks, solve AC power flow, and project DIgSILENT PowerFactory (`.dz`, `.pfd`, `.xml`, `.dsl`).               |
 | [`pslf`](./commands.md#pslf)                          | —                      | Parse, lint (`PSLF-E001`–`PSLF-W003`), solve power flow, and project GE PSLF (`.epc`, `.dyd`) transmission decks.                                           |
 | [`cgmes`](./commands.md#cgmes)                        | —                      | Inspect, lint (`C1001`–`C1010`), solve AC/DC OPF, and convert ENTSO-E CIM / CGMES (`.xml`, `.rdf`) grid profiles.                                           |
 | [`opendss`](./commands.md#opendss)                    | —                      | Solve unbalanced 3-phase power flow, harmonics, QSTS, IEEE 1547 hosting capacity, and FLISR on OpenDSS (`.dss`) feeders.                                    |
@@ -141,7 +142,7 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`oneliner`](./commands.md#oneliner)                  | —                      | Inspect, lint, solve short-circuit faults, and convert ASPEN OneLiner / CAPE cases (`.olx`, `.dxt`).                                                        |
 | [`sel`](./commands.md#sel)                            | —                      | Inspect, lint, evaluate protection, and convert SEL relay settings (`.rcf`, `.rdb`, `.sel`, `.txt`).                                                        |
 | [`ocpp`](./commands.md#ocpp-openadr)                  | —                      | Validate, simulate smart-charging sessions, and lower OCPP 1.6J / 2.0.1 (`.ocpp`) EV charging transcripts.                                                  |
-| [`openadr`](./commands.md#ocpp-openadr)               | —                      | Validate, simulate demand-response curtailment events, and lower OpenADR 2.0b / 3.0 (`.openadr`) payloads.                                                  |
+| [`openadr`](./commands.md#ocpp-openadr)               | `oadr`                 | Validate, simulate demand-response curtailment events, and lower OpenADR 2.0b / 3.0 (`.openadr`) payloads.                                                  |
 | [`optical`](./commands.md#optical-ran-fiber)          | —                      | Compute ITU-T G.694.1 DWDM OSNR/GSNR link budgets and analyze Telcordia SR-4731 OTDR (`.sor`) traces.                                                       |
 | [`ran`](./commands.md#optical-ran-fiber)              | —                      | Compute 3GPP TR 38.901 5G NR / LTE RF link budgets, SINR coverage grids, and parse NSMA (`.adf`, `.msi`) antennas.                                          |
 | [`fiber`](./commands.md#optical-ran-fiber)            | —                      | Resolve TIA-598-D fiber color codes, trace splice enclosures, and audit SRLG diversity on `.fiber` outside-plant cables.                                    |
@@ -159,13 +160,13 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`energyplus`](./commands.md#energyplus)              | —                      | Inspect, validate, lower to DAE, and project US DOE EnergyPlus building models (`.idf`, `.epJSON`).                                                         |
 | [`epanet`](./commands.md#epanet-swmm-hec-ras)         | —                      | Solve Global Gradient hydraulics, WQ chlorine decay, fire-flow, pump energy, and AWWA M36 audits on EPANET (`.inp`) networks.                               |
 | [`swmm`](./commands.md#epanet-swmm-hec-ras)           | —                      | Solve 1D Saint-Venant dynamic wave stormwater routing, detention pond sizing, and LID controls on EPA SWMM (`.inp`) models.                                 |
-| [`hec-ras`](./commands.md#epanet-swmm-hec-ras)        | `hecras`               | Solve 1D standard-step steady water surface profiles and floodplains on USACE HEC-RAS (`.prj`, `.g01`) river geometries.                                    |
+| [`hec-ras`](./commands.md#epanet-swmm-hec-ras)        | `ras`                  | Solve 1D standard-step steady water surface profiles and floodplains on USACE HEC-RAS (`.prj`, `.g01`) river geometries.                                    |
 | [`hec-hms`](./commands.md#hec-hms)                    | —                      | Inspect, lint, simulate runoff, and convert HEC-HMS hydrologic basin models (`.basin`, `.hms`).                                                             |
 | [`waterml`](./commands.md#waterml)                    | —                      | Inspect, lint, fit rating curves, and convert OGC WaterML timeseries (`.waterml`, `.wml2`, `.xml`, `.json`).                                                |
 | [`asm`](./commands.md#asm)                            | —                      | Inspect, lint, simulate biokinetics, and convert IWA Activated Sludge Models (`.asm`, `.bsm`, `.wrrf`).                                                     |
-| [`tough`](./commands.md#tough-modflow-landgem-gtfs)   | `tough2`               | Parse, lint, and simulate non-isothermal multiphase subsurface & geothermal reservoirs on TOUGH2/TOUGH3 (`.tough`) decks.                                   |
+| [`tough`](./commands.md#tough-modflow-landgem-gtfs)   | `tgh`                  | Parse, lint, and simulate non-isothermal multiphase subsurface & geothermal reservoirs on TOUGH2/TOUGH3 (`.tough`) decks.                                   |
 | [`modflow`](./commands.md#tough-modflow-landgem-gtfs) | `mf6`                  | Solve 3D Darcy finite-difference groundwater head and pumping drawdowns on USGS MODFLOW 6 (`.nam`, `.dis`) models.                                          |
-| [`landgem`](./commands.md#tough-modflow-landgem-gtfs) | —                      | Compute first-order landfill methane generation kinetics and biogas CHP energy yield on US EPA LandGEM (`.landgem`) decks.                                  |
+| [`landgem`](./commands.md#tough-modflow-landgem-gtfs) | `biogas`               | Compute first-order landfill methane generation kinetics and biogas CHP energy yield on US EPA LandGEM (`.landgem`) decks.                                  |
 | [`gtfs`](./commands.md#tough-modflow-landgem-gtfs)    | —                      | Validate transit feeds, headways, and lower electric bus/rail fleet schedules to DAE on GTFS (`.gtfs`) datasets.                                            |
 | [`simulink`](./commands.md#simulink)                  | —                      | Inspect, lint, lower to DAE, and project MATLAB Simulink (`.slx`, `.mdl`) control block diagrams to Modelica.                                               |
 | [`autosar`](./commands.md#autosar)                    | —                      | Inspect, lint, simulate the discrete Virtual RTE scheduler, and project AUTOSAR (`.arxml`) architectures.                                                   |
@@ -197,19 +198,30 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`topas`](./commands.md#topas)                        | `gate`                 | Validate hadrontherapy beamlines (`M9601`–`M9610`), compute analytical Bragg peak depth-dose curves, and project `.topas`.                                  |
 | [`three-mf`](./commands.md#three-mf)                  | `3mf`                  | Verify 2-manifold watertightness, wall thickness & osteotomy guides (`M9701`–`M9710`), and project `.3mf` surgical guides.                                  |
 | [`igtl`](./commands.md#igtl)                          | `openigtlink`          | Validate $SE(3)$ transforms (`M9801`–`M9810`), solve stylus pivot calibration & TRE, and project `.igtl`/`.plus.xml`.                                       |
+| [`twentysim`](./commands.md#twentysim)                | —                      | Inspect, lint (SCAP causality), simulate, render SVG, and lower 20-sim Bond Graph & SIDOPS models (`.emx`, `.emxz`, `.sid`).                                |
+| [`pdk`](./commands.md#pdk)                            | —                      | Manage open-source PDK manifests (SKY130, GF180MCU, IHP SG13G2), lazy streaming cache, and offline track bundles.                                           |
+| [`tapeout`](./commands.md#tapeout)                    | —                      | Synthesize, formally verify (SAT LEC), place, route, and export Verilog or VHDL RTL to binary GDSII.                                                        |
+| [`btx`](./commands.md#btx)                            | —                      | Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, and runnability checks.                                                           |
 
 ### 5. Language Workbench, Daemon & IDE Tooling
 
-| Command                                    | Aliases | Summary                                                                                                      |
-| :----------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------- |
-| [`daemon`](./commands.md#daemon)           | —       | Manage the persistent background compiler daemon (`start`, `stop`, `status`, `restart`).                     |
-| [`build`](./commands.md#build)             | —       | Compile a grammar DSL definition into a native WebAssembly GLR parser (`parser.wasm`) and TypeScript types.  |
-| [`generate`](./commands.md#generate)       | —       | Scaffold new WASM GLR parsers or standalone VS Code language extensions from a grammar module.               |
-| [`init-kernel`](./commands.md#init-kernel) | —       | Scaffold a SysML v2 + AssemblyScript or TypeScript capability kernel package.                                |
-| [`language`](./commands.md#language)       | `lang`  | List, dynamically register, or unregister custom language plugins in the workspace registry.                 |
-| [`lsp`](./commands.md#lsp)                 | —       | Launch the multi-language ModelScript Language Server Protocol (LSP) server over `stdio` or TCP/IPC sockets. |
-| [`modelscript`](./commands.md#modelscript) | —       | Start a local interactive web modelscript server for testing grammars, CSTs, and DAE compilation.            |
-| [`sandbox`](./commands.md#sandbox)         | —       | Execute untrusted scripts or models inside a resource-capped, capability-isolated WebAssembly sandbox.       |
+| Command                                    | Aliases | Summary                                                                                                           |
+| :----------------------------------------- | :------ | :---------------------------------------------------------------------------------------------------------------- |
+| [`daemon`](./commands.md#daemon)           | —       | Manage the persistent background compiler daemon (`start`, `stop`, `status`, `restart`).                          |
+| [`build`](./commands.md#build)             | —       | Compile a grammar DSL definition into a native WebAssembly GLR parser (`parser.wasm`) and TypeScript types.       |
+| [`generate`](./commands.md#generate)       | —       | Scaffold new WASM GLR parsers or standalone VS Code language extensions from a grammar module.                    |
+| [`init-kernel`](./commands.md#init-kernel) | —       | Scaffold a SysML v2 + AssemblyScript or TypeScript capability kernel package.                                     |
+| [`language`](./commands.md#language)       | `lang`  | List, dynamically register, or unregister custom language plugins in the workspace registry.                      |
+| [`lsp`](./commands.md#lsp)                 | —       | Launch the multi-language ModelScript Language Server Protocol (LSP) server over `stdio` or TCP/IPC sockets.      |
+| [`editor`](./commands.md#editor)           | —       | Launch a lightweight single-language UI editor (or dual-editor grammar-DSL workbench when omitted).               |
+| [`sandbox`](./commands.md#sandbox)         | —       | Start a local VS Code Web sandbox server (`localhost:3000`) with an on-the-fly compiled multi-language extension. |
+| [`rlvr`](./commands.md#rlvr)               | —       | Headless RLVR verification daemon, multi-dialect 4-gate verifier, and anti-hack CI gate.                          |
+| [`rlvr-serve`](./commands.md#rlvr-serve)   | —       | Start headless HTTP RLVR evaluation daemon for Python Gymnasium / GRPO / veRL / TRL SDKs.                         |
+| [`dataset`](./commands.md#dataset)         | —       | Compile, inspect, pre-flight audit, or semantically diff Relational Zonotope datasets.                            |
+| [`memory`](./commands.md#memory)           | —       | Query or inspect the federated/local DiskANN NVMe Vector Memory API.                                              |
+| [`train-llm`](./commands.md#train-llm)     | —       | Run Dynamic-m LoRA smoke training, Formal Eval CI promotion gate, or export PyTorch/Slurm HPC bundles.            |
+| [`model`](./commands.md#model)             | —       | List, inspect, or formally promote models in the ModelScript Model Registry.                                      |
+| [`runs`](./commands.md#runs)               | —       | List or inspect live Dynamic-m training runs and telemetry time-series.                                           |
 
 ### 6. Package Registry, ALM Sync, Cloud HPC & Hub Administration
 
@@ -223,6 +235,7 @@ The `msx` CLI registers **{{metrics.cliCommands}} commands** organized across **
 | [`whoami`](./commands.md#login-logout-whoami)             | —                     | Display the currently authenticated user, organization roles, and active registry endpoint.                                |
 | [`token`](./commands.md#token)                            | —                     | Manage granular personal access tokens (`create`, `list`, `revoke`).                                                       |
 | [`install`](./commands.md#install)                        | `i`, `add`            | Resolve, verify, and install versioned dependencies from the ModelScript Package Registry into `.modelscript/packages/`.   |
+| [`search`](./commands.md#search)                          | —                     | Search packages in the ModelScript Package Registry.                                                                       |
 | [`stdlib`](./commands.md#stdlib)                          | —                     | Browse, search, and bootstrap official standard libraries across all {{metrics.languages}} documented engineering formats. |
 | [`pack`](./commands.md#pack-publish-unpublish)            | —                     | Create a deterministic, SHA-256 content-addressed `.zip` package archive from the workspace.                               |
 | [`publish`](./commands.md#pack-publish-unpublish)         | —                     | Sign (Ed25519) and publish a package archive to the ModelScript Package Registry.                                          |

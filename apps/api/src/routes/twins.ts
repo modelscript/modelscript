@@ -4,8 +4,63 @@ import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import { twinManager } from "../services/twin/index.js";
-import { publicErrorMessage } from "../utils/http-error.js";
+import { publicErrorMessage } from "../util/http-error.js";
+
+const TWIN_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    instance_id: { type: "number", required: true },
+    instance_serial: { type: "string", required: true },
+    package_name: { type: "string", required: true },
+    package_version: { type: "string", required: true },
+    name: { type: "string", required: true },
+    modelica_class: { type: "string", required: true },
+    status: { type: "string", required: true },
+    health_score: { type: "number", required: true },
+    config: { type: "string", required: true },
+    current_parameters: { type: "string", required: true },
+    current_weights: { type: "string", required: true, nullable: true },
+    created_at: { type: "string", required: true },
+    last_telemetry_at: { type: "string", required: true, nullable: true },
+    last_adapted_at: { type: "string", required: true, nullable: true },
+  },
+} as const;
+
+const TWIN_PROPOSAL_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    twin_id: { type: "number", required: true },
+    post_id: { type: "string", required: true, nullable: true },
+    adaptation_id: { type: "number", required: true },
+    status: { type: "string", required: true },
+    reviewer_id: { type: "number", required: true, nullable: true },
+    review_notes: { type: "string", required: true, nullable: true },
+    reviewed_at: { type: "string", required: true, nullable: true },
+    created_at: { type: "string", required: true },
+    twin_name: { type: "string", required: true },
+    prior_parameters: { type: "string", required: true },
+    updated_parameters: { type: "string", required: true },
+  },
+} as const;
+
+const TWIN_ADAPTATION_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    twin_id: { type: "number", required: true },
+    trigger_reason: { type: "string", required: true },
+    prior_parameters: { type: "string", required: true },
+    updated_parameters: { type: "string", required: true },
+    residual_before: { type: "number", required: true },
+    residual_after: { type: "number", required: true },
+    iterations: { type: "number", required: true },
+    created_at: { type: "string", required: true },
+  },
+} as const;
 
 export function twinsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -15,101 +70,220 @@ export function twinsRouter(database: LibraryDatabase): Router {
    * POST /api/v1/twins
    * Deploy a new operational digital twin instance bound to a hardware serial number.
    */
-  router.post("/", async (req: Request, res: Response): Promise<void> => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/twins",
+      path: "/",
+      summary: "Deploy a new digital twin instance",
+      tags: ["twins"],
+      body: {
+        type: "object",
+        properties: {
+          serialNumber: { type: "string", required: true },
+          name: { type: "string", required: true },
+          modelicaClass: { type: "string" },
+          config: { type: "object", properties: {}, additionalProperties: true },
+          initialParameters: {
+            type: "object",
+            properties: {},
+            additionalProperties: { type: "number" },
+          },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Digital twin deployed",
+          schema: {
+            type: "object",
+            properties: {
+              twin: { ...TWIN_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
+      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
+      if (!authUser && process.env["NODE_ENV"] === "production") {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
 
-    const { serialNumber, name, modelicaClass, config, initialParameters } = req.body;
+      const { serialNumber, name, modelicaClass, config, initialParameters } = body ?? {};
 
-    if (!serialNumber || typeof serialNumber !== "string") {
-      res.status(400).json({ error: "serialNumber is required" });
-      return;
-    }
+      if (!serialNumber || typeof serialNumber !== "string") {
+        res.status(400).json({ error: "serialNumber is required" });
+        return;
+      }
 
-    if (!name || typeof name !== "string") {
-      res.status(400).json({ error: "name is required" });
-      return;
-    }
+      if (!name || typeof name !== "string") {
+        res.status(400).json({ error: "name is required" });
+        return;
+      }
 
-    const instance = database.getInstanceBySerialNumber(serialNumber);
-    if (!instance) {
-      res.status(404).json({ error: `Hardware instance with serial '${serialNumber}' not found` });
-      return;
-    }
+      const instance = database.getInstanceBySerialNumber(serialNumber);
+      if (!instance) {
+        res.status(404).json({ error: `Hardware instance with serial '${serialNumber}' not found` });
+        return;
+      }
 
-    const twinConfig = config && typeof config === "object" ? JSON.stringify(config) : config || "{}";
-    const currentParams =
-      initialParameters && typeof initialParameters === "object"
-        ? JSON.stringify(initialParameters)
-        : JSON.stringify({ R_th: 0.15, P_loss: 100.0, C_th: 20.0, T_amb: 25.0 });
+      const twinConfig = config && typeof config === "object" ? JSON.stringify(config) : config || "{}";
+      const currentParams =
+        initialParameters && typeof initialParameters === "object"
+          ? JSON.stringify(initialParameters)
+          : JSON.stringify({ R_th: 0.15, P_loss: 100.0, C_th: 20.0, T_amb: 25.0 });
 
-    try {
-      const twinId = database.createTwin({
-        instanceId: instance.id,
-        name,
-        modelicaClass: modelicaClass || "Powertrain.InverterCoolingCircuit",
-        config: twinConfig,
-        currentParameters: currentParams,
-      });
+      try {
+        const twinId = database.createTwin({
+          instanceId: instance.id,
+          name,
+          modelicaClass: modelicaClass || "Powertrain.InverterCoolingCircuit",
+          config: twinConfig,
+          currentParameters: currentParams,
+        });
 
-      const twin = database.getTwin(twinId);
-      res.status(201).json({ twin });
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Failed to create digital twin") });
-    }
-  });
+        const twin = database.getTwin(twinId);
+        if (!twin) {
+          res.status(500).json({ error: "Failed to create digital twin" });
+          return;
+        }
+        send(201, { twin });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to create digital twin") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/twins
    * List registered digital twins.
    */
-  router.get("/", (req: Request, res: Response): void => {
-    const limit = Math.min(Number(req.query["limit"]) || 50, 100);
-    const twins = database.listTwins(limit);
-    res.json({ twins });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/twins",
+      path: "/",
+      summary: "List registered digital twins",
+      tags: ["twins"],
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string", description: "Maximum number of digital twins to return (1-100)." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Registered digital twins",
+          schema: {
+            type: "object",
+            properties: {
+              twins: { type: "array", required: true, items: TWIN_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ query, send }) => {
+      const limit = Math.min(Number(query.limit) || 50, 100);
+      const twins = database.listTwins(limit);
+      send(200, { twins });
+    },
+  );
 
   /**
    * GET /api/v1/twins/:id
    * Get full state of a digital twin.
    */
-  router.get("/:id", async (req: Request, res: Response): Promise<void> => {
-    const twinId = Number(req.params["id"]);
-    if (isNaN(twinId)) {
-      res.status(400).json({ error: "Invalid twin ID" });
-      return;
-    }
-
-    const twin = database.getTwin(twinId);
-    if (!twin) {
-      res.status(404).json({ error: `Digital Twin #${twinId} not found` });
-      return;
-    }
-
-    try {
-      const session = await twinManager.getOrCreateSession(twinId, database);
-      const proposals = database.listTwinProposals(twinId);
-      const adaptations = database.listTwinAdaptations(twinId, 10);
-
-      res.json({
-        twin,
-        activeSession: {
-          currentParameters: session.currentParameters,
-          healthScore: session.healthScore,
-          status: session.status,
-          sampleCount: session.buffer.getSampleCount(),
-          timeRange: session.buffer.getTimeRange(),
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/twins",
+      path: "/:id",
+      summary: "Get full state of a digital twin",
+      tags: ["twins"],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
         },
-        proposals,
-        recentAdaptations: adaptations,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Failed to load digital twin") });
-    }
-  });
+      } as const,
+      responses: {
+        200: {
+          description: "Digital twin state, proposals, and recent adaptations",
+          schema: {
+            type: "object",
+            properties: {
+              twin: { ...TWIN_SCHEMA, required: true },
+              activeSession: {
+                type: "object",
+                required: true,
+                properties: {
+                  currentParameters: {
+                    type: "object",
+                    required: true,
+                    properties: {},
+                    additionalProperties: { type: "number" },
+                  },
+                  healthScore: { type: "number", required: true },
+                  status: { type: "string", required: true },
+                  sampleCount: { type: "number", required: true },
+                  timeRange: {
+                    type: "object",
+                    required: true,
+                    nullable: true,
+                    properties: {
+                      startTime: { type: "number", required: true },
+                      endTime: { type: "number", required: true },
+                    },
+                  },
+                },
+              },
+              proposals: { type: "array", required: true, items: TWIN_PROPOSAL_SCHEMA },
+              recentAdaptations: { type: "array", required: true, items: TWIN_ADAPTATION_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ params, res, send }) => {
+      const twinId = Number(params.id);
+      if (isNaN(twinId)) {
+        res.status(400).json({ error: "Invalid twin ID" });
+        return;
+      }
+
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+
+      try {
+        const session = await twinManager.getOrCreateSession(twinId, database);
+        const proposals = database.listTwinProposals(twinId);
+        const adaptations = database.listTwinAdaptations(twinId, 10);
+
+        send(200, {
+          twin,
+          activeSession: {
+            currentParameters: session.currentParameters,
+            healthScore: session.healthScore,
+            status: session.status,
+            sampleCount: session.buffer.getSampleCount(),
+            timeRange: session.buffer.getTimeRange(),
+          },
+          proposals,
+          recentAdaptations: adaptations,
+        });
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to load digital twin") });
+      }
+    },
+  );
 
   /**
    * POST /api/v1/twins/:id/telemetry
@@ -286,105 +460,212 @@ export function twinsRouter(database: LibraryDatabase): Router {
    * GET /api/v1/twins/:id/proposals
    * List pending Physics PRs for this twin.
    */
-  router.get("/:id/proposals", (req: Request, res: Response): void => {
-    const twinId = Number(req.params["id"]);
-    if (isNaN(twinId)) {
-      res.status(400).json({ error: "Invalid twin ID" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/twins",
+      path: "/:id/proposals",
+      summary: "List Physics PR proposals for a digital twin",
+      tags: ["twins"],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      query: {
+        type: "object",
+        properties: {
+          status: { type: "string", description: "Filter proposals by status (open, approved, rejected)." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Digital twin parameter proposals",
+          schema: {
+            type: "object",
+            properties: {
+              proposals: { type: "array", required: true, items: TWIN_PROPOSAL_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ params, query, res, send }) => {
+      const twinId = Number(params.id);
+      if (isNaN(twinId)) {
+        res.status(400).json({ error: "Invalid twin ID" });
+        return;
+      }
 
-    const status = typeof req.query["status"] === "string" ? req.query["status"] : undefined;
-    const proposals = database.listTwinProposals(twinId, status);
-    res.json({ proposals });
-  });
+      const status = typeof query.status === "string" ? query.status : undefined;
+      const proposals = database.listTwinProposals(twinId, status);
+      send(200, { proposals });
+    },
+  );
 
   /**
    * POST /api/v1/twins/:id/proposals/:proposalId/approve
    * Approve a Physics PR: commits calibrated parameters to active baseline.
    */
-  router.post("/:id/proposals/:proposalId/approve", async (req: Request, res: Response): Promise<void> => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
-
-    const proposalId = Number(req.params["proposalId"]);
-    const twinId = Number(req.params["id"]);
-    if (isNaN(proposalId) || isNaN(twinId)) {
-      res.status(400).json({ error: "Invalid proposal or twin ID" });
-      return;
-    }
-
-    const reviewerId =
-      Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(req.body?.reviewerId) || 1 : 0);
-    const notes = req.body?.notes;
-
-    const existingProposal = database.getTwinProposal(proposalId);
-    if (!existingProposal || existingProposal.twin_id !== twinId) {
-      res.status(404).json({ error: "Proposal not found for this digital twin" });
-      return;
-    }
-
-    const ok = database.reviewTwinProposal(proposalId, "approved", reviewerId, notes);
-    if (!ok) {
-      res.status(400).json({ error: "Proposal cannot be approved (not found or already closed)" });
-      return;
-    }
-
-    const proposal = database.getTwinProposal(proposalId);
-    if (proposal) {
-      try {
-        const session = await twinManager.getOrCreateSession(twinId, database);
-        const updatedParams = JSON.parse(proposal.updated_parameters);
-        for (const [k, v] of Object.entries(updatedParams)) {
-          session.currentParameters[k] = Number(v);
-        }
-      } catch (err) {
-        console.error("Failed to sync session parameters:", err);
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/twins",
+      path: "/:id/proposals/:proposalId/approve",
+      summary: "Approve a Physics PR proposal",
+      tags: ["twins"],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+          proposalId: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          notes: { type: "string" },
+          reviewerId: { type: "number" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Proposal approved",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              status: { type: "string", required: true },
+              proposal: { ...TWIN_PROPOSAL_SCHEMA, required: true, nullable: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, params, body, res, send }) => {
+      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
+      if (!authUser && process.env["NODE_ENV"] === "production") {
+        res.status(401).json({ error: "Authentication required" });
+        return;
       }
-    }
 
-    res.json({ success: true, status: "approved", proposal });
-  });
+      const proposalId = Number(params.proposalId);
+      const twinId = Number(params.id);
+      if (isNaN(proposalId) || isNaN(twinId)) {
+        res.status(400).json({ error: "Invalid proposal or twin ID" });
+        return;
+      }
+
+      const reviewerId =
+        Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(body?.reviewerId) || 1 : 0);
+      const notes = body?.notes;
+
+      const existingProposal = database.getTwinProposal(proposalId);
+      if (!existingProposal || existingProposal.twin_id !== twinId) {
+        res.status(404).json({ error: "Proposal not found for this digital twin" });
+        return;
+      }
+
+      const ok = database.reviewTwinProposal(proposalId, "approved", reviewerId, notes);
+      if (!ok) {
+        res.status(400).json({ error: "Proposal cannot be approved (not found or already closed)" });
+        return;
+      }
+
+      const proposal = database.getTwinProposal(proposalId);
+      if (proposal) {
+        try {
+          const session = await twinManager.getOrCreateSession(twinId, database);
+          const updatedParams = JSON.parse(proposal.updated_parameters);
+          for (const [k, v] of Object.entries(updatedParams)) {
+            session.currentParameters[k] = Number(v);
+          }
+        } catch (err) {
+          console.error("Failed to sync session parameters:", err);
+        }
+      }
+
+      send(200, { success: true, status: "approved", proposal: proposal ?? null });
+    },
+  );
 
   /**
    * POST /api/v1/twins/:id/proposals/:proposalId/reject
    * Reject a Physics PR with explanation notes.
    */
-  router.post("/:id/proposals/:proposalId/reject", (req: Request, res: Response): void => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/twins",
+      path: "/:id/proposals/:proposalId/reject",
+      summary: "Reject a Physics PR proposal",
+      tags: ["twins"],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+          proposalId: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          notes: { type: "string" },
+          reviewerId: { type: "number" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Proposal rejected",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              status: { type: "string", required: true },
+              proposal: { ...TWIN_PROPOSAL_SCHEMA, required: true, nullable: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
+      if (!authUser && process.env["NODE_ENV"] === "production") {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
 
-    const proposalId = Number(req.params["proposalId"]);
-    const twinId = Number(req.params["id"]);
-    if (isNaN(proposalId) || isNaN(twinId)) {
-      res.status(400).json({ error: "Invalid proposal ID" });
-      return;
-    }
+      const proposalId = Number(params.proposalId);
+      const twinId = Number(params.id);
+      if (isNaN(proposalId) || isNaN(twinId)) {
+        res.status(400).json({ error: "Invalid proposal ID" });
+        return;
+      }
 
-    const existingProposal = database.getTwinProposal(proposalId);
-    if (!existingProposal || existingProposal.twin_id !== twinId) {
-      res.status(404).json({ error: "Proposal not found for this digital twin" });
-      return;
-    }
+      const existingProposal = database.getTwinProposal(proposalId);
+      if (!existingProposal || existingProposal.twin_id !== twinId) {
+        res.status(404).json({ error: "Proposal not found for this digital twin" });
+        return;
+      }
 
-    const reviewerId =
-      Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(req.body?.reviewerId) || 1 : 0);
-    const notes = req.body?.notes;
+      const reviewerId =
+        Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(body?.reviewerId) || 1 : 0);
+      const notes = body?.notes;
 
-    const ok = database.reviewTwinProposal(proposalId, "rejected", reviewerId, notes);
-    if (!ok) {
-      res.status(400).json({ error: "Proposal cannot be rejected (not found or already closed)" });
-      return;
-    }
+      const ok = database.reviewTwinProposal(proposalId, "rejected", reviewerId, notes);
+      if (!ok) {
+        res.status(400).json({ error: "Proposal cannot be rejected (not found or already closed)" });
+        return;
+      }
 
-    const proposal = database.getTwinProposal(proposalId);
-    res.json({ success: true, status: "rejected", proposal });
-  });
+      const proposal = database.getTwinProposal(proposalId);
+      send(200, { success: true, status: "rejected", proposal: proposal ?? null });
+    },
+  );
 
   return router;
 }

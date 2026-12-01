@@ -158,7 +158,12 @@ export function solveRocetsBalance(
       const isOx =
         compId.toUpperCase().includes("OX") ||
         comp.parameters["FLUID"] === "LOX" ||
-        comp.ports["OUT_P"]?.fluid === "LOX";
+        comp.ports["OUT_P"]?.fluid === "LOX" ||
+        comp.ports["OUTLET"]?.fluid === "LOX" ||
+        comp.ports["DISCHARGE"]?.fluid === "LOX" ||
+        Object.values(comp.ports).some(
+          (p) => p.fluid === "LOX" || p.fluid === "OXYGEN" || p.fluid === "NTO" || p.fluid === "N2O4",
+        );
       const fluid = isOx ? oxFluid : fuelFluid;
       const mdot = isOx ? mdotOx : mdotFuel;
       const mapName = typeof comp.parameters["MAP"] === "string" ? comp.parameters["MAP"] : undefined;

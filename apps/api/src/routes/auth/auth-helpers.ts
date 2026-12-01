@@ -5,6 +5,41 @@ import crypto from "node:crypto";
 
 export const DUMMY_BCRYPT_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
+export const AUTH_USER_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    username: { type: "string", required: true },
+    email: { type: "string", required: true },
+    account_type: { type: "string" },
+    role: { type: "string" },
+    avatar_url: { type: "string", nullable: true },
+    banner_url: { type: "string", nullable: true },
+    display_name: { type: "string", nullable: true },
+    bio: { type: "string", nullable: true },
+    location: { type: "string", nullable: true },
+    website: { type: "string", nullable: true },
+    email_verified: { type: "number" },
+    status: { type: "string" },
+    credit_balance: { type: "number" },
+    token_version: { type: "number" },
+    totp_enabled: { type: "boolean", required: true },
+    has_password: { type: "boolean", required: true },
+    actor_url: { type: "string", nullable: true },
+    inbox_url: { type: "string", nullable: true },
+    outbox_url: { type: "string", nullable: true },
+    remote_domain: { type: "string", nullable: true },
+    also_known_as: { type: "string", nullable: true },
+    moved_to_actor_url: { type: "string", nullable: true },
+    profile_fields: { type: "string", nullable: true },
+    default_post_visibility: { type: "string" },
+    invites_remaining: { type: "number" },
+    backup_codes_remaining: { type: "number" },
+    require_admin_2fa_setup: { type: "boolean" },
+    branch_tip_oid: { type: "string", nullable: true },
+  },
+} as const;
+
 export const CSRF_COOKIE_NAME = "ms_csrf_token";
 export const CSRF_HEADER_NAME = "x-csrf-token";
 

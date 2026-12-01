@@ -54,7 +54,7 @@ test("Repository Management and Billing REST Routes", async (t) => {
   await t.test("Billing: GET /api/v1/billing/wallet returns wallet for user", async () => {
     const res = await request(app).get("/api/v1/billing/wallet");
     assert.strictEqual(res.status, 200);
-    assert.ok(typeof res.body.balance === "number");
+    assert.ok(typeof res.body.creditBalance === "number");
   });
 
   await t.test("Billing: GET /api/v1/billing/transactions returns transaction history", async () => {

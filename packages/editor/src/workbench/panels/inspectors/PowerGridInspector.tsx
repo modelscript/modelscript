@@ -38,37 +38,6 @@ const SimulationResults = React.lazy(() =>
   import("../../SimulationResults.js").then((m) => ({ default: m.SimulationResults })),
 );
 
-export interface PsseStudyArtifactSnapshot {
-  dyrText?: string | undefined;
-  cfctSec?: number | undefined;
-  transientSummary?:
-    | {
-        stable: boolean;
-        maxFreqDeviationHz: number;
-        maxRotorAngleSpreadDeg: number;
-        minBusVoltagePu: number;
-      }
-    | undefined;
-  transientChannels?:
-    | {
-        t: number[];
-        series: Record<string, number[]>;
-      }
-    | undefined;
-}
-
-let latestPsseStudySnapshot: PsseStudyArtifactSnapshot | null = null;
-let latestPowerFlowComparisonSnapshot: import("@modelscript/exchange").PowerFlowComparisonReport | null = null;
-
-export function getLatestPsseStudySnapshot(): PsseStudyArtifactSnapshot | null {
-  return latestPsseStudySnapshot;
-}
-
-export function getLatestPowerFlowComparisonSnapshot():
-  import("@modelscript/exchange").PowerFlowComparisonReport | null {
-  return latestPowerFlowComparisonSnapshot;
-}
-
 export interface PowerGridInspectorProps {
   code: string;
   lines: string[];
@@ -661,7 +630,6 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   const [showEventBuilder, setShowEventBuilder] = useState(false);
   const [dynamicEvents, setDynamicEvents] = useState<PsseDynamicEvent[]>([]);
   const [transientResult, setTransientResult] = useState<PsseTransientResult | null>(null);
-  const [cfctSec, setCfctSec] = useState<number | undefined>(undefined);
   const [baselineTransientResult, setBaselineTransientResult] = useState<PsseTransientResult | null>(null);
   const [baselineLabel, setBaselineLabel] = useState<string>("Baseline");
   const [attachedScript, setAttachedScript] = useState<{ name: string; kind: "py" | "idv"; text: string } | null>(null);
@@ -716,47 +684,6 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   const effectiveDyrName = dyrName ?? workspaceBundle.dyrPath;
   const effectiveSeqText = seqText ?? workspaceBundle.seqText;
   const effectiveScript = attachedScript ?? workspaceBundle.script;
-
-  useEffect(() => {
-    if (!effectiveDyrText && !transientResult && cfctSec === undefined) {
-      latestPsseStudySnapshot = null;
-      return;
-    }
-    let transientChannels: PsseStudyArtifactSnapshot["transientChannels"];
-    if (transientResult && transientResult.t.length > 0) {
-      const stride = Math.max(1, Math.ceil(transientResult.t.length / 200));
-      const t: number[] = [];
-      for (let i = 0; i < transientResult.t.length; i += stride) {
-        t.push(transientResult.t[i]!);
-      }
-      const series: Record<string, number[]> = {};
-      for (const chName of transientResult.states.slice(0, 16)) {
-        const src = transientResult.variables[chName];
-        if (!src) continue;
-        const sampled: number[] = [];
-        for (let i = 0; i < transientResult.t.length; i += stride) {
-          sampled.push(src[i] ?? 0);
-        }
-        series[chName] = sampled;
-      }
-      transientChannels = { t, series };
-    }
-    latestPsseStudySnapshot = {
-      ...(effectiveDyrText ? { dyrText: effectiveDyrText } : {}),
-      ...(cfctSec !== undefined ? { cfctSec } : {}),
-      ...(transientResult
-        ? {
-            transientSummary: {
-              stable: transientResult.summary.stable,
-              maxFreqDeviationHz: transientResult.summary.maxFreqDeviationHz,
-              maxRotorAngleSpreadDeg: transientResult.summary.maxRotorAngleSpreadDeg,
-              minBusVoltagePu: transientResult.summary.minBusVoltagePu,
-            },
-          }
-        : {}),
-      ...(transientChannels ? { transientChannels } : {}),
-    };
-  }, [effectiveDyrText, cfctSec, transientResult]);
 
   const [psseParserReady, setPsseParserReady] = useState<boolean>(() => isPsseWasmParserReady());
 
@@ -1038,7 +965,6 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
         }
       }
       if (lastStableSim) setTransientResult(lastStableSim);
-      setCfctSec(lo);
       const barrierCct = lastStableSim?.formalVerification?.clearingBarrier?.minCctSec;
       setStudyStatus(
         `CFCT Sweep: ${lo.toFixed(3)} s` +
@@ -1505,9 +1431,6 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
         channelPrefix={chnfPrefix}
         onChannelPrefixChange={setChnfPrefix}
         projectFiles={projectFiles}
-        onComparisonReport={(report) => {
-          latestPowerFlowComparisonSnapshot = report;
-        }}
         onRevealLine={onRevealLine}
         colorMode={colorMode}
         onStatusChange={setStudyStatus}

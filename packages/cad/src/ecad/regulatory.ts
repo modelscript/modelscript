@@ -9,6 +9,8 @@
  *   3. RoHS 3 (Directive 2015/863) & REACH (EC 1907/2006) Certificates of Conformance
  */
 
+import { escapeXml } from "../utils/xml.js";
+
 export interface SubstanceRecord {
   substanceName: string;
   casNumber: string;
@@ -74,22 +76,6 @@ export interface CmrtDeclaration {
   };
   smelters: SmelterRecord[];
 }
-
-/**
- * Standard RoHS 3 (EU Directive 2015/863) Restricted Substances List
- */
-export const ROHS_RESTRICTED_SUBSTANCES: ReadonlyArray<{ name: string; cas: string; limitPpm: number }> = [
-  { name: "Lead (Pb)", cas: "7439-92-1", limitPpm: 1000 },
-  { name: "Mercury (Hg)", cas: "7439-97-6", limitPpm: 1000 },
-  { name: "Cadmium (Cd)", cas: "7440-43-9", limitPpm: 100 },
-  { name: "Hexavalent Chromium (Cr VI)", cas: "18540-29-9", limitPpm: 1000 },
-  { name: "Polybrominated Biphenyls (PBB)", cas: "59536-65-1", limitPpm: 1000 },
-  { name: "Polybrominated Diphenyl Ethers (PBDE)", cas: "1163-19-5", limitPpm: 1000 },
-  { name: "Bis(2-ethylhexyl) phthalate (DEHP)", cas: "117-81-7", limitPpm: 1000 },
-  { name: "Butyl benzyl phthalate (BBP)", cas: "85-68-7", limitPpm: 1000 },
-  { name: "Dibutyl phthalate (DBP)", cas: "84-74-2", limitPpm: 1000 },
-  { name: "Diisobutyl phthalate (DIBP)", cas: "84-69-5", limitPpm: 1000 },
-];
 
 /**
  * Exports valid IPC-1752A Class D Materials Declaration XML.
@@ -396,13 +382,4 @@ export function generateDefaultRegulatoryPackage(
     cmrtJson: exportCmrtJson(cmrtDec),
     certificateMd: generateCertificateOfConformanceMd(ipcDec),
   };
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }

@@ -57,12 +57,14 @@ const domainChips = computed<FilterChip[]>(() => {
   return list;
 });
 
-const tierChips = computed(() => [
-  { id: "all" as const, label: "All Tiers", count: LANGUAGES.length },
-  { id: "beta" as const, label: "Beta", count: TIER_COUNTS.beta },
-  { id: "alpha" as const, label: "Alpha", count: TIER_COUNTS.alpha },
-  { id: "pre-alpha" as const, label: "Pre-Alpha", count: TIER_COUNTS["pre-alpha"] },
-]);
+const tierChips = computed(() =>
+  [
+    { id: "all" as const, label: "All Tiers", count: LANGUAGES.length },
+    { id: "beta" as const, label: "Beta", count: TIER_COUNTS.beta },
+    { id: "alpha" as const, label: "Alpha", count: TIER_COUNTS.alpha },
+    { id: "pre-alpha" as const, label: "Pre-Alpha", count: TIER_COUNTS["pre-alpha"] },
+  ].filter((c) => c.id === "all" || c.count > 0),
+);
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();

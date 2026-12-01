@@ -1,14 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
-import {
-  buildIsomorphicRenameScramble,
-  checkZonotopeFeasibility,
-  computeParaphraseNeighborhood,
-  extractNumericParamsFromSource,
-  type NumericParamSpec,
-} from "../src/workbench/util/zonotope-feasibility.js";
 import {
   buildGeneratorSummaries,
   createInitialZonotopeWorkbenchState,
@@ -19,7 +10,16 @@ import {
   toApiHypergraphOverrides,
   ZONOTOPE_PALETTE,
   type LinearConstraintSpec,
-} from "../src/workbench/util/zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  buildIsomorphicRenameScramble,
+  checkZonotopeFeasibility,
+  computeParaphraseNeighborhood,
+  extractNumericParamsFromSource,
+  type NumericParamSpec,
+} from "../src/workbench/util/zonotope-feasibility.js";
 
 describe("zonotope-workbench-state utilities", () => {
   it("creates initial state with cloned default budgets and palette lookup", () => {

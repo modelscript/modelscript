@@ -21,7 +21,7 @@ export interface GdsiiDiagramOptions {
   /** Resolution of the embedded die-shot raster (default: 768). */
   dieImageSize?: number | undefined;
   /** Rendering style for the die-shot node (default: "optical-microscope"). */
-  style?: "optical-microscope" | "iridescent" | "darkfield" | "sem" | undefined;
+  style?: "optical-microscope" | "iridescent" | "darkfield" | "sem" | "vintage-nmos" | undefined;
 }
 
 export interface GdsiiDiagramNode {

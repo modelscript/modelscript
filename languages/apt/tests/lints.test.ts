@@ -85,3 +85,40 @@ test("APT Lints: detects geometric solver errors APT5001 (parallel lines) and AP
   assert.ok(ids.has("APT5001"), "Expected APT5001 parallel non-intersecting lines");
   assert.ok(ids.has("APT5004"), "Expected APT5004 degenerate line");
 });
+
+test("APT Lints: accepts APT360 scalar expressions, MATRIX, TRACUT, CLRSRF, INDEX/COPY, and catches undefined scalars", () => {
+  const validApt360 = [
+    "partno apt360 square",
+    "clprnt",
+    "print/on",
+    "d1=5",
+    "d3=.75",
+    "mat1=matrix/xyrot,45",
+    "l1=line/xaxis",
+    "l2=line/yaxis",
+    "l3=line/parlel,l1,ysmall,(d1-d3/2)",
+    "pl1=plane/0,0,1,-.03",
+    "spt=point/-1,0,.3",
+    "clrsrf/(plane/0,0,1,.1)",
+    "cutter/0.5",
+    "index/1",
+    "tracut/mat1",
+    "from/spt",
+    "go/to,l3,on,pl1",
+    "tllft,golft/l3,to,l2",
+    "rapid",
+    "clrsrf/now",
+    "rapid,goto/spt",
+    "tracut/nomore",
+    "index/1,nomore",
+    "copy/1,transl,6,0,0,1",
+    "fini",
+  ].join("\n");
+
+  const cleanDiags = lintApt(validApt360);
+  assert.equal(cleanDiags.length, 0, `Expected 0 diagnostics, got: ${JSON.stringify(cleanDiags)}`);
+
+  const badScalarRef = ["PARTNO BAD SCALAR", "d1 = 5", "d2 = d1 + missing_var", "FINI"].join("\n");
+  const errDiags = lintApt(badScalarRef);
+  assert.ok(errDiags.some((d) => d.id === "APT2002" && d.symbol === "MISSING_VAR"));
+});

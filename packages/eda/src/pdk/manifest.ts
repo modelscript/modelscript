@@ -39,11 +39,59 @@ export interface PdkCornerManifest {
 export interface PdkStdCellMapping {
   foundryCell: string;
   pinMap?: Record<string, string> | undefined;
+  /** Optional multi-drive-strength foundry cell variants (e.g. `{ x1: "..._1", x2: "..._2", x4: "..._4" }`). */
+  driveStrengths?: Partial<Record<"x1" | "x2" | "x4" | "x8" | "x16", string>> | undefined;
+}
+
+export interface PdkHardMacroRectDb {
+  layer: string;
+  x0Db: number;
+  y0Db: number;
+  x1Db: number;
+  y1Db: number;
+}
+
+export interface PdkHardMacroPinGeometry {
+  direction?: "INPUT" | "OUTPUT" | "INOUT" | undefined;
+  rects: PdkHardMacroRectDb[];
+}
+
+export interface PdkHardMacroObsLayerSummary {
+  x0Db: number;
+  y0Db: number;
+  x1Db: number;
+  y1Db: number;
+  rectCount: number;
+}
+
+export interface PdkHardMacroMetadata {
+  name: string;
+  className?: string | undefined;
+  widthUm: number;
+  heightUm: number;
+  widthDb: number;
+  heightDb: number;
+  pins: Record<string, PdkHardMacroPinGeometry>;
+  /** Routing blockage halos extracted from LEF `OBS` sections. */
+  obstructions: PdkHardMacroRectDb[];
+  /** Per-layer bounding halo summary for routing blockage checks. */
+  obsBoundsByLayer?: Record<string, PdkHardMacroObsLayerSummary> | undefined;
+}
+
+export interface PdkPhysicalCellCatalog {
+  fill: string[];
+  decap: string[];
+  diode: string[];
+  tap: string[];
+  tie: string[];
+  clkbuf: string[];
 }
 
 export interface PdkTrackManifest {
   id: string;
   label: string;
+  /** Optional track classification (`"stdcell"` default, `"sram"` for hard memory macros, `"io"` for padring). */
+  macroKind?: "stdcell" | "sram" | "io" | undefined;
   siteWidthDb: number;
   rowHeightDb: number;
   dbUnitToUm: number;
@@ -55,6 +103,12 @@ export interface PdkTrackManifest {
   msgdsSha256: string;
   cellGdsRanges: Record<string, PdkByteRange>;
   stdCellMap: Partial<Record<StdCellKind | "FILL_X1" | "IO_PAD", PdkStdCellMapping>>;
+  /** Optional catalog of physical cells (`fill_*`, `decap_*`, `diode_*`, `tap*`, `conb_*`, `clkbuf_*`). */
+  physicalCells?: PdkPhysicalCellCatalog | undefined;
+  /** Optional multi-drive-strength mappings keyed by canonical cell family (`INV`, `BUF`, `NAND2`, etc.). */
+  multiDriveMap?: Record<string, Partial<Record<"x1" | "x2" | "x4", PdkStdCellMapping>>> | undefined;
+  /** Optional hard-macro physical metadata (dimensions, pin geometries, and `OBS` routing blockage halos). */
+  hardMacros?: Record<string, PdkHardMacroMetadata> | undefined;
   corners: PdkCornerManifest[];
 }
 
@@ -214,30 +268,546 @@ export const CLEANROOM_180_MANIFEST: PdkManifest = {
 export const SKY130A_STDCELL_MAP: Partial<Record<StdCellKind | "FILL_X1" | "IO_PAD", PdkStdCellMapping>> = {
   TIELO: { foundryCell: "sky130_fd_sc_hd__conb_1", pinMap: { Y: "LO" } },
   TIEHI: { foundryCell: "sky130_fd_sc_hd__conb_1", pinMap: { Y: "HI" } },
-  INV_X1: { foundryCell: "sky130_fd_sc_hd__inv_1", pinMap: { A: "A", Y: "Y" } },
-  INV_X2: { foundryCell: "sky130_fd_sc_hd__inv_2", pinMap: { A: "A", Y: "Y" } },
-  BUF_X1: { foundryCell: "sky130_fd_sc_hd__buf_1", pinMap: { A: "A", Y: "X" } },
-  BUF_X2: { foundryCell: "sky130_fd_sc_hd__buf_2", pinMap: { A: "A", Y: "X" } },
-  BUF_X4: { foundryCell: "sky130_fd_sc_hd__buf_4", pinMap: { A: "A", Y: "X" } },
-  AND2_X1: { foundryCell: "sky130_fd_sc_hd__and2_1", pinMap: { A: "A", B: "B", Y: "X" } },
-  NAND2_X1: { foundryCell: "sky130_fd_sc_hd__nand2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
-  OR2_X1: { foundryCell: "sky130_fd_sc_hd__or2_1", pinMap: { A: "A", B: "B", Y: "X" } },
-  NOR2_X1: { foundryCell: "sky130_fd_sc_hd__nor2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
-  AND3_X1: { foundryCell: "sky130_fd_sc_hd__and3_1", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
-  NAND3_X1: { foundryCell: "sky130_fd_sc_hd__nand3_1", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
-  OR3_X1: { foundryCell: "sky130_fd_sc_hd__or3_1", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
-  NOR3_X1: { foundryCell: "sky130_fd_sc_hd__nor3_1", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
-  XOR2_X1: { foundryCell: "sky130_fd_sc_hd__xor2_1", pinMap: { A: "A", B: "B", Y: "X" } },
-  XNOR2_X1: { foundryCell: "sky130_fd_sc_hd__xnor2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
-  MUX2_X1: { foundryCell: "sky130_fd_sc_hd__mux2_1", pinMap: { S: "S", A: "A0", B: "A1", Y: "X" } },
-  AOI21_X1: { foundryCell: "sky130_fd_sc_hd__a21oi_1", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
-  OAI21_X1: { foundryCell: "sky130_fd_sc_hd__o21ai_1", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
-  DFF_X1: { foundryCell: "sky130_fd_sc_hd__dfxtp_1", pinMap: { D: "D", CLK: "CLK", Q: "Q" } },
-  DFFR_X1: { foundryCell: "sky130_fd_sc_hd__dfrtp_1", pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" } },
+  INV_X1: {
+    foundryCell: "sky130_fd_sc_hd__inv_1",
+    pinMap: { A: "A", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__inv_1", x2: "sky130_fd_sc_hd__inv_2", x4: "sky130_fd_sc_hd__inv_4" },
+  },
+  INV_X2: {
+    foundryCell: "sky130_fd_sc_hd__inv_2",
+    pinMap: { A: "A", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__inv_1", x2: "sky130_fd_sc_hd__inv_2", x4: "sky130_fd_sc_hd__inv_4" },
+  },
+  BUF_X1: {
+    foundryCell: "sky130_fd_sc_hd__buf_1",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__buf_1", x2: "sky130_fd_sc_hd__buf_2", x4: "sky130_fd_sc_hd__buf_4" },
+  },
+  BUF_X2: {
+    foundryCell: "sky130_fd_sc_hd__buf_2",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__buf_1", x2: "sky130_fd_sc_hd__buf_2", x4: "sky130_fd_sc_hd__buf_4" },
+  },
+  BUF_X4: {
+    foundryCell: "sky130_fd_sc_hd__buf_4",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__buf_1", x2: "sky130_fd_sc_hd__buf_2", x4: "sky130_fd_sc_hd__buf_4" },
+  },
+  AND2_X1: {
+    foundryCell: "sky130_fd_sc_hd__and2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__and2_1", x2: "sky130_fd_sc_hd__and2_2", x4: "sky130_fd_sc_hd__and2_4" },
+  },
+  NAND2_X1: {
+    foundryCell: "sky130_fd_sc_hd__nand2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__nand2_1", x2: "sky130_fd_sc_hd__nand2_2", x4: "sky130_fd_sc_hd__nand2_4" },
+  },
+  OR2_X1: {
+    foundryCell: "sky130_fd_sc_hd__or2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__or2_1", x2: "sky130_fd_sc_hd__or2_2", x4: "sky130_fd_sc_hd__or2_4" },
+  },
+  NOR2_X1: {
+    foundryCell: "sky130_fd_sc_hd__nor2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__nor2_1", x2: "sky130_fd_sc_hd__nor2_2", x4: "sky130_fd_sc_hd__nor2_4" },
+  },
+  AND3_X1: {
+    foundryCell: "sky130_fd_sc_hd__and3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__and3_1", x2: "sky130_fd_sc_hd__and3_2", x4: "sky130_fd_sc_hd__and3_4" },
+  },
+  NAND3_X1: {
+    foundryCell: "sky130_fd_sc_hd__nand3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__nand3_1", x2: "sky130_fd_sc_hd__nand3_2", x4: "sky130_fd_sc_hd__nand3_4" },
+  },
+  OR3_X1: {
+    foundryCell: "sky130_fd_sc_hd__or3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__or3_1", x2: "sky130_fd_sc_hd__or3_2", x4: "sky130_fd_sc_hd__or3_4" },
+  },
+  NOR3_X1: {
+    foundryCell: "sky130_fd_sc_hd__nor3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__nor3_1", x2: "sky130_fd_sc_hd__nor3_2", x4: "sky130_fd_sc_hd__nor3_4" },
+  },
+  XOR2_X1: {
+    foundryCell: "sky130_fd_sc_hd__xor2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__xor2_1", x2: "sky130_fd_sc_hd__xor2_2", x4: "sky130_fd_sc_hd__xor2_4" },
+  },
+  XNOR2_X1: {
+    foundryCell: "sky130_fd_sc_hd__xnor2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__xnor2_1", x2: "sky130_fd_sc_hd__xnor2_2", x4: "sky130_fd_sc_hd__xnor2_4" },
+  },
+  MUX2_X1: {
+    foundryCell: "sky130_fd_sc_hd__mux2_1",
+    pinMap: { S: "S", A: "A0", B: "A1", Y: "X" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__mux2_1", x2: "sky130_fd_sc_hd__mux2_2", x4: "sky130_fd_sc_hd__mux2_4" },
+  },
+  AOI21_X1: {
+    foundryCell: "sky130_fd_sc_hd__a21oi_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__a21oi_1", x2: "sky130_fd_sc_hd__a21oi_2", x4: "sky130_fd_sc_hd__a21oi_4" },
+  },
+  OAI21_X1: {
+    foundryCell: "sky130_fd_sc_hd__o21ai_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__o21ai_1", x2: "sky130_fd_sc_hd__o21ai_2", x4: "sky130_fd_sc_hd__o21ai_4" },
+  },
+  DFF_X1: {
+    foundryCell: "sky130_fd_sc_hd__dfxtp_1",
+    pinMap: { D: "D", CLK: "CLK", Q: "Q" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__dfxtp_1", x2: "sky130_fd_sc_hd__dfxtp_2", x4: "sky130_fd_sc_hd__dfxtp_4" },
+  },
+  DFFR_X1: {
+    foundryCell: "sky130_fd_sc_hd__dfrtp_1",
+    pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" },
+    driveStrengths: { x1: "sky130_fd_sc_hd__dfrtp_1", x2: "sky130_fd_sc_hd__dfrtp_2", x4: "sky130_fd_sc_hd__dfrtp_4" },
+  },
   SRAM_1RW: { foundryCell: "sky130_sram_1kbyte_1rw1r_32x256_8" },
   PLA_ROM: { foundryCell: "PLA_ROM" },
-  FILL_X1: { foundryCell: "sky130_fd_sc_hd__fill_1" },
+  FILL_X1: {
+    foundryCell: "sky130_fd_sc_hd__fill_1",
+    driveStrengths: {
+      x1: "sky130_fd_sc_hd__fill_1",
+      x2: "sky130_fd_sc_hd__fill_2",
+      x4: "sky130_fd_sc_hd__fill_4",
+      x8: "sky130_fd_sc_hd__fill_8",
+    },
+  },
   IO_PAD: { foundryCell: "sky130_ef_io__gpiov2_pad_wrapped" },
+};
+
+export const SKY130A_PHYSICAL_CELLS: PdkPhysicalCellCatalog = {
+  fill: ["sky130_fd_sc_hd__fill_1", "sky130_fd_sc_hd__fill_2", "sky130_fd_sc_hd__fill_4", "sky130_fd_sc_hd__fill_8"],
+  decap: [
+    "sky130_fd_sc_hd__decap_3",
+    "sky130_fd_sc_hd__decap_4",
+    "sky130_fd_sc_hd__decap_6",
+    "sky130_fd_sc_hd__decap_8",
+    "sky130_fd_sc_hd__decap_12",
+  ],
+  diode: ["sky130_fd_sc_hd__diode_2"],
+  tap: ["sky130_fd_sc_hd__tapvpwrvgnd_1", "sky130_fd_sc_hd__tap_1", "sky130_fd_sc_hd__tap_2"],
+  tie: ["sky130_fd_sc_hd__conb_1"],
+  clkbuf: [
+    "sky130_fd_sc_hd__clkbuf_1",
+    "sky130_fd_sc_hd__clkbuf_2",
+    "sky130_fd_sc_hd__clkbuf_4",
+    "sky130_fd_sc_hd__clkbuf_8",
+    "sky130_fd_sc_hd__clkbuf_16",
+  ],
+};
+
+export const SKY130A_MULTI_DRIVE_MAP: Record<string, Partial<Record<"x1" | "x2" | "x4", PdkStdCellMapping>>> = {
+  INV: {
+    x1: { foundryCell: "sky130_fd_sc_hd__inv_1", pinMap: { A: "A", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__inv_2", pinMap: { A: "A", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__inv_4", pinMap: { A: "A", Y: "Y" } },
+  },
+  BUF: {
+    x1: { foundryCell: "sky130_fd_sc_hd__buf_1", pinMap: { A: "A", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__buf_2", pinMap: { A: "A", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__buf_4", pinMap: { A: "A", Y: "X" } },
+  },
+  CLKBUF: {
+    x1: { foundryCell: "sky130_fd_sc_hd__clkbuf_1", pinMap: { A: "A", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__clkbuf_2", pinMap: { A: "A", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__clkbuf_4", pinMap: { A: "A", Y: "X" } },
+  },
+  AND2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__and2_1", pinMap: { A: "A", B: "B", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__and2_2", pinMap: { A: "A", B: "B", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__and2_4", pinMap: { A: "A", B: "B", Y: "X" } },
+  },
+  NAND2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__nand2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__nand2_2", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__nand2_4", pinMap: { A: "A", B: "B", Y: "Y" } },
+  },
+  OR2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__or2_1", pinMap: { A: "A", B: "B", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__or2_2", pinMap: { A: "A", B: "B", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__or2_4", pinMap: { A: "A", B: "B", Y: "X" } },
+  },
+  NOR2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__nor2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__nor2_2", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__nor2_4", pinMap: { A: "A", B: "B", Y: "Y" } },
+  },
+  AND3: {
+    x1: { foundryCell: "sky130_fd_sc_hd__and3_1", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__and3_2", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__and3_4", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+  },
+  NAND3: {
+    x1: { foundryCell: "sky130_fd_sc_hd__nand3_1", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__nand3_2", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__nand3_4", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+  },
+  OR3: {
+    x1: { foundryCell: "sky130_fd_sc_hd__or3_1", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__or3_2", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__or3_4", pinMap: { A: "A", B: "B", C: "C", Y: "X" } },
+  },
+  NOR3: {
+    x1: { foundryCell: "sky130_fd_sc_hd__nor3_1", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__nor3_2", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__nor3_4", pinMap: { A: "A", B: "B", C: "C", Y: "Y" } },
+  },
+  XOR2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__xor2_1", pinMap: { A: "A", B: "B", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__xor2_2", pinMap: { A: "A", B: "B", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__xor2_4", pinMap: { A: "A", B: "B", Y: "X" } },
+  },
+  XNOR2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__xnor2_1", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__xnor2_2", pinMap: { A: "A", B: "B", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__xnor2_4", pinMap: { A: "A", B: "B", Y: "Y" } },
+  },
+  MUX2: {
+    x1: { foundryCell: "sky130_fd_sc_hd__mux2_1", pinMap: { S: "S", A: "A0", B: "A1", Y: "X" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__mux2_2", pinMap: { S: "S", A: "A0", B: "A1", Y: "X" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__mux2_4", pinMap: { S: "S", A: "A0", B: "A1", Y: "X" } },
+  },
+  AOI21: {
+    x1: { foundryCell: "sky130_fd_sc_hd__a21oi_1", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__a21oi_2", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__a21oi_4", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+  },
+  OAI21: {
+    x1: { foundryCell: "sky130_fd_sc_hd__o21ai_1", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__o21ai_2", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__o21ai_4", pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" } },
+  },
+  DFF: {
+    x1: { foundryCell: "sky130_fd_sc_hd__dfxtp_1", pinMap: { D: "D", CLK: "CLK", Q: "Q" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__dfxtp_2", pinMap: { D: "D", CLK: "CLK", Q: "Q" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__dfxtp_4", pinMap: { D: "D", CLK: "CLK", Q: "Q" } },
+  },
+  DFFR: {
+    x1: { foundryCell: "sky130_fd_sc_hd__dfrtp_1", pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" } },
+    x2: { foundryCell: "sky130_fd_sc_hd__dfrtp_2", pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" } },
+    x4: { foundryCell: "sky130_fd_sc_hd__dfrtp_4", pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" } },
+  },
+};
+
+export const GF180MCU_STDCELL_MAP: Partial<Record<StdCellKind | "FILL_X1" | "IO_PAD", PdkStdCellMapping>> = {
+  TIELO: { foundryCell: "gf180mcu_fd_sc_mcu7t5v0__tiel", pinMap: { Y: "ZN" } },
+  TIEHI: { foundryCell: "gf180mcu_fd_sc_mcu7t5v0__tieh", pinMap: { Y: "Z" } },
+  INV_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__inv_1",
+    pinMap: { A: "I", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__inv_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__inv_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__inv_4",
+    },
+  },
+  INV_X2: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__inv_2",
+    pinMap: { A: "I", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__inv_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__inv_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__inv_4",
+    },
+  },
+  BUF_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__buf_1",
+    pinMap: { A: "I", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__buf_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__buf_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__buf_4",
+    },
+  },
+  BUF_X2: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__buf_2",
+    pinMap: { A: "I", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__buf_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__buf_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__buf_4",
+    },
+  },
+  BUF_X4: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__buf_4",
+    pinMap: { A: "I", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__buf_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__buf_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__buf_4",
+    },
+  },
+  AND2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__and2_1",
+    pinMap: { A: "A1", B: "A2", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__and2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__and2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__and2_4",
+    },
+  },
+  NAND2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__nand2_1",
+    pinMap: { A: "A1", B: "A2", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__nand2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__nand2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__nand2_4",
+    },
+  },
+  OR2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__or2_1",
+    pinMap: { A: "A1", B: "A2", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__or2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__or2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__or2_4",
+    },
+  },
+  NOR2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__nor2_1",
+    pinMap: { A: "A1", B: "A2", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__nor2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__nor2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__nor2_4",
+    },
+  },
+  AND3_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__and3_1",
+    pinMap: { A: "A1", B: "A2", C: "A3", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__and3_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__and3_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__and3_4",
+    },
+  },
+  NAND3_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__nand3_1",
+    pinMap: { A: "A1", B: "A2", C: "A3", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__nand3_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__nand3_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__nand3_4",
+    },
+  },
+  OR3_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__or3_1",
+    pinMap: { A: "A1", B: "A2", C: "A3", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__or3_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__or3_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__or3_4",
+    },
+  },
+  NOR3_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__nor3_1",
+    pinMap: { A: "A1", B: "A2", C: "A3", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__nor3_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__nor3_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__nor3_4",
+    },
+  },
+  XOR2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__xor2_1",
+    pinMap: { A: "A1", B: "A2", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__xor2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__xor2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__xor2_4",
+    },
+  },
+  XNOR2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__xnor2_1",
+    pinMap: { A: "A1", B: "A2", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__xnor2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__xnor2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__xnor2_4",
+    },
+  },
+  MUX2_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__mux2_1",
+    pinMap: { S: "S", A: "I0", B: "I1", Y: "Z" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__mux2_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__mux2_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__mux2_4",
+    },
+  },
+  AOI21_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__aoi21_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__aoi21_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__aoi21_4",
+    },
+  },
+  OAI21_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B", Y: "ZN" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__oai21_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__oai21_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__oai21_4",
+    },
+  },
+  DFF_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__dffq_1",
+    pinMap: { D: "D", CLK: "CLK", Q: "Q" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__dffq_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__dffq_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__dffq_4",
+    },
+  },
+  DFFR_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__dffrnq_1",
+    pinMap: { D: "D", CLK: "CLK", RST: "RN", Q: "Q" },
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__dffrnq_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__dffrnq_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__dffrnq_4",
+    },
+  },
+  SRAM_1RW: { foundryCell: "SRAM_1RW" },
+  PLA_ROM: { foundryCell: "PLA_ROM" },
+  FILL_X1: {
+    foundryCell: "gf180mcu_fd_sc_mcu7t5v0__fill_1",
+    driveStrengths: {
+      x1: "gf180mcu_fd_sc_mcu7t5v0__fill_1",
+      x2: "gf180mcu_fd_sc_mcu7t5v0__fill_2",
+      x4: "gf180mcu_fd_sc_mcu7t5v0__fill_4",
+      x8: "gf180mcu_fd_sc_mcu7t5v0__fill_8",
+    },
+  },
+  IO_PAD: { foundryCell: "gf180mcu_fd_io__bi_t" },
+};
+
+export const IHP_SG13G2_STDCELL_MAP: Partial<Record<StdCellKind | "FILL_X1" | "IO_PAD", PdkStdCellMapping>> = {
+  TIELO: { foundryCell: "sg13g2_tielo", pinMap: { Y: "L_LO" } },
+  TIEHI: { foundryCell: "sg13g2_tiehi", pinMap: { Y: "L_HI" } },
+  INV_X1: {
+    foundryCell: "sg13g2_inv_1",
+    pinMap: { A: "A", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_inv_1", x2: "sg13g2_inv_2", x4: "sg13g2_inv_4" },
+  },
+  INV_X2: {
+    foundryCell: "sg13g2_inv_2",
+    pinMap: { A: "A", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_inv_1", x2: "sg13g2_inv_2", x4: "sg13g2_inv_4" },
+  },
+  BUF_X1: {
+    foundryCell: "sg13g2_buf_1",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sg13g2_buf_1", x2: "sg13g2_buf_2", x4: "sg13g2_buf_4" },
+  },
+  BUF_X2: {
+    foundryCell: "sg13g2_buf_2",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sg13g2_buf_1", x2: "sg13g2_buf_2", x4: "sg13g2_buf_4" },
+  },
+  BUF_X4: {
+    foundryCell: "sg13g2_buf_4",
+    pinMap: { A: "A", Y: "X" },
+    driveStrengths: { x1: "sg13g2_buf_1", x2: "sg13g2_buf_2", x4: "sg13g2_buf_4" },
+  },
+  AND2_X1: {
+    foundryCell: "sg13g2_and2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sg13g2_and2_1", x2: "sg13g2_and2_2", x4: "sg13g2_and2_4" },
+  },
+  NAND2_X1: {
+    foundryCell: "sg13g2_nand2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_nand2_1", x2: "sg13g2_nand2_2", x4: "sg13g2_nand2_4" },
+  },
+  OR2_X1: {
+    foundryCell: "sg13g2_or2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sg13g2_or2_1", x2: "sg13g2_or2_2", x4: "sg13g2_or2_4" },
+  },
+  NOR2_X1: {
+    foundryCell: "sg13g2_nor2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_nor2_1", x2: "sg13g2_nor2_2", x4: "sg13g2_nor2_4" },
+  },
+  AND3_X1: {
+    foundryCell: "sg13g2_and3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "X" },
+    driveStrengths: { x1: "sg13g2_and3_1", x2: "sg13g2_and3_2", x4: "sg13g2_and3_4" },
+  },
+  NAND3_X1: {
+    foundryCell: "sg13g2_nand3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_nand3_1", x2: "sg13g2_nand3_2", x4: "sg13g2_nand3_4" },
+  },
+  OR3_X1: {
+    foundryCell: "sg13g2_or3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "X" },
+    driveStrengths: { x1: "sg13g2_or3_1", x2: "sg13g2_or3_2", x4: "sg13g2_or3_4" },
+  },
+  NOR3_X1: {
+    foundryCell: "sg13g2_nor3_1",
+    pinMap: { A: "A", B: "B", C: "C", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_nor3_1", x2: "sg13g2_nor3_2", x4: "sg13g2_nor3_4" },
+  },
+  XOR2_X1: {
+    foundryCell: "sg13g2_xor2_1",
+    pinMap: { A: "A", B: "B", Y: "X" },
+    driveStrengths: { x1: "sg13g2_xor2_1", x2: "sg13g2_xor2_2", x4: "sg13g2_xor2_4" },
+  },
+  XNOR2_X1: {
+    foundryCell: "sg13g2_xnor2_1",
+    pinMap: { A: "A", B: "B", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_xnor2_1", x2: "sg13g2_xnor2_2", x4: "sg13g2_xnor2_4" },
+  },
+  MUX2_X1: {
+    foundryCell: "sg13g2_mux2_1",
+    pinMap: { S: "S", A: "A0", B: "A1", Y: "X" },
+    driveStrengths: { x1: "sg13g2_mux2_1", x2: "sg13g2_mux2_2", x4: "sg13g2_mux2_4" },
+  },
+  AOI21_X1: {
+    foundryCell: "sg13g2_a21oi_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_a21oi_1", x2: "sg13g2_a21oi_2", x4: "sg13g2_a21oi_4" },
+  },
+  OAI21_X1: {
+    foundryCell: "sg13g2_o21ai_1",
+    pinMap: { A1: "A1", A2: "A2", B: "B1", Y: "Y" },
+    driveStrengths: { x1: "sg13g2_o21ai_1", x2: "sg13g2_o21ai_2", x4: "sg13g2_o21ai_4" },
+  },
+  DFF_X1: {
+    foundryCell: "sg13g2_dfrbpq_1",
+    pinMap: { D: "D", CLK: "CLK", Q: "Q" },
+    driveStrengths: { x1: "sg13g2_dfrbpq_1", x2: "sg13g2_dfrbpq_2", x4: "sg13g2_dfrbpq_4" },
+  },
+  DFFR_X1: {
+    foundryCell: "sg13g2_dfrbp_1",
+    pinMap: { D: "D", CLK: "CLK", RST: "RESET_B", Q: "Q" },
+    driveStrengths: { x1: "sg13g2_dfrbp_1", x2: "sg13g2_dfrbp_2", x4: "sg13g2_dfrbp_4" },
+  },
+  SRAM_1RW: { foundryCell: "SRAM_1RW" },
+  PLA_ROM: { foundryCell: "PLA_ROM" },
+  FILL_X1: {
+    foundryCell: "sg13g2_fill_1",
+    driveStrengths: {
+      x1: "sg13g2_fill_1",
+      x2: "sg13g2_fill_2",
+      x4: "sg13g2_fill_4",
+      x8: "sg13g2_fill_8",
+    },
+  },
+  IO_PAD: { foundryCell: "sg13g2_IOPadInOut30mA" },
 };
 
 export const SKY130A_MANIFEST: PdkManifest = {
@@ -325,6 +895,7 @@ export const SKY130A_MANIFEST: PdkManifest = {
     {
       id: "sky130_fd_sc_hd",
       label: "High Density (2.72 um, 7T)",
+      macroKind: "stdcell",
       siteWidthDb: 460,
       rowHeightDb: 2720,
       dbUnitToUm: 1e-3,
@@ -336,6 +907,8 @@ export const SKY130A_MANIFEST: PdkManifest = {
       msgdsSha256: "pending-publish",
       cellGdsRanges: {},
       stdCellMap: SKY130A_STDCELL_MAP,
+      physicalCells: SKY130A_PHYSICAL_CELLS,
+      multiDriveMap: SKY130A_MULTI_DRIVE_MAP,
       corners: [
         {
           id: "tt_025C_1v80",
@@ -372,6 +945,7 @@ export const SKY130A_MANIFEST: PdkManifest = {
     {
       id: "sky130_fd_sc_hs",
       label: "High Speed (3.33 um, 9T)",
+      macroKind: "stdcell",
       siteWidthDb: 480,
       rowHeightDb: 3330,
       dbUnitToUm: 1e-3,
@@ -396,8 +970,44 @@ export const SKY130A_MANIFEST: PdkManifest = {
         },
       ],
     },
+    {
+      id: "sky130_sram_macros",
+      label: "OpenRAM SRAM Hard Macros (1KB / 2KB)",
+      macroKind: "sram",
+      siteWidthDb: 460,
+      rowHeightDb: 2720,
+      dbUnitToUm: 1e-3,
+      mslefFile: "sky130_sram_macros.mslef",
+      mslefBytes: 32_768,
+      mslefSha256: "pending-publish",
+      msgdsFile: "sky130_sram_macros.msgds",
+      msgdsBytes: 262_144,
+      msgdsSha256: "pending-publish",
+      cellGdsRanges: {},
+      stdCellMap: { SRAM_1RW: { foundryCell: "sky130_sram_1kbyte_1rw1r_32x256_8" } },
+      corners: [
+        {
+          id: "TT_1p8V_25C",
+          process: "tt",
+          voltageV: 1.8,
+          tempC: 25,
+          mslibFile: "sky130_sram_macros__TT_1p8V_25C.mslib",
+          totalBytes: 65_536,
+          sha256: "pending-publish",
+          cellRanges: {},
+        },
+      ],
+    },
   ],
   totalRemoteBytes: 24_555_520,
+};
+
+export const SKY130A_SRAM_MANIFEST: PdkManifest = {
+  ...SKY130A_MANIFEST,
+  id: "sky130A-sram",
+  name: "SkyWater SKY130A OpenRAM Hard Macros",
+  tracks: [SKY130A_MANIFEST.tracks[2]!],
+  totalRemoteBytes: 360_448,
 };
 
 export const GF180MCU_MANIFEST: PdkManifest = {
@@ -421,6 +1031,7 @@ export const GF180MCU_MANIFEST: PdkManifest = {
     {
       id: "gf180mcu_fd_sc_mcu7t5v0",
       label: "7-Track 5.0V (3.92 um)",
+      macroKind: "stdcell",
       siteWidthDb: 560,
       rowHeightDb: 3920,
       dbUnitToUm: 1e-3,
@@ -431,7 +1042,7 @@ export const GF180MCU_MANIFEST: PdkManifest = {
       msgdsBytes: 4_718_592,
       msgdsSha256: "pending-publish",
       cellGdsRanges: {},
-      stdCellMap: IDENTITY_STDCELL_MAP,
+      stdCellMap: GF180MCU_STDCELL_MAP,
       corners: [
         {
           id: "tt_025C_5v00",
@@ -470,6 +1081,7 @@ export const IHP_SG13G2_MANIFEST: PdkManifest = {
     {
       id: "sg13g2_stdcell",
       label: "SG13G2 Standard Cell (3.78 um)",
+      macroKind: "stdcell",
       siteWidthDb: 480,
       rowHeightDb: 3780,
       dbUnitToUm: 1e-3,
@@ -480,7 +1092,7 @@ export const IHP_SG13G2_MANIFEST: PdkManifest = {
       msgdsBytes: 4_194_304,
       msgdsSha256: "pending-publish",
       cellGdsRanges: {},
-      stdCellMap: IDENTITY_STDCELL_MAP,
+      stdCellMap: IHP_SG13G2_STDCELL_MAP,
       corners: [
         {
           id: "typ_1p20V_25C",
@@ -501,6 +1113,7 @@ export const IHP_SG13G2_MANIFEST: PdkManifest = {
 export const BUILTIN_PDK_MANIFESTS: Record<string, PdkManifest> = {
   "cleanroom-180": CLEANROOM_180_MANIFEST,
   sky130A: SKY130A_MANIFEST,
+  "sky130A-sram": SKY130A_SRAM_MANIFEST,
   gf180mcuD: GF180MCU_MANIFEST,
   "ihp-sg13g2": IHP_SG13G2_MANIFEST,
 };

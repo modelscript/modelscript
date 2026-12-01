@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   AlertIcon,
   CheckCircleFillIcon,
@@ -24,8 +26,6 @@ import {
   suggestNextSemVer,
   type PreFlightCheckResult,
 } from "../util/package-helpers";
-import Box from "./Box";
-import Spinner from "./Spinner";
 
 async function computeSha256Hex(buffer: ArrayBuffer): Promise<string> {
   const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);

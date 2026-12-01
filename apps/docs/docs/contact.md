@@ -18,7 +18,7 @@ Use the form below to request an invite to [modelscript.net](https://modelscript
   source="contact"
   default-plan="design-partner"
   heading="Get in touch with the ModelScript team"
-  description="Whether you want early access, a free design-partner pilot for your models, or enterprise licensing details, leave your email and use case below."
+  description="Whether you want early access, a free design-partner pilot for your models, or enterprise licensing details, leave your email and a non-confidential summary below. Submissions carry no expectation of privacy to the fullest extent permitted by applicable law."
   submit-label="Send Request"
 />
 

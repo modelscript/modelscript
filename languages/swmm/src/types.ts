@@ -84,9 +84,16 @@ export interface SwmmWeir {
   id: string;
   inletNode: string;
   outletNode: string;
-  type: "TRANSVERSE" | "SIDEFLOW" | "V-NOTCH" | "TRAPEZOIDAL";
+  type: "TRANSVERSE" | "SIDEFLOW" | "V-NOTCH" | "TRAPEZOIDAL" | "ROADWAY";
   offset: number;
   dischargeCoeff: number;
+  flapGate?: boolean | undefined;
+  endContractions?: number | undefined;
+  endCoeff?: number | undefined;
+  canSurcharge?: boolean | undefined;
+  roadWidth?: number | undefined;
+  roadSurf?: string | undefined;
+  setting?: number | undefined;
   range: SwmmRange;
 }
 

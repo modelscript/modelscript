@@ -37,6 +37,11 @@ import { useAuth } from "../../AuthContext";
 import { getApiErrorMessage } from "../../util/error";
 import { useToast } from "../ToastContext";
 
+interface SpaceDomainPresetWithStarter extends SpaceDomainPreset {
+  defaultChannels?: Array<{ name: string; topic: string }> | undefined;
+  starterDocs?: Array<{ title: string }> | undefined;
+}
+
 interface CreateSpaceModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -225,7 +230,8 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
 
   if (!isOpen) return null;
 
-  const activePreset = presets.find((p) => p.id === selectedPreset) || presets[0] || FALLBACK_PRESETS[0];
+  const activePreset: SpaceDomainPresetWithStarter =
+    presets.find((p) => p.id === selectedPreset) || presets[0] || FALLBACK_PRESETS[0]!;
 
   const handleNameChange = (val: string) => {
     setName(val);

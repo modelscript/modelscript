@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { AlertFillIcon, AlertIcon, DownloadIcon, HourglassIcon, LawIcon } from "@primer/octicons-react";
 import { Heading, Label, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import type { LibraryListItem } from "../../../api";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 import { formatTimeAgo, getPackageLanguageBadge, inferPackageDomains, splitScopedPackageName } from "../constants";
 import { DomainBadge } from "../styles";
 import { PackageIcon } from "./PackageIcon";

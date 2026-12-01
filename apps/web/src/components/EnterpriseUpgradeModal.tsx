@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, Label, Text } from "@primer/react";
 import React from "react";
 import { useInstanceBranding } from "../InstanceBrandingContext";
-import Box from "./Box";
 
 export interface EnterpriseUpgradeEventDetail {
   edition?: "ce" | "ee" | string | undefined;

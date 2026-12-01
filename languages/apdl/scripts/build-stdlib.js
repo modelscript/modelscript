@@ -1,31 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cleanroomSchemasToLibraryPayloads } from "@modelscript/runtime";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { buildCleanroomStdLib } from "../../../scripts/build/build-cleanroom-stdlib.js";
+import { runCleanroomStdLibBuild } from "../../../scripts/build/build-cleanroom-stdlib.js";
 import { buildApdlCleanroomSchemas } from "../src/catalog/apdl-std-schemas.ts";
 
-const apdlDir = fileURLToPath(new URL("..", import.meta.url));
-const stdLibDir = path.join(apdlDir, "assets", "apdl-std-lib");
-const stdLibSrc = path.join(stdLibDir, "src");
-fs.mkdirSync(stdLibSrc, { recursive: true });
-
-// 1. Materialize symbols.json and diagrams.json (with cleanroom SVG block icons) from declarative schemas
-const schemas = buildApdlCleanroomSchemas();
-const { symbols, diagrams } = cleanroomSchemasToLibraryPayloads(schemas);
-fs.writeFileSync(path.join(stdLibSrc, "symbols.json"), JSON.stringify(symbols, null, 2) + "\n", "utf-8");
-fs.writeFileSync(path.join(stdLibSrc, "diagrams.json"), JSON.stringify(diagrams, null, 2) + "\n", "utf-8");
-
-// 2. Build modelscript.yaml + AssemblyScript runtime.wasm + zero-I/O TS bundle
-buildCleanroomStdLib({
+await runCleanroomStdLibBuild({
   langName: "apdl",
-  packageName: "@modelscript/apdl-std-lib",
-  description: `Cleanroom ANSYS APDL standard element library (${schemas.length} element types, cleanroom SVG icons, AssemblyScript WASM runtime)`,
-  stdLibDir,
-  entryFile: "src/models.ts",
-  outTsPath: path.join(apdlDir, "src", "catalog", "apdl-std-lib-data.ts"),
-  constPrefix: "APDL_STD_LIB",
-  wasmGetterName: "getApdlStdLibWasmBytes",
+  importMetaUrl: import.meta.url,
+  buildSchemas: buildApdlCleanroomSchemas,
+  description: (count) =>
+    `Cleanroom ANSYS APDL standard element library (${count} element types, cleanroom SVG icons, AssemblyScript WASM runtime)`,
 });

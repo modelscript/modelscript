@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { GitBranchIcon, MarkGithubIcon, PackageIcon, RepoIcon, SearchIcon } from "@primer/octicons-react";
 import { Dialog, Text, TextInput } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { createArtifactView, getLibraries, getRepos, type LibraryListItem, type SocialRepoRecord } from "../api";
 import { useFeatureFlag } from "../FeatureFlagContext";
-import Box from "./Box";
-import Spinner from "./Spinner";
 
 const TabContainer = styled.div`
   display: flex;
@@ -79,7 +79,7 @@ interface PackageRepoPickerModalProps {
 }
 
 export const PackageRepoPickerModal: React.FC<PackageRepoPickerModalProps> = ({ isOpen, onClose, onSelect }) => {
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
   const [activeTab, setActiveTab] = useState<"packages" | "repositories">("packages");
   const effectiveTab = hasRepos ? activeTab : "packages";
   const [searchQuery, setSearchQuery] = useState("");

@@ -38,8 +38,9 @@ export function flattenArenaFromInstance(
   const className = classInstance.compositeName || classInstance.name;
   if (!className) throw new Error("Class instance has no name");
 
-  if (!workspaceManager.globalModelicaQueryEngine) throw new Error("Query engine not initialized");
-  const flattener = new ArenaQueryFlattener(workspaceManager.globalModelicaQueryEngine.toQueryDB());
+  const queryEngine = workspaceManager.getQueryEngine("modelica");
+  if (!queryEngine) throw new Error("Query engine not initialized");
+  const flattener = new ArenaQueryFlattener(queryEngine.toQueryDB());
   const arena = flattener.flatten(classInstance.id);
   if (!arena) throw new Error(`Failed to flatten class '${className}'`);
   return arena as unknown as DAEBuilder;

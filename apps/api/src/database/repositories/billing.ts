@@ -425,7 +425,7 @@ export class BillingRepository extends BaseRepository {
         );
         if (!existingUnread) {
           this.facade.createNotification(userId, userId, "credit_warning", null, {
-            balance: newBalance,
+            creditBalance: newBalance,
             threshold: 10,
             message: `Your compute balance is ${newBalance} credits (below threshold of 10).`,
           });
@@ -851,7 +851,7 @@ export class BillingRepository extends BaseRepository {
         );
         if (!existingUnread) {
           this.facade.createNotification(userId, userId, "credit_warning", null, {
-            balance: currentBalance,
+            creditBalance: currentBalance,
             threshold: 10,
             message: `Your compute balance is ${currentBalance} credits (below threshold of 10).`,
           });

@@ -24,6 +24,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { hasErrorDiagnostics } from "../util/language-command-helpers.js";
 
 export const TwentySimCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "twentysim <action> [files...]",
@@ -102,7 +103,7 @@ export const TwentySimCommand: CommandModule<Record<string, unknown>, Record<str
           for (const d of diags) {
             console.log(`[${d.id}] (${d.severity}) ${d.message}`);
           }
-          if (diags.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diags)) {
             process.exitCode = 1;
           }
           break;

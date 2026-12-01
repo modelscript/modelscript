@@ -6,7 +6,20 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_CLEANROOM_LIBERTY } from "../src/formats/liberty.js";
 import {
+  MemoryPdkProvider,
+  SKY130A_MANIFEST,
+  SKY130A_STDCELL_MAP,
+  decodeMspdkContainer,
+  encodeMsgdsArchive,
+  encodeMslef,
+  encodeMslibArchive,
+  runRtlToGdsiiTapeoutWithPdk,
+  type PdkFootprintCell,
+} from "../src/pdk/index.js";
+import {
+  CLEANROOM_STDCELLS,
   extractTapeout3dSceneWithOverlays,
   placeGateNetlist,
   routePlacedDesign,
@@ -149,24 +162,30 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
     };
     const ctrl = meanCoord("control");
     const dp = meanCoord("datapath");
-    const alu = meanCoord("alu");
-    assert.ok(ctrl.n > 100 && dp.n > 500 && alu.n > 100);
+    const alu = meanCoord("sub:alu");
+    assert.ok(
+      ctrl.n > 100 && dp.n > 500 && alu.n > 50,
+      `Expected populated groups (ctrl=${ctrl.n}, dp=${dp.n}, sub:alu=${alu.n})`,
+    );
     assert.ok(ctrl.y > dp.y + 30000, `Expected control above datapath (ctrl.y=${ctrl.y}, dp.y=${dp.y})`);
-    assert.ok(alu.x > dp.x + 40000, `Expected ALU east of datapath (alu.x=${alu.x}, dp.x=${dp.x})`);
+    assert.ok(alu.x > dp.x + 40000, `Expected submodule east of datapath (alu.x=${alu.x}, dp.x=${dp.x})`);
 
-    const sliceMeanX = (bit: number) => {
-      let sx = 0;
+    const sliceMeanY = (bit: number) => {
+      let sy = 0;
       let n = 0;
       for (const pc of tapeout.placement.cells) {
         const nc = netCellById.get(pc.id);
         if (nc?.regionGroup === "datapath" && nc.bitSlice === bit) {
-          sx += pc.xDb;
+          sy += pc.yDb;
           n++;
         }
       }
-      return sx / Math.max(1, n);
+      return sy / Math.max(1, n);
     };
-    assert.ok(sliceMeanX(7) > sliceMeanX(0) + 30000, "Expected monotonic left-to-right datapath bit-slice alignment");
+    assert.ok(
+      sliceMeanY(0) > sliceMeanY(7) + 25000,
+      `Expected top-to-bottom horizontal datapath bit-slice stripes (b0=${sliceMeanY(0)}, b7=${sliceMeanY(7)})`,
+    );
 
     const classic = runRtlToGdsiiTapeout(cpuSrc, {
       language: "verilog",
@@ -180,6 +199,23 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
     const m4Modern = tapeout.routing.wires.filter((w) => w.layer === 11).length;
     const m4Classic = classic.routing.wires.filter((w) => w.layer === 11).length;
     assert.ok(m4Classic < m4Modern, `Expected classic profile to reduce M4 wires (${m4Classic} < ${m4Modern})`);
+    assert.ok(
+      (tapeout.placement.routingChannels?.length ?? 0) >= 3,
+      "Expected >=3 inter-region whitespace routing channels",
+    );
+
+    const vintage = runRtlToGdsiiTapeout(cpuSrc, {
+      language: "verilog",
+      topModule: "cpu",
+      extraSources: [aluSrc],
+      verifyLec: false,
+      techProfile: "vintage-nmos",
+      renderPng: true,
+      dieImageSize: 256,
+    });
+    assert.equal(vintage.drcDiagnostics.length, 0, "Expected 0 DRC errors in vintage-nmos profile");
+    assert.equal(vintage.routing.fallbackNetCount, 0, "Expected 0 fallback nets in vintage-nmos profile");
+    assert.ok((vintage.diePng?.length ?? 0) > 1000, "Expected vintage-nmos die-shot PNG bytes");
   });
 
   it("settles multi-stage reverse-ordered combinational cones and async DFFR reset accurately in simulateGateNetlistWaveform", () => {
@@ -269,5 +305,311 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
     const wasmNegotiated = routePlacedDesign(placed, { useWasm: true });
     assert.equal(wasmNegotiated.fallbackNetCount, 0);
     assert.equal(wasmNegotiated.shortCount, 0);
+  });
+
+  it("applies PLA inference, submodule regions, bit-slices, channels & vintage-nmos generically to a non-6502 CPU", () => {
+    const genericCpuSrc = `
+      module exec_core(
+        input sys_clk,
+        input [1:0] fn_sel,
+        input [7:0] lhs,
+        input [7:0] rhs,
+        output reg [7:0] res
+      );
+        always @(posedge sys_clk) begin
+          case (fn_sel)
+            2'b00: res <= lhs + rhs;
+            2'b01: res <= lhs - rhs;
+            2'b10: res <= lhs ^ rhs;
+            default: res <= lhs & rhs;
+          endcase
+        end
+      endmodule
+
+      module mini_risc(
+        input sys_clk,
+        input sys_rst,
+        input stall,
+        input [7:0] bus_in,
+        output reg [11:0] mem_addr,
+        output reg [7:0] bus_out,
+        output reg mem_wr
+      );
+        reg [7:0] opcode;
+        reg [7:0] acc;
+        reg [7:0] idx_reg;
+        reg [1:0] fsm_cs;
+        reg dec_we;
+        reg dec_load;
+        reg [1:0] dec_fn;
+        reg dec_jmp;
+        wire [7:0] exec_res;
+
+        exec_core u_exec (
+          .sys_clk(sys_clk),
+          .fn_sel(dec_fn),
+          .lhs(acc),
+          .rhs(idx_reg),
+          .res(exec_res)
+        );
+
+        always @(posedge sys_clk) begin
+          if (sys_rst) begin
+            fsm_cs <= 2'b00;
+            opcode <= 8'h00;
+          end else if (!stall) begin
+            fsm_cs <= fsm_cs + 2'b01;
+            if (fsm_cs == 2'b00) opcode <= bus_in;
+          end
+        end
+
+        // 4 independent casex(opcode) decode tables -> should infer a generic PLA_ROM macro
+        always @(posedge sys_clk)
+          if (fsm_cs == 2'b01 && !stall)
+            casex (opcode)
+              8'b10xx_xxx1,
+              8'b1100_xxxx: dec_we <= 1'b1;
+              default:      dec_we <= 1'b0;
+            endcase
+
+        always @(posedge sys_clk)
+          if (fsm_cs == 2'b01 && !stall)
+            casex (opcode)
+              8'b01xx_xxxx,
+              8'b1001_xxxx: dec_load <= 1'b1;
+              default:      dec_load <= 1'b0;
+            endcase
+
+        always @(posedge sys_clk)
+          if (fsm_cs == 2'b01 && !stall)
+            casex (opcode)
+              8'b0001_xxxx: dec_fn <= 2'b01;
+              8'b0010_xxxx: dec_fn <= 2'b10;
+              8'b0011_xxxx: dec_fn <= 2'b11;
+              default:      dec_fn <= 2'b00;
+            endcase
+
+        always @(posedge sys_clk)
+          if (fsm_cs == 2'b01 && !stall)
+            casex (opcode)
+              8'b111x_xxxx: dec_jmp <= 1'b1;
+              default:      dec_jmp <= 1'b0;
+            endcase
+
+        always @(posedge sys_clk) begin
+          if (sys_rst) begin
+            acc <= 8'h00;
+            idx_reg <= 8'h00;
+            mem_addr <= 12'h000;
+            bus_out <= 8'h00;
+            mem_wr <= 1'b0;
+          end else if (!stall) begin
+            acc <= dec_load ? bus_in : exec_res;
+            idx_reg <= dec_jmp ? (idx_reg + 8'h01) : bus_in;
+            mem_addr <= dec_jmp ? {4'b0000, bus_in} : (mem_addr + 12'h001);
+            bus_out <= acc;
+            mem_wr <= dec_we;
+          end
+        end
+      endmodule
+    `;
+
+    const res = runRtlToGdsiiTapeout(genericCpuSrc, {
+      language: "verilog",
+      topModule: "mini_risc",
+      verifyLec: true,
+      techProfile: "vintage-nmos",
+      renderPng: true,
+      dieImageSize: 256,
+    });
+
+    assert.equal(res.lec?.equivalent, true, "Expected generic mini_risc SAT LEC equivalence");
+    assert.equal(res.drcDiagnostics.length, 0, "Expected 0 DRC errors on generic mini_risc");
+    assert.equal(res.routing.fallbackNetCount, 0, "Expected 0 fallback nets on generic mini_risc");
+    assert.ok((res.diePng?.length ?? 0) > 1000, "Expected vintage-nmos die PNG on generic mini_risc");
+
+    // Generic PLA inference on `opcode` (not `IR`)
+    const pla = res.placement.cells.find((c) => c.cellType === "PLA_ROM");
+    assert.ok(pla, "Expected PLA_ROM macro inferred for generic `opcode` casex tables");
+    assert.ok(pla.yDb > res.placement.coreY0Db + res.placement.coreHeightDb * 0.65, "Expected PLA in North band");
+
+    // Generic submodule provenance (`sub:u_exec`, not `alu`)
+    const groups = new Set(res.netlist.cells.map((c) => c.regionGroup).filter(Boolean));
+    assert.ok(
+      groups.has("pla") && groups.has("datapath") && groups.has("sub:u_exec"),
+      `Got groups: ${[...groups].join(", ")}`,
+    );
+  });
+
+  it("tiles a 4-lane GPU shader cluster into a 2x2 grid and runs Sky130 130nm PDK tapeout cleanly", async () => {
+    const gpuSrc = `
+      module shader_lane(
+        input clk,
+        input [1:0] op,
+        input [7:0] a,
+        input [7:0] b,
+        output reg [7:0] y
+      );
+        reg [7:0] acc;
+        always @(posedge clk) begin
+          case (op)
+            2'b00: acc <= a + b;
+            2'b01: acc <= a - b;
+            2'b10: acc <= a ^ b;
+            default: acc <= (a & b) + acc;
+          endcase
+          y <= acc;
+        end
+      endmodule
+
+      module gpu_cluster(
+        input clk,
+        input [1:0] op,
+        input [7:0] in_a,
+        input [7:0] in_b,
+        output [7:0] out0,
+        output [7:0] out1,
+        output [7:0] out2,
+        output [7:0] out3
+      );
+        shader_lane u_lane0(.clk(clk), .op(op), .a(in_a), .b(in_b), .y(out0));
+        shader_lane u_lane1(.clk(clk), .op(op), .a(in_a ^ 8'h55), .b(in_b), .y(out1));
+        shader_lane u_lane2(.clk(clk), .op(op), .a(in_a), .b(in_b ^ 8'hAA), .y(out2));
+        shader_lane u_lane3(.clk(clk), .op(op), .a(in_a ^ 8'hFF), .b(in_b), .y(out3));
+      endmodule
+    `;
+
+    const gpuRes = runRtlToGdsiiTapeout(gpuSrc, {
+      language: "verilog",
+      topModule: "gpu_cluster",
+      verifyLec: true,
+    });
+    assert.equal(gpuRes.lec?.equivalent, true, "Expected 4-lane GPU cluster LEC equivalence");
+    assert.equal(gpuRes.drcDiagnostics.length, 0, "Expected 0 DRC errors on 4-lane GPU cluster");
+    assert.equal(gpuRes.routing.fallbackNetCount, 0, "Expected 0 fallback nets on 4-lane GPU cluster");
+
+    const cellGroup = new Map(gpuRes.netlist.cells.map((c) => [c.id, c.regionGroup]));
+    const tileCenter = (g: string) => {
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (const pc of gpuRes.placement.cells) {
+        if (cellGroup.get(pc.id) === g) {
+          sx += pc.xDb + pc.macro.widthDb * 0.5;
+          sy += pc.yDb + pc.macro.heightDb * 0.5;
+          n++;
+        }
+      }
+      return { x: sx / Math.max(1, n), y: sy / Math.max(1, n), n };
+    };
+    const l0 = tileCenter("sub:u_lane0");
+    const l1 = tileCenter("sub:u_lane1");
+    const l2 = tileCenter("sub:u_lane2");
+    const l3 = tileCenter("sub:u_lane3");
+    assert.ok(l0.n > 10 && l1.n > 10 && l2.n > 10 && l3.n > 10, "Expected all 4 shader lanes populated");
+    // Verify 2x2 grid separation: lane1 east of lane0, lane3 east of lane2, lanes 2&3 north of lanes 0&1
+    assert.ok(l1.x > l0.x + 8000, `Expected u_lane1 east of u_lane0 (${l1.x} > ${l0.x})`);
+    assert.ok(l3.x > l2.x + 8000, `Expected u_lane3 east of u_lane2 (${l3.x} > ${l2.x})`);
+    assert.ok(l2.y > l0.y + 8000, `Expected u_lane2 north of u_lane0 (${l2.y} > ${l0.y})`);
+    assert.ok(l3.y > l1.y + 8000, `Expected u_lane3 north of u_lane1 (${l3.y} > ${l1.y})`);
+
+    // Verify Sky130 130nm PDK tapeout defaults inferPla=false for foundry stdcell compatibility
+    const trackId = "sky130_fd_sc_hd";
+    const cornerId = SKY130A_MANIFEST.tracks[0]!.corners[0]!.id;
+    const fpCells: Record<string, PdkFootprintCell> = {};
+    const gdsStructs = [];
+    for (const [canonKey, macro] of Object.entries(CLEANROOM_STDCELLS)) {
+      const fName = SKY130A_STDCELL_MAP[canonKey as keyof typeof SKY130A_STDCELL_MAP]?.foundryCell ?? canonKey;
+      fpCells[fName] = {
+        name: fName,
+        widthDb: macro.widthDb,
+        heightDb: 2720,
+        areaUm2: Number((macro.widthDb * 1e-3 * 2.72).toFixed(4)),
+        pins: { ...macro.pins },
+      };
+      gdsStructs.push({ ...macro.structure, name: fName });
+    }
+    const skyProvider = new MemoryPdkProvider({
+      manifest: SKY130A_MANIFEST,
+      mslefByTrack: {
+        [trackId]: encodeMslef({
+          siteWidthDb: 460,
+          rowHeightDb: 2720,
+          dbUnitToUm: 1e-3,
+          cells: fpCells,
+        }),
+      },
+      mslibByTrackCorner: {
+        [`${trackId}:${cornerId}`]: encodeMslibArchive(DEFAULT_CLEANROOM_LIBERTY),
+      },
+      msgdsByTrack: {
+        [trackId]: encodeMsgdsArchive(gdsStructs),
+      },
+    });
+    const skyRes = await runRtlToGdsiiTapeoutWithPdk(gpuSrc, skyProvider, {
+      topModule: "gpu_cluster",
+      verifyLec: true,
+      techProfile: "classic",
+    });
+    assert.equal(skyRes.pdkId, "sky130A");
+    assert.equal(skyRes.tapeout.lec?.equivalent, true, "Expected Sky130 GPU cluster LEC equivalence");
+    assert.equal(skyRes.tapeout.drcDiagnostics.length, 0, "Expected 0 DRC errors on Sky130 GPU cluster");
+    assert.equal(skyRes.tapeout.routing.fallbackNetCount, 0, "Expected 0 fallback nets on Sky130 GPU cluster");
+    assert.equal(
+      skyRes.tapeout.netlist.cells.some((c) => c.cellType === "PLA_ROM"),
+      false,
+      "Expected foundry Sky130 PDK to default inferPla=false",
+    );
+    // Verify top-level routing wires landed on native Sky130 GDS layers (68=met1, 69=met2, 70=met3, 71=met4)
+    const skyTop = skyRes.tapeout.library.structures.find((s) => s.name === "gpu_cluster");
+    assert.ok(skyTop, "Expected gpu_cluster top structure in Sky130 GDSII");
+    const skyPathLayers = new Set(
+      skyTop.elements.filter((el) => el.kind === "path").map((el) => (el as { layer: number }).layer),
+    );
+    assert.ok(
+      skyPathLayers.has(68) || skyPathLayers.has(69),
+      `Expected native Sky130 met1(68)/met2(69) routing layers, got: ${[...skyPathLayers].join(",")}`,
+    );
+    assert.equal(skyPathLayers.has(5) || skyPathLayers.has(7), false, "Expected zero cleanroom layers 5/7 on Sky130");
+
+    // Verify bundled 23-cell real SkyWater sky130A-hd.mspdk: 460nm track pitch, staggered tap cells,
+    // mcon (67/44) pin-landing vias, PDN via stacks (68/44, 69/44, 70/44), and padlessMacro mode
+    const here = dirname(fileURLToPath(import.meta.url));
+    const bundledMspdk = new Uint8Array(readFileSync(resolve(here, "../../pdk-sky130/assets/sky130A-hd.mspdk")));
+    const bundledProvider = decodeMspdkContainer(bundledMspdk).toMemoryProvider();
+    const padlessRes = await runRtlToGdsiiTapeoutWithPdk(gpuSrc, bundledProvider, {
+      topModule: "gpu_cluster",
+      verifyLec: true,
+      techProfile: "classic",
+      padlessMacro: true,
+      renderPng: true,
+      dieImageSize: 256,
+    });
+    assert.equal(padlessRes.tapeout.lec?.equivalent, true, "Expected bundled Sky130 LEC equivalence");
+    assert.equal(padlessRes.tapeout.routing.fallbackNetCount, 0, "Expected 0 fallback nets on bundled Sky130");
+    assert.equal(padlessRes.tapeout.placement.siteWidthDb, 460, "Expected 460nm Sky130 site/track pitch");
+    const taps = padlessRes.tapeout.placement.tapCells ?? [];
+    assert.ok(taps.length > 0, "Expected automatic staggered well-tap cells on Sky130");
+    assert.ok(
+      taps.every((t) => t.name === "sky130_fd_sc_hd__tapvpwrvgnd_1"),
+      "Expected sky130_fd_sc_hd__tapvpwrvgnd_1 well-tap cells",
+    );
+    const macroTop = padlessRes.tapeout.library.structures.find((s) => s.name === "gpu_cluster")!;
+    assert.equal(
+      macroTop.elements.some((el) => el.kind === "sref" && el.sname.includes("pad")),
+      false,
+      "Expected 0 IO_PAD SREFs in padlessMacro mode",
+    );
+    assert.ok(
+      macroTop.elements.some((el) => el.kind === "sref" && el.sname === "sky130_fd_sc_hd__tapvpwrvgnd_1"),
+      "Expected tap cell SREFs in Sky130 GDSII top structure",
+    );
+    const hasBoundary = (layer: number, datatype: number) =>
+      macroTop.elements.some((el) => el.kind === "boundary" && el.layer === layer && el.datatype === datatype);
+    assert.ok(hasBoundary(67, 44), "Expected Sky130 mcon (67/44) pin-landing via cuts");
+    assert.ok(hasBoundary(68, 44), "Expected Sky130 PDN via1 (68/44) cuts");
+    assert.ok(hasBoundary(69, 44), "Expected Sky130 PDN via2 (69/44) cuts");
+    assert.ok(hasBoundary(70, 44), "Expected Sky130 PDN via3 (70/44) cuts");
+    assert.ok((padlessRes.tapeout.diePng?.length ?? 0) > 1000, "Expected bundled Sky130 die PNG");
   });
 });

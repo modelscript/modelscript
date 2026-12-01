@@ -113,4 +113,70 @@ describe("RINEX v2 Fixed-Column Parser", () => {
     const autoDoc = parseRinex(SAMPLE_OBS);
     assert.strictEqual(autoDoc.epochs[0]!.timestamp.gpsTow, 259200);
   });
+
+  it("parses shifted 3-float header coordinates when 14-char columns split digits", () => {
+    const shiftedObs = [
+      headerLine("     2.11           OBSERVATION DATA    M (MIXED)", "RINEX VERSION / TYPE"),
+      headerLine("   4789028.4701    176610.0133   4195017.0310", "APPROX POSITION XYZ"),
+      headerLine("         0.9030         0.0000         0.0000", "ANTENNA: DELTA H/E/N"),
+      headerLine("", "END OF HEADER"),
+    ].join("\n");
+    const doc = parseRinexObs(shiftedObs);
+    assert.strictEqual(doc.parseIssues.length, 0);
+    assert.deepStrictEqual(doc.header.approxPositionXyz, {
+      x: 4789028.4701,
+      y: 176610.0133,
+      z: 4195017.031,
+    });
+    assert.deepStrictEqual(doc.header.antennaDeltaHen, {
+      h: 0.903,
+      e: 0,
+      n: 0,
+    });
+
+    // Ensure column 42 digit-split also triggers whitespace fallback
+    const col42SplitObs = [
+      headerLine("     2.11           OBSERVATION DATA    G (GPS)", "RINEX VERSION / TYPE"),
+      headerLine("    100.0000      200.0000      300.000045", "APPROX POSITION XYZ"),
+      headerLine("", "END OF HEADER"),
+    ].join("\n");
+    const doc42 = parseRinexObs(col42SplitObs);
+    assert.strictEqual(doc42.parseIssues.length, 0);
+    assert.deepStrictEqual(doc42.header.approxPositionXyz, {
+      x: 100,
+      y: 200,
+      z: 300.000045,
+    });
+  });
+
+  it("preserves strict 14-char fixed-width parsing for packed negative coordinates and flags malformed triples", () => {
+    const packedObs = [
+      headerLine("     2.11           OBSERVATION DATA    G (GPS)", "RINEX VERSION / TYPE"),
+      headerLine("-4075580.48901-1931853.86102-4801568.17603", "APPROX POSITION XYZ"),
+      headerLine("-0.07100000000-0.12300000000-0.45600000000", "ANTENNA: DELTA H/E/N"),
+      headerLine("", "END OF HEADER"),
+    ].join("\n");
+    const packedDoc = parseRinexObs(packedObs);
+    assert.strictEqual(packedDoc.parseIssues.length, 0);
+    assert.deepStrictEqual(packedDoc.header.approxPositionXyz, {
+      x: -4075580.48901,
+      y: -1931853.86102,
+      z: -4801568.17603,
+    });
+    assert.deepStrictEqual(packedDoc.header.antennaDeltaHen, {
+      h: -0.071,
+      e: -0.123,
+      n: -0.456,
+    });
+
+    const malformedObs = [
+      headerLine("     2.11           OBSERVATION DATA    G (GPS)", "RINEX VERSION / TYPE"),
+      headerLine("   4789028.4701    176610.0133", "APPROX POSITION XYZ"),
+      headerLine("", "END OF HEADER"),
+    ].join("\n");
+    const malformedDoc = parseRinexObs(malformedObs);
+    assert.strictEqual(malformedDoc.header.approxPositionXyz, undefined);
+    assert.strictEqual(malformedDoc.parseIssues.length, 1);
+    assert.strictEqual(malformedDoc.parseIssues[0]!.message, "Malformed APPROX POSITION XYZ coordinates");
+  });
 });

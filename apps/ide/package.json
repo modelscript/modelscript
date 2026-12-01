@@ -33,13 +33,10 @@
     "@modelscript/simulate": "workspace:*",
     "@modelscript/step": "workspace:*",
     "@modelscript/sysml2": "workspace:*",
-    "express": "^5.1.0",
-    "express-rate-limit": "^8.3.2",
-    "path-to-regexp": "^9.0.0"
+    "express": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@stylistic/eslint-plugin": "^6.0.1",
     "@types/express": "^5.0.3",
     "@vscode/test-web": "^0.0.81",
     "esbuild": "^0.28.1",

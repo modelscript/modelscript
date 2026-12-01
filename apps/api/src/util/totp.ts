@@ -5,11 +5,21 @@ import crypto from "node:crypto";
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const ENCRYPTED_TOTP_PREFIX = "enc:v1:";
 
+let warnedTotpJwtFallback = false;
+
 function deriveTotpEncryptionKey(): Buffer {
-  const configuredMaterial = (process.env["TOTP_ENCRYPTION_KEY"] || process.env["JWT_SECRET"] || "").trim();
+  const dedicatedKey = (process.env["TOTP_ENCRYPTION_KEY"] || process.env["BOT_SECRET_ENCRYPTION_KEY"] || "").trim();
+  const jwtFallback = (process.env["JWT_SECRET"] || "").trim();
+  const configuredMaterial = dedicatedKey || jwtFallback;
   if (!configuredMaterial && process.env["NODE_ENV"] === "production") {
     throw new Error(
-      "TOTP secret encryption requires TOTP_ENCRYPTION_KEY or JWT_SECRET to be configured in production.",
+      "TOTP secret encryption requires TOTP_ENCRYPTION_KEY, BOT_SECRET_ENCRYPTION_KEY, or JWT_SECRET to be configured in production.",
+    );
+  }
+  if (!dedicatedKey && jwtFallback && process.env["NODE_ENV"] === "production" && !warnedTotpJwtFallback) {
+    warnedTotpJwtFallback = true;
+    console.warn(
+      "[Security] WARNING: TOTP_ENCRYPTION_KEY / BOT_SECRET_ENCRYPTION_KEY is not set; falling back to JWT_SECRET for at-rest secret encryption. Configure a dedicated TOTP_ENCRYPTION_KEY in production.",
     );
   }
   const rawMaterial = configuredMaterial || "modelscript-dev-totp-fallback-key";

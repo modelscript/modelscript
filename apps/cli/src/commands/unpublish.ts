@@ -3,13 +3,28 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
-import { getApiUrl, requireToken } from "../util/auth.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { requireToken } from "../util/auth.js";
 import { parsePackageMo } from "../util/package-mo.js";
 
 interface UnpublishArgs {
   name: string | undefined;
   version: string | undefined;
   path: string | undefined;
+}
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  const trimmed = pkgName.trim();
+  if (trimmed.startsWith("@")) {
+    const slashIdx = trimmed.indexOf("/");
+    if (slashIdx > 0 && slashIdx < trimmed.length - 1) {
+      return {
+        scope: trimmed.slice(0, slashIdx),
+        name: trimmed.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: trimmed };
 }
 
 export const Unpublish: CommandModule<{}, UnpublishArgs> = {
@@ -114,29 +129,24 @@ export const Unpublish: CommandModule<{}, UnpublishArgs> = {
     const token = requireToken();
 
     try {
-      const API_URL = getApiUrl();
-      const endpoint = `${API_URL}/api/v1/packages/${name}/${version}`;
+      const API_URL = normalizeApiUrl();
+      const parsedPkg = splitPackageName(name);
+      const data = parsedPkg.scope
+        ? await apiRequest(API_URL, "delete", "/api/v1/packages/{scope}/{name}/{version}", {
+            params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+            token,
+          })
+        : await apiRequest(API_URL, "delete", "/api/v1/packages/{name}/{version}", {
+            params: { scope: "", name: parsedPkg.name, version },
+            token,
+          });
 
-      const res = await fetch(endpoint, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!res.ok) {
-        let errMessage = res.statusText;
-        try {
-          const json = (await res.json()) as { error?: string | undefined };
-          if (json.error) errMessage = json.error;
-        } catch {
-          // ignore parsing error if it's not JSON
-        }
-        console.error(`Unpublish failed (${res.status}): ${errMessage}`);
-        process.exit(1);
-      }
-
-      const data = (await res.json()) as { message?: string | undefined };
       console.log(`✅ ${data.message || "Unpublished successfully."}`);
     } catch (e) {
+      if (e instanceof ApiError) {
+        console.error(`Unpublish failed (${e.status}): ${e.message}`);
+        process.exit(1);
+      }
       console.error(`Error connecting to registry: ${(e as Error).message}`);
       process.exit(1);
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
-import { normalizeUtcTimestamp, type RepoWebhookRecord, type TrendingTopicRow } from "../../database.js";
+import type { RepoWebhookRecord, TrendingTopicRow } from "../../database.js";
 import type {
   AccountKeyLogEntry,
   AccountSigningKey,
@@ -16,6 +16,7 @@ import type {
 } from "../../database/types.js";
 import { extractHashtags } from "../../util/extract-topics.js";
 import { generateSnowflakeId } from "../../util/snowflake.js";
+import { normalizeUtcTimestamp } from "../facades/core.js";
 import { BaseRepository } from "./base.js";
 export class DiscoveryFeedRepository extends BaseRepository {
   // ── RSS Feeds ───────────────────────────────────────────────────

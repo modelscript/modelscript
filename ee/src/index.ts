@@ -7,11 +7,30 @@ import {
 } from "./admin-devops/admin-devops-governance.js";
 import {
   runGatekeeperScreeningPipeline,
+  runGatekeeperScreeningPipelineAsync,
+  type GatekeeperLiveEvaluator,
+  type GatekeeperLiveMetrics,
   type GatekeeperScorecard,
   type GatekeeperStageResult,
   type GatekeeperSubmissionPackage,
 } from "./admin-devops/gatekeeper-pipeline.js";
-import { createGatekeeperRouter } from "./admin-devops/gatekeeper-service.js";
+import { createGatekeeperRouter, type GatekeeperRouterOptions } from "./admin-devops/gatekeeper-service.js";
+import { createCiTokenRouter, type CiTokenRouterOptions } from "./auth/ci-token-router.js";
+import {
+  ALL_CI_SCOPES,
+  createCiWorkloadAuthMiddleware,
+  mintCiServiceToken,
+  validateCiOidcClaims,
+  verifyCiServiceToken,
+  type CiOidcPolicy,
+  type CiOidcValidationResult,
+  type CiScope,
+  type CiServiceTokenClaims,
+  type CiWorkloadAuthMiddlewareOptions,
+  type MintCiServiceTokenPayload,
+  type NormalizedCiOidcClaims,
+  type VerifyCiServiceTokenResult,
+} from "./auth/ci-workload-auth.js";
 import {
   defaultOidcService,
   OidcService,
@@ -30,7 +49,13 @@ import {
 import {
   createAirgapSecurityHeadersMiddleware,
   createEnterpriseComplianceRouter,
+  verifyAirgapRuntimePosture,
+  type AirgapBundleFileMismatch,
+  type AirgapBundleVerificationResult,
+  type AirgapPostureChecks,
+  type AirgapSelfTestReport,
   type EnterpriseComplianceContext,
+  type VerifyAirgapRuntimePostureOptions,
 } from "./compliance/airgap.js";
 import {
   computeAttestationDigest,
@@ -49,8 +74,6 @@ import {
   extractRequestRegion,
   isExportRestricted,
   isOfacSanctioned,
-  OFAC_SANCTIONED_COUNTRIES,
-  OFAC_SANCTIONED_REGIONS,
   SANCTIONED_COUNTRIES,
   SANCTIONED_REGIONS,
   type ExportControlAuditLogger,
@@ -128,6 +151,7 @@ export interface EnterprisePluginHostContext extends EnterpriseComplianceContext
   interop?: EnterpriseInteropRouters | undefined;
   thread?: EnterpriseThreadRouters | undefined;
   adminDevops?: EnterpriseAdminDevopsRouters | undefined;
+  gatekeeperLiveEvaluator?: GatekeeperLiveEvaluator | undefined;
 }
 
 /**
@@ -147,11 +171,15 @@ export function mountEnterpriseEdition(ctx: EnterprisePluginHostContext): void {
     ctx.app.use(["/api/v1/ee", "/api/v1/compliance", "/api/v1/grid-gatekeeper"], ctx.auth.optionalAuthMiddleware);
   }
   ctx.app.use("/api/v1", createEnterpriseLicenseRouter());
+  ctx.app.use("/api/v1", createCiTokenRouter());
   ctx.app.use("/api/v1", createEnterpriseComplianceRouter(ctx));
   ctx.app.use("/api/v1", createDhfAttestationRouter());
   ctx.app.use("/api/v1", createEnterpriseHilPlmRouter());
   ctx.app.use("/api/v1", createEnterpriseDesktopRouter());
-  ctx.app.use("/api/v1", createGatekeeperRouter());
+  ctx.app.use(
+    "/api/v1",
+    createGatekeeperRouter(ctx.gatekeeperLiveEvaluator ? { liveEvaluator: ctx.gatekeeperLiveEvaluator } : undefined),
+  );
   mountEnterpriseCollabAndExports(ctx.app);
 
   if (ctx.auth) {
@@ -175,6 +203,7 @@ export function mountEnterpriseEdition(ctx: EnterprisePluginHostContext): void {
 }
 
 export {
+  ALL_CI_SCOPES,
   ALL_ENTERPRISE_FEATURES,
   auditTelecomSupplyChain,
   buildRegulatoryDossier,
@@ -183,6 +212,8 @@ export {
   compileOscalAssessmentResults,
   computeAttestationDigest,
   createAirgapSecurityHeadersMiddleware,
+  createCiTokenRouter,
+  createCiWorkloadAuthMiddleware,
   createDhfAttestationRouter,
   createEnterpriseComplianceRouter,
   createEnterpriseDesktopRouter,
@@ -206,6 +237,7 @@ export {
   generateNorsFilingDossier,
   isExportRestricted,
   isOfacSanctioned,
+  mintCiServiceToken,
   mountEnterpriseAdminAndDevops,
   mountEnterpriseAuthAndRbac,
   mountEnterpriseCollabAndExports,
@@ -213,27 +245,39 @@ export {
   mountEnterpriseInteropGateways,
   mountEnterpriseThreadGovernance,
   mountEnterpriseTwinsAndHistorian,
-  OFAC_SANCTIONED_COUNTRIES,
-  OFAC_SANCTIONED_REGIONS,
   OidcService,
   registerEnterpriseDesktopConnectors,
   requireEnterpriseFeature,
   resolveActiveEnterpriseLicense,
   runGatekeeperScreeningPipeline,
+  runGatekeeperScreeningPipelineAsync,
   runLicenseCli,
   SANCTIONED_COUNTRIES,
   SANCTIONED_REGIONS,
   signComplianceAttestation,
   signEnterpriseLicense,
+  validateCiOidcClaims,
+  verifyAirgapRuntimePosture,
   verifyBlackboxFmuEntitlement,
+  verifyCiServiceToken,
   verifyComplianceAttestation,
   verifyComplianceAttestationChain,
   verifyEnterpriseCliCommand,
   verifyEnterpriseCollabSession,
   verifyEnterpriseLicense,
   verifyPrivateVisibilityEntitlement,
+  type AirgapBundleFileMismatch,
+  type AirgapBundleVerificationResult,
+  type AirgapPostureChecks,
+  type AirgapSelfTestReport,
   type AttestationChainVerificationResult,
   type BlackboxFmuEntitlementResult,
+  type CiOidcPolicy,
+  type CiOidcValidationResult,
+  type CiScope,
+  type CiServiceTokenClaims,
+  type CiTokenRouterOptions,
+  type CiWorkloadAuthMiddlewareOptions,
   type CliEntitlementCheckResult,
   type CompiledRegulatoryDossier,
   type ComplianceAttestationPayload,
@@ -258,11 +302,16 @@ export {
   type EnterpriseTwinsRouters,
   type ExportControlAuditLogger,
   type FccPart4NorsEvaluation,
+  type GatekeeperLiveEvaluator,
+  type GatekeeperLiveMetrics,
+  type GatekeeperRouterOptions,
   type GatekeeperScorecard,
   type GatekeeperStageResult,
   type GatekeeperSubmissionPackage,
   type GeoLocationLookupAdapter,
   type LicenseVerificationResult,
+  type MintCiServiceTokenPayload,
+  type NormalizedCiOidcClaims,
   type NorsFilingDossier,
   type OidcClaims,
   type OidcDatabaseAdapter,
@@ -273,4 +322,6 @@ export {
   type SignedComplianceAttestation,
   type TelecomEquipmentItem,
   type TelecomOutageEvent,
+  type VerifyAirgapRuntimePostureOptions,
+  type VerifyCiServiceTokenResult,
 };

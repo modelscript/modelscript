@@ -12,7 +12,12 @@
  *   - `resources/zonotope-certificate.json` — SHA-256 hashed reachability safety bounds, `mCap`, `formalCert`, provenance
  */
 
-import type { DynamicMLoraLinearLayer, FormalCertificateSummary, SmallLlmZonotopeRuntime } from "@modelscript/runtime";
+import {
+  type DynamicMLoraLinearLayer,
+  type FormalCertificateSummary,
+  type SmallLlmZonotopeRuntime,
+  escapeXml,
+} from "@modelscript/runtime";
 import { createHash } from "node:crypto";
 import { createZip } from "./archive.js";
 
@@ -228,15 +233,6 @@ function sanitizeIdentifier(name: string, fallback = "certified_wam_controller")
     .replace(/_+$/, "");
   if (!cleaned) return fallback;
   return /^[0-9]/.test(cleaned) ? `wam_${cleaned}` : cleaned;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function deriveDeterministicGuid(seed: string): string {

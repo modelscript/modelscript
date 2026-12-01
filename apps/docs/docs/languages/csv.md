@@ -63,6 +63,10 @@ msx lint trajectory_data.csv
 msx simulate CircuitModel.mo --stop-time=1.0 --step-size=0.001 --format=csv -o sim_results.csv
 ```
 
+## Diagnostic Rules
+
+<LintRules lang="csv" />
+
 ---
 
 ## Verification, Maturity & Benchmarks

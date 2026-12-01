@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { describe, it } from "node:test";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
   DraftingTriangleIcon,
   EditorIcon,
   EditorSketchIcon,
   PenIcon,
   SketchIcon,
-} from "../src/components/icons/EditorSketchIcon";
+} from "@modelscript/editor/internal/EditorSketchIcon";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
   it("verifies public/editor-sketch.svg contains authentic blueprint drafting geometry", () => {

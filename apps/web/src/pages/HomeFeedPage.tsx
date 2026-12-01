@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getTimeline } from "../api";
 import type { SocialPostRecord } from "../api/social";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { BrandMark } from "../components/BrandLogo";
 import ComposeBox from "../components/ComposeBox";
 import { ComposeContext } from "../components/ComposeContext";
@@ -13,7 +14,6 @@ import { EditorIcon } from "../components/icons";
 import PostSkeleton from "../components/PostSkeleton";
 import { RlhfArenaFeedSection } from "../components/RlhfArenaFeedSection";
 import { scrollToTop } from "../components/ScrollToTop";
-import Spinner from "../components/Spinner";
 import { VirtualPostList } from "../components/VirtualPostList";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { useTheme } from "../theme";
@@ -270,9 +270,13 @@ const HomeFeedPage: React.FC = () => {
             <>
               <ComposePrompt>
                 <ComposeBox
-                  onPostCreated={(post) =>
-                    setPosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]))
-                  }
+                  onPostCreated={(post) => {
+                    const feedPost: FeedPostItem = {
+                      ...(post as unknown as SocialPostRecord),
+                      author: post.author ? { username: post.author.username ?? undefined } : undefined,
+                    };
+                    setPosts((prev) => (prev.some((p) => p.id === feedPost.id) ? prev : [feedPost, ...prev]));
+                  }}
                 />
               </ComposePrompt>
               <MobileComposePromptBar type="button" onClick={() => openCompose()}>

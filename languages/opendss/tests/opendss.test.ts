@@ -843,3 +843,72 @@ test("OpenDSSDirect API: provides stateful COM / Python compatible automation se
   assert(v0 > 0.9 && v0 < 1.1);
   assert.strictEqual(bus2.Nodes.length, 3);
 });
+
+test("OpenDSS Sparse Ybus: canonicalizes case-insensitive bus and geometry references", () => {
+  const dss = `
+    Clear
+    New Circuit.CaseTest basekv=12.47 pu=1.0 phases=3
+    New LineCode.LC1 nphases=3 r1=0.15 x1=0.35 units=km
+    New Line.L1 bus1=sourcebus bus2=n2 phases=3 linecode=lc1 length=1.5 units=km
+    New Load.Ld1 bus1=N2 phases=3 kv=12.47 kw=900 pf=0.9 model=1
+  `;
+  const deck = parseOpenDss(dss);
+  const pf = solveAdmittancePowerFlow(deck);
+  assert.strictEqual(pf.converged, true);
+  // SourceBus and sourcebus must be canonicalized into a single bus entry, and n2/N2 into one entry
+  assert.strictEqual(pf.buses.size, 2);
+  const n2 = pf.buses.get("n2") ?? pf.buses.get("N2");
+  assert(n2 !== undefined);
+  assert(n2.vMagPu > 0.95 && n2.vMagPu < 1.0, `Expected realistic voltage at n2, got ${n2.vMagPu}`);
+  assert(n2.kvarLoad > 400 && n2.kvarLoad < 450, `Expected kvar derived from pf=0.9, got ${n2.kvarLoad}`);
+});
+
+test("OpenDSS Sparse Ybus: solves IEEE 4-Bus Y-Y Balanced with 4-wire LineGeometry, WireData units, and pf load", () => {
+  const dss = `
+    clear
+    Set DefaultBaseFrequency=60
+    new circuit.4BusYYbal basekV=12.47 phases=3
+    ~ mvasc3=200000 200000
+    set earthmodel=carson
+    new wiredata.conductor Runits=mi Rac=0.306 GMRunits=ft GMRac=0.0244 Radunits=in Diam=0.721 normamps=530
+    new wiredata.neutral   Runits=mi Rac=0.592 GMRunits=ft GMRac=0.00814 Radunits=in Diam=0.563 normamps=340
+    new linegeometry.4wire nconds=4 nphases=3 reduce=yes
+    ~ cond=1 wire=conductor units=ft x=-4   h=28
+    ~ cond=2 wire=conductor units=ft x=-1.5 h=28
+    ~ cond=3 wire=conductor units=ft x=3    h=28
+    ~ cond=4 wire=neutral   units=ft x=0    h=24
+    new line.line1 geometry=4wire length=2000 units=ft bus1=sourcebus bus2=n2
+    new transformer.t1 xhl=6
+    ~ wdg=1 bus=n2 conn=wye kV=12.47 kVA=6000 %r=0.5
+    ~ wdg=2 bus=n3 conn=wye kV=4.16  kVA=6000 %r=0.5
+    new line.line2 bus1=n3 bus2=n4 geometry=4wire length=2500 units=ft
+    new load.load1 phases=3 bus1=n4 conn=wye kV=4.16 kW=5400 pf=0.9 model=1
+    ~ vminpu=0.75
+    set voltagebases=[12.47, 4.16]
+    calcvoltagebases
+    solve
+  `;
+  const deck = parseOpenDss(dss);
+  const geom = deck.lineGeometries.get("4wire");
+  assert(geom !== undefined);
+  assert.strictEqual(geom.wires.length, 4);
+  assert.strictEqual(geom.x?.length, 4);
+  assert.strictEqual(geom.y?.length, 4);
+
+  const xfmr = deck.transformers.get("t1");
+  assert(xfmr !== undefined);
+  assert.strictEqual(xfmr.pctLoadLoss, 1.0);
+
+  const pf = solveAdmittancePowerFlow(deck);
+  assert.strictEqual(pf.converged, true);
+  assert.strictEqual(pf.buses.size, 4);
+
+  const n2 = pf.buses.get("n2")!;
+  const n3 = pf.buses.get("n3")!;
+  const n4 = pf.buses.get("n4")!;
+  assert(Math.abs(n2.vMagPu - 0.989) < 0.005, `Expected n2 vMagPu ~ 0.989, got ${n2.vMagPu}`);
+  assert(Math.abs(n3.vMagPuA - 0.936) < 0.002, `Expected n3 phase A ~ 0.936, got ${n3.vMagPuA}`);
+  assert(Math.abs(n4.vMagPuA - 0.7985) < 0.002, `Expected n4 phase A ~ 0.7985, got ${n4.vMagPuA}`);
+  assert(Math.abs(n4.vMagPuB - 0.8582) < 0.002, `Expected n4 phase B ~ 0.8582, got ${n4.vMagPuB}`);
+  assert(Math.abs(n4.vMagPuC - 0.8247) < 0.002, `Expected n4 phase C ~ 0.8247, got ${n4.vMagPuC}`);
+});

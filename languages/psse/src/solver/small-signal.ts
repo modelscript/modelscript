@@ -206,7 +206,7 @@ export function computeEigenvalues(A: Float64Array, n: number): Array<{ re: numb
       const hk_1 = H[k0 * n + (k0 - 1)]!;
       const rhsSmall = Math.abs(x) * (Math.abs(H[(k0 - 1) * n + (k0 - 1)]!) + Math.abs(hkk) + Math.abs(hk1k1));
       const lhsSmall = Math.abs(hk_1) * (Math.abs(y) + Math.abs(z));
-      if (lhsSmall <= 1e-12 * (rhsSmall > 0 ? rhsSmall : 1.0)) break;
+      if (rhsSmall > 0.0 && lhsSmall <= Number.EPSILON * rhsSmall) break;
       k0--;
     }
 
@@ -228,6 +228,10 @@ export function computeEigenvalues(A: Float64Array, n: number): Array<{ re: numb
           H[k * n + (k - 1)] = -scale * norm;
           H[(k + 1) * n + (k - 1)] = 0.0;
           if (len3) H[(k + 2) * n + (k - 1)] = 0.0;
+        } else if (k0 > l) {
+          // Apply the left Householder reflection (1 - tau) to H[k, k - 1];
+          // fill-in at (k+1, k-1) and (k+2, k-1) is <= ulp * ||H|| by the k0 break condition.
+          H[k * n + (k - 1)] = H[k * n + (k - 1)]! * (1.0 - tau);
         }
 
         // Left reflection on columns k .. n - 1 (column k - 1 is already transformed above)

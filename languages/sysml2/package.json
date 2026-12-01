@@ -75,7 +75,7 @@
   "scripts": {
     "build": "node build.js && tsc",
     "build:parser": "node build.js --force",
-    "clean": "rimraf dist *.wasm",
+    "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src transformers tests scripts --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

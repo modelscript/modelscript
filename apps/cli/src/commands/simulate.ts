@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { formatFmuSimulateResult, generateFmu, simulateFmuArchive } from "@modelscript/exchange/fmu";
+import {
+  formatFmuSimulateResult,
+  generateFmu,
+  generateSimulationC,
+  simulateFmuArchive,
+} from "@modelscript/exchange/fmu";
 import { Context } from "@modelscript/modelica/context";
 import { createWasmParser } from "@modelscript/modelica/parser";
 import {
@@ -23,7 +28,6 @@ import { NodeFileSystem } from "../util/filesystem.js";
 import { LanguageResolver } from "../util/language-registry.js";
 import { Profiler } from "../util/timing.js";
 import { parseStartValueArgs } from "./fmu.js";
-import { generateSimulationC } from "./sim-c-codegen.js";
 import { simulateCloud } from "./simulate-cloud.js";
 
 const require = createRequire(import.meta.url);

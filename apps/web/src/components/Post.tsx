@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { PinIcon, SyncIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -18,7 +19,6 @@ import {
 } from "../util/notebook";
 import { setupPostDwellObservation } from "../util/post-dwell";
 import type { SpatialPin } from "./artifacts/spatial-pin";
-import Box from "./Box";
 import ErrorBoundary from "./ErrorBoundary";
 import { LoginPromptModal } from "./post/LoginPromptModal";
 import { PostActionsBar } from "./post/PostActionsBar";
@@ -36,7 +36,7 @@ import { useToast } from "./ToastContext";
 export { PostMarkdownContent as RenderContent } from "./post/PostMarkdownContent";
 export type { PostProps } from "./post/styles";
 
-const ComposeModal = React.lazy(() => import("./ComposeModal"));
+const ComposeModal = React.lazy(() => import("./compose-modal"));
 
 const Post: React.FC<PostProps> = ({ post, isDetail, isThread, isPinned: isPinnedProp }) => {
   const navigate = useNavigate();
@@ -207,7 +207,7 @@ const Post: React.FC<PostProps> = ({ post, isDetail, isThread, isPinned: isPinne
     String(displayPost.artifact_view_id) !== "0"
       ? String(displayPost.artifact_view_id)
       : undefined;
-  const isNotebook = isNotebookPost(displayPost);
+  const isNotebook = isNotebookPost({ content: displayPost.content, metadata: postMeta });
   const existingNotebookMeta = asRecord(postMeta.notebook) as Partial<NotebookMetadata> | undefined;
   const notebookData = useMemo(
     () => (isNotebook ? parseNotebookFromContent(displayPost.content, validArtifactId, existingNotebookMeta) : null),
@@ -222,7 +222,7 @@ const Post: React.FC<PostProps> = ({ post, isDetail, isThread, isPinned: isPinne
     [notebookData],
   );
 
-  const hasAttachment = Boolean(validArtifactId || isNotebookPost(displayPost));
+  const hasAttachment = Boolean(validArtifactId || isNotebook);
 
   const handleCopyLink = (e: React.MouseEvent) => {
     e.stopPropagation();

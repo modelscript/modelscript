@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CommandPaletteIcon,
   DownloadIcon,
@@ -7,7 +9,6 @@ import {
   HashIcon,
   LawIcon,
   MarkGithubIcon,
-  PackageIcon,
   RepoIcon,
   SearchIcon,
   StarIcon,
@@ -16,10 +17,9 @@ import { Heading, Label, Text } from "@primer/react";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { getRepoFallbackStars } from "../../api";
-import Box from "../../components/Box";
 import { scrollToTop } from "../../components/ScrollToTop";
-import Spinner from "../../components/Spinner";
 import VirtualPostList from "../../components/VirtualPostList";
+import { PackageIcon } from "../libraries/components/PackageIcon";
 import {
   formatTimeAgo,
   getPackageLanguageBadge,
@@ -537,7 +537,7 @@ export const ExploreLandingView: React.FC<ExploreLandingViewProps> = ({
                     provider,
                     namespace: r.namespace,
                     project: r.project,
-                    description: r.description ?? null,
+                    description: r.description ?? undefined,
                   });
 
                   return (

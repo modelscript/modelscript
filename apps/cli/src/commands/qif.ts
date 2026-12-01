@@ -13,6 +13,11 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const QifCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "qif <action> [files...]",
@@ -45,20 +50,12 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+      notFoundErrorMessage: (absPath) => `Error: File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
-
+    for (const { rawFile: file, content } of inputs) {
       if (action === "from-step") {
         const synthDoc = synthesizeQifFromStep(content);
         console.log(JSON.stringify(synthDoc, null, 2));
@@ -86,9 +83,8 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
           } else {
             console.log(`Found ${diagnostics.length} diagnostic(s) in ${file}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : "WARNING";
               console.log(
-                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${prefix} [${d.code}]: ${d.message}`,
+                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${formatLintSeverity(d.severity, "plain")} [${d.code}]: ${d.message}`,
               );
             }
           }
@@ -98,13 +94,9 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
         case "spc": {
           const spc = evaluateQifSpc(doc);
           const outPath = argv["out"] as string | undefined;
-          const jsonOut = JSON.stringify(spc, null, 2);
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), jsonOut, "utf-8");
-            console.log(`Saved QIF SPC capability report to: ${outPath}`);
-          } else {
-            console.log(jsonOut);
-          }
+          writeOrPreviewTextOutput(JSON.stringify(spc, null, 2), outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved QIF SPC capability report to: ${rawOut}`,
+          });
           break;
         }
 
@@ -123,24 +115,18 @@ export const QifCommand: CommandModule<Record<string, unknown>, Record<string, u
         case "to-sysml": {
           const sysml = qifToSysML2(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), sysml, "utf-8");
-            console.log(`Saved SysML v2 metrology specification to: ${outPath}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SysML v2 metrology specification to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-modelica": {
           const mo = qifToModelica(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), mo, "utf-8");
-            console.log(`Saved Modelica 3.x tolerance model to: ${outPath}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica 3.x tolerance model to: ${rawOut}`,
+          });
           break;
         }
 

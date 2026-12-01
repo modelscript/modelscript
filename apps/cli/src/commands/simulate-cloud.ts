@@ -2,7 +2,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 import type { SimulateArgs } from "./simulate.js";
 
 export interface CloudSimulationResult {
@@ -24,7 +25,7 @@ export async function simulateCloud(
   args: SimulateArgs,
   options: SimulateCloudOptions = { exitOnError: true },
 ): Promise<CloudSimulationResult> {
-  const apiUrl = (args.apiUrl ?? args["api-url"] ?? getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl ?? args["api-url"]);
   const token = getToken();
 
   if (!token) {
@@ -76,30 +77,67 @@ export async function simulateCloud(
   const interval = args.interval;
   const numberOfIntervals = interval ? Math.max(1, Math.round((stopTime - startTime) / interval)) : undefined;
 
-  const payload: Record<string, unknown> = {
+  const payload = {
     modelName: args.name,
     modelSource,
     profile,
+    startTime,
+    stopTime,
+    ...(numberOfIntervals !== undefined ? { numberOfIntervals } : {}),
   };
-  if (numberOfIntervals !== undefined) {
-    payload["numberOfIntervals"] = numberOfIntervals;
-  }
 
   console.log(`[Cloud Burst] Dispatching simulation to ModelScript HPC (${apiUrl})...`);
   console.log(`  Model: ${args.name}`);
   console.log(`  Compute Profile: ${profile}`);
 
-  let res: Response;
+  let data: { jobId: string };
   try {
-    res = await fetch(`${apiUrl}/api/v1/simulate`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
+    data = await apiRequest(apiUrl, "post", "/api/v1/simulate", {
+      token,
+      body: payload,
     });
   } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      if (err.status === 401) {
+        const msg = "Error: Unauthorized (401). Your session token is invalid or expired. Please run 'msx login'.";
+        if (options.exitOnError) {
+          console.error(msg);
+          process.exit(1);
+        }
+        throw new Error(msg, { cause: err });
+      }
+
+      if (err.status === 402) {
+        const errData = (err.body && typeof err.body === "object" ? err.body : {}) as {
+          message?: string | undefined;
+          required?: number | string | undefined;
+          creditBalance?: number | string | undefined;
+          profile?: string | undefined;
+        };
+        const msg = `Payment Required (402) - Insufficient Compute Credits: ${errData.message || "Balance too low"}. Required: ${errData.required ?? "?"}, Balance: ${errData.creditBalance ?? "?"}`;
+        if (options.exitOnError) {
+          console.error("\x1b[31mError: Payment Required (402) - Insufficient Compute Credits\x1b[0m");
+          if (errData.message) console.error(`  ${errData.message}`);
+          if (errData.creditBalance !== undefined && errData.required !== undefined) {
+            console.error(
+              `  Current Balance: ${errData.creditBalance} credits | Required: ${errData.required} credits (Profile: '${errData.profile || profile}')`,
+            );
+          }
+          console.error(`  Top up your compute credits at: ${apiUrl}/settings or contact your administrator.`);
+          process.exit(1);
+        }
+        throw new Error(msg, { cause: err });
+      }
+
+      const errText = typeof err.body === "string" ? err.body : JSON.stringify(err.body ?? err.message);
+      const msg = `Error: Cloud simulation request failed (${err.status}): ${errText}`;
+      if (options.exitOnError) {
+        console.error(msg);
+        process.exit(1);
+      }
+      throw new Error(msg, { cause: err });
+    }
+
     const errMsg = err instanceof Error ? err.message : String(err);
     const msg = `Error: Could not connect to ModelScript API at ${apiUrl}: ${errMsg}`;
     if (options.exitOnError) {
@@ -109,48 +147,6 @@ export async function simulateCloud(
     throw new Error(msg, { cause: err });
   }
 
-  if (res.status === 401) {
-    const msg = "Error: Unauthorized (401). Your session token is invalid or expired. Please run 'msx login'.";
-    if (options.exitOnError) {
-      console.error(msg);
-      process.exit(1);
-    }
-    throw new Error(msg);
-  }
-
-  if (res.status === 402) {
-    const errData = (await res.json().catch(() => ({}))) as {
-      message?: string | undefined;
-      required?: number | string | undefined;
-      balance?: number | string | undefined;
-      profile?: string | undefined;
-    };
-    const msg = `Payment Required (402) - Insufficient Compute Credits: ${errData.message || "Balance too low"}. Required: ${errData.required ?? "?"}, Balance: ${errData.balance ?? "?"}`;
-    if (options.exitOnError) {
-      console.error("\x1b[31mError: Payment Required (402) - Insufficient Compute Credits\x1b[0m");
-      if (errData.message) console.error(`  ${errData.message}`);
-      if (errData.balance !== undefined && errData.required !== undefined) {
-        console.error(
-          `  Current Balance: ${errData.balance} credits | Required: ${errData.required} credits (Profile: '${errData.profile || profile}')`,
-        );
-      }
-      console.error(`  Top up your compute credits at: ${apiUrl}/settings or contact your administrator.`);
-      process.exit(1);
-    }
-    throw new Error(msg);
-  }
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    const msg = `Error: Cloud simulation request failed (${res.status} ${res.statusText}): ${errText}`;
-    if (options.exitOnError) {
-      console.error(msg);
-      process.exit(1);
-    }
-    throw new Error(msg);
-  }
-
-  const data = (await res.json()) as { jobId: string };
   const jobId = data.jobId;
 
   if (args.async) {
@@ -168,30 +164,15 @@ export async function simulateCloud(
 
   while (true) {
     await new Promise((r) => setTimeout(r, pollInterval));
-    let statusRes: Response;
+    let statusData;
     try {
-      statusRes = await fetch(`${apiUrl}/api/v1/simulate/${jobId}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      statusData = await apiRequest(apiUrl, "get", "/api/v1/simulate/{jobId}", {
+        params: { jobId },
+        token,
       });
     } catch {
       continue;
     }
-
-    if (!statusRes.ok) {
-      continue;
-    }
-
-    const statusData = (await statusRes.json()) as {
-      status?: string | undefined;
-      error?: string | undefined;
-      usage?:
-        | {
-            costCredits?: number | string | undefined;
-            exitCode?: number | undefined;
-            runtimeSeconds?: number | undefined;
-          }
-        | undefined;
-    };
     const elapsedSec = ((Date.now() - startWait) / 1000).toFixed(1);
     const normalizedStatus = String(statusData.status || "").toLowerCase();
 
@@ -208,7 +189,7 @@ export async function simulateCloud(
 
       // Download result
       const resultRes = await fetch(`${apiUrl}/api/v1/simulate/${jobId}/result`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: buildApiHeaders({ token }),
       });
 
       if (!resultRes.ok) {

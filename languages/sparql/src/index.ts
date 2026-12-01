@@ -2,6 +2,7 @@
 
 export * from "./ast.js";
 export * from "./engine.js";
+export * from "./errors.js";
 export * from "./language.js";
 export { default, default as sparqlLanguage } from "./language.js";
 export * from "./lints.js";

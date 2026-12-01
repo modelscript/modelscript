@@ -76,6 +76,8 @@ export interface SlmStageMetrics {
   elapsedMs: number;
   meanReward?: number | undefined;
   passRate?: number | undefined;
+  keptCount?: number | undefined;
+  filteredOutCount?: number | undefined;
   gpuDispatches?: number | undefined;
   gpuSubmissions?: number | undefined;
 }
@@ -564,6 +566,24 @@ export class WebGpuSlmTrainer {
     }
   }
 
+  public updateRecipeParams(recipe: SlmTrainingRecipeV1): void {
+    const next = normalizeRecipeParams(recipe);
+    this.params.pretrainSteps = next.pretrainSteps;
+    this.params.pretrainLr = next.pretrainLr;
+    this.params.sftEpochs = next.sftEpochs;
+    this.params.sftLr = next.sftLr;
+    this.params.requireCompilerVerified = next.requireCompilerVerified;
+    this.params.minUpvotes = next.minUpvotes;
+    this.params.rlvrSteps = next.rlvrSteps;
+    this.params.rlvrGroupSize = next.rlvrGroupSize;
+    this.params.rlvrLr = next.rlvrLr;
+    this.params.rlvrKlBeta = next.rlvrKlBeta;
+    this.params.rlvrMaxGenTokens = next.rlvrMaxGenTokens;
+    this.params.rlvrEnvVersion = next.rlvrEnvVersion;
+    this.params.quantFormat = next.quantFormat;
+    this.params.weightDecay = next.weightDecay;
+  }
+
   private ensureModelInitialized(): void {
     if (this.modelInitialized) return;
     const s = this.params.seed >>> 0;
@@ -577,7 +597,7 @@ export class WebGpuSlmTrainer {
     this.modelInitialized = true;
   }
 
-  private ensureTokenizerTrained(texts: readonly string[]): void {
+  public ensureTokenizerTrained(texts: readonly string[]): void {
     this.ensureModelInitialized();
     if (this.bpeTrained) return;
     const corpus = texts.join("\n");
@@ -585,6 +605,13 @@ export class WebGpuSlmTrainer {
       this.wasm.trainBpe(corpus, this.params.config.vocabSize);
     }
     this.bpeTrained = true;
+  }
+
+  public loadPretrainedBpeMerges(merges: Int32Array | readonly number[]): number {
+    this.ensureModelInitialized();
+    const vocabSize = this.wasm.loadBpeMerges(merges);
+    this.bpeTrained = true;
+    return vocabSize;
   }
 
   private writeMaskedSequenceToWasm(
@@ -740,6 +767,8 @@ export class WebGpuSlmTrainer {
       if (ex.upvotes < this.params.minUpvotes) return false;
       return true;
     });
+    const keptCount = filtered.length;
+    const filteredOutCount = Math.max(0, qaExamples.length - keptCount);
 
     const totalSteps = Math.max(1, this.params.sftEpochs * Math.max(1, filtered.length));
     if (filtered.length === 0) {
@@ -755,7 +784,16 @@ export class WebGpuSlmTrainer {
         backend,
         ...gpu,
       });
-      return { steps: 0, finalLoss: 0, meanLoss: 0, tokensProcessed: 0, elapsedMs: Date.now() - startMs, ...gpu };
+      return {
+        steps: 0,
+        finalLoss: 0,
+        meanLoss: 0,
+        tokensProcessed: 0,
+        elapsedMs: Date.now() - startMs,
+        keptCount,
+        filteredOutCount,
+        ...gpu,
+      };
     }
 
     const seqLen = this.params.config.seqLen;
@@ -811,6 +849,8 @@ export class WebGpuSlmTrainer {
       meanLoss: sumLoss / totalSteps,
       tokensProcessed,
       elapsedMs: Date.now() - startMs,
+      keptCount,
+      filteredOutCount,
       ...this.getGpuStats(),
     };
   }
@@ -856,6 +896,16 @@ export class WebGpuSlmTrainer {
     }
 
     return { allTokens: outTokens, genStart };
+  }
+
+  /**
+   * Samples a text completion from the current in-memory weights for a given prompt.
+   */
+  public sampleText(prompt: string, maxGenTokens = 32): string {
+    this.ensureTokenizerTrained([prompt]);
+    const promptToks = this.wasm.encodeBpe(prompt);
+    const { allTokens, genStart } = this.sampleCompletion(promptToks, Math.max(1, maxGenTokens));
+    return this.wasm.decodeBpe(allTokens.slice(genStart));
   }
 
   /**

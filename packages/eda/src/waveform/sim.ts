@@ -310,8 +310,13 @@ export function simulateGateNetlistWaveform(netlist: MappedGateNetlist, options?
         } else if (c.cellType === "PLA_ROM") {
           const table = c.macroName ? netlist.customMacros?.[c.macroName]?.plaTable : undefined;
           if (!table) continue;
-          const enNet = c.inputs["EN"];
-          if (enNet && readNet(enNet) !== "1") continue;
+          const enCount = Math.max(1, table.enableCount ?? 1);
+          const enActive = new Uint8Array(enCount);
+          for (let e = 0; e < enCount; e++) {
+            const enKey = enCount === 1 && c.inputs["EN"] ? "EN" : `EN[${e}]`;
+            const enNet = c.inputs[enKey];
+            enActive[e] = !enNet || readNet(enNet) === "1" ? 1 : 0;
+          }
           let inVal = 0;
           for (let b = 0; b < table.inputWidth; b++) {
             const key = table.inputWidth === 1 && c.inputs["IN"] ? "IN" : `IN[${b}]`;
@@ -330,6 +335,8 @@ export function simulateGateNetlistWaveform(netlist: MappedGateNetlist, options?
             }
           }
           for (let o = 0; o < table.outputCount; o++) {
+            const enIdx = table.outEnableIdx?.[o] ?? 0;
+            if (!enActive[enIdx]) continue;
             const outKey = table.outputCount === 1 && c.outputs["OUT"] ? "OUT" : `OUT[${o}]`;
             const outNet = c.outputs[outKey];
             if (outNet) nextReg.set(outNet, outBits[o] === 1 ? "1" : "0");

@@ -48,6 +48,20 @@ const psseRaw = projectPowerWorldToPsseRaw(model, 100.0);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a PowerWorld AUX case
+msx lint grid_case.aux
+msx inspect grid_case.aux
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="powerworld" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="powerworld" />

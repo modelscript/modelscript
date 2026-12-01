@@ -14,6 +14,8 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { rlvrHubTablesMigration } from "../src/migrations/0018_rlvr_hub_tables.js";
+import type { MigrationContext } from "../src/migrations/types.js";
 import { canonicalizeCertificatePayload, rlvrRouter, verifyRlvrCertificateSignature } from "../src/routes/rlvr.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -459,51 +461,91 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     },
   );
 
-  await t.test("SQLite migration 0018_rlvr_leaderboards.sql creates rlvr_leaderboard_entries table and indexes", () => {
-    const migrationSqlPath = path.join(REPO_ROOT, "apps", "api", "src", "migrations", "0018_rlvr_leaderboards.sql");
-    assert.ok(fs.existsSync(migrationSqlPath), `Missing migration file ${migrationSqlPath}`);
-    const sql = fs.readFileSync(migrationSqlPath, "utf-8");
+  await t.test(
+    "migration 0018_rlvr_hub_tables creates RLVR tables, indexes, and accepts leaderboard entries",
+    async () => {
+      const ctx: MigrationContext = {
+        dialect: "sqlite",
+        execute: (sql: string, params?: unknown[]) => {
+          if (params && params.length > 0) {
+            db.db.prepare(sql).run(...params);
+          } else {
+            db.db.exec(sql);
+          }
+        },
+        query: <T = unknown>(sql: string, params?: unknown[]): T[] => {
+          if (params && params.length > 0) {
+            return db.db.prepare(sql).all(...params) as T[];
+          }
+          return db.db.prepare(sql).all() as T[];
+        },
+        getTableColumns: () => [],
+        addColumnIfNotExists: () => {},
+        dropColumnIfExists: () => {},
+        recreateTable: () => {},
+        archiveTable: (options) => ({
+          archiveTable: typeof options === "string" ? options : (options.archiveName ?? options.table),
+          rowCount: 0,
+          archivedAt: new Date().toISOString(),
+        }),
+      };
 
-    db.db.exec(sql);
+      await rlvrHubTablesMigration.up(ctx);
 
-    const insertStmt = db.db.prepare(`
+      const tables = db.db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('rlvr_leaderboard_entries', 'rlvr_certificates', 'rlvr_eval_jobs')",
+        )
+        .all() as Array<{ name: string }>;
+      const tableNames = new Set(tables.map((tRow) => tRow.name));
+      assert.ok(tableNames.has("rlvr_leaderboard_entries"));
+      assert.ok(tableNames.has("rlvr_certificates"));
+      assert.ok(tableNames.has("rlvr_eval_jobs"));
+
+      const insertStmt = db.db.prepare(`
       INSERT INTO rlvr_leaderboard_entries (
-        certificate_id, env_id, model_id, seed, reward, hard_pass, turns, stl_margin,
+        entry_key, certificate_id, env_id, model_id, seed, reward, hard_pass, turns, stl_margin,
         verdict_sha256, manifest_sha256, signature_ed25519, public_key_pem, created_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
-    insertStmt.run(
-      "cert_0123456789abcdef01234567",
-      "modelscript/rlvr-buck-controller",
-      "migration-test-model",
-      101,
-      0.98,
-      1,
-      3,
-      0.045,
-      "a".repeat(64),
-      "b".repeat(64),
-      "sigBase64==",
-      "-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----\n",
-      Date.now(),
-    );
+      insertStmt.run(
+        "migration-test-key",
+        "cert_0123456789abcdef01234567",
+        "modelscript/rlvr-buck-controller",
+        "migration-test-model",
+        101,
+        0.98,
+        1,
+        3,
+        0.045,
+        "a".repeat(64),
+        "b".repeat(64),
+        "sigBase64==",
+        "-----BEGIN PUBLIC KEY-----\nTEST\n-----END PUBLIC KEY-----\n",
+        Date.now(),
+      );
 
-    const row = db.db
-      .prepare(
-        "SELECT certificate_id, env_id, reward, hard_pass FROM rlvr_leaderboard_entries WHERE verdict_sha256 = ?",
-      )
-      .get("a".repeat(64)) as { certificate_id: string; env_id: string; reward: number; hard_pass: number } | undefined;
-    assert.ok(row);
-    assert.equal(row.certificate_id, "cert_0123456789abcdef01234567");
-    assert.equal(row.env_id, "modelscript/rlvr-buck-controller");
-    assert.equal(row.reward, 0.98);
-    assert.equal(row.hard_pass, 1);
+      const row = db.db
+        .prepare(
+          "SELECT certificate_id, env_id, reward, hard_pass FROM rlvr_leaderboard_entries WHERE verdict_sha256 = ?",
+        )
+        .get("a".repeat(64)) as
+        { certificate_id: string; env_id: string; reward: number; hard_pass: number } | undefined;
+      assert.ok(row);
+      assert.equal(row.certificate_id, "cert_0123456789abcdef01234567");
+      assert.equal(row.env_id, "modelscript/rlvr-buck-controller");
+      assert.equal(row.reward, 0.98);
+      assert.equal(row.hard_pass, 1);
 
-    const indexes = db.db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'rlvr_leaderboard_entries'")
-      .all() as Array<{ name: string }>;
-    const indexNames = indexes.map((i) => i.name);
-    assert.ok(indexNames.includes("idx_rlvr_leaderboard_env_rank"));
-    assert.ok(indexNames.includes("idx_rlvr_leaderboard_verdict_sha256"));
-  });
+      const indexes = db.db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('idx_rlvr_lb_env_reward', 'idx_rlvr_certs_env', 'idx_rlvr_jobs_status')",
+        )
+        .all() as Array<{ name: string }>;
+      const indexNames = new Set(indexes.map((i) => i.name));
+      assert.ok(indexNames.has("idx_rlvr_lb_env_reward"));
+      assert.ok(indexNames.has("idx_rlvr_certs_env"));
+      assert.ok(indexNames.has("idx_rlvr_jobs_status"));
+    },
+  );
 });

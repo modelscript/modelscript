@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, ClockIcon, GlobeIcon, MortarBoardIcon, SearchIcon, XIcon } from "@primer/octicons-react";
 import { Button, Dialog } from "@primer/react";
 import React, { useState } from "react";
 import type { AdminWaitlistEntry } from "../../../api";
-import Box from "../../../components/Box";
 import { useToast } from "../../../components/ToastContext";
 import { ActionButton, Badge, Card, FilterPill, Table, Textarea } from "../styles";
 

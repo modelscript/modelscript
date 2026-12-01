@@ -11,6 +11,7 @@
 
 import { BinOp, Causality, EqKind, type IDaeBuilder, VarType, Variability } from "@modelscript/runtime";
 import { ensureBuiltInRocetsLibraryRegistered, lookupRocetsModelSchema } from "../catalog/library-package-adapter.js";
+import { resolveCanonicalPortName } from "../catalog/modules.js";
 import { lowerRocetsRoutineToDae } from "../script/user-routines.js";
 import type { RocetsEngineModel } from "../types.js";
 
@@ -50,10 +51,41 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
   const stateVarIndices: number[] = [];
   let equationCount = 0;
 
+  // Pre-scan connections with canonical port resolution so boundary inputs vs driven locals
+  // receive accurate causality and multi-branch junctions sum cleanly.
+  const incomingKeys = new Set<string>();
+  const groupedConnections = new Map<
+    string,
+    { toComp: string; toPort: string; fromRefs: Array<{ fromComp: string; fromPort: string }> }
+  >();
+
+  for (const conn of model.connections) {
+    const fromCompObj = model.components.get(conn.fromComponent);
+    const toCompObj = model.components.get(conn.toComponent);
+    const fromPort = fromCompObj
+      ? resolveCanonicalPortName(fromCompObj.type, conn.fromPort)
+      : conn.fromPort.toUpperCase();
+    const toPort = toCompObj ? resolveCanonicalPortName(toCompObj.type, conn.toPort) : conn.toPort.toUpperCase();
+
+    const targetKey = `${conn.toComponent.toUpperCase()}_${toPort}`;
+    incomingKeys.add(targetKey);
+    const group = groupedConnections.get(targetKey);
+    if (group) {
+      group.fromRefs.push({ fromComp: conn.fromComponent, fromPort });
+    } else {
+      groupedConnections.set(targetKey, {
+        toComp: conn.toComponent,
+        toPort,
+        fromRefs: [{ fromComp: conn.fromComponent, fromPort }],
+      });
+    }
+  }
+
   function getOrAddVar(
     name: string,
     variability: Variability = Variability.Continuous,
     startVal: number = 0.0,
+    causality: Causality = Causality.Local,
   ): number {
     const key = name.toUpperCase();
     const mapped = variableMap.get(key);
@@ -65,20 +97,18 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
       return existingIdx;
     }
 
-    const idx = builder.addVariable(name, VarType.Real, variability, Causality.Local, startVal);
+    const idx = builder.addVariable(name, VarType.Real, variability, causality, startVal);
     variableMap.set(key, idx);
     return idx;
+  }
+
+  function inputCausality(varName: string): Causality {
+    return incomingKeys.has(varName.toUpperCase()) ? Causality.Local : Causality.Input;
   }
 
   // 1. Lower Modules/Components
   for (const [compId, comp] of model.components) {
     const typeUpper = comp.type.toUpperCase();
-
-    // Register all component ports as variables
-    for (const portName of Object.keys(comp.ports)) {
-      const varName = `${compId}_${portName}`;
-      getOrAddVar(varName, Variability.Continuous, 0.0);
-    }
 
     switch (typeUpper) {
       case "CHAMBER":
@@ -92,12 +122,14 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         const p0 =
           comp.initialStates["PC"] ?? (typeof comp.parameters["PC"] === "number" ? comp.parameters["PC"] : 7.0e6);
 
-        const pcVar = getOrAddVar(`${compId}_Pc`, Variability.Continuous, p0);
+        const pcVar = getOrAddVar(`${compId}_Pc`, Variability.Continuous, p0, Causality.Local);
         stateVarIndices.push(pcVar);
 
-        const mdotOx = getOrAddVar(`${compId}_IN_OX`);
-        const mdotFuel = getOrAddVar(`${compId}_IN_FUEL`);
-        const mdotGas = getOrAddVar(`${compId}_OUT_GAS`);
+        const oxName = `${compId}_IN_OX`;
+        const fuelName = `${compId}_IN_FUEL`;
+        const mdotOx = getOrAddVar(oxName, Variability.Continuous, 0.0, inputCausality(oxName));
+        const mdotFuel = getOrAddVar(fuelName, Variability.Continuous, 0.0, inputCausality(fuelName));
+        const mdotGas = getOrAddVar(`${compId}_OUT_GAS`, Variability.Continuous, 0.0, Causality.Local);
 
         // mdot_gas = Pc * At / cstar
         const atOverCstar = at / cstar;
@@ -128,11 +160,13 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
           (typeof comp.parameters["SPEED_RPM"] === "number" ? comp.parameters["SPEED_RPM"] : 30000.0);
         const omega0 = (rpm0 * 2.0 * Math.PI) / 60.0;
 
-        const omegaVar = getOrAddVar(`${compId}_omega`, Variability.Continuous, omega0);
+        const omegaVar = getOrAddVar(`${compId}_omega`, Variability.Continuous, omega0, Causality.Local);
         stateVarIndices.push(omegaVar);
 
-        const tauTurb = getOrAddVar(`${compId}_TORQUE_TURB`);
-        const tauPump = getOrAddVar(`${compId}_TORQUE_PUMP`);
+        const tauTurbName = `${compId}_TORQUE_TURB`;
+        const tauPumpName = `${compId}_TORQUE_PUMP`;
+        const tauTurb = getOrAddVar(tauTurbName, Variability.Continuous, 0.0, inputCausality(tauTurbName));
+        const tauPump = getOrAddVar(tauPumpName, Variability.Continuous, 0.0, inputCausality(tauPumpName));
         const netTorque = builder.addBinaryExpr(BinOp.Sub, builder.addName(tauTurb), builder.addName(tauPump));
 
         // der(omega) = netTorque / inertia
@@ -142,7 +176,7 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         equationCount++;
 
         // Also define SPEED_RPM = omega * 60 / (2*PI)
-        const rpmVar = getOrAddVar(`${compId}_SPEED_RPM`);
+        const rpmVar = getOrAddVar(`${compId}_SPEED_RPM`, Variability.Continuous, rpm0, Causality.Local);
         const radToRpm = 60.0 / (2.0 * Math.PI);
         const rhsRpm = builder.addBinaryExpr(BinOp.Mul, builder.addName(omegaVar), builder.addRealLiteral(radToRpm));
         builder.addEquation(EqKind.Simple, builder.addName(rpmVar), rhsRpm);
@@ -157,11 +191,20 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         const prise = typeof comp.parameters["DELTA_P"] === "number" ? comp.parameters["DELTA_P"] : 10.0e6;
         const eta = typeof comp.parameters["ETA"] === "number" ? comp.parameters["ETA"] : 0.75;
         const rho = typeof comp.parameters["RHO"] === "number" ? comp.parameters["RHO"] : 1140.0;
+        const pIn0 =
+          typeof comp.parameters["P_IN"] === "number"
+            ? comp.parameters["P_IN"]
+            : typeof comp.parameters["IN_P"] === "number"
+              ? comp.parameters["IN_P"]
+              : 3.0e5;
+        const mdot0 = typeof comp.parameters["DESIGN_FLOW"] === "number" ? comp.parameters["DESIGN_FLOW"] : 50.0;
 
-        const inP = getOrAddVar(`${compId}_IN_P`);
-        const outP = getOrAddVar(`${compId}_OUT_P`);
-        const mdot = getOrAddVar(`${compId}_MDOT`);
-        const power = getOrAddVar(`${compId}_POWER`);
+        const inPName = `${compId}_IN_P`;
+        const mdotName = `${compId}_MDOT`;
+        const inP = getOrAddVar(inPName, Variability.Continuous, pIn0, inputCausality(inPName));
+        const outP = getOrAddVar(`${compId}_OUT_P`, Variability.Continuous, pIn0 + prise, Causality.Local);
+        const mdot = getOrAddVar(mdotName, Variability.Continuous, mdot0, inputCausality(mdotName));
+        const power = getOrAddVar(`${compId}_POWER`, Variability.Continuous, 0.0, Causality.Local);
 
         // OUT_P = IN_P + DELTA_P
         const rhsOutP = builder.addBinaryExpr(BinOp.Add, builder.addName(inP), builder.addRealLiteral(prise));
@@ -182,11 +225,14 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         const tin = typeof comp.parameters["T_IN"] === "number" ? comp.parameters["T_IN"] : 950.0;
         const eta = typeof comp.parameters["ETA"] === "number" ? comp.parameters["ETA"] : 0.72;
         const pr = typeof comp.parameters["PR"] === "number" ? comp.parameters["PR"] : 1.6;
+        const mdot0 = typeof comp.parameters["DESIGN_FLOW"] === "number" ? comp.parameters["DESIGN_FLOW"] : 15.0;
 
-        const inP = getOrAddVar(`${compId}_IN_P`);
-        const outP = getOrAddVar(`${compId}_OUT_P`);
-        const mdot = getOrAddVar(`${compId}_MDOT`);
-        const power = getOrAddVar(`${compId}_POWER`);
+        const inPName = `${compId}_IN_P`;
+        const mdotName = `${compId}_MDOT`;
+        const inP = getOrAddVar(inPName, Variability.Continuous, 1.0e7, inputCausality(inPName));
+        const outP = getOrAddVar(`${compId}_OUT_P`, Variability.Continuous, 1.0e7 / pr, Causality.Local);
+        const mdot = getOrAddVar(mdotName, Variability.Continuous, mdot0, inputCausality(mdotName));
+        const power = getOrAddVar(`${compId}_POWER`, Variability.Continuous, 0.0, Causality.Local);
 
         // OUT_P = IN_P / PR
         const rhsOutP = builder.addBinaryExpr(BinOp.Div, builder.addName(inP), builder.addRealLiteral(pr));
@@ -209,13 +255,14 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         const pos = typeof comp.parameters["POSITION"] === "number" ? comp.parameters["POSITION"] : 1.0;
         const effectiveCv = cv * pos;
 
-        const inP = getOrAddVar(`${compId}_IN_P`);
-        const outP = getOrAddVar(`${compId}_OUT_P`);
-        const mdot = getOrAddVar(`${compId}_MDOT`);
+        const inPName = `${compId}_IN_P`;
+        const mdotName = `${compId}_MDOT`;
+        const inP = getOrAddVar(inPName, Variability.Continuous, 0.0, inputCausality(inPName));
+        const outP = getOrAddVar(`${compId}_OUT_P`, Variability.Continuous, 0.0, Causality.Local);
+        const mdot = getOrAddVar(mdotName, Variability.Continuous, 0.0, inputCausality(mdotName));
 
         // Linearized DP relationship for solver robust convergence:
-        // P_in - P_out = (mdot / effectiveCv)^2
-        // Or OUT_P = IN_P - R * MDOT
+        // OUT_P = IN_P - R * MDOT
         const rVal = 1.0 / Math.max(1e-9, effectiveCv * 100.0);
         const lossTerm = builder.addBinaryExpr(BinOp.Mul, builder.addRealLiteral(rVal), builder.addName(mdot));
         const rhsOutP = builder.addBinaryExpr(BinOp.Sub, builder.addName(inP), lossTerm);
@@ -229,11 +276,13 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         const tw0 =
           comp.initialStates["T_WALL"] ??
           (typeof comp.parameters["T_WALL"] === "number" ? comp.parameters["T_WALL"] : 600.0);
-        const twVar = getOrAddVar(`${compId}_Tw`, Variability.Continuous, tw0);
+        const twVar = getOrAddVar(`${compId}_Tw`, Variability.Continuous, tw0, Causality.Local);
         stateVarIndices.push(twVar);
 
-        const qGas = getOrAddVar(`${compId}_Q_GAS`);
-        const qCool = getOrAddVar(`${compId}_Q_COOL`);
+        const qGasName = `${compId}_Q_GAS`;
+        const qCoolName = `${compId}_Q_COOL`;
+        const qGas = getOrAddVar(qGasName, Variability.Continuous, 0.0, inputCausality(qGasName));
+        const qCool = getOrAddVar(qCoolName, Variability.Continuous, 0.0, inputCausality(qCoolName));
         const netQ = builder.addBinaryExpr(BinOp.Sub, builder.addName(qGas), builder.addName(qCool));
 
         // der(Tw) = (Q_gas - Q_cool) / (M_wall * C_wall)
@@ -245,6 +294,16 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
         break;
       }
 
+      case "LINE":
+      case "PIPE": {
+        const inPName = `${compId}_IN_P`;
+        const inP = getOrAddVar(inPName, Variability.Continuous, 0.0, inputCausality(inPName));
+        const outP = getOrAddVar(`${compId}_OUT_P`, Variability.Continuous, 0.0, Causality.Local);
+        builder.addEquation(EqKind.Simple, builder.addName(outP), builder.addName(inP));
+        equationCount++;
+        break;
+      }
+
       default: {
         // User custom module with Fortran code if present
         if (comp.userCode) {
@@ -252,8 +311,9 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
           stateVarIndices.push(...res.stateVarIndices);
           equationCount += res.equationCount;
         } else if (comp.ports["IN"] && comp.ports["OUT"]) {
-          const inVar = getOrAddVar(`${compId}_IN`);
-          const outVar = getOrAddVar(`${compId}_OUT`);
+          const inName = `${compId}_IN`;
+          const inVar = getOrAddVar(inName, Variability.Continuous, 0.0, inputCausality(inName));
+          const outVar = getOrAddVar(`${compId}_OUT`, Variability.Continuous, 0.0, Causality.Local);
           builder.addEquation(EqKind.Simple, builder.addName(outVar), builder.addName(inVar));
           equationCount++;
         }
@@ -262,16 +322,24 @@ export function lowerRocetsToDae(builder: IDaeBuilder, model: RocetsEngineModel)
     }
   }
 
-  // 2. Lower Connections (to.port = from.port)
-  for (const conn of model.connections) {
-    const fromVarName = `${conn.fromComponent}_${conn.fromPort}`;
-    const toVarName = `${conn.toComponent}_${conn.toPort}`;
+  // 2. Lower Connections (to.port = from.port, summing multiple inlets into the same manifold port)
+  for (const { toComp, toPort, fromRefs } of groupedConnections.values()) {
+    const toVarName = `${toComp}_${toPort}`;
+    const toVarIdx = getOrAddVar(toVarName, Variability.Continuous, 0.0, Causality.Local);
 
-    const fromVarIdx = getOrAddVar(fromVarName);
-    const toVarIdx = getOrAddVar(toVarName);
+    const [firstRef, ...restRefs] = fromRefs;
+    if (!firstRef) continue;
+    const firstVarName = `${firstRef.fromComp}_${firstRef.fromPort}`;
+    const firstVarIdx = getOrAddVar(firstVarName, Variability.Continuous, 0.0, Causality.Input);
+    let rhs = builder.addName(firstVarIdx);
+
+    for (const ref of restRefs) {
+      const varName = `${ref.fromComp}_${ref.fromPort}`;
+      const varIdx = getOrAddVar(varName, Variability.Continuous, 0.0, Causality.Input);
+      rhs = builder.addBinaryExpr(BinOp.Add, rhs, builder.addName(varIdx));
+    }
 
     const lhs = builder.addName(toVarIdx);
-    const rhs = builder.addName(fromVarIdx);
     builder.addEquation(EqKind.Simple, lhs, rhs);
     equationCount++;
   }

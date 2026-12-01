@@ -232,7 +232,7 @@ export function decodeMslef(bytes: Uint8Array): PdkTrackFootprints {
 
   const siteWidthDb = r.readF32();
   const rowHeightDb = r.readF32();
-  const dbUnitToUm = r.readF32();
+  const dbUnitToUm = Number(r.readF32().toPrecision(6));
   const cellCount = r.readU32();
   const cells: Record<string, PdkFootprintCell> = {};
 

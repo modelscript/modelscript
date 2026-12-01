@@ -4,6 +4,7 @@ import type { Express, NextFunction, Request, RequestHandler, Response, Router }
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { LiveGatekeeperEvaluator } from "./services/gatekeeper-live-evaluator.js";
 
 export interface EnterpriseHostContext {
   app: Express;
@@ -69,6 +70,7 @@ export interface EnterpriseHostContext {
         sparqlRouter: Router;
       }
     | undefined;
+  gatekeeperLiveEvaluator?: LiveGatekeeperEvaluator | undefined;
 }
 
 export type EnterprisePlugin = (ctx: EnterpriseHostContext) => void;
@@ -87,6 +89,11 @@ export interface LoadedEnterpriseModule {
     databaseGetter?: () => unknown,
     locationAdapter?: unknown,
   ): (req: Request, res: Response, next: NextFunction) => void;
+  SANCTIONED_COUNTRIES?: Set<string> | undefined;
+  SANCTIONED_REGIONS?: Set<string> | undefined;
+  isOfacSanctioned?(countryCode?: string | null, regionCode?: string | null): boolean;
+  extractRequestCountry?(req: Request, locationAdapter?: unknown): string | undefined;
+  extractRequestRegion?(req: Request, locationAdapter?: unknown): string | undefined;
   verifyEnterpriseCollabSession?(): EnterpriseEntitlementCheck;
   verifyPrivateVisibilityEntitlement?(): EnterpriseEntitlementCheck;
   OidcService?: unknown;
@@ -117,6 +124,18 @@ async function tryLoadEnterpriseModule(): Promise<LoadedEnterpriseModule | null>
         // Continue to next candidate or fallback to CE
       }
     }
+  }
+
+  try {
+    const mod = (await import("@modelscript/ee")) as unknown as Partial<LoadedEnterpriseModule>;
+    if (
+      typeof mod.createAirgapSecurityHeadersMiddleware === "function" &&
+      typeof mod.mountEnterpriseEdition === "function"
+    ) {
+      return mod as LoadedEnterpriseModule;
+    }
+  } catch {
+    // Fallback to CE if @modelscript/ee is unavailable
   }
   return null;
 }

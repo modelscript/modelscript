@@ -176,6 +176,7 @@ export class WebGpuComputeExecutor {
   private readonly shaderModules = new Map<string, WebGpuShaderModuleLike>();
   private readonly pipelines = new Map<string, WebGpuComputePipelineLike>();
   private readonly ownedBuffers: WebGpuBufferLike[] = [];
+  private pendingChunkUniforms: WebGpuBufferLike[] = [];
 
   private activationBuffer: WebGpuBufferLike | null = null;
   private activationPlanResult: ActivationPlanResult = { offsets: new Int32Array(0), peakBytes: 0 };
@@ -426,19 +427,43 @@ export class WebGpuComputeExecutor {
   }
 
   /**
-   * Submits any pending command encoder chunk to `device.queue.submit()`.
+   * Submits any pending command encoder chunk to `device.queue.submit()` and
+   * schedules transient uniform buffers for release once GPU work finishes.
    */
   public flush(): void {
-    if (!this.activeEncoder) return;
+    const toRelease = this.pendingChunkUniforms;
+    this.pendingChunkUniforms = [];
+
+    const destroyTransientUniforms = () => {
+      for (let i = 0; i < toRelease.length; i++) {
+        toRelease[i]!.destroy?.();
+      }
+    };
+
+    if (!this.activeEncoder) {
+      destroyTransientUniforms();
+      return;
+    }
     if (this.deviceLost || this.disposed) {
       this.activeEncoder = null;
+      destroyTransientUniforms();
       return;
     }
     try {
       const cmdBuf = this.activeEncoder.finish();
       this.device.queue.submit([cmdBuf]);
       this.chunkSubmitCount++;
+
+      const queueWithSync = this.device.queue as WebGpuQueueLike & { onSubmittedWorkDone?: () => Promise<void> };
+      if (toRelease.length > 0) {
+        if (typeof queueWithSync.onSubmittedWorkDone === "function") {
+          void queueWithSync.onSubmittedWorkDone().then(destroyTransientUniforms, destroyTransientUniforms);
+        } else {
+          destroyTransientUniforms();
+        }
+      }
     } catch (err) {
+      destroyTransientUniforms();
       this.handleDeviceError(err);
     } finally {
       this.activeEncoder = null;
@@ -453,7 +478,7 @@ export class WebGpuComputeExecutor {
       usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST,
     });
     this.device.queue.writeBuffer(buf, 0, bytes);
-    this.ownedBuffers.push(buf);
+    this.pendingChunkUniforms.push(buf);
     return buf;
   }
 
@@ -637,6 +662,10 @@ export class WebGpuComputeExecutor {
       this.ownedBuffers[i]!.destroy?.();
     }
     this.ownedBuffers.length = 0;
+    for (let i = 0; i < this.pendingChunkUniforms.length; i++) {
+      this.pendingChunkUniforms[i]!.destroy?.();
+    }
+    this.pendingChunkUniforms.length = 0;
     this.pipelines.clear();
     this.shaderModules.clear();
   }

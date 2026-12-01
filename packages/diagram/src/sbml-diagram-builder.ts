@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — SBML Systems Biology & Biochemical Reaction Pathway Diagram Builder.
  *
@@ -97,15 +99,6 @@ export interface SbmlLayoutResult {
 function estimateSpeciesWidth(nameOrId: string): number {
   const charCount = nameOrId.length;
   return Math.max(160, Math.min(260, Math.round(charCount * 7.0 + 32)));
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function getRectConnection(from: SbmlNodeCoord, to: SbmlNodeCoord): { x1: number; y1: number; x2: number; y2: number } {

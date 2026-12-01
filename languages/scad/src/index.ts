@@ -317,5 +317,6 @@ export async function compileScadToUsdz(
 
 export * from "./lsp-providers.js";
 export * from "./lsp-validator.js";
+export * from "./ml/scad-rlvr-benchmark.js";
 export * from "./step-compiler.js";
 export * from "./workspace-lint.js";

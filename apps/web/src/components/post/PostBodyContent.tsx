@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { BookIcon, CodeIcon, NoteIcon, PackageIcon, PinIcon } from "@primer/octicons-react";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { buildEditorUrlForArtifact, isMultiFileArtifact } from "../../util/editor-routing";
 import { isLongFormArticle, type NotebookMetadata } from "../../util/notebook";
 import ArtifactViewCard from "../artifacts/ArtifactViewCard";
-import type { SpatialPin } from "../artifacts/spatial-pin";
-import Box from "../Box";
+import type { AnySpatialPin, SpatialPin } from "../artifacts/spatial-pin";
 import { DraftingTriangleIcon } from "../icons";
 import PostArtifactSlider, { extractShortPostSlides } from "./PostArtifactSlider";
 import type { PostAuthorHeaderProps } from "./PostAuthorHeader";
@@ -44,6 +44,12 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
 }) => {
   const navigate = useNavigate();
   const [isNotebookExpanded, setIsNotebookExpanded] = useState(false);
+
+  const handleAnyPinCreated = (pin: AnySpatialPin) => {
+    if ("worldPosition" in pin) {
+      onPinCreated(pin);
+    }
+  };
 
   const parsedMeta = parsePostMetadata(displayPost?.metadata);
   const contentWarning =
@@ -137,7 +143,7 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
           notebookData={notebookData}
           readTimeMinutes={readTimeMinutes}
           wasUpdated={Boolean(wasUpdated)}
-          updatedAt={displayPost.updated_at}
+          updatedAt={displayPost.updated_at || displayPost.created_at || ""}
           canEditPost={canEditPost}
           onOpenEditModal={onOpenEditModal}
           isDetailView={isDetailView}
@@ -203,7 +209,7 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
                   figureNumber={currentFigNum}
                   caption={distinctCaption}
                   forkedFromId={articleForkedFromId}
-                  onPinCreated={onPinCreated}
+                  onPinCreated={handleAnyPinCreated}
                 />
               </Box>
             );
@@ -491,7 +497,7 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
       )}
 
       {slides.length > 0 ? (
-        <PostArtifactSlider slides={slides} forkedFromId={forkedFromId} onPinCreated={onPinCreated} />
+        <PostArtifactSlider slides={slides} forkedFromId={forkedFromId} onPinCreated={handleAnyPinCreated} />
       ) : displayPost.artifact_view_id &&
         String(displayPost.artifact_view_id).trim() !== "" &&
         String(displayPost.artifact_view_id) !== "0" ? (
@@ -500,7 +506,7 @@ export const PostBodyContent: React.FC<PostBodyContentProps> = ({
             artifactId={displayPost.artifact_view_id}
             initialArtifactView={displayPost.artifact_view ?? undefined}
             forkedFromId={forkedFromId}
-            onPinCreated={onPinCreated}
+            onPinCreated={handleAnyPinCreated}
           />
         </Box>
       ) : null}

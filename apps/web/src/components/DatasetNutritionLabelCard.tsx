@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { formatBytes } from "@modelscript/editor/internal/format";
 import {
   AlertIcon,
   BeakerIcon,
@@ -159,18 +160,6 @@ function asFiniteNumber(val: unknown): number | undefined {
 function asBoolean(val: unknown): boolean | undefined {
   if (typeof val === "boolean") return val;
   return undefined;
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unitIdx = 0;
-  while (value >= 1024 && unitIdx < units.length - 1) {
-    value /= 1024;
-    unitIdx += 1;
-  }
-  return `${unitIdx === 0 ? Math.round(value) : value.toFixed(value >= 100 ? 0 : 1)} ${units[unitIdx]}`;
 }
 
 function formatMemoryConfigHeadline(cfg: ParsedMemoryConfig): string {
@@ -1004,7 +993,7 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
         </MetricTile>
         <MetricTile>
           <MetricLabel>Total Shard Bytes</MetricLabel>
-          <MetricValue>{shardsLoaded ? formatBytes(shardStats.totalBytes) : "…"}</MetricValue>
+          <MetricValue>{shardsLoaded ? formatBytes(shardStats.totalBytes, { decimals: "compact" }) : "…"}</MetricValue>
         </MetricTile>
         <MetricTile>
           <MetricLabel>m_init Range</MetricLabel>
@@ -1039,13 +1028,14 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
                   aria-valuenow={sharePct}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  title={`${bucket.label}: ${bucket.exampleCount.toLocaleString()} examples (${sharePct}%), ${formatBytes(bucket.byteSize)}`}
+                  title={`${bucket.label}: ${bucket.exampleCount.toLocaleString()} examples (${sharePct}%), ${formatBytes(bucket.byteSize, { decimals: "compact" })}`}
                 >
                   <BarFill $widthPct={relWidth} $isMemory={bucket.isMemoryShard} />
                 </BarTrack>
                 <BucketStats>
                   <span>
-                    {bucket.exampleCount.toLocaleString()} ex ({sharePct}%) · {formatBytes(bucket.byteSize)}
+                    {bucket.exampleCount.toLocaleString()} ex ({sharePct}%) ·{" "}
+                    {formatBytes(bucket.byteSize, { decimals: "compact" })}
                   </span>
                   {bucket.primaryDownloadUrl && !bucket.isMemoryShard && (
                     <ShardDownloadIconLink

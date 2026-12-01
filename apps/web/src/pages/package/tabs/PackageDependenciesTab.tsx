@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowRightIcon,
   CopyIcon,
@@ -24,7 +25,6 @@ import {
   type DataPackageResourceSummary,
   type PackageDependent,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { DependentBadge, DepRow, GlassCard, SectionTitle } from "../types";
 
@@ -185,10 +185,13 @@ const DependencyDagExplorer: React.FC<{
   nodeMap.set(rootName, rootNode);
 
   // 2. Direct dependencies (Level 1)
+  type LockEntryWithDomains = DataPackageLockJsonSummary["packages"][string] & {
+    domains?: Record<string, unknown> | undefined;
+  };
   const directEntries = Object.entries(dependencies);
   directEntries.forEach(([dep, range]) => {
     const s = splitScope(dep);
-    const locked = lockfile?.packages?.[dep];
+    const locked = lockfile?.packages?.[dep] as LockEntryWithDomains | undefined;
     const n: DagNode = {
       id: dep,
       name: dep,
@@ -224,7 +227,7 @@ const DependencyDagExplorer: React.FC<{
         for (const [transDep, transRange] of Object.entries(locked.dependencies)) {
           if (!nodeMap.has(transDep)) {
             const s = splitScope(transDep);
-            const subLocked = lockfile.packages[transDep];
+            const subLocked = lockfile.packages[transDep] as LockEntryWithDomains | undefined;
             const tn: DagNode = {
               id: transDep,
               name: transDep,

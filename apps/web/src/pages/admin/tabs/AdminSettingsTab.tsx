@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckIcon,
   CopyIcon,
@@ -19,7 +20,6 @@ import {
   updateAdminInstanceRule,
   type AdminInstanceRule,
 } from "../../../api";
-import Box from "../../../components/Box";
 import BrandMark from "../../../components/BrandLogo";
 import { notifyInstanceBrandingUpdated } from "../../../InstanceBrandingContext";
 import {
@@ -981,7 +981,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
               <Box display="flex" alignItems="center" gap={2}>
                 <span style={{ fontWeight: 700, fontSize: "13px" }}>GitHub OAuth App</span>
-                {settings?.lockedByEnv?.includes("githubClientId") && <Badge $variant="info">Locked by ENV</Badge>}
+                {settings?.lockedByEnv?.includes("githubClientId") && <Badge $variant="neutral">Locked by ENV</Badge>}
               </Box>
               <Badge
                 $variant={
@@ -1102,7 +1102,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
               <Box display="flex" alignItems="center" gap={2}>
                 <span style={{ fontWeight: 700, fontSize: "13px" }}>GitLab OAuth Application</span>
-                {settings?.lockedByEnv?.includes("gitlabClientId") && <Badge $variant="info">Locked by ENV</Badge>}
+                {settings?.lockedByEnv?.includes("gitlabClientId") && <Badge $variant="neutral">Locked by ENV</Badge>}
               </Box>
               <Badge
                 $variant={

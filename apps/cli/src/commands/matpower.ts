@@ -15,9 +15,13 @@ import { lintMatpowerCase, lowerMatpowerToDae, matpowerToPsseRaw, parseMatpowerC
 import { serializeRaw } from "@modelscript/psse";
 import { printArenaDAE } from "@modelscript/runtime";
 import { solveAcOpfAsync, solveDcOpfAsync, type GenericPowerCase } from "@modelscript/simulate/opf";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const MatpowerCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "matpower <action> [files...]",
@@ -57,20 +61,11 @@ export const MatpowerCommand: CommandModule<Record<string, unknown>, Record<stri
     const action = String(argv["action"] ?? "summary");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one MATPOWER (.m) file is required.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one MATPOWER (.m) file is required.",
+    });
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, absPath: filePath, baseName, content } of inputs) {
       const mpc = parseMatpowerCase(content);
 
       if (action === "lint") {
@@ -80,7 +75,7 @@ export const MatpowerCommand: CommandModule<Record<string, unknown>, Record<stri
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
+            const sev = formatLintSeverity(d.severity, "plain");
             const busInfo = d.busNumber !== undefined ? ` [Bus ${d.busNumber}]` : "";
             console.log(`  [${sev}]${busInfo} [${d.code}] ${d.message}`);
           }
@@ -119,24 +114,20 @@ export const MatpowerCommand: CommandModule<Record<string, unknown>, Record<stri
       if (action === "to-psse") {
         const psseCase = matpowerToPsseRaw(mpc);
         const rawContent = serializeRaw(psseCase);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.raw`);
-        fs.writeFileSync(outPath, rawContent, "utf-8");
-        console.log(`Successfully converted ${rawFile} to PSS/E RAW:\n  ${outPath}`);
+        const outTarget = argv["out"] ? String(argv["out"]) : path.join(path.dirname(filePath), `${baseName}.raw`);
+        writeOrPreviewTextOutput(rawContent, outTarget, {
+          writtenMessage: (outPath) => `Successfully converted ${rawFile} to PSS/E RAW:\n  ${outPath}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerMatpowerToDae(mpc);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Saved DAE to ${outPath}`);
-        } else {
-          console.log(printed);
-        }
+        const outArg = argv["out"] ? String(argv["out"]) : undefined;
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (outPath) => `Saved DAE to ${outPath}`,
+        });
         continue;
       }
 
@@ -204,13 +195,10 @@ export const MatpowerCommand: CommandModule<Record<string, unknown>, Record<stri
             ? await solveDcOpfAsync(powerCase, { tier, caseTitle: baseName })
             : await solveAcOpfAsync(powerCase, { tier, caseTitle: baseName });
 
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, sol.reportText, "utf-8");
-          console.log(`Saved OPF report to ${outPath}`);
-        } else {
-          console.log(sol.reportText);
-        }
+        const outArg = argv["out"] ? String(argv["out"]) : undefined;
+        writeOrPreviewTextOutput(sol.reportText, outArg, {
+          writtenMessage: (outPath) => `Saved OPF report to ${outPath}`,
+        });
       }
     }
   },

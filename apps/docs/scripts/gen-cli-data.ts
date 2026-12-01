@@ -37,6 +37,8 @@ function clean(c: CommandMeta): CommandMeta {
   };
 }
 
+// Pin canonical API URL so developer ~/.modelscriptrc / ephemeral test ports never leak into docs.
+process.env["MODELSCRIPT_API_URL"] = "https://modelscript.net";
 const meta = await loadCliMeta();
 const broken = meta.filter((m) => m.error);
 if (broken.length) {

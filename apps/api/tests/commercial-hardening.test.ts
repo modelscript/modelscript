@@ -476,10 +476,10 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
     });
     assert.equal(orgWalletRes.status, 200);
     const orgWallet = (await orgWalletRes.json()) as {
-      balance: number;
+      creditBalance: number;
       transactions: { description: string }[];
     };
-    assert.equal(orgWallet.balance, 500);
+    assert.equal(orgWallet.creditBalance, 500);
     assert.ok(orgWallet.transactions.some((t) => t.description === "Annual Utility Compute Pool"));
   });
 

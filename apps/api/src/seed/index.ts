@@ -299,7 +299,7 @@ export async function seedPolyglotSocialData(
     const isModelScript =
       lang === "modelscript" || specRec["viewType"] === "modelscript" || spec.filename.endsWith(".msx");
     if (isModelScript && !options?.force && !options?.includeDisabledLanguages) {
-      const isEnabled = db.isFeatureFlagEnabled("lang_modelscript") || db.isFeatureFlagEnabled("lang_modelscript_msx");
+      const isEnabled = db.isFeatureFlagEnabled("lang_modelscript");
       if (!isEnabled) {
         continue;
       }

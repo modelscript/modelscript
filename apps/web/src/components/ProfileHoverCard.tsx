@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import React, { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
@@ -9,7 +10,6 @@ import { blockUser, followUser, getUserProfile, unblockUser, unfollowUser } from
 import { getAvatarUrl, getBannerUrl } from "../util/avatar";
 import { parseFederatedHandle } from "../util/federation";
 import { safeCssImageUrl } from "../util/url";
-import Box from "./Box";
 import FederatedDomainPill from "./FederatedDomainPill";
 import VerifiedAccountBadge from "./VerifiedAccountBadge";
 

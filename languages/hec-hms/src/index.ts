@@ -5,6 +5,7 @@
  */
 
 export * from "./dae/hec-hms-to-dae.js";
+export * from "./errors.js";
 export * from "./hydrology/routing.js";
 export * from "./hydrology/scs-cn.js";
 export * from "./language.js";

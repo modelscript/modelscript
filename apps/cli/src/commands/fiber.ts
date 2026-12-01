@@ -39,9 +39,8 @@ import {
   type SrlgSegment,
   type WoodSpecies,
 } from "@modelscript/fiber";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 /**
  * Traverses GeoJSON / geometry structures and extracts all coordinate pairs [longitude, latitude].
@@ -282,18 +281,12 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
           process.exit(1);
         }
 
-        if (files.length === 0) {
-          console.error("[fiber] No GeoJSON or fiber network file specified.");
-          process.exit(1);
-        }
+        const inputs = resolveCliInputFiles(files, {
+          emptyErrorMessage: "[fiber] No GeoJSON or fiber network file specified.",
+          notFoundErrorMessage: (absPath) => `[fiber] File not found: ${absPath}`,
+        });
 
-        const absPath = path.resolve(process.cwd(), files[0]!);
-        if (!fs.existsSync(absPath)) {
-          console.error(`[fiber] File not found: ${absPath}`);
-          process.exit(1);
-        }
-
-        const raw = fs.readFileSync(absPath, "utf-8");
+        const raw = inputs[0]!.content;
         const parsed = parseFiberGis(raw);
         const helixFactor = Number(argv["helix"] ?? 1.03);
 
@@ -331,13 +324,12 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       }
 
       case "trace": {
-        if (files.length === 0) {
-          console.error("[fiber] No fiber network file specified.");
-          process.exit(1);
-        }
+        const inputs = resolveCliInputFiles(files, {
+          emptyErrorMessage: "[fiber] No fiber network file specified.",
+          notFoundErrorMessage: (absPath) => `[fiber] File not found: ${absPath}`,
+        });
 
-        const absPath = path.resolve(process.cwd(), files[0]!);
-        const raw = fs.readFileSync(absPath, "utf-8");
+        const raw = inputs[0]!.content;
         const network = parseFiberGis(raw);
 
         const cableId = String(argv["cable"] ?? Array.from(network.cables.keys())[0] ?? "");
@@ -359,13 +351,12 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       }
 
       case "srlg": {
-        if (files.length === 0) {
-          console.error("[fiber] No fiber network file specified.");
-          process.exit(1);
-        }
+        const inputs = resolveCliInputFiles(files, {
+          emptyErrorMessage: "[fiber] No fiber network file specified.",
+          notFoundErrorMessage: (absPath) => `[fiber] File not found: ${absPath}`,
+        });
 
-        const absPath = path.resolve(process.cwd(), files[0]!);
-        const raw = fs.readFileSync(absPath, "utf-8");
+        const raw = inputs[0]!.content;
         const network = parseFiberGis(raw);
 
         const segments: SrlgSegment[] = [];
@@ -414,18 +405,12 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
       }
 
       case "bdc": {
-        if (files.length === 0) {
-          console.error("[fiber] Please specify a GeoJSON route/boundary file or coordinates JSON.");
-          process.exit(1);
-        }
+        const inputs = resolveCliInputFiles(files, {
+          emptyErrorMessage: "[fiber] Please specify a GeoJSON route/boundary file or coordinates JSON.",
+          notFoundErrorMessage: (absPath) => `[fiber] File not found: ${absPath}`,
+        });
 
-        const absPath = path.resolve(process.cwd(), files[0]!);
-        if (!fs.existsSync(absPath)) {
-          console.error(`[fiber] File not found: ${absPath}`);
-          process.exit(1);
-        }
-
-        const raw = fs.readFileSync(absPath, "utf-8");
+        const raw = inputs[0]!.content;
         let samplePoints: Array<[number, number]> = [];
 
         try {
@@ -497,15 +482,11 @@ export const FiberCommand: CommandModule<Record<string, unknown>, Record<string,
 
         const outPath = argv["out"] as string | undefined;
         if (outPath) {
-          const resolvedOut = path.resolve(process.cwd(), outPath);
           const format = (argv["format"] as string | undefined) ?? (outPath.endsWith(".csv") ? "csv" : "geojson");
-
-          if (format === "csv") {
-            fs.writeFileSync(resolvedOut, dataset.csvSummary, "utf-8");
-          } else {
-            fs.writeFileSync(resolvedOut, JSON.stringify(dataset.geojson, null, 2), "utf-8");
-          }
-          console.log(`\n✓ Exported FCC BDC submission dataset to: ${resolvedOut}`);
+          const outText = format === "csv" ? dataset.csvSummary : JSON.stringify(dataset.geojson, null, 2);
+          writeOrPreviewTextOutput(outText, outPath, {
+            writtenMessage: (resolvedOut) => `\n✓ Exported FCC BDC submission dataset to: ${resolvedOut}`,
+          });
         }
         return;
       }

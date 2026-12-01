@@ -123,7 +123,7 @@ export async function exportLspBundle(
     const iconsJson = JSON.stringify(paddedSvgs);
     zipfile.addBuffer(Buffer.from(iconsJson, "utf-8"), "icons.json");
 
-    // 3. Add source files across all 44 languages
+    // 3. Add source files across all 170 languages
     function walkDir(dir: string, relPrefix = "sources/") {
       if (!fs.existsSync(dir)) {
         return;

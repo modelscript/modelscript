@@ -13,6 +13,7 @@
 
 import type { EpanetModelLike } from "./epanet-diagram-builder.js";
 import type { SwmmModelLike } from "./swmm-diagram-builder.js";
+import { escapeXml } from "./utils/xml.js";
 export type { EpanetModelLike, SwmmModelLike };
 
 export type DiffElementStatus = "added" | "deleted" | "modified" | "unchanged";
@@ -461,25 +462,6 @@ export function diffSwmmNetworks(base: SwmmModelLike, target: SwmmModelLike): Sw
     baseModel: base,
     targetModel: target,
   };
-}
-
-function escapeXml(unsafe: unknown): string {
-  return String(unsafe ?? "").replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return c;
-    }
-  });
 }
 
 /**

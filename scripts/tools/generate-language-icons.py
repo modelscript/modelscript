@@ -136,6 +136,7 @@ LANGUAGE_TO_ICON_KEY: dict[str, str] = {
     "endf6": "fluid",
     "plot3d": "fluid",
     "simulink": "control",
+    "twentysim": "control",
     "easy5": "control",
     "jsbsim": "control",
     "rocets": "control",

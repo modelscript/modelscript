@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { SearchIcon } from "@primer/octicons-react";
 import { Button, Heading, Label, Text, TextInput } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import type { SpaceMemberRecord, SpaceRole } from "../../../api";
-import Box from "../../../components/Box";
 import { StyledBox } from "../../workspace/styles";
 import { ROLE_COLORS, ROLE_TITLES } from "./types";
 

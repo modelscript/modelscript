@@ -55,7 +55,6 @@
     "@modelscript/cad-viewer": "workspace:*",
     "@modelscript/canvas": "workspace:*",
     "@modelscript/diagram": "workspace:*",
-    "@primer/octicons-react": "^19.43.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/xr": "^6.6.29",

@@ -1,13 +1,13 @@
 ---
 title: "Scientific Computing, Linear Algebra, Surrogates & Digital Twins"
-description: "Implementation:"
+description: "Sparse Cholesky/LU/QR factorizations, shift-and-invert Arnoldi eigensolvers, PINN/ESN/POD surrogates, and operational digital twin calibration and RUL prognostics."
 ---
 
 # Scientific Computing, Linear Algebra, Surrogates & Digital Twins
 
 **Implementation**:
 
-- Sparse Linear Algebra & Symbolic Solvers: [`packages/runtime/src/wasm/solvers/`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/wasm/solvers/)
+- Sparse Linear Algebra & Symbolic Solvers: [`packages/runtime/src/wasm/solvers/`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/wasm/solvers/) and [`packages/runtime/src/solvers/`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/solvers/)
 - Reduced-Order & Dimensional Surrogates: [`packages/simulate/src/surrogates/`](https://github.com/modelscript/modelscript/tree/main/packages/simulate/src/surrogates/)
 - Operational Digital Twin Estimation & Prognostics: [`packages/simulate/src/twin/`](https://github.com/modelscript/modelscript/tree/main/packages/simulate/src/twin/), [`packages/simulate/src/calibration/bayesian_calibrator.ts`](https://github.com/modelscript/modelscript/tree/main/packages/simulate/src/calibration/bayesian_calibrator.ts), and [`packages/simulate/src/optimizer/core/calibrator.ts`](https://github.com/modelscript/modelscript/tree/main/packages/simulate/src/optimizer/core/calibrator.ts)
 
@@ -211,7 +211,7 @@ ModelScript provides two complementary calibration engines for offline test-stan
 
 ---
 
-## 8. Shift-and-Invert Sparse Arnoldi Krylov Eigensolver (`sparse_arnoldi.ts`)
+## 8. Shift-and-Invert Sparse Arnoldi Krylov Eigensolver (`packages/runtime/src/solvers/sparse_arnoldi.ts`)
 
 ### Academic Citations
 

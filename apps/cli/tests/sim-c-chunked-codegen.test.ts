@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateFmu } from "@modelscript/exchange/fmu";
+import { generateFmu, generateSimulationC } from "@modelscript/exchange/fmu";
 import { DAEBuilder, EqKind, Variability, VarType } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
@@ -8,7 +8,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { describe } from "node:test";
-import { generateSimulationC } from "../src/commands/sim-c-codegen.js";
 
 describe("Chunked C Codegen and Full -O3 Compilation", () => {
   test("generates standard inline functions for small models (<= 100 equations)", () => {

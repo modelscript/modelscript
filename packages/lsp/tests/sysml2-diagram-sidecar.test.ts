@@ -259,23 +259,6 @@ describe("SysML v2 Diagram Sidecar Layout Persistence", () => {
   });
 
   it("should parse sidecarContent in handleGetDiagramData and merge layout into diagram nodes and edges", async () => {
-    (globalThis as any).sysml2DiagramOps = {
-      ...sysmlOps,
-      buildSysML2DiagramData: (_unified: any, _uri: string, _class: any, _type: any) => ({
-        nodes: [
-          { id: "n_s1", x: 0, y: 0, width: 100, height: 50, autoLayout: true },
-          { id: "n_s2", x: 0, y: 0, width: 100, height: 50, autoLayout: true },
-        ],
-        edges: [
-          {
-            id: "e1",
-            source: { cell: "n_s1", port: "p1", anchor: "", connectionPoint: { name: "" } },
-            target: { cell: "n_s2", port: "p2", anchor: "", connectionPoint: { name: "" } },
-          },
-        ],
-      }),
-    };
-
     const mockConn = { console: { error: () => {}, info: () => {} } } as any;
     const mockDocManager = { documents: new Map() } as any;
     const mockWorkspaceManager = {
@@ -289,7 +272,24 @@ describe("SysML v2 Diagram Sidecar Layout Persistence", () => {
       },
     } as any;
 
-    const diagramService = new DiagramService(mockConn, mockDocManager, mockWorkspaceManager);
+    const diagramService = new DiagramService(mockConn, mockDocManager, mockWorkspaceManager, undefined, undefined, {
+      sysml2DiagramOps: {
+        ...sysmlOps,
+        buildSysML2DiagramData: (_unified: any, _uri: string, _class: any, _type: any) => ({
+          nodes: [
+            { id: "n_s1", x: 0, y: 0, width: 100, height: 50, autoLayout: true },
+            { id: "n_s2", x: 0, y: 0, width: 100, height: 50, autoLayout: true },
+          ],
+          edges: [
+            {
+              id: "e1",
+              source: { cell: "n_s1", port: "p1", anchor: "", connectionPoint: { name: "" } },
+              target: { cell: "n_s2", port: "p2", anchor: "", connectionPoint: { name: "" } },
+            },
+          ],
+        }),
+      } as any,
+    });
 
     const sidecarContent = JSON.stringify({
       version: 1,

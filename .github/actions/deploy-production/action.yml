@@ -1,5 +1,5 @@
 name: Deploy Production Stack
-description: Hardened production rollout to modelscript.org & modelscript.net via webhook and/or SSH.
+description: Hardened production rollout via webhook and/or SSH.
 
 inputs:
   image-tag:
@@ -16,16 +16,40 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Verify Deployment Transport Configured
+      shell: bash
+      run: |
+        if [ -z "${PROD_DEPLOY_WEBHOOK_URL:-}" ] && [ -z "${PROD_SSH_HOST:-}" ]; then
+          echo "::error::Neither PROD_DEPLOY_WEBHOOK_URL nor PROD_SSH_HOST is configured; refusing silent no-op deploy."
+          exit 1
+        fi
+
     - name: Trigger Production Docker Compose Rollout via Webhook
       if: env.PROD_DEPLOY_WEBHOOK_URL != ''
       shell: bash
+      env:
+        IMAGE_TAG: ${{ inputs.image-tag }}
       run: |
-        curl --fail --silent --show-error -X POST "$PROD_DEPLOY_WEBHOOK_URL" \
+        set -euo pipefail
+        if [ -z "${PROD_DEPLOY_TOKEN:-}" ]; then
+          echo "::error::PROD_DEPLOY_TOKEN must be set when PROD_DEPLOY_WEBHOOK_URL is configured."
+          exit 1
+        fi
+        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
+        DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
+        PAYLOAD="$(jq -n \
+          --arg sha "${GITHUB_SHA}" \
+          --arg tag "${IMAGE_TAG}" \
+          --arg docs_domain "${DOCS_DOMAIN}" \
+          --arg public_domain "${PUBLIC_DOMAIN}" \
+          --arg edition "ee" \
+          '{sha: $sha, tag: $tag, domains: [$docs_domain, $public_domain], edition: $edition}')"
+        curl --fail --silent --show-error --connect-timeout 15 --max-time 60 -X POST "$PROD_DEPLOY_WEBHOOK_URL" \
           -H "Authorization: Bearer $PROD_DEPLOY_TOKEN" \
           -H "Content-Type: application/json" \
-          -d "{\"sha\":\"${GITHUB_SHA}\",\"tag\":\"${{ inputs.image-tag }}\",\"domains\":[\"modelscript.org\",\"modelscript.net\"],\"edition\":\"ee\"}"
+          -d "$PAYLOAD"
 
-    - name: Roll Out Docker Stack to modelscript.org & modelscript.net via SSH
+    - name: Roll Out Docker Stack via SSH
       if: env.PROD_SSH_HOST != ''
       shell: bash
       env:
@@ -36,6 +60,14 @@ runs:
       run: |
         set -euo pipefail
 
+        if [ -z "${PROD_SSH_USER:-}" ]; then
+          echo "::error::PROD_SSH_USER secret must be set for verified SSH deployment."
+          exit 1
+        fi
+        if [ -z "${PROD_SSH_KEY:-}" ]; then
+          echo "::error::PROD_SSH_KEY secret must be set for verified SSH deployment."
+          exit 1
+        fi
         if [ -z "${PROD_SSH_KNOWN_HOSTS:-}" ]; then
           echo "::error::PROD_SSH_KNOWN_HOSTS secret must be set for verified SSH deployment."
           exit 1
@@ -69,57 +101,76 @@ runs:
         scp docker-compose.yml docker-compose.prod.yml "${SSH_TARGET}:${TARGET_DIR}/"
         scp config/Caddyfile config/mosquitto.conf config/init-timescaledb.sql "${SSH_TARGET}:${TARGET_DIR}/config/"
         scp scripts/ops/*.sh scripts/ops/preflight-audit.ts "${SSH_TARGET}:${TARGET_DIR}/scripts/ops/"
-        scp scripts/ops/*.sh "${SSH_TARGET}:${TARGET_DIR}/scripts/"
-        ssh "$SSH_TARGET" "chmod +x '${TARGET_DIR}'/scripts/ops/*.sh '${TARGET_DIR}'/scripts/*.sh"
+        ssh "$SSH_TARGET" "chmod +x '${TARGET_DIR}'/scripts/ops/*.sh"
 
-        # 4. Generate .env.production from flagship defaults + individual GitHub Secrets
-        {
-          printf 'NODE_ENV=production\n'
-          printf 'PORT=3001\n'
-          printf 'PUBLIC_DOMAIN=modelscript.net\n'
-          printf 'DOCS_DOMAIN=modelscript.org\n'
-          printf 'PUBLIC_URL=https://modelscript.net\n'
-          printf 'CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org\n'
-          printf 'DEPLOYMENT_PRESET=flagship\n'
-          printf 'MSX_EDITION=ee\n'
-          printf 'MSX_LICENSE_ENFORCE=true\n'
-          printf 'MSX_REGISTRATION_MODE=invite_only\n'
-          printf 'AUTO_SEED_ADMIN=true\n'
-          printf 'ADMIN_INIT_USERNAME=admin\n'
-          printf 'ADMIN_INIT_EMAIL=admin@modelscript.net\n'
-          printf 'SEED_STDLIB_ON_BOOT=true\n'
-          printf 'STDLIB_PACKS=modelica\n'
-          printf 'EMAIL_DRIVER=resend\n'
-          printf 'EMAIL_FROM=ModelScript Network <noreply@modelscript.net>\n'
-          [ -n "${JWT_SECRET:-}" ] && printf 'JWT_SECRET=%s\n' "$JWT_SECRET"
-          [ -n "${TOTP_ENCRYPTION_KEY:-}" ] && printf 'TOTP_ENCRYPTION_KEY=%s\n' "$TOTP_ENCRYPTION_KEY"
-          [ -n "${BOT_SECRET_ENCRYPTION_KEY:-}" ] && printf 'BOT_SECRET_ENCRYPTION_KEY=%s\n' "$BOT_SECRET_ENCRYPTION_KEY"
-          [ -n "${MSX_LICENSE_KEY:-}" ] && printf 'MSX_LICENSE_KEY=%s\n' "$MSX_LICENSE_KEY"
-          [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
-          [ -n "${ADMIN_INIT_PASSWORD:-}" ] && printf 'ADMIN_INIT_PASSWORD=%s\n' "$ADMIN_INIT_PASSWORD"
-          [ -n "${RESEND_API_KEY:-}" ] && printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"
-          [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] && printf 'GITHUB_CLIENT_ID=%s\n' "$OAUTH_GITHUB_CLIENT_ID"
-          [ -n "${OAUTH_GITHUB_CLIENT_SECRET:-}" ] && printf 'GITHUB_CLIENT_SECRET=%s\n' "$OAUTH_GITHUB_CLIENT_SECRET"
-          [ -n "${GITLAB_CLIENT_ID:-}" ] && printf 'GITLAB_CLIENT_ID=%s\n' "$GITLAB_CLIENT_ID"
-          [ -n "${GITLAB_CLIENT_SECRET:-}" ] && printf 'GITLAB_CLIENT_SECRET=%s\n' "$GITLAB_CLIENT_SECRET"
-          [ -n "${STRIPE_SECRET_KEY:-}" ] && printf 'STRIPE_SECRET_KEY=%s\n' "$STRIPE_SECRET_KEY"
-          [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] && printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$STRIPE_WEBHOOK_SECRET"
-          [ -n "${STRIPE_PRICE_PRO_MONTHLY:-}" ] && printf 'STRIPE_PRICE_PRO_MONTHLY=%s\n' "$STRIPE_PRICE_PRO_MONTHLY"
-          [ -n "${STRIPE_PRICE_PRO_ANNUAL:-}" ] && printf 'STRIPE_PRICE_PRO_ANNUAL=%s\n' "$STRIPE_PRICE_PRO_ANNUAL"
-          [ -n "${STRIPE_PRICE_TEAM_MONTHLY:-}" ] && printf 'STRIPE_PRICE_TEAM_MONTHLY=%s\n' "$STRIPE_PRICE_TEAM_MONTHLY"
-          [ -n "${STRIPE_PRICE_TEAM_ANNUAL:-}" ] && printf 'STRIPE_PRICE_TEAM_ANNUAL=%s\n' "$STRIPE_PRICE_TEAM_ANNUAL"
-          [ -n "${VAPID_PUBLIC_KEY:-}" ] && printf 'VAPID_PUBLIC_KEY=%s\n' "$VAPID_PUBLIC_KEY"
-          [ -n "${VAPID_PRIVATE_KEY:-}" ] && printf 'VAPID_PRIVATE_KEY=%s\n' "$VAPID_PRIVATE_KEY"
-          [ -n "${TURNSTILE_SITE_KEY:-}" ] && printf 'TURNSTILE_SITE_KEY=%s\n' "$TURNSTILE_SITE_KEY"
-          [ -n "${TURNSTILE_SECRET_KEY:-}" ] && printf 'TURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SECRET_KEY"
-          printf 'LEAD_INQUIRY_EMAIL=%s\n' "${LEAD_INQUIRY_EMAIL:-sales@modelscript.org}"
-        } | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
+        # 4. Write .env.production (prefer PROD_ENV_FILE secret if provided, else synthesize from defaults & secrets)
+        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
+        DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
+        PUBLIC_URL="${PUBLIC_URL:-https://${PUBLIC_DOMAIN}}"
+        DEPLOYMENT_PRESET="${DEPLOYMENT_PRESET:-tier3_flagship}"
+        CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-https://${PUBLIC_DOMAIN},https://${DOCS_DOMAIN}}"
+        EMAIL_FROM="${EMAIL_FROM:-Ansatz <noreply@${PUBLIC_DOMAIN}>}"
+
+        if [ -n "${PROD_ENV_FILE:-}" ]; then
+          printf '%s\n' "$PROD_ENV_FILE" | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
+        else
+          {
+            printf 'NODE_ENV=production\n'
+            printf 'PORT=3001\n'
+            printf 'PUBLIC_DOMAIN=%s\n' "$PUBLIC_DOMAIN"
+            printf 'DOCS_DOMAIN=%s\n' "$DOCS_DOMAIN"
+            printf 'PUBLIC_URL=%s\n' "$PUBLIC_URL"
+            printf 'CORS_ALLOWED_ORIGINS=%s\n' "$CORS_ALLOWED_ORIGINS"
+            printf 'DEPLOYMENT_PRESET=%s\n' "$DEPLOYMENT_PRESET"
+            printf 'MSX_EDITION=ee\n'
+            printf 'MSX_LICENSE_ENFORCE=true\n'
+            printf 'MSX_REGISTRATION_MODE=invite_only\n'
+            printf 'AUTO_SEED_ADMIN=true\n'
+            printf 'ADMIN_INIT_USERNAME=admin\n'
+            printf 'ADMIN_INIT_EMAIL=%s\n' "${ADMIN_INIT_EMAIL:-admin@${PUBLIC_DOMAIN}}"
+            printf 'SEED_STDLIB_ON_BOOT=true\n'
+            printf 'STDLIB_PACKS=modelica\n'
+            printf 'EMAIL_DRIVER=resend\n'
+            printf 'EMAIL_FROM=%s\n' "$EMAIL_FROM"
+            [ -n "${JWT_SECRET:-}" ] && printf 'JWT_SECRET=%s\n' "$JWT_SECRET"
+            [ -n "${TOTP_ENCRYPTION_KEY:-}" ] && printf 'TOTP_ENCRYPTION_KEY=%s\n' "$TOTP_ENCRYPTION_KEY"
+            [ -n "${BOT_SECRET_ENCRYPTION_KEY:-}" ] && printf 'BOT_SECRET_ENCRYPTION_KEY=%s\n' "$BOT_SECRET_ENCRYPTION_KEY"
+            [ -n "${AUDIT_HMAC_SECRET:-}" ] && printf 'AUDIT_HMAC_SECRET=%s\n' "$AUDIT_HMAC_SECRET"
+            [ -n "${MSX_LICENSE_KEY:-}" ] && printf 'MSX_LICENSE_KEY=%s\n' "$MSX_LICENSE_KEY"
+            [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] && printf 'CLOUDFLARE_TUNNEL_TOKEN=%s\n' "$CLOUDFLARE_TUNNEL_TOKEN"
+            [ -n "${ADMIN_INIT_PASSWORD:-}" ] && printf 'ADMIN_INIT_PASSWORD=%s\n' "$ADMIN_INIT_PASSWORD"
+            [ -n "${RESEND_API_KEY:-}" ] && printf 'RESEND_API_KEY=%s\n' "$RESEND_API_KEY"
+            [ -n "${OAUTH_GITHUB_CLIENT_ID:-}" ] && printf 'GITHUB_CLIENT_ID=%s\n' "$OAUTH_GITHUB_CLIENT_ID"
+            [ -n "${OAUTH_GITHUB_CLIENT_SECRET:-}" ] && printf 'GITHUB_CLIENT_SECRET=%s\n' "$OAUTH_GITHUB_CLIENT_SECRET"
+            [ -n "${GITLAB_CLIENT_ID:-}" ] && printf 'GITLAB_CLIENT_ID=%s\n' "$GITLAB_CLIENT_ID"
+            [ -n "${GITLAB_CLIENT_SECRET:-}" ] && printf 'GITLAB_CLIENT_SECRET=%s\n' "$GITLAB_CLIENT_SECRET"
+            [ -n "${STRIPE_SECRET_KEY:-}" ] && printf 'STRIPE_SECRET_KEY=%s\n' "$STRIPE_SECRET_KEY"
+            [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] && printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$STRIPE_WEBHOOK_SECRET"
+            [ -n "${STRIPE_PRICE_PRO_MONTHLY:-}" ] && printf 'STRIPE_PRICE_PRO_MONTHLY=%s\n' "$STRIPE_PRICE_PRO_MONTHLY"
+            [ -n "${STRIPE_PRICE_PRO_ANNUAL:-}" ] && printf 'STRIPE_PRICE_PRO_ANNUAL=%s\n' "$STRIPE_PRICE_PRO_ANNUAL"
+            [ -n "${STRIPE_PRICE_TEAM_MONTHLY:-}" ] && printf 'STRIPE_PRICE_TEAM_MONTHLY=%s\n' "$STRIPE_PRICE_TEAM_MONTHLY"
+            [ -n "${STRIPE_PRICE_TEAM_ANNUAL:-}" ] && printf 'STRIPE_PRICE_TEAM_ANNUAL=%s\n' "$STRIPE_PRICE_TEAM_ANNUAL"
+            [ -n "${VAPID_PUBLIC_KEY:-}" ] && printf 'VAPID_PUBLIC_KEY=%s\n' "$VAPID_PUBLIC_KEY"
+            [ -n "${VAPID_PRIVATE_KEY:-}" ] && printf 'VAPID_PRIVATE_KEY=%s\n' "$VAPID_PRIVATE_KEY"
+            [ -n "${TURNSTILE_SITE_KEY:-}" ] && printf 'TURNSTILE_SITE_KEY=%s\n' "$TURNSTILE_SITE_KEY"
+            [ -n "${TURNSTILE_SECRET_KEY:-}" ] && printf 'TURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SECRET_KEY"
+            printf 'LEAD_INQUIRY_EMAIL=%s\n' "${LEAD_INQUIRY_EMAIL:-sales@${DOCS_DOMAIN}}"
+          } | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
+        fi
+
+        if [ -z "${DEPLOY_PROFILE:-}" ]; then
+          if [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ] || { [ -n "${PROD_ENV_FILE:-}" ] && printf '%s\n' "$PROD_ENV_FILE" | awk -F= '/^CLOUDFLARE_TUNNEL_TOKEN=/{v=substr($0,index($0,"=")+1); gsub(/^[\042\047[:space:]]+|[\042\047[:space:]]+$/, "", v); if (length(v)>0) found=1} END{exit !found}'; }; then
+            DEPLOY_PROFILE="flagship,flagship-tunnel"
+          else
+            DEPLOY_PROFILE="flagship"
+          fi
+        fi
 
         # 5. Authenticate host to GHCR over stdin (avoid exposing token in remote shell args)
         printf '%s' "$GHCR_TOKEN" | ssh "$SSH_TARGET" "docker login ghcr.io -u '${GHCR_ACTOR}' --password-stdin"
 
         # 6. Optionally prune stale Docker images and run rollout sentinel
         if [ "$PRUNE_DOCKER" = "true" ]; then
-          ssh "$SSH_TARGET" "docker system prune -af --filter 'until=24h' --volumes=false >/dev/null 2>&1 || true"
+          ssh "$SSH_TARGET" "docker image prune -af --filter 'until=24h' >/dev/null 2>&1 || true"
         fi
-        ssh "$SSH_TARGET" "IMAGE_TAG='${IMAGE_TAG}' TARGET_DIR='${TARGET_DIR}' '${TARGET_DIR}/scripts/ops/deploy.sh'"
+        ssh "$SSH_TARGET" "IMAGE_TAG='${IMAGE_TAG}' DEPLOY_PROFILE='${DEPLOY_PROFILE}' TARGET_DIR='${TARGET_DIR}' '${TARGET_DIR}/scripts/ops/deploy.sh'"

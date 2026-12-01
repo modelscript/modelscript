@@ -26,6 +26,7 @@ import {
   getCreatorEarningsSummary,
   issueRetrievalReceipts,
 } from "../services/provenance-attribution.js";
+import { publicErrorMessage } from "../util/http-error.js";
 
 function normalizeComputeDial(raw: unknown): ModelScriptComputeDial {
   if (raw === "fast-m0" || raw === "auto-escalate" || raw === "certified-m32") {
@@ -101,7 +102,8 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
       const info = await modelScriptAi.getProvidersInfo();
       res.json(info);
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to inspect AI providers" });
+      console.error("[AiRouter] GET /ai/providers error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to inspect AI providers") });
     }
   });
 
@@ -335,7 +337,8 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
       }
       return res.json(result);
     } catch (err) {
-      return res.status(500).json({ error: err instanceof Error ? err.message : "Failed to record trace feedback" });
+      console.error("[AiRouter] POST /ai/traces/:traceId/feedback error:", err);
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to record trace feedback") });
     }
   });
 
@@ -362,7 +365,8 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
         annotateUrl: `/annotate/${escalated.challengeId}`,
       });
     } catch (err) {
-      return res.status(500).json({ error: err instanceof Error ? err.message : "Failed to escalate trace to arena" });
+      console.error("[AiRouter] POST /ai/traces/:traceId/escalate-arena error:", err);
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to escalate trace to arena") });
     }
   });
 
@@ -375,7 +379,8 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
       const summary = getCreatorEarningsSummary(database, req.user!.id);
       return res.json(summary);
     } catch (err) {
-      return res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load creator earnings" });
+      console.error("[AiRouter] GET /ai/attribution/earnings error:", err);
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to load creator earnings") });
     }
   });
 
@@ -387,8 +392,7 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     try {
       const cid = String(req.params["cid"] ?? "").trim();
       if (!cid) return res.status(400).json({ error: "cid is required." });
-      const node = database.db.prepare(`SELECT cid, author_user_id FROM provenance_nodes WHERE cid = ?`).get(cid) as
-        { cid: string; author_user_id: number | null } | undefined;
+      const node = database.memory.getProvenanceNodeByCid(cid);
       if (!node) {
         return res.status(404).json({ error: "Provenance node not found." });
       }
@@ -407,9 +411,8 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
       const cascade = executeRevocationCascade(database, cid, reason, req.user?.id ?? null, diskann);
       return res.json({ success: true, cid, ...cascade });
     } catch (err) {
-      return res
-        .status(500)
-        .json({ error: err instanceof Error ? err.message : "Failed to execute revocation cascade" });
+      console.error("[AiRouter] POST /ai/provenance/:cid/revoke error:", err);
+      return res.status(500).json({ error: publicErrorMessage(err, "Failed to execute revocation cascade") });
     }
   });
 

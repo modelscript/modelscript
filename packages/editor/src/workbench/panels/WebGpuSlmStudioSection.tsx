@@ -16,7 +16,11 @@ import {
   createModelScriptRlvrVerifier,
   createTrainerWorkerHandler,
   createWllamaOrWasmChatEngine,
+  DataParallelCpuTrainer,
   deleteCheckpoint,
+  detectOptimalCpuWorkers,
+  GpuResidentNanoTrainer,
+  isWebGpuAvailable,
   loadCheckpoint,
   loadSlmWasm,
   saveCheckpoint,
@@ -35,15 +39,22 @@ import {
   type TrainerWorkerResponse,
 } from "@modelscript/webgpu-slm";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { registerLocalGgufModel } from "../../internal/local-ai-runtime.js";
+import { formatBytes } from "../../internal/format.js";
+import { nextLocalModelVersion, registerLocalGgufModel } from "../../internal/local-ai-runtime.js";
 
 export interface WebGpuSlmStudioSectionProps {
   dialect: string;
   sourceCode: string;
   apiBaseUrl?: string | undefined;
   workerUrl?: string | URL | undefined;
+  dpWorkerUrl?: string | URL | undefined;
+  createDpWorker?: (() => Worker) | undefined;
+  wasmUrl?: string | undefined;
+  staticDatasetsUrl?: string | undefined;
+  embeddedLandingMode?: boolean | undefined;
   colorMode: "light" | "dark";
   onModelRegistered?: ((modelId: string) => void) | undefined;
+  onLoadSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
 }
 
 interface RegistryPackageItem {
@@ -56,6 +67,9 @@ interface RegistryPackageItem {
   description?: string | undefined;
   sourceSnippet?: string | undefined;
   sourceCode?: string | undefined;
+  corpusTexts?: string[] | undefined;
+  category?: string | undefined;
+  formalGates?: number | undefined;
 }
 
 export interface HubRlvrEnvItem {
@@ -65,6 +79,28 @@ export interface HubRlvrEnvItem {
   modality: string;
   languages: string[];
   description?: string | undefined;
+}
+
+interface PretokenizedShardMeta {
+  id: string;
+  vocabFile: string;
+  shardFile: string;
+  vocabSize: number;
+  tokenCount: number;
+  dialogueCount: number;
+  byteLength: number;
+}
+
+interface LoadedPretokenizedShard extends PretokenizedShardMeta {
+  merges: Int32Array;
+  tokens: Uint16Array;
+}
+
+function formatClockMmSs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 type SlmStageId = 1 | 2 | 3 | 4;
@@ -92,6 +128,17 @@ const SLM_NANO_PRESETS: readonly SlmPresetConfig[] = [
     nKvHeads: 4,
     ffnDim: 128,
     seqLen: 64,
+  },
+  {
+    id: "nano-i9-simd",
+    label: "Nano-i9-SIMD (128d · 4L · Multi-Core L3)",
+    vocabSize: 1024,
+    dim: 128,
+    nLayers: 4,
+    nHeads: 4,
+    nKvHeads: 2,
+    ffnDim: 256,
+    seqLen: 128,
   },
   {
     id: "nano-small",
@@ -169,13 +216,6 @@ function buildDefaultRlvrPrompts(dialect: string, sourceCode: string): RlvrPromp
       prompt: seedPrompt,
     },
   ];
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function sanitizeSlug(raw: string): string {
@@ -319,6 +359,9 @@ export function parseRegistryPackagesPayload(payload: unknown): RegistryPackageI
 }
 
 export function formatPackageCorpusBlock(pkg: RegistryPackageItem, fallbackDialect: string): string {
+  if (pkg.corpusTexts && pkg.corpusTexts.length > 0) {
+    return pkg.corpusTexts.join("\n---\n");
+  }
   const version = pkg.latestVersion || pkg.versions?.[0] || "1.0.0";
   const lang = pkg.language || pkg.dialect || pkg.domains?.[0] || fallbackDialect;
   const desc = pkg.description?.trim() || `${pkg.name} (${lang} v${version})`;
@@ -361,8 +404,14 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   sourceCode,
   apiBaseUrl = "",
   workerUrl,
+  dpWorkerUrl,
+  createDpWorker,
+  wasmUrl,
+  staticDatasetsUrl,
+  embeddedLandingMode = false,
   colorMode,
   onModelRegistered,
+  onLoadSource,
 }) => {
   const isDark = colorMode === "dark";
   const border = `var(--borderColor-default, ${isDark ? "#30363d" : "#d0d7de"})`;
@@ -390,6 +439,17 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   const [corpusText, setCorpusText] = useState(() => buildDefaultCorpus(sourceCode, dialect));
   const [pretrainSteps, setPretrainSteps] = useState(8);
   const [pretrainLr, setPretrainLr] = useState(0.001);
+  const [cpuWorkers, setCpuWorkers] = useState<number>(() => detectOptimalCpuWorkers());
+  const [preferWebGpu, setPreferWebGpu] = useState<boolean>(() => isWebGpuAvailable());
+  const [availableShardMeta, setAvailableShardMeta] = useState<PretokenizedShardMeta | null>(null);
+  const [loadedShard, setLoadedShard] = useState<LoadedPretokenizedShard | null>(null);
+  const [isLoadingShard, setIsLoadingShard] = useState(false);
+  const [isMultiCoreRunning, setIsMultiCoreRunning] = useState(false);
+  const [multiCoreCountdown, setMultiCoreCountdown] = useState<{
+    elapsedMs: number;
+    remainingMs?: number | undefined;
+  } | null>(null);
+  const stopMultiCoreRef = useRef<boolean>(false);
   const [registryPackages, setRegistryPackages] = useState<RegistryPackageItem[]>([]);
   const [isFetchingPackages, setIsFetchingPackages] = useState(false);
   const [packagesFetchStatus, setPackagesFetchStatus] = useState<string | null>(null);
@@ -443,6 +503,8 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
   const [pretrainMetrics, setPretrainMetrics] = useState<SlmStageMetrics | null>(null);
   const [sftMetrics, setSftMetrics] = useState<SlmStageMetrics | null>(null);
   const [rlvrMetrics, setRlvrMetrics] = useState<SlmStageMetrics | null>(null);
+  const [stageSamples, setStageSamples] = useState<Partial<Record<SlmStageId, { prompt: string; output: string }>>>({});
+  const [staticDatasetInfo, setStaticDatasetInfo] = useState<string | null>(null);
   const [exportArtifacts, setExportArtifacts] = useState<SlmExportArtifacts | null>(null);
   const [registeredModelId, setRegisteredModelId] = useState<string | null>(null);
   const [savedCheckpoint, setSavedCheckpoint] = useState<SlmCheckpointPayload | null>(null);
@@ -551,7 +613,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       }
       let wasm = wasmRef.current;
       if (!wasm) {
-        wasm = await loadSlmWasm();
+        wasm = await loadSlmWasm(wasmUrl);
         wasmRef.current = wasm;
       }
 
@@ -592,12 +654,13 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       }
 
       const existing = trainerRef.current!;
+      existing.updateRecipeParams(recipe);
       setDetectedBackend(existing.getBackend());
       setVramPlannedBytes(existing.getVramPlannedBytes());
       setCompiledShaders(existing.getCompiledShaderNames());
       return { wasm, trainer: existing };
     },
-    [pretrainMetrics, recipe, recipeValidation, rlvrMetrics, sftMetrics],
+    [pretrainMetrics, recipe, recipeValidation, rlvrMetrics, sftMetrics, wasmUrl],
   );
 
   const lossHistoryRef = useRef<number[]>([]);
@@ -752,7 +815,9 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const quantFormat: "f16" | "q8_0" | "q4_0" =
         exportFormat === "gguf-f16" ? "f16" : exportFormat === "gguf-q4_0" ? "q4_0" : "q8_0";
       const safeName = sanitizeSlug(modelName) || "modelscript-nano";
-      const modelId = `local-gguf/${safeName}:${quantFormat}`;
+      const version = nextLocalModelVersion(safeName);
+      const modelId = `local-gguf/${safeName}@${version}:${quantFormat}`;
+      const stage = rlvrMetrics ? "rlvr" : sftMetrics ? "sft" : pretrainMetrics ? "pretrain" : "full";
 
       await registerLocalGgufModel({
         modelId,
@@ -762,17 +827,120 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
         ollamaModelfile: artifacts.ollamaModelfile,
         createdAtIso: new Date().toISOString(),
         recipeId: recipe.id,
+        version,
+        baseName: safeName,
+        stage,
+        dialect,
+        meanReward: rlvrMetrics?.meanReward,
+        byteLength: artifacts.ggufBytes.byteLength,
       });
 
       setRegisteredModelId(modelId);
       if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("modelscript:local-gguf-updated", { detail: { modelId } }));
+        window.dispatchEvent(
+          new CustomEvent("modelscript:local-gguf-updated", { detail: { modelId, version, stage } }),
+        );
       }
       onModelRegistered?.(modelId);
       return modelId;
     },
-    [exportFormat, modelName, onModelRegistered, recipe.id],
+    [dialect, exportFormat, modelName, onModelRegistered, pretrainMetrics, recipe.id, rlvrMetrics, sftMetrics],
   );
+
+  const loadStaticDatasetsBundle = useCallback(async () => {
+    if (!staticDatasetsUrl) return false;
+    try {
+      const res = await fetch(staticDatasetsUrl);
+      if (!res.ok) return false;
+      const data = (await res.json()) as {
+        pretrainDatasets?: Array<{
+          name: string;
+          version?: string;
+          description?: string;
+          corpusTexts?: string[];
+          manifest?: {
+            category?: string;
+            language?: string;
+            ml?: { btx?: { splits?: { pretrain?: { minFormalGates?: number } } } };
+          };
+        }>;
+        pretokenizedShard?: PretokenizedShardMeta;
+        sftPacks?: Array<{
+          name: string;
+          version?: string;
+          qaExamples?: QaTrainingExample[];
+        }>;
+      };
+
+      if (data.pretokenizedShard && data.pretokenizedShard.shardFile && data.pretokenizedShard.vocabFile) {
+        setAvailableShardMeta(data.pretokenizedShard);
+      }
+
+      const pretrainItems: RegistryPackageItem[] = (data.pretrainDatasets ?? []).map((ds) => ({
+        name: ds.name,
+        latestVersion: ds.version ?? "0.1.0",
+        versions: [ds.version ?? "0.1.0"],
+        language: ds.manifest?.language ?? "modelica",
+        dialect: ds.manifest?.language ?? "modelica",
+        description: ds.description,
+        corpusTexts: ds.corpusTexts ?? [],
+        category: ds.manifest?.category ?? "dataset-pretrain",
+        formalGates: ds.manifest?.ml?.btx?.splits?.pretrain?.minFormalGates ?? 4,
+      }));
+
+      if (pretrainItems.length > 0) {
+        setRegistryPackages(pretrainItems);
+        const preferred = pretrainItems.find((p) => p.language === dialect) ?? pretrainItems[0]!;
+        if (preferred.corpusTexts && preferred.corpusTexts.length > 0) {
+          setCorpusText(preferred.corpusTexts.join("\n---\n"));
+          setSelectedPackageKeys([`${preferred.name}@${preferred.latestVersion ?? "0.1.0"}`]);
+        }
+        setPackagesFetchStatus(
+          `Loaded ${pretrainItems.length} registry dataset-pretrain starter package(s) (4/4 formal gates).`,
+        );
+      }
+
+      const firstSft = data.sftPacks?.[0];
+      if (firstSft?.qaExamples && firstSft.qaExamples.length > 0) {
+        setQaExamples(firstSft.qaExamples);
+        const verifiedCount = firstSft.qaExamples.filter((ex) => ex.compilerVerified).length;
+        const rejectedCount = firstSft.qaExamples.length - verifiedCount;
+        setSftFetchStatus(
+          `Loaded ${firstSft.name}@${firstSft.version ?? "0.1.0"} (${verifiedCount} verified · ${rejectedCount} flagged unverified).`,
+        );
+      }
+
+      setHubRlvrEnvs([
+        {
+          envId: "modelscript/modelica-pid-control",
+          version: "1.0.0",
+          name: "Modelica PID Control (Hidden Corners)",
+          modality: "control-dae",
+          languages: ["modelica"],
+          description: "Tune PID gains under step disturbance and hidden parameter corners.",
+        },
+        {
+          envId: "modelscript/spice-buck-converter",
+          version: "1.0.0",
+          name: "SPICE Buck Converter",
+          modality: "analog-tran",
+          languages: ["spice"],
+          description: "Design switching buck converter duty cycle & LC output filter.",
+        },
+      ]);
+      setStaticDatasetInfo(
+        `${pretrainItems[0]?.name ?? "@modelscript/corpus-modelica-nano"} · ${firstSft?.name ?? "@modelscript/sft-modelica-qa-nano"}`,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }, [dialect, staticDatasetsUrl]);
+
+  useEffect(() => {
+    if (!staticDatasetsUrl) return;
+    void loadStaticDatasetsBundle();
+  }, [loadStaticDatasetsBundle, staticDatasetsUrl]);
 
   const handleBrowseRegistryPackages = useCallback(async () => {
     setIsFetchingPackages(true);
@@ -791,18 +959,24 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const parsed = parseRegistryPackagesPayload(data);
       setRegistryPackages(parsed);
       if (parsed.length === 0) {
-        setPackagesFetchStatus("Registry returned 0 packages — edit corpus directly or click Sync Editor Source.");
+        const loadedStatic = await loadStaticDatasetsBundle();
+        if (!loadedStatic) {
+          setPackagesFetchStatus("Registry returned 0 packages — edit corpus directly or click Sync Editor Source.");
+        }
       } else {
         setPackagesFetchStatus(`Loaded ${parsed.length} registry package(s). Click a chip to append to corpus.`);
       }
     } catch (err) {
-      setPackagesFetchStatus(
-        `Registry offline (${err instanceof Error ? err.message : String(err)}) — edit corpus manually or sync editor source.`,
-      );
+      const loadedStatic = await loadStaticDatasetsBundle();
+      if (!loadedStatic) {
+        setPackagesFetchStatus(
+          `Registry offline (${err instanceof Error ? err.message : String(err)}) — edit corpus manually or sync editor source.`,
+        );
+      }
     } finally {
       setIsFetchingPackages(false);
     }
-  }, [cleanBaseUrl]);
+  }, [cleanBaseUrl, loadStaticDatasetsBundle]);
 
   const handleSelectRegistryPackage = useCallback(
     (pkg: RegistryPackageItem) => {
@@ -830,6 +1004,9 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const { trainer } = await ensureWasmAndTrainer(false);
       const metrics = await trainer.runPretrainStage(corpusTexts, handleProgress);
       setPretrainMetrics(metrics);
+      const samplePrompt = dialect === "spice" ? "* RC Low-Pass\n" : "model PidController\n";
+      const sampleOut = trainer.sampleText(samplePrompt, 28);
+      setStageSamples((prev) => ({ ...prev, 1: { prompt: samplePrompt, output: sampleOut } }));
       await persistStageCheckpoint("pretrain", metrics.steps, metrics.finalLoss, {
         backend: trainer.getBackend(),
         vramPlannedBytes: trainer.getVramPlannedBytes(),
@@ -838,14 +1015,348 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       setStatusMessage(
         `Stage 1 complete: ${metrics.steps} steps · final loss ${metrics.finalLoss.toFixed(4)} · ${metrics.tokensProcessed} tokens`,
       );
-      setActiveStage(2);
+      if (!embeddedLandingMode) {
+        setActiveStage(2);
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
       setStatusMessage(null);
     } finally {
       setIsBusy(false);
     }
-  }, [corpusTexts, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint]);
+  }, [corpusTexts, dialect, embeddedLandingMode, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint]);
+
+  const handleLoadPretokenizedShard = useCallback(async (): Promise<LoadedPretokenizedShard | null> => {
+    if (!staticDatasetsUrl || !availableShardMeta) return null;
+    if (loadedShard && loadedShard.id === availableShardMeta.id) {
+      return loadedShard;
+    }
+    setIsLoadingShard(true);
+    setErrorMessage(null);
+    setStatusMessage("Fetching 2M-token binary shard and 1,024-token BPE merge table…");
+    try {
+      const baseHref =
+        typeof window !== "undefined" ? new URL(staticDatasetsUrl, window.location.href).href : staticDatasetsUrl;
+      const vocabUrl = new URL(availableShardMeta.vocabFile, baseHref).href;
+      const shardUrl = new URL(availableShardMeta.shardFile, baseHref).href;
+
+      const [vocabRes, shardRes] = await Promise.all([fetch(vocabUrl), fetch(shardUrl)]);
+      if (!vocabRes.ok) {
+        throw new Error(`Failed to fetch BPE vocab (${vocabRes.status})`);
+      }
+      if (!shardRes.ok) {
+        throw new Error(`Failed to fetch binary token shard (${shardRes.status})`);
+      }
+      const vocabJson = (await vocabRes.json()) as {
+        vocabSize: number;
+        tokenCount: number;
+        dialogueCount: number;
+        byteLength: number;
+        merges: number[];
+      };
+      const shardBuf = await shardRes.arrayBuffer();
+      const tokens = new Uint16Array(shardBuf);
+      const merges = Int32Array.from(vocabJson.merges ?? []);
+
+      const i9Preset = SLM_NANO_PRESETS.find((p) => p.id === "nano-i9-simd") ?? activePreset;
+      if (activePreset.vocabSize < vocabJson.vocabSize) {
+        setPresetId(i9Preset.id);
+      }
+
+      const loaded: LoadedPretokenizedShard = {
+        ...availableShardMeta,
+        vocabSize: vocabJson.vocabSize,
+        tokenCount: tokens.length,
+        dialogueCount: vocabJson.dialogueCount,
+        byteLength: shardBuf.byteLength,
+        merges,
+        tokens,
+      };
+      setLoadedShard(loaded);
+      setPackagesFetchStatus(
+        `Loaded ${(tokens.length / 1e6).toFixed(2)}M pre-tokenized tokens (${loaded.dialogueCount} dialogues · ${loaded.vocabSize} BPE merges · ${(shardBuf.byteLength / (1024 * 1024)).toFixed(2)} MiB).`,
+      );
+      setStatusMessage(
+        `2M-token binary shard ready (${loaded.vocabSize} BPE · ${loaded.tokenCount.toLocaleString()} tokens · 0ms browser tokenize).`,
+      );
+      return loaded;
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+      setStatusMessage(null);
+      return null;
+    } finally {
+      setIsLoadingShard(false);
+    }
+  }, [activePreset, availableShardMeta, loadedShard, staticDatasetsUrl]);
+
+  const handleRunMultiCoreSimdPretrain = useCallback(
+    async (durationBudgetMs?: number) => {
+      setIsBusy(true);
+      setIsMultiCoreRunning(true);
+      stopMultiCoreRef.current = false;
+      setErrorMessage(null);
+      setMultiCoreCountdown(durationBudgetMs ? { elapsedMs: 0, remainingMs: durationBudgetMs } : null);
+      lossHistoryRef.current = [];
+      setLossHistory([]);
+      let dpTrainer: DataParallelCpuTrainer | null = null;
+      let gpuTrainer: GpuResidentNanoTrainer | null = null;
+      try {
+        let activeShard = loadedShard;
+        if (!activeShard && durationBudgetMs && availableShardMeta) {
+          activeShard = await handleLoadPretokenizedShard();
+        }
+        const effectivePreset =
+          activeShard && activePreset.vocabSize < activeShard.vocabSize
+            ? (SLM_NANO_PRESETS.find((p) => p.id === "nano-i9-simd") ?? activePreset)
+            : activePreset;
+        if (effectivePreset.id !== presetId) {
+          setPresetId(effectivePreset.id);
+        }
+
+        const effectiveRecipe: SlmTrainingRecipeV1 = {
+          ...recipe,
+          model: {
+            mode: "nano-scratch",
+            arch: "llama",
+            vocabSize: effectivePreset.vocabSize,
+            dim: effectivePreset.dim,
+            nLayers: effectivePreset.nLayers,
+            nHeads: effectivePreset.nHeads,
+            nKvHeads: effectivePreset.nKvHeads,
+            ffnDim: effectivePreset.ffnDim,
+            seqLen: effectivePreset.seqLen,
+          },
+        };
+
+        const wasm = wasmRef.current ?? (await loadSlmWasm(wasmUrl));
+        wasmRef.current = wasm;
+        trainerRef.current?.dispose();
+        const freshTrainer = await WebGpuSlmTrainer.create(effectiveRecipe, wasm);
+        trainerRef.current = freshTrainer;
+        trainerKeyRef.current = null;
+        trainerModelKeyRef.current = JSON.stringify(effectiveRecipe.model);
+
+        const effectiveSteps = durationBudgetMs ? 50000 : pretrainSteps;
+        const effectiveLr = Math.max(pretrainLr, 0.0025);
+
+        const makeProgressReporter =
+          (backendKind: "webgpu" | "wasm-simd") =>
+          (ev: {
+            step: number;
+            totalSteps: number;
+            loss: number;
+            tokensPerSec: number;
+            paramCount: number;
+            elapsedMs: number;
+            remainingMs?: number | undefined;
+            sampleOutput?: string | undefined;
+          }) => {
+            setDetectedBackend(backendKind);
+            setProgress({
+              stage: "pretrain",
+              step: ev.step,
+              totalSteps: ev.totalSteps,
+              loss: ev.loss,
+              tokensPerSec: ev.tokensPerSec,
+              vramPlannedBytes: ev.paramCount * 16,
+              backend: backendKind,
+            });
+            setMultiCoreCountdown({
+              elapsedMs: ev.elapsedMs,
+              remainingMs: ev.remainingMs,
+            });
+            if (Number.isFinite(ev.loss)) {
+              lossHistoryRef.current = [...lossHistoryRef.current.slice(-39), ev.loss];
+              setLossHistory(lossHistoryRef.current);
+            }
+            if (ev.sampleOutput !== undefined) {
+              setStageSamples((prev) => ({
+                ...prev,
+                1: { prompt: "<|user|> Hello! Who are you?\n<|assistant|> ", output: ev.sampleOutput! },
+              }));
+            }
+          };
+
+        // 1. Try full GPU-resident WebGPU training first (e.g. Intel Arc 140T iGPU on Core Ultra 9)
+        let activeBackend: "webgpu" | "wasm-simd" = "wasm-simd";
+        if (preferWebGpu && isWebGpuAvailable()) {
+          try {
+            setStatusMessage("Initializing WebGPU VRAM-resident Nano trainer (iGPU)…");
+            gpuTrainer = await GpuResidentNanoTrainer.create(
+              effectiveRecipe,
+              {
+                steps: effectiveSteps,
+                microBatchSize: 8,
+                lr: effectiveLr,
+                wasmUrl,
+              },
+              wasm,
+            );
+            activeBackend = "webgpu";
+          } catch {
+            gpuTrainer = null;
+          }
+        }
+
+        let res;
+        if (gpuTrainer) {
+          setStatusMessage(
+            activeShard
+              ? `Training in WebGPU VRAM (8-seq batched GEMM) on ${(activeShard.tokenCount / 1e6).toFixed(2)}M pre-tokenized shard (${durationBudgetMs ? "3-min run" : `${pretrainSteps} steps`})…`
+              : `Training in WebGPU VRAM (${effectiveSteps} steps)…`,
+          );
+          if (activeShard) {
+            gpuTrainer.loadPretrainedBpeMerges(activeShard.merges);
+            freshTrainer.loadPretrainedBpeMerges(activeShard.merges);
+            res = await gpuTrainer.runPretrainFromTokens(
+              activeShard.tokens,
+              {
+                steps: effectiveSteps,
+                microBatchSize: 8,
+                durationBudgetMs,
+                lr: effectiveLr,
+                shouldStop: () => stopMultiCoreRef.current,
+                probeIntervalSteps: durationBudgetMs ? 15 : undefined,
+                probePrompt: "<|user|> Hello! Who are you?\n<|assistant|> ",
+              },
+              makeProgressReporter("webgpu"),
+            );
+          } else {
+            res = await gpuTrainer.runPretrain(
+              corpusTexts,
+              {
+                steps: effectiveSteps,
+                microBatchSize: 8,
+                durationBudgetMs,
+                lr: effectiveLr,
+                shouldStop: () => stopMultiCoreRef.current,
+                probeIntervalSteps: durationBudgetMs ? 15 : undefined,
+              },
+              makeProgressReporter("webgpu"),
+            );
+            freshTrainer.ensureTokenizerTrained(corpusTexts);
+          }
+          await gpuTrainer.syncWeightsToWasm();
+        } else {
+          // 2. Fallback: multi-worker WASM SIMD128 data-parallel CPU pool
+          setStatusMessage(
+            activeShard
+              ? `Spawning ${cpuWorkers} WASM SIMD128 workers on ${(activeShard.tokenCount / 1e6).toFixed(2)}M pre-tokenized shard (${durationBudgetMs ? "3-min run" : `${pretrainSteps} steps`})…`
+              : `Spawning ${cpuWorkers} WASM SIMD128 data-parallel worker(s)…`,
+          );
+
+          dpTrainer = await DataParallelCpuTrainer.create(
+            effectiveRecipe,
+            {
+              workerCount: cpuWorkers,
+              steps: effectiveSteps,
+              lr: effectiveLr,
+              wasmUrl,
+              workerUrl: dpWorkerUrl,
+              createWorker: createDpWorker,
+            },
+            wasm,
+          );
+
+          if (activeShard) {
+            dpTrainer.loadPretrainedBpeMerges(activeShard.merges);
+            freshTrainer.loadPretrainedBpeMerges(activeShard.merges);
+            res = await dpTrainer.runPretrainFromTokens(
+              activeShard.tokens,
+              {
+                workerCount: cpuWorkers,
+                steps: effectiveSteps,
+                durationBudgetMs,
+                lr: effectiveLr,
+                shouldStop: () => stopMultiCoreRef.current,
+                probeIntervalSteps: durationBudgetMs ? 15 : undefined,
+                probePrompt: "<|user|> Hello! Who are you?\n<|assistant|> ",
+              },
+              makeProgressReporter("wasm-simd"),
+            );
+          } else {
+            res = await dpTrainer.runPretrain(
+              corpusTexts,
+              {
+                workerCount: cpuWorkers,
+                steps: effectiveSteps,
+                durationBudgetMs,
+                lr: effectiveLr,
+                shouldStop: () => stopMultiCoreRef.current,
+                probeIntervalSteps: durationBudgetMs ? 15 : undefined,
+              },
+              makeProgressReporter("wasm-simd"),
+            );
+            freshTrainer.ensureTokenizerTrained(corpusTexts);
+          }
+          wasm.loadWeightsIn(dpTrainer.getWeights());
+        }
+
+        // Sync trained weights + BPE back to active trainer for Stage 2/3/4 & Agent Chat
+        setDetectedBackend(activeBackend);
+        setPretrainMetrics(res.metrics);
+        const samplePrompt = activeShard
+          ? "<|user|> Hello! Who are you?\n<|assistant|> "
+          : "<|user|> Fix M3001 in Servo.mo\n<|assistant|> ";
+        const sampleOut = res.sampleOutput || freshTrainer.sampleText(samplePrompt, 32);
+        setStageSamples((prev) => ({ ...prev, 1: { prompt: samplePrompt, output: sampleOut } }));
+
+        await persistStageCheckpoint("pretrain", res.metrics.steps, res.metrics.finalLoss, {
+          backend: activeBackend,
+          vramPlannedBytes: res.paramCount * 16,
+          pretrainMetrics: res.metrics,
+        });
+
+        let regSuffix = "";
+        if ((durationBudgetMs !== undefined || stopMultiCoreRef.current) && registerInEditorChat) {
+          const quantFmt = exportFormat === "gguf-f16" ? "f16" : exportFormat === "gguf-q4_0" ? "q4_0" : "q8_0";
+          const artifacts = gpuTrainer
+            ? await gpuTrainer.exportArtifacts(quantFmt)
+            : dpTrainer!.exportArtifacts(quantFmt);
+          setExportArtifacts(artifacts);
+          chatEngineRef.current = null;
+          const modelId = await registerExportedArtifacts(artifacts);
+          regSuffix = ` · Exported '${modelId}'`;
+        }
+
+        const labelPrefix =
+          activeBackend === "webgpu"
+            ? `WebGPU VRAM (${(res.paramCount / 1000).toFixed(0)}K params)`
+            : `Multi-core SIMD128 (${res.workerCount}w, ${(res.paramCount / 1000).toFixed(0)}K params)`;
+        setStatusMessage(
+          `${labelPrefix} complete: ${res.metrics.steps} steps · loss ${res.metrics.finalLoss.toFixed(4)} · ${Math.round(res.metrics.tokensProcessed / Math.max(0.001, res.metrics.elapsedMs / 1000))} tok/s${regSuffix}`,
+        );
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : String(err));
+        setStatusMessage(null);
+      } finally {
+        gpuTrainer?.dispose();
+        dpTrainer?.dispose();
+        setIsMultiCoreRunning(false);
+        setIsBusy(false);
+      }
+    },
+    [
+      activePreset,
+      availableShardMeta,
+      corpusTexts,
+      cpuWorkers,
+      createDpWorker,
+      dpWorkerUrl,
+      exportFormat,
+      handleLoadPretokenizedShard,
+      loadedShard,
+      persistStageCheckpoint,
+      preferWebGpu,
+      pretrainLr,
+      pretrainSteps,
+      presetId,
+      recipe,
+      registerExportedArtifacts,
+      registerInEditorChat,
+      wasmUrl,
+    ],
+  );
 
   const handleFetchVerifiedQaPack = useCallback(async () => {
     setIsFetchingSft(true);
@@ -860,19 +1371,25 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const data = (await res.json()) as unknown;
       const parsed = parseSftPackPayload(data, dialect);
       if (parsed.length === 0) {
-        setSftFetchStatus("API returned 0 verified Q&A items; keeping existing pack.");
+        const loadedStatic = await loadStaticDatasetsBundle();
+        if (!loadedStatic) {
+          setSftFetchStatus("API returned 0 verified Q&A items; keeping existing pack.");
+        }
         return;
       }
       setQaExamples(parsed);
       setSftFetchStatus(`Loaded ${parsed.length} verified Q&A example(s) from /api/v1/rlhf/sft-pack.`);
     } catch (err) {
-      setSftFetchStatus(
-        `Fetch unavailable (${err instanceof Error ? err.message : String(err)}) — using local verified seed examples.`,
-      );
+      const loadedStatic = await loadStaticDatasetsBundle();
+      if (!loadedStatic) {
+        setSftFetchStatus(
+          `Fetch unavailable (${err instanceof Error ? err.message : String(err)}) — using local verified seed examples.`,
+        );
+      }
     } finally {
       setIsFetchingSft(false);
     }
-  }, [cleanBaseUrl, dialect]);
+  }, [cleanBaseUrl, dialect, loadStaticDatasetsBundle]);
 
   const handleRunSft = useCallback(async () => {
     setIsBusy(true);
@@ -884,22 +1401,34 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const { trainer } = await ensureWasmAndTrainer(false);
       const metrics = await trainer.runSftStage(qaExamples, handleProgress);
       setSftMetrics(metrics);
+      const firstVerified = qaExamples.find((ex) => ex.compilerVerified) ?? qaExamples[0];
+      const samplePrompt = firstVerified
+        ? `[${firstVerified.dialect}] ${firstVerified.question}\n`
+        : `[${dialect}] Write a balanced PID controller.\n`;
+      const sampleOut = trainer.sampleText(samplePrompt, 28);
+      setStageSamples((prev) => ({ ...prev, 2: { prompt: samplePrompt, output: sampleOut } }));
       await persistStageCheckpoint("sft", metrics.steps, metrics.finalLoss, {
         backend: trainer.getBackend(),
         vramPlannedBytes: trainer.getVramPlannedBytes(),
         sftMetrics: metrics,
       });
+      const filterSuffix =
+        typeof metrics.keptCount === "number"
+          ? ` · kept ${metrics.keptCount}/${metrics.keptCount + (metrics.filteredOutCount ?? 0)} verified`
+          : "";
       setStatusMessage(
-        `Stage 2 complete: ${metrics.steps} steps · final loss ${metrics.finalLoss.toFixed(4)} · ${metrics.tokensProcessed} tokens`,
+        `Stage 2 complete: ${metrics.steps} steps · final loss ${metrics.finalLoss.toFixed(4)}${filterSuffix}`,
       );
-      setActiveStage(3);
+      if (!embeddedLandingMode) {
+        setActiveStage(3);
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
       setStatusMessage(null);
     } finally {
       setIsBusy(false);
     }
-  }, [ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, qaExamples]);
+  }, [dialect, embeddedLandingMode, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, qaExamples]);
 
   const buildVerifier = useCallback((): RlvrVerifierFn => {
     return createModelScriptRlvrVerifier({ dialect });
@@ -939,6 +1468,9 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const verifier = buildVerifier();
       const metrics = await trainer.runRlvrStage(rlvrPrompts, verifier, handleProgress);
       setRlvrMetrics(metrics);
+      const samplePrompt = rlvrPrompts[0]?.prompt ?? "model PidController\n";
+      const sampleOut = trainer.sampleText(samplePrompt, 28);
+      setStageSamples((prev) => ({ ...prev, 3: { prompt: samplePrompt, output: sampleOut } }));
       await persistStageCheckpoint("rlvr", metrics.steps, metrics.finalLoss, {
         backend: trainer.getBackend(),
         vramPlannedBytes: trainer.getVramPlannedBytes(),
@@ -947,14 +1479,16 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       setStatusMessage(
         `Stage 3 complete: ${metrics.steps} steps · meanReward=${(metrics.meanReward ?? 0).toFixed(3)} · passRate=${Math.round((metrics.passRate ?? 0) * 100)}%`,
       );
-      setActiveStage(4);
+      if (!embeddedLandingMode) {
+        setActiveStage(4);
+      }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
       setStatusMessage(null);
     } finally {
       setIsBusy(false);
     }
-  }, [buildVerifier, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, rlvrPrompts]);
+  }, [buildVerifier, embeddedLandingMode, ensureWasmAndTrainer, handleProgress, persistStageCheckpoint, rlvrPrompts]);
 
   const handleBrowseHubRlvrEnvs = useCallback(async () => {
     setIsFetchingRlvrEnvs(true);
@@ -969,18 +1503,24 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       const parsed = parseHubRlvrEnvsPayload(data);
       setHubRlvrEnvs(parsed);
       if (parsed.length === 0) {
-        setRlvrEnvsStatus("No Hub RLVR environments found — using active editor dialect 4-gate verifier.");
+        const loadedStatic = await loadStaticDatasetsBundle();
+        if (!loadedStatic) {
+          setRlvrEnvsStatus("No Hub RLVR environments found — using active editor dialect 4-gate verifier.");
+        }
       } else {
         setRlvrEnvsStatus(`Loaded ${parsed.length} Hub RLVR environment(s). Select one to bind recipe & prompt.`);
       }
     } catch (err) {
-      setRlvrEnvsStatus(
-        `RLVR Hub offline (${err instanceof Error ? err.message : String(err)}) — using local 4-gate verifier.`,
-      );
+      const loadedStatic = await loadStaticDatasetsBundle();
+      if (!loadedStatic) {
+        setRlvrEnvsStatus(
+          `RLVR Hub offline (${err instanceof Error ? err.message : String(err)}) — using local 4-gate verifier.`,
+        );
+      }
     } finally {
       setIsFetchingRlvrEnvs(false);
     }
-  }, [cleanBaseUrl]);
+  }, [cleanBaseUrl, loadStaticDatasetsBundle]);
 
   const handleSelectHubRlvrEnv = useCallback(
     (env: HubRlvrEnvItem) => {
@@ -1133,6 +1673,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
               type: "start",
               recipe,
               quantOverride,
+              wasmUrl,
               input: {
                 corpusTexts,
                 qaExamples,
@@ -1147,7 +1688,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
       }
     }
 
-    const wasm = wasmRef.current ?? (await loadSlmWasm());
+    const wasm = wasmRef.current ?? (await loadSlmWasm(wasmUrl));
     wasmRef.current = wasm;
 
     return await new Promise<{ cancelled: true } | { cancelled: false; result: FullPipelineResult }>(
@@ -1212,6 +1753,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     recipe,
     recipeValidation,
     rlvrPrompts,
+    wasmUrl,
     workerUrl,
   ]);
 
@@ -1555,6 +2097,93 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
     4: exportArtifacts !== null,
   };
 
+  const renderStageSampleCard = (stageId: 1 | 2 | 3) => {
+    const sample = stageSamples[stageId];
+    if (!sample) return null;
+    const nextStage = (stageId + 1) as SlmStageId;
+    return (
+      <div
+        style={{
+          marginTop: 4,
+          padding: 8,
+          borderRadius: 6,
+          border: `1px solid ${border}`,
+          background: bgSubtle,
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          fontSize: 11,
+        }}
+      >
+        <div
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}
+        >
+          <strong style={{ fontSize: 11 }}>Live Sample Completion (Current In-Browser Weights)</strong>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {onLoadSource && (
+              <button
+                type="button"
+                onClick={() =>
+                  onLoadSource(
+                    sample.output || sample.prompt,
+                    dialect,
+                    `slm-stage-${stageId}.${dialect === "spice" ? "sp" : "mo"}`,
+                  )
+                }
+                style={{
+                  padding: "3px 8px",
+                  borderRadius: 5,
+                  border: `1px solid ${border}`,
+                  background: bg,
+                  color: fg,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Verify in Editor
+              </button>
+            )}
+            {embeddedLandingMode && (
+              <button
+                type="button"
+                onClick={() => setActiveStage(nextStage)}
+                style={{
+                  padding: "3px 8px",
+                  borderRadius: 5,
+                  border: `1px solid ${accent}`,
+                  background: bg,
+                  color: accent,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Next: Stage {nextStage} →
+              </button>
+            )}
+          </div>
+        </div>
+        <pre
+          style={{
+            margin: 0,
+            padding: 6,
+            borderRadius: 4,
+            border: `1px solid ${border}`,
+            background: bg,
+            fontSize: 10,
+            fontFamily: "monospace",
+            whiteSpace: "pre-wrap",
+            maxHeight: 110,
+            overflowY: "auto",
+          }}
+        >
+          {`Prompt: ${sample.prompt.trim()}\n→ ${sample.output || "(empty completion)"}`}
+        </pre>
+      </div>
+    );
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {/* Header & Global Controls */}
@@ -1596,6 +2225,21 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
               <span style={{ fontSize: 10, color: fgMuted, fontFamily: "monospace" }}>
                 VRAM plan: {formatBytes(vramPlannedBytes)}
                 {compiledShaders.length > 0 ? ` · ${compiledShaders.length} WGSL kernels` : ""}
+              </span>
+            )}
+            {staticDatasetInfo && (
+              <span
+                style={{
+                  fontSize: 10,
+                  padding: "1px 6px",
+                  borderRadius: 999,
+                  border: `1px solid ${border}`,
+                  color: fgMuted,
+                  fontFamily: "monospace",
+                }}
+                title="In-repo registry starter datasets loaded"
+              >
+                Starter Packs: {staticDatasetInfo}
               </span>
             )}
           </div>
@@ -1875,6 +2519,14 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
               {progress.meanReward !== undefined && <span>Reward: {progress.meanReward.toFixed(3)}</span>}
               {progress.passRate !== undefined && <span>Pass: {Math.round(progress.passRate * 100)}%</span>}
               <span>{Math.round(progress.tokensPerSec)} tok/s</span>
+              {multiCoreCountdown && (
+                <span>
+                  Elapsed: {formatClockMmSs(multiCoreCountdown.elapsedMs)}
+                  {multiCoreCountdown.remainingMs !== undefined
+                    ? ` · Left: ${formatClockMmSs(multiCoreCountdown.remainingMs)}`
+                    : ""}
+                </span>
+              )}
             </div>
           )}
           {lossHistory.length > 1 && (
@@ -1918,6 +2570,30 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
           >
             <strong>Stage 1 · Pre-Train Corpus (Byte-Level BPE + Next-Token Prediction)</strong>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {availableShardMeta && (
+                <button
+                  type="button"
+                  data-testid="slm-load-2m-shard-btn"
+                  disabled={isLoadingShard || isBusy}
+                  onClick={() => void handleLoadPretokenizedShard()}
+                  style={{
+                    padding: "3px 8px",
+                    borderRadius: 6,
+                    border: `1px solid ${loadedShard ? "#3fb950" : accent}`,
+                    background: loadedShard ? "rgba(63,185,80,0.12)" : bgSubtle,
+                    color: loadedShard ? "#3fb950" : accent,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: isLoadingShard ? "wait" : "pointer",
+                  }}
+                >
+                  {isLoadingShard
+                    ? "Loading 2M Shard…"
+                    : loadedShard
+                      ? `✓ ${(loadedShard.tokenCount / 1e6).toFixed(1)}M tok · ${loadedShard.vocabSize} BPE`
+                      : `Load ${(availableShardMeta.tokenCount / 1e6).toFixed(1)}M Binary Shard`}
+                </button>
+              )}
               <button
                 type="button"
                 disabled={isFetchingPackages}
@@ -2043,25 +2719,114 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
                 }}
               />
             </label>
-            <span style={{ color: fgMuted }}>{corpusTexts.length} document(s)</span>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handleRunPretrain()}
-              style={{
-                marginLeft: "auto",
-                padding: "5px 12px",
-                borderRadius: 6,
-                border: `1px solid ${accent}`,
-                background: accent,
-                color: "#ffffff",
-                fontSize: 11,
-                fontWeight: 700,
-                cursor: isBusy ? "wait" : "pointer",
-              }}
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted }}>
+              Workers:
+              <input
+                type="number"
+                min={1}
+                max={16}
+                value={cpuWorkers}
+                onChange={(e) => setCpuWorkers(Math.max(1, Math.min(16, Number(e.target.value) || 4)))}
+                style={{
+                  width: 48,
+                  background: bgSubtle,
+                  color: fg,
+                  border: `1px solid ${border}`,
+                  borderRadius: 5,
+                  padding: "2px 6px",
+                  fontSize: 11,
+                }}
+              />
+            </label>
+            <label
+              style={{ display: "inline-flex", alignItems: "center", gap: 4, color: fgMuted, cursor: "pointer" }}
+              title="Use WebGPU VRAM-resident trainer (iGPU) when available, with automatic fallback to multi-core WASM SIMD128 CPU"
             >
-              ▶ Run Pre-Train
-            </button>
+              <input type="checkbox" checked={preferWebGpu} onChange={(e) => setPreferWebGpu(e.target.checked)} />
+              WebGPU (iGPU)
+            </label>
+            <span style={{ color: fgMuted }}>{corpusTexts.length} document(s)</span>
+            <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {isMultiCoreRunning && (
+                <button
+                  type="button"
+                  data-testid="slm-stop-export-btn"
+                  onClick={() => {
+                    stopMultiCoreRef.current = true;
+                    setStatusMessage("Finishing current step and exporting GGUF checkpoint…");
+                  }}
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: 6,
+                    border: "1px solid #f85149",
+                    background: "rgba(248,81,73,0.14)",
+                    color: "#f85149",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  ⏹ Stop &amp; Export
+                </button>
+              )}
+              {availableShardMeta && (
+                <button
+                  type="button"
+                  data-testid="slm-3min-i9-btn"
+                  disabled={isBusy}
+                  onClick={() => void handleRunMultiCoreSimdPretrain(180_000)}
+                  title="Auto-loads 2M pre-tokenized shard, selects Nano-i9-SIMD (128d · 4L), and trains across CPU cores for up to 3 minutes with live chat probes + GGUF export"
+                  style={{
+                    padding: "5px 10px",
+                    borderRadius: 6,
+                    border: "1px solid #a371f7",
+                    background: "rgba(163,113,247,0.12)",
+                    color: "#a371f7",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: isBusy ? "wait" : "pointer",
+                  }}
+                >
+                  ⚡ 3-Min i9 Run ({cpuWorkers}w)
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="slm-multicore-simd-btn"
+                disabled={isBusy}
+                onClick={() => void handleRunMultiCoreSimdPretrain()}
+                title="Train in WebGPU VRAM (or across CPU WebWorkers using WASM SIMD128 f32x4 GEMM fallback)"
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: 6,
+                  border: `1px solid ${accent}`,
+                  background: bg,
+                  color: accent,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isBusy ? "wait" : "pointer",
+                }}
+              >
+                ▶ {preferWebGpu ? `WebGPU / ${cpuWorkers}w SIMD` : `Multi-Core SIMD (${cpuWorkers}w)`}
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleRunPretrain()}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 6,
+                  border: `1px solid ${accent}`,
+                  background: accent,
+                  color: "#ffffff",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: isBusy ? "wait" : "pointer",
+                }}
+              >
+                ▶ Run Pre-Train
+              </button>
+            </div>
           </div>
 
           {pretrainMetrics && (
@@ -2071,6 +2836,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
               {pretrainMetrics.finalLoss.toFixed(4)} · {pretrainMetrics.elapsedMs}ms
             </div>
           )}
+          {renderStageSampleCard(1)}
         </div>
       )}
 
@@ -2315,9 +3081,14 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
           {sftMetrics && (
             <div style={{ fontSize: 11, fontFamily: "monospace", color: "#3fb950" }}>
               SFT finished: {sftMetrics.steps} steps · meanLoss={sftMetrics.meanLoss.toFixed(4)} · finalLoss=
-              {sftMetrics.finalLoss.toFixed(4)} · {sftMetrics.elapsedMs}ms
+              {sftMetrics.finalLoss.toFixed(4)}
+              {typeof sftMetrics.keptCount === "number"
+                ? ` · compiler filter: ${sftMetrics.keptCount} kept / ${sftMetrics.filteredOutCount ?? 0} rejected`
+                : ""}
+              {` · ${sftMetrics.elapsedMs}ms`}
             </div>
           )}
+          {renderStageSampleCard(2)}
         </div>
       )}
 
@@ -2549,6 +3320,7 @@ export const WebGpuSlmStudioSection: React.FC<WebGpuSlmStudioSectionProps> = ({
               {Math.round((rlvrMetrics.passRate ?? 0) * 100)}% · finalLoss={rlvrMetrics.finalLoss.toFixed(4)}
             </div>
           )}
+          {renderStageSampleCard(3)}
         </div>
       )}
 

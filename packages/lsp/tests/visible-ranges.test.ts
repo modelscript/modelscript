@@ -28,20 +28,7 @@ test("LSPBridge: constructor argument disambiguation", () => {
   assert.strictEqual(typeof bridge5.positions.positionToCharOffset, "function");
   assert.strictEqual(bridge5.positions.positionToCharOffset(2, 0), 14);
 
-  // 3. Legacy 5-arg signature: (index, engine, resolver, positions, uri)
-  const dummyResolver = { resolve: () => null };
-  const legacyBridge5 = new LSPBridge(dummyIndex, dummyEngine, dummyResolver, pos, uri);
-  assert.strictEqual(legacyBridge5.positions, pos);
-  assert.strictEqual(legacyBridge5.getDocumentUri(), uri);
-  assert.strictEqual(typeof legacyBridge5.positions.positionToCharOffset, "function");
-
-  // 4. Legacy 6-arg signature: (index, engine, resolver, positions, uri, env)
-  const legacyBridge6 = new LSPBridge(dummyIndex, dummyEngine, dummyResolver, pos, uri, env);
-  assert.strictEqual(legacyBridge6.positions, pos);
-  assert.strictEqual(legacyBridge6.getDocumentUri(), uri);
-  assert.strictEqual(legacyBridge6.getEnv(), env);
-
-  // 5. Fallback when positions is omitted or invalid
+  // 3. Fallback when positions is omitted or invalid
   const fallbackBridge = new LSPBridge(dummyIndex, dummyEngine);
   assert.ok(fallbackBridge.positions instanceof PositionIndex);
   assert.strictEqual(typeof fallbackBridge.positions.positionToCharOffset, "function");

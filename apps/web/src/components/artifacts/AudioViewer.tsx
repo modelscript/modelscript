@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { DownloadIcon, MuteIcon, PlayIcon, PulseIcon, SquareFillIcon, UnmuteIcon } from "@primer/octicons-react";
 import { Button, IconButton, Text } from "@primer/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { sanitizeHttpUrl } from "../../util/url";
-import Box from "../Box";
 
 export interface AudioViewerConfig {
   url?: string | undefined;

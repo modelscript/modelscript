@@ -2,6 +2,7 @@
 
 import { api } from "./client";
 import type { Organization, OrganizationMember, OrgRole } from "./organizations";
+import { typedApiRequest, type TypedApiOptions } from "./typed-client";
 import type { GitlabBranch, GitlabCommit, GitlabTreeNode } from "./vcs";
 
 export type SpaceOwnerType = "user" | "organization";
@@ -208,7 +209,7 @@ export interface SpaceDetailResponse {
   };
 }
 
-export type ResolvedNamespacePrincipal =
+type ResolvedNamespacePrincipal =
   | {
       kind: "organization";
       organization: Organization & {
@@ -238,7 +239,7 @@ export type ResolvedNamespacePrincipal =
     };
 
 export const getSpaceDomainPresets = async (): Promise<SpaceDomainPreset[]> => {
-  const { data } = await api.get<{ presets: SpaceDomainPreset[] }>("/spaces/presets");
+  const data = await typedApiRequest("get", "/api/v1/spaces/presets");
   return data.presets || [];
 };
 
@@ -246,10 +247,7 @@ export const getMySpacesAndChatTree = async (): Promise<{
   spaces: SpaceChatSidebarItem[];
   organizations: Organization[];
 }> => {
-  const { data } = await api.get<{
-    spaces: SpaceChatSidebarItem[];
-    organizations: Organization[];
-  }>("/spaces/my");
+  const data = await typedApiRequest("get", "/api/v1/spaces/my");
   return {
     spaces: data.spaces || [],
     organizations: data.organizations || [],
@@ -258,8 +256,10 @@ export const getMySpacesAndChatTree = async (): Promise<{
 
 export const resolveNamespacePrincipal = async (slug: string): Promise<ResolvedNamespacePrincipal> => {
   const clean = slug.replace(/^@/, "");
-  const { data } = await api.get<ResolvedNamespacePrincipal>(`/spaces/resolve-namespace/${encodeURIComponent(clean)}`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/spaces/resolve-namespace/{slug}", {
+    params: { slug: clean },
+  });
+  return data as unknown as ResolvedNamespacePrincipal;
 };
 
 export const listSpaces = async (params?: {
@@ -269,7 +269,15 @@ export const listSpaces = async (params?: {
   search?: string;
   limit?: number;
 }): Promise<SpaceRecord[]> => {
-  const { data } = await api.get<{ spaces: SpaceRecord[] }>("/spaces", { params });
+  const query: TypedApiOptions<"/api/v1/spaces", "get">["query"] = {};
+  if (params?.ownerType !== undefined) query.ownerType = params.ownerType;
+  if (params?.namespace !== undefined) query.namespace = params.namespace;
+  if (params?.domainPreset !== undefined) query.domainPreset = params.domainPreset;
+  if (params?.search !== undefined) query.search = params.search;
+  if (params?.limit !== undefined) query.limit = String(params.limit);
+  const data = await typedApiRequest("get", "/api/v1/spaces", {
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+  });
   return data.spaces || [];
 };
 
@@ -292,16 +300,21 @@ export const createSpace = async (payload: {
   pages: SpacePageRecord[];
   ecos: SpaceEcoProposalRecord[];
 }> => {
-  const { data } = await api.post("/spaces", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces", { body: payload });
 };
 
 export const getSpaceDetail = async (namespace: string, slug: string): Promise<SpaceDetailResponse> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<SpaceDetailResponse>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}`,
-  );
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}", {
+    params: { namespace: cleanNs, slug },
+  });
+  return {
+    ...data,
+    viewerState: {
+      ...data.viewerState,
+      role: data.viewerState.role as SpaceRole | null,
+    },
+  };
 };
 
 export const updateSpace = async (
@@ -320,11 +333,11 @@ export const updateSpace = async (
   }>,
 ): Promise<SpaceRecord> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.patch<{ space: SpaceRecord }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}`,
-    payload,
-  );
-  return data.space;
+  const data = await typedApiRequest("patch", "/api/v1/spaces/{namespace}/{slug}", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
+  return data.space as SpaceRecord;
 };
 
 export const transferSpace = async (
@@ -333,16 +346,18 @@ export const transferSpace = async (
   payload: { targetOwnerType: SpaceOwnerType; targetSlug: string; newSlug?: string },
 ): Promise<SpaceRecord> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{ space: SpaceRecord }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/transfer`,
-    payload,
-  );
+  const data = await typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/transfer", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
   return data.space;
 };
 
 export const deleteSpace = async (namespace: string, slug: string): Promise<void> => {
   const cleanNs = namespace.replace(/^@/, "");
-  await api.delete(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}`);
+  await typedApiRequest("delete", "/api/v1/spaces/{namespace}/{slug}", {
+    params: { namespace: cleanNs, slug },
+  });
 };
 
 export const followSpace = async (
@@ -350,8 +365,9 @@ export const followSpace = async (
   slug: string,
 ): Promise<{ isFollowing: boolean; followerCount: number }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/follow`);
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/follow", {
+    params: { namespace: cleanNs, slug },
+  });
 };
 
 export const unfollowSpace = async (
@@ -359,8 +375,9 @@ export const unfollowSpace = async (
   slug: string,
 ): Promise<{ isFollowing: boolean; followerCount: number }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.delete(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/follow`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/spaces/{namespace}/{slug}/follow", {
+    params: { namespace: cleanNs, slug },
+  });
 };
 
 export const addSpaceMember = async (
@@ -370,10 +387,10 @@ export const addSpaceMember = async (
   role: SpaceRole = "contributor",
 ): Promise<SpaceMemberRecord[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{ members: SpaceMemberRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/members`,
-    { username, role },
-  );
+  const data = await typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/members", {
+    params: { namespace: cleanNs, slug },
+    body: { username, role },
+  });
   return data.members || [];
 };
 
@@ -383,9 +400,9 @@ export const removeSpaceMember = async (
   userId: number,
 ): Promise<SpaceMemberRecord[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.delete<{ members: SpaceMemberRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/members/${userId}`,
-  );
+  const data = await typedApiRequest("delete", "/api/v1/spaces/{namespace}/{slug}/members/{userId}", {
+    params: { namespace: cleanNs, slug, userId: String(userId) },
+  });
   return data.members || [];
 };
 
@@ -402,16 +419,10 @@ export const upsertSpaceDoc = async (
   },
 ): Promise<{ page: SpacePageRecord; pages: SpacePageRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/docs`, payload);
-  return data;
-};
-
-export const deleteSpaceDoc = async (namespace: string, slug: string, docSlug: string): Promise<SpacePageRecord[]> => {
-  const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.delete<{ pages: SpacePageRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/docs/${encodeURIComponent(docSlug)}`,
-  );
-  return data.pages || [];
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/docs", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
 };
 
 export const createSpaceChannel = async (
@@ -420,11 +431,10 @@ export const createSpaceChannel = async (
   payload: { slug: string; name: string; topic?: string; kind?: SpaceChannelKind },
 ): Promise<{ channel: SpaceChannelRecord; channels: SpaceChannelRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels`,
-    payload,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/channels", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
 };
 
 export const getSpaceChannelMessages = async (
@@ -434,11 +444,10 @@ export const getSpaceChannelMessages = async (
   parentMessageId?: string,
 ): Promise<{ channel: SpaceChannelRecord; messages: SpaceMessageRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages`,
-    { params: parentMessageId ? { parentMessageId } : undefined },
-  );
-  return data;
+  return typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages", {
+    params: { namespace: cleanNs, slug, channelSlug },
+    ...(parentMessageId ? { query: { parentMessageId } } : {}),
+  });
 };
 
 export const sendSpaceChannelMessage = async (
@@ -448,11 +457,10 @@ export const sendSpaceChannelMessage = async (
   payload: { content: string; replyToId?: string | null },
 ): Promise<{ message: SpaceMessageRecord; botReply?: SpaceMessageRecord | null }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages`,
-    payload,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages", {
+    params: { namespace: cleanNs, slug, channelSlug },
+    body: payload,
+  });
 };
 
 export const toggleSpaceMessageReaction = async (
@@ -463,9 +471,13 @@ export const toggleSpaceMessageReaction = async (
   emoji: string,
 ): Promise<SpaceMessageRecord> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{ message: SpaceMessageRecord }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages/${encodeURIComponent(messageId)}/reactions`,
-    { emoji },
+  const data = await typedApiRequest(
+    "post",
+    "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages/{messageId}/reactions",
+    {
+      params: { namespace: cleanNs, slug, channelSlug, messageId },
+      body: { emoji },
+    },
   );
   return data.message;
 };
@@ -479,11 +491,14 @@ export const promoteSpaceMessage = async (
   title?: string,
 ): Promise<{ message: SpaceMessageRecord; doc?: SpacePageRecord; eco?: SpaceEcoProposalRecord }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/channels/${encodeURIComponent(channelSlug)}/messages/${encodeURIComponent(messageId)}/promote`,
-    { targetType, title },
+  return typedApiRequest(
+    "post",
+    "/api/v1/spaces/{namespace}/{slug}/channels/{channelSlug}/messages/{messageId}/promote",
+    {
+      params: { namespace: cleanNs, slug, channelSlug, messageId },
+      body: { targetType, title },
+    },
   );
-  return data;
 };
 
 export const createSpaceEco = async (
@@ -499,11 +514,13 @@ export const createSpaceEco = async (
   },
 ): Promise<{ eco: SpaceEcoProposalRecord; ecos: SpaceEcoProposalRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos`, payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/ecos", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
 };
 
-export interface SpaceEcoReviewPayload {
+interface SpaceEcoReviewPayload {
   decision: "approved" | "changes_requested" | "rejected";
   role?: string | undefined;
   intent?: string | undefined;
@@ -522,14 +539,13 @@ export const reviewSpaceEco = async (
   const cleanNs = namespace.replace(/^@/, "");
   const payload = typeof decisionOrPayload === "string" ? { decision: decisionOrPayload, comment } : decisionOrPayload;
 
-  const { data } = await api.post(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/review`,
-    payload,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/review", {
+    params: { namespace: cleanNs, slug, ecoId },
+    body: payload,
+  });
 };
 
-export interface SpaceEcoDiffFile {
+interface SpaceEcoDiffFile {
   filename: string;
   language: string;
   oldContent: string;
@@ -549,7 +565,7 @@ export interface SpaceEcoDiffResult {
   totalDeletions: number;
 }
 
-export interface SpaceEcoTrajectoryPoint {
+interface SpaceEcoTrajectoryPoint {
   time: number;
   baseline: number;
   branch: number;
@@ -557,7 +573,7 @@ export interface SpaceEcoTrajectoryPoint {
   lowerTolerance: number;
 }
 
-export interface SpaceEcoSimCheck {
+interface SpaceEcoSimCheck {
   name: string;
   status: "passed" | "failed";
   value: string;
@@ -595,9 +611,9 @@ export interface SpaceEcoImpactResult {
 
 export const getSpaceEcoDiff = async (namespace: string, slug: string, ecoId: string): Promise<SpaceEcoDiffResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ diff: SpaceEcoDiffResult }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/diff`,
-  );
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/diff", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
   return data.diff;
 };
 
@@ -607,9 +623,9 @@ export const getSpaceEcoSimulation = async (
   ecoId: string,
 ): Promise<SpaceEcoSimulationResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ simulation: SpaceEcoSimulationResult }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/simulation`,
-  );
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/simulation", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
   return data.simulation;
 };
 
@@ -619,10 +635,10 @@ export const simulateSpaceEco = async (
   ecoId: string,
 ): Promise<{ eco: SpaceEcoProposalRecord; simulation: SpaceEcoSimulationResult; ecos: SpaceEcoProposalRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/simulate`,
-  );
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/simulate", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
+  return data as { eco: SpaceEcoProposalRecord; simulation: SpaceEcoSimulationResult; ecos: SpaceEcoProposalRecord[] };
 };
 
 export const getSpaceEcoImpact = async (
@@ -631,14 +647,13 @@ export const getSpaceEcoImpact = async (
   ecoId: string,
 ): Promise<SpaceEcoImpactResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ impact: SpaceEcoImpactResult }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/impact`,
-  );
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/impact", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
   return data.impact;
 };
 
 export const getSpaceEcoBlastRadius = getSpaceEcoImpact;
-export type SpaceEcoBlastRadiusResult = SpaceEcoImpactResult;
 
 export interface SpaceEcoBomPart {
   partNumber: string;
@@ -667,9 +682,9 @@ export interface SpaceEcoBomResult {
 
 export const getSpaceEcoBom = async (namespace: string, slug: string, ecoId: string): Promise<SpaceEcoBomResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ bom: SpaceEcoBomResult }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/bom`,
-  );
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/bom", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
   return data.bom;
 };
 
@@ -693,10 +708,9 @@ export interface SpaceEcoMergeResult {
 
 export const mergeSpaceEco = async (namespace: string, slug: string, ecoId: string): Promise<SpaceEcoMergeResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<SpaceEcoMergeResult>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/ecos/${encodeURIComponent(ecoId)}/merge`,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/ecos/{ecoId}/merge", {
+    params: { namespace: cleanNs, slug, ecoId },
+  });
 };
 
 export const autocompleteSpaceEntities = async (
@@ -713,8 +727,9 @@ export const autocompleteSpaceEntities = async (
   }[]
 > => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get(`/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/autocomplete`, {
-    params: { q },
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/autocomplete", {
+    params: { namespace: cleanNs, slug },
+    query: { q },
   });
   return data.suggestions || [];
 };
@@ -727,11 +742,11 @@ export const getSpaceTree = async (
   recursive = false,
 ): Promise<GitlabTreeNode[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ tree: GitlabTreeNode[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/tree`,
-    { params: { ref, path, recursive: recursive ? "true" : undefined } },
-  );
-  return data.tree || [];
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/tree", {
+    params: { namespace: cleanNs, slug },
+    query: { ref, path, ...(recursive ? { recursive: "true" } : {}) },
+  });
+  return (data.tree || []) as unknown as GitlabTreeNode[];
 };
 
 export const getSpaceFileRaw = async (
@@ -750,19 +765,19 @@ export const getSpaceFileRaw = async (
 
 export const getSpaceCommits = async (namespace: string, slug: string, ref = "main"): Promise<GitlabCommit[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ commits: GitlabCommit[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/commits`,
-    { params: { ref } },
-  );
-  return data.commits || [];
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/commits", {
+    params: { namespace: cleanNs, slug },
+    query: { ref },
+  });
+  return (data.commits || []) as unknown as GitlabCommit[];
 };
 
 export const getSpaceBranches = async (namespace: string, slug: string): Promise<GitlabBranch[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ branches: GitlabBranch[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/branches`,
-  );
-  return data.branches || [];
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/branches", {
+    params: { namespace: cleanNs, slug },
+  });
+  return (data.branches || []) as unknown as GitlabBranch[];
 };
 
 export const initSpaceTemplate = async (
@@ -770,19 +785,19 @@ export const initSpaceTemplate = async (
   slug: string,
 ): Promise<{ ok: boolean; commitSha?: string; branch?: string }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{ ok: boolean; commitSha?: string; branch?: string }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/init-template`,
-  );
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/init-template", {
+    params: { namespace: cleanNs, slug },
+  });
+  return data as unknown as { ok: boolean; commitSha?: string; branch?: string };
 };
 
 // ── Space Problem Reports & Engineering Issues (ECR) ────────────────────────
 
 export const getSpaceIssues = async (namespace: string, slug: string): Promise<SpaceIssueRecord[]> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ issues: SpaceIssueRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues`,
-  );
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/issues", {
+    params: { namespace: cleanNs, slug },
+  });
   return data.issues || [];
 };
 
@@ -792,10 +807,10 @@ export const getSpaceIssueDetail = async (
   issueId: string,
 ): Promise<SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<{ issue: SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] } }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues/${encodeURIComponent(issueId)}`,
-  );
-  return data.issue;
+  const data = await typedApiRequest("get", "/api/v1/spaces/{namespace}/{slug}/issues/{issueId}", {
+    params: { namespace: cleanNs, slug, issueId },
+  });
+  return data.issue as SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] };
 };
 
 export const createSpaceIssue = async (
@@ -811,11 +826,10 @@ export const createSpaceIssue = async (
   },
 ): Promise<{ issue: SpaceIssueRecord; issues: SpaceIssueRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{ issue: SpaceIssueRecord; issues: SpaceIssueRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues`,
-    payload,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/issues", {
+    params: { namespace: cleanNs, slug },
+    body: payload,
+  });
 };
 
 export const updateSpaceIssue = async (
@@ -831,11 +845,10 @@ export const updateSpaceIssue = async (
   },
 ): Promise<{ issue: SpaceIssueRecord; issues: SpaceIssueRecord[] }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.patch<{ issue: SpaceIssueRecord; issues: SpaceIssueRecord[] }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues/${encodeURIComponent(issueId)}`,
-    payload,
-  );
-  return data;
+  return typedApiRequest("patch", "/api/v1/spaces/{namespace}/{slug}/issues/{issueId}", {
+    params: { namespace: cleanNs, slug, issueId },
+    body: payload,
+  });
 };
 
 export const addSpaceIssueComment = async (
@@ -845,17 +858,17 @@ export const addSpaceIssueComment = async (
   content: string,
 ): Promise<{ comment: SpaceIssueCommentRecord; issue: SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] } }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<{
+  const data = await typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/issues/{issueId}/comments", {
+    params: { namespace: cleanNs, slug, issueId },
+    body: { content },
+  });
+  return data as {
     comment: SpaceIssueCommentRecord;
     issue: SpaceIssueRecord & { comments: SpaceIssueCommentRecord[] };
-  }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/issues/${encodeURIComponent(issueId)}/comments`,
-    { content },
-  );
-  return data;
+  };
 };
 
-export interface JiraSyncOptions {
+interface JiraSyncOptions {
   jiraBaseUrl?: string | undefined;
   email?: string | undefined;
   apiToken?: string | undefined;
@@ -864,7 +877,7 @@ export interface JiraSyncOptions {
   modelCustomField?: string | undefined;
 }
 
-export interface JiraSyncResult {
+interface JiraSyncResult {
   success: boolean;
   synced: number;
   created: number;
@@ -878,14 +891,13 @@ export const syncSpaceJiraIssues = async (
   options: JiraSyncOptions,
 ): Promise<JiraSyncResult> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.post<JiraSyncResult>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/integrations/jira/sync`,
-    options,
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/spaces/{namespace}/{slug}/integrations/jira/sync", {
+    params: { namespace: cleanNs, slug },
+    body: options,
+  });
 };
 
-export interface SpaceJiraIntegrationConfig {
+interface SpaceJiraIntegrationConfig {
   configured: boolean;
   baseUrl: string;
   email: string;
@@ -894,14 +906,6 @@ export interface SpaceJiraIntegrationConfig {
   autoCommentOnSimulation: boolean;
   hasApiToken: boolean;
 }
-
-export const getSpaceJiraIntegration = async (namespace: string, slug: string): Promise<SpaceJiraIntegrationConfig> => {
-  const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.get<SpaceJiraIntegrationConfig>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/integrations/jira`,
-  );
-  return data;
-};
 
 export const updateSpaceJiraIntegration = async (
   namespace: string,
@@ -917,9 +921,8 @@ export const updateSpaceJiraIntegration = async (
   },
 ): Promise<{ success: boolean; integration: SpaceJiraIntegrationConfig }> => {
   const cleanNs = namespace.replace(/^@/, "");
-  const { data } = await api.put<{ success: boolean; integration: SpaceJiraIntegrationConfig }>(
-    `/spaces/${encodeURIComponent(cleanNs)}/${encodeURIComponent(slug)}/integrations/jira`,
-    config,
-  );
-  return data;
+  return typedApiRequest("put", "/api/v1/spaces/{namespace}/{slug}/integrations/jira", {
+    params: { namespace: cleanNs, slug },
+    body: config,
+  });
 };

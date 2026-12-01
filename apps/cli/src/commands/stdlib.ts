@@ -48,7 +48,7 @@ export interface MsxpackManifest {
 
 export const Stdlib: CommandModule<{}, StdlibArgs> = {
   command: "stdlib [action] [pack]",
-  describe: "Manage, list, and synchronize polyglot standard libraries across 44 languages",
+  describe: "Manage, list, and synchronize polyglot standard libraries across 170 languages",
   builder: ((yargs: Argv) => {
     return yargs
       .positional("action", {

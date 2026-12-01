@@ -89,7 +89,9 @@ export function jedecToVerilog(
           : `~(${sopExpr})`
       : sopExpr;
 
-    if (eq.oeTerm && !eq.oeTerm.alwaysTrue) {
+    if (eq.outputDisabled) {
+      lines.push(`  assign ${eq.signalName} = 1'bz; // pin ${eq.pin} (configured as input)`);
+    } else if (eq.oeTerm && !eq.oeTerm.alwaysTrue) {
       if (eq.oeTerm.alwaysFalse) {
         lines.push(`  assign ${eq.signalName} = 1'bz; // pin ${eq.pin} (OE disabled)`);
       } else {

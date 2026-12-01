@@ -12,11 +12,16 @@
  */
 
 import { feaToDae, feaToModelica, lintFeaModel, parseFeaDeck } from "@modelscript/fea";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const FEA_ACTIONS = ["lint", "summary", "inspect", "to-modelica", "to-dae", "solve", "simulate"] as const;
 
@@ -48,21 +53,12 @@ export const FeaCommand: CommandModule<Record<string, unknown>, Record<string, u
     const files = (argv["files"] as string[]) || [];
     const outPath = resolveOutputPath(argv);
 
-    if (files.length === 0) {
-      console.error("Error: No FEA deck file(s) specified.");
-      process.exitCode = 1;
-      return;
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No FEA deck file(s) specified.",
+      notFoundErrorMessage: (absPath) => `Error: File '${absPath}' does not exist.`,
+    });
 
-    for (const file of files) {
-      const filePath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File '${filePath}' does not exist.`);
-        process.exitCode = 1;
-        continue;
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
+    for (const { absPath: filePath, content } of inputs) {
       const ext = path.extname(filePath).slice(1) || "inp";
 
       let model;
@@ -104,10 +100,11 @@ export const FeaCommand: CommandModule<Record<string, unknown>, Record<string, u
           } else {
             console.log(`\nDiagnostics for '${path.basename(filePath)}':`);
             for (const d of diags) {
-              const prefix = d.severity === "error" ? "✖ [ERROR]" : "⚠ [WARN] ";
-              console.log(`  ${prefix} [M${d.code}] ${d.message} (line ${d.line})`);
+              const sevIcon = d.severity === "error" ? "✖" : "⚠";
+              const sevLabel = formatLintSeverity(d.severity, "bracket").padEnd(7);
+              console.log(`  ${sevIcon} ${sevLabel} [M${d.code}] ${d.message} (line ${d.line})`);
             }
-            if (diags.some((d) => d.severity === "error")) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -122,8 +119,6 @@ export const FeaCommand: CommandModule<Record<string, unknown>, Record<string, u
           console.log(`  Equations : ${dae.eqCount}`);
 
           if (outPath) {
-            const dest = path.resolve(process.cwd(), outPath);
-            fs.mkdirSync(path.dirname(dest), { recursive: true });
             const meta = {
               source: filePath,
               dialect: model.dialect,
@@ -131,22 +126,18 @@ export const FeaCommand: CommandModule<Record<string, unknown>, Record<string, u
               equations: dae.eqCount,
               states: dae.getVariables(),
             };
-            fs.writeFileSync(dest, JSON.stringify(meta, null, 2), "utf-8");
-            console.log(`✔ DAE metadata written to: ${dest}`);
+            writeOrPreviewTextOutput(JSON.stringify(meta, null, 2), outPath, {
+              writtenMessage: (dest) => `✔ DAE metadata written to: ${dest}`,
+            });
           }
           break;
         }
 
         case "to-modelica": {
           const mo = feaToModelica(model);
-          if (outPath) {
-            const dest = path.resolve(process.cwd(), outPath);
-            fs.mkdirSync(path.dirname(dest), { recursive: true });
-            fs.writeFileSync(dest, mo, "utf-8");
-            console.log(`✔ Modelica projection written to: ${dest}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, outPath, {
+            writtenMessage: (dest) => `✔ Modelica projection written to: ${dest}`,
+          });
           break;
         }
 

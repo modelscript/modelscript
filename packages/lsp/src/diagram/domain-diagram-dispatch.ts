@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type {
-  ComponentPropertyData,
-  DiagramApplyEditsParams,
-  DiagramApplyEditsResult,
-  DiagramBackend,
-  DiagramData,
-  DiagramDrillDownParams,
-  DiagramDrillDownResult,
-  DiagramGetComponentPropertiesParams,
-  DiagramGetDataParams,
-  DiagramGetPaletteParams,
-  DiagramPalette,
-} from "../diagramProtocol.js";
+import {
+  getHostDocumentText,
+  type ComponentPropertyData,
+  type DiagramApplyEditsParams,
+  type DiagramApplyEditsResult,
+  type DiagramBackend,
+  type DiagramBackendHost,
+  type DiagramData,
+  type DiagramDrillDownParams,
+  type DiagramDrillDownResult,
+  type DiagramGetComponentPropertiesParams,
+  type DiagramGetDataParams,
+  type DiagramGetPaletteParams,
+  type DiagramPalette,
+} from "@modelscript/diagram/protocol";
 import {
   createOpenDriveDiagramBackend,
   createPscadDiagramBackend,
@@ -22,14 +24,12 @@ import {
   createSspDiagramBackend,
 } from "../diagrams/index.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import type { BackendWithDepsLike, DiagramDispatchDeps } from "./diagram-api-types.js";
+import type { DiagramDispatchDeps, GenericBackendSurfaceLike } from "./diagram-api-types.js";
 
 export function getUnifiedIndexFromDeps(backends: DiagramDispatchDeps): unknown {
   return (
     backends.getUnifiedIndex?.() ??
-    (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getUnifiedIndex?.() ??
-    (backends.sysml2 as BackendWithDepsLike | undefined)?.deps?.getUnifiedIndex?.() ??
-    (backends.generic as BackendWithDepsLike | undefined)?.deps?.getUnifiedIndex?.() ??
+    (backends.generic as GenericBackendSurfaceLike | undefined)?.getUnifiedIndex?.() ??
     null
   );
 }
@@ -245,6 +245,17 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
  */
 export function createDiagramDispatch(backends: DiagramDispatchDeps) {
   const custom = backends.customBackends ?? new Map<string | RegExp, DiagramBackend>();
+  const resolveDispatchDocumentText = (targetUri: string): string | undefined => {
+    const direct = backends.getDocumentText?.(targetUri);
+    if (typeof direct === "string") return direct;
+    const fromGeneric = (backends.generic as GenericBackendSurfaceLike | undefined)?.getDocumentText?.(targetUri);
+    return typeof fromGeneric === "string" ? fromGeneric : undefined;
+  };
+  const hostDeps: DiagramBackendHost = {
+    getDocumentText: resolveDispatchDocumentText,
+    getUnifiedIndex: () => getUnifiedIndexFromDeps(backends),
+    applyEdits: backends.generic?.applyEdits ? (p) => backends.generic!.applyEdits(p) : undefined,
+  };
 
   function getBackend(uri: string, documentText?: string): DiagramBackend {
     for (const [matcher, backend] of custom.entries()) {
@@ -252,15 +263,12 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       if (matcher instanceof RegExp && matcher.test(uri)) return backend;
     }
     if (/\.(raw|dyr|sld)($|\?|#)/i.test(uri)) {
-      return createPsseDiagramBackend(backends);
+      return createPsseDiagramBackend(hostDeps);
     }
     if (uri.endsWith(".pscx") || uri.endsWith(".pslx") || uri.endsWith(".pswx") || uri.endsWith(".psmx")) {
-      return createPscadDiagramBackend(backends);
+      return createPscadDiagramBackend(hostDeps);
     }
-    const resolvedText =
-      documentText ??
-      (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(uri) ??
-      (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(uri);
+    const resolvedText = documentText ?? getHostDocumentText(hostDeps, uri);
     const plugin = globalLanguageRegistry.getPluginForUri(uri, resolvedText);
     if (plugin?.diagramBackend) {
       return plugin.diagramBackend as DiagramBackend;
@@ -284,21 +292,19 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       return backends.owl2;
     }
     if (uri.endsWith(".ssd") || uri.endsWith(".ssp")) {
-      return createSspDiagramBackend(backends);
+      return createSspDiagramBackend(hostDeps);
     }
     if (uri.endsWith(".slx") || uri.endsWith(".mdl")) {
-      return backends.simulink ?? createSimulinkDiagramBackend(backends);
+      return backends.simulink ?? createSimulinkDiagramBackend(hostDeps);
     }
     if (uri.endsWith(".cir") || uri.endsWith(".sp") || uri.endsWith(".spice")) {
-      return backends.spice ?? createSpiceDiagramBackend(backends);
+      return backends.spice ?? createSpiceDiagramBackend(hostDeps);
     }
     if (uri.endsWith(".xodr") || uri.endsWith(".opendrive")) {
-      return backends.opendrive ?? createOpenDriveDiagramBackend(backends);
+      return backends.opendrive ?? createOpenDriveDiagramBackend(hostDeps);
     }
     const readKinematicSource = async (targetUri: string): Promise<string | null> => {
-      const memText =
-        (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri) ??
-        (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri);
+      const memText = getHostDocumentText(hostDeps, targetUri);
       if (typeof memText === "string") return memText;
       try {
         const fs = await import("node:fs");
@@ -346,7 +352,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
 
       // Merge any persisted sidecar layout positions so drag/move edits persist
       try {
-        const storage = (backends.generic as BackendWithDepsLike | undefined)?.getLayoutStorage?.(targetUri);
+        const storage = (backends.generic as GenericBackendSurfaceLike | undefined)?.getLayoutStorage?.(targetUri);
         let layout: {
           elements?: Record<string, { x: number; y: number; width?: number | undefined; height?: number | undefined }>;
         } | null = null;
@@ -452,9 +458,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       },
       async applyEdits(params: DiagramApplyEditsParams): Promise<DiagramApplyEditsResult> {
         const hasMutations = Boolean(
-          (
-            backends.generic as { deps?: { getDiagramConfig?: (u: string) => { mutations?: unknown } } } | undefined
-          )?.deps?.getDiagramConfig?.(params.uri)?.mutations,
+          (backends.generic as GenericBackendSurfaceLike | undefined)?.getDiagramConfig?.(params.uri)?.mutations,
         );
         if (hasMutations && backends.generic) {
           return await backends.generic.applyEdits(params);
@@ -511,9 +515,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
 
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
       const readCompanionText = async (targetUri: string): Promise<string | undefined> => {
-        const memText =
-          (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri) ??
-          (backends.modelica as BackendWithDepsLike | undefined)?.deps?.getDocumentText?.(targetUri);
+        const memText = getHostDocumentText(hostDeps, targetUri);
         if (typeof memText === "string") return memText;
         if (!targetUri.startsWith("file://")) return undefined;
         try {
@@ -704,7 +706,7 @@ export function createDiagramDispatch(backends: DiagramDispatchDeps) {
       if (/\.scad($|\?|#)/i.test(uri) || plugin?.id === "scad") return true;
       if (/\.(f|for|f77|f90|f95|f03|f08)($|\?|#)/i.test(uri) || plugin?.id === "fortran") return true;
       if (plugin?.customHandlers?.symbols) return true;
-      const config = (backends.generic as BackendWithDepsLike | undefined)?.deps?.getDiagramConfig?.(uri);
+      const config = (backends.generic as GenericBackendSurfaceLike | undefined)?.getDiagramConfig?.(uri);
       if (config) return true;
       return false;
     },

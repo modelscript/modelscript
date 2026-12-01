@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   ArrowLeftIcon,
   CheckIcon,
@@ -15,8 +17,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 import { getSolution, type Solution, type SolutionRelease } from "../api";
-import Box from "../components/Box";
-import Spinner from "../components/Spinner";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
 

@@ -547,7 +547,7 @@ export function seedPolyglotInbox(
         postId: null,
         metadata: {
           seedKey: "inbox-sys-credit-quota",
-          balance: 42.5,
+          creditBalance: 42.5,
           message:
             "Monthly HPC cluster allocation for 'Aether Dynamics Aerospace' reached 80% utilization (340 / 425 compute credits consumed across 18 Slurm jobs).",
         },

@@ -29,9 +29,13 @@ Native **SDL-88 (Specification and Description Language — ITU-T Recommendation
 # Validate and lint SDL-88 models
 msx lint model.sdl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/sdl test
+# Inspect parsed symbols and model summary
+msx inspect model.sdl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="sdl" />
 
 ---
 

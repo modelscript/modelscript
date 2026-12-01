@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import IndexedCanvasPlot from "@modelscript/editor/internal/IndexedCanvasPlot";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { datasetToLas, lasToDataset, parseLas } from "@modelscript/las/las-parser";
 import {
   computeRowsVariableStats,
@@ -32,9 +35,6 @@ import {
 import styled from "styled-components";
 import { useTheme } from "../../theme";
 import { getErrorMessage } from "../../util/error";
-import Box from "../Box";
-import Spinner from "../Spinner";
-import IndexedCanvasPlot from "./IndexedCanvasPlot";
 import VegaViewer, { type VegaViewConfig } from "./VegaViewer";
 
 const SIM_COLORS = ["#06b6d4", "#a855f7", "#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#ec4899", "#8b5cf6"];

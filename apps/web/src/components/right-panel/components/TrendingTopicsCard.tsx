@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { EyeClosedIcon, HashIcon, KebabHorizontalIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { useRef, useState } from "react";
@@ -10,7 +11,6 @@ import { useAuth } from "../../../AuthContext";
 import { useFeatureFlag, useLanguageEnabled } from "../../../FeatureFlagContext";
 import { useClickOutside } from "../../../hooks/useClickOutside";
 import { CURATED_ENGINEERING_DOMAINS } from "../../../pages/explore/constants";
-import Box from "../../Box";
 import { scrollToTop } from "../../ScrollToTop";
 import { useToast } from "../../ToastContext";
 import {
@@ -50,7 +50,7 @@ export const TrendingTopicsCard: React.FC<TrendingTopicsCardProps> = ({
   maxItems = 4,
 }) => {
   const { user } = useAuth();
-  const hasTopicDismissal = useFeatureFlag(["topic_dismissal", "trending_topic_dismissal"]);
+  const hasTopicDismissal = useFeatureFlag("topic_dismissal");
   const canDismiss = Boolean(user && hasTopicDismissal);
 
   const navigate = useNavigate();

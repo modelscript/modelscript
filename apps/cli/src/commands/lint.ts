@@ -11,10 +11,10 @@ import {
   symbolEntryToPolyglotNode,
   UnifiedWorkspace,
   type CorrespondenceDiagnostic,
+  type LanguageWorkspaceIndex,
   type PolyglotModelSource,
   type SymbolEntry,
   type SymbolIndex,
-  type WorkspaceIndex,
 } from "@modelscript/runtime";
 import { createSysML2QueryEngine } from "@modelscript/sysml2/factory";
 import sysml2LangFallback from "@modelscript/sysml2/language";
@@ -954,21 +954,20 @@ export const Lint: CommandModule<{}, LintArgs> = {
     const hasModelica = modelicaItems.length > 0;
     const hasSysML = sysmlItems.length > 0;
 
-    let mIdx: WorkspaceIndex | null = null;
-    let sIdx: WorkspaceIndex | null = null;
+    let sIdx: LanguageWorkspaceIndex | null = null;
 
     const astMap = new Map<string, CstRootLike | undefined>();
     const cstDiagnostics: LintDiagnosticItem[] = [];
     const sysmlCstDiagnostics: LintDiagnosticItem[] = [];
 
     if (hasModelica) {
-      mIdx = createModelicaWorkspaceIndex();
+      const localMIdx = createModelicaWorkspaceIndex();
       const { parser, facade } = await createWasmParser(modelicaWasmPath);
       const { getModelicaErrorCodeDef } = await import("@modelscript/modelica");
       for (const item of modelicaItems) {
         const ast = parser.parse(item.text)?.rootNode as unknown as CstRootLike | undefined;
         astMap.set(item.uri, ast);
-        mIdx.register(item.uri, () => ast, item.text);
+        localMIdx.register(item.uri, () => ast, item.text);
         if (ast && facade && typeof facade.getDiagnostics === "function") {
           const rootPtr = ast.id ?? ast.ptr ?? 0;
           if (rootPtr) {
@@ -992,13 +991,14 @@ export const Lint: CommandModule<{}, LintArgs> = {
           }
         }
       }
-      u.registerWorkspace("modelica", mIdx, modelicaLangFallback);
+      u.registerWorkspace("modelica", localMIdx, modelicaLangFallback);
     }
 
     if (hasSysML) {
       const { createSysML2WorkspaceIndex, getSysML2ErrorCodeDef, loadEmbeddedKerMLStdlib } =
         await import("@modelscript/sysml2");
-      sIdx = createSysML2WorkspaceIndex();
+      const localSIdx = createSysML2WorkspaceIndex();
+      sIdx = localSIdx;
       const { createWasmParser: createDslWasmParser } = await import("@modelscript/dsl");
       let wasmPath: string;
       try {
@@ -1013,14 +1013,14 @@ export const Lint: CommandModule<{}, LintArgs> = {
       const sysmlFacade = sysmlResult.facade;
 
       // Load embedded KerML standard library snapshot so standard types (Real, Boolean, ISQ, etc.) resolve
-      loadEmbeddedKerMLStdlib(sIdx, sysmlParser as unknown as Parameters<typeof loadEmbeddedKerMLStdlib>[1]);
+      loadEmbeddedKerMLStdlib(localSIdx, sysmlParser as unknown as Parameters<typeof loadEmbeddedKerMLStdlib>[1]);
 
       for (const item of sysmlItems) {
         const tree = sysmlParser.parse(item.text);
         if (tree) {
           const ast = tree.rootNode as unknown as CstRootLike | undefined;
           astMap.set(item.uri, ast);
-          sIdx.register(item.uri, () => ast, item.text);
+          localSIdx.register(item.uri, () => ast, item.text);
           if (ast && sysmlFacade && typeof sysmlFacade.getDiagnostics === "function") {
             const rootPtr = ast.id ?? ast.ptr ?? 0;
             if (rootPtr) {
@@ -1061,7 +1061,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
       }
       u.registerWorkspace(
         "sysml2",
-        sIdx,
+        localSIdx,
         sysml2LangFallback as unknown as Parameters<UnifiedWorkspace["registerWorkspace"]>[2],
       );
     }

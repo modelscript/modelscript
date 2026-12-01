@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CalendarIcon,
   CheckCircleFillIcon,
@@ -16,9 +18,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 import { getUserAbout, unblockUser, type UserAboutData } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PageHeader from "../components/PageHeader";
-import Spinner from "../components/Spinner";
 import { useToast } from "../components/ToastContext";
 import VerifiedAccountBadge from "../components/VerifiedAccountBadge";
 import { getAvatarUrl } from "../util/avatar";

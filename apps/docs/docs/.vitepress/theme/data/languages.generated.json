@@ -304,7 +304,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": false,
       "simulate": false,
       "projections": []
@@ -316,7 +316,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 5
   },
   {
     "slug": "step",
@@ -1571,7 +1571,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 10
   },
   {
     "slug": "comtrade",
@@ -1606,7 +1606,7 @@
       "inspector": false,
       "defaultView": "simulation"
     },
-    "ruleCount": 0
+    "ruleCount": 5
   },
   {
     "slug": "scl",
@@ -1640,7 +1640,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "atp",
@@ -1673,7 +1673,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 4
   },
   {
     "slug": "dnp3",
@@ -1707,7 +1707,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 4
   },
   {
     "slug": "oneliner",
@@ -1741,7 +1741,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 4
   },
   {
     "slug": "sel",
@@ -1776,7 +1776,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 4
   },
   {
     "slug": "c37118",
@@ -1792,7 +1792,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1804,7 +1804,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "cyme",
@@ -1820,7 +1820,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1832,7 +1832,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "gridlabd",
@@ -1848,7 +1848,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1860,7 +1860,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 10
   },
   {
     "slug": "iec104",
@@ -1876,7 +1876,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1888,7 +1888,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 7
   },
   {
     "slug": "plscadd",
@@ -1904,7 +1904,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1916,7 +1916,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "powerworld",
@@ -1932,7 +1932,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1944,7 +1944,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 7
   },
   {
     "slug": "pypsa",
@@ -1960,7 +1960,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -1972,7 +1972,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 7
   },
   {
     "slug": "rtds",
@@ -1988,7 +1988,7 @@
     "actions": [],
     "capabilities": {
       "parse": true,
-      "lint": false,
+      "lint": true,
       "dae": true,
       "simulate": false,
       "projections": []
@@ -2000,7 +2000,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "olga",
@@ -2308,7 +2308,7 @@
       "inspector": true,
       "defaultView": "3d"
     },
-    "ruleCount": 0
+    "ruleCount": 4
   },
   {
     "slug": "kicad",
@@ -2348,7 +2348,7 @@
       "inspector": true,
       "defaultView": "3d"
     },
-    "ruleCount": 0
+    "ruleCount": 12
   },
   {
     "slug": "verilog-a",
@@ -3015,7 +3015,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 6
   },
   {
     "slug": "waterml",
@@ -3050,7 +3050,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 5
   },
   {
     "slug": "asm",
@@ -3083,7 +3083,7 @@
       "inspector": false,
       "defaultView": "code"
     },
-    "ruleCount": 0
+    "ruleCount": 5
   },
   {
     "slug": "aspen",

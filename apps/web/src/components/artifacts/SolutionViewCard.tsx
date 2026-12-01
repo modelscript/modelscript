@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -19,11 +21,10 @@ import { Link, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { getSolution, type Solution, type SolutionRelease } from "../../api";
 import { useClickOutside } from "../../hooks/useClickOutside";
-import Box from "../Box";
-import Spinner from "../Spinner";
 
 interface SolutionViewCardProps {
   viewConfig: {
+    id?: number | string | undefined;
     author?: string | undefined;
     slug?: string | undefined;
     name?: string | undefined;
@@ -119,7 +120,7 @@ export default function SolutionViewCard({ viewConfig, isFullScreen }: SolutionV
     let cancelled = false;
     if (viewConfig?.name && viewConfig?.bundle_url) {
       setSolution({
-        id: viewConfig.id || 0,
+        id: typeof viewConfig.id === "number" ? viewConfig.id : Number(viewConfig.id) || 0,
         user_id: 0,
         slug,
         name: viewConfig.name,

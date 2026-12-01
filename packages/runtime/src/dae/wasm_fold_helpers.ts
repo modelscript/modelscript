@@ -54,19 +54,10 @@ export interface DAEBuilderFoldExtensions {
   flattener?: { isComponentDisabled?: (name: string) => boolean };
 }
 
-/** Legacy equation tuple stored on `IfEquationMeta` / `WhenEquationMeta` / `ForEquationMeta`. */
-export interface LegacyClauseEquation {
-  kind: EqKind;
-  lhs: number;
-  rhs: number;
-  aux?: number | undefined;
-}
-
 /** Typed `elseif` clause inside a structured `if` equation. */
 export interface StructuredElseIfClause {
   conditionExprId: number;
   bodyEquations?: StructuredBodyEquation[];
-  equations?: (StructuredBodyEquation | LegacyClauseEquation)[];
 }
 
 /**

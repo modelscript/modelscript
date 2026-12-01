@@ -821,6 +821,147 @@ if (fs.existsSync(langsDir)) {
         line: 1,
         message: `missing documentation page for workspace language '${slug}'`,
       });
+      continue;
+    }
+
+    const langDoc = fs.readFileSync(langDocPath, "utf8");
+    if (!langDoc.startsWith("---\n")) {
+      problems.push({
+        file: `languages/${slug}.md`,
+        line: 1,
+        message: "missing YAML frontmatter",
+      });
+    }
+    if (
+      pkgTier &&
+      pkgTier !== "beta" &&
+      /\*\*Beta\*\*|\bBeta-tier\b|modelscript\.tier\s*=\s*"beta"|::: info BETA\b/.test(langDoc)
+    ) {
+      problems.push({
+        file: `languages/${slug}.md`,
+        line: 1,
+        message: `claims Beta tier in prose, but languages/${slug}/package.json declares '${pkgTier}'`,
+      });
+    }
+    if ((ruleCodes.get(slug)?.size ?? 0) > 0 && !langDoc.includes(`<LintRules lang="${slug}"`)) {
+      problems.push({
+        file: `languages/${slug}.md`,
+        line: 1,
+        message: `missing '<LintRules lang="${slug}" />' despite having cataloged lint rules`,
+      });
+    }
+  }
+}
+
+// ── Placeholder frontmatter & monorepo package matrix coverage ─────────
+for (const file of mdFiles) {
+  const rel = path.relative(docsRoot, file);
+  const content = fs.readFileSync(file, "utf8");
+  if (/^description:\s*["']?Implementation:\s*["']?\s*$/m.test(content)) {
+    problems.push({
+      file: rel,
+      line: 1,
+      message: "placeholder frontmatter description ('Implementation:')",
+    });
+  }
+}
+
+const archOverviewPath = path.join(docsRoot, "architecture/overview.md");
+const pkgsDir = path.join(repoRoot, "packages");
+if (fs.existsSync(archOverviewPath) && fs.existsSync(pkgsDir)) {
+  const archOverview = fs.readFileSync(archOverviewPath, "utf8");
+  for (const entry of fs.readdirSync(pkgsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgRef = `packages/${entry.name}`;
+    if (!archOverview.includes(pkgRef)) {
+      problems.push({
+        file: "architecture/overview.md",
+        line: 1,
+        message: `monorepo package matrix is missing '${pkgRef}'`,
+      });
+    }
+  }
+}
+
+// ── Internal Markdown link checker ─────────────────────────────────────
+const industrySlugs = new Set(INDUSTRIES.map((i) => i.slug));
+const blogPostsDir = path.join(docsRoot, "blog/posts");
+const blogSlugs = new Set<string>();
+if (fs.existsSync(blogPostsDir)) {
+  for (const entry of fs.readdirSync(blogPostsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const m = /^\d{4}-\d{2}-\d{2}-([^/]+)$/.exec(entry.name);
+    if (m?.[1]) blogSlugs.add(m[1]);
+  }
+}
+const publicRoot = path.join(docsRoot, "public");
+const generatedPublicRoutes = new Set(["/blog/rss.xml", "/blog/atom.xml", "/llms.txt", "/llms-full.txt"]);
+
+function internalLinkExists(fromFile: string, rawHref: string): boolean {
+  const href = rawHref.split("#")[0]?.split("?")[0]?.trim() ?? "";
+  if (!href) return true;
+  if (generatedPublicRoutes.has(href)) return true;
+
+  if (href.startsWith("/")) {
+    const clean = href.replace(/^\/+/, "").replace(/\/+$/, "");
+    if (!clean) return true;
+    if (clean.startsWith("industries/")) {
+      const slug = clean.slice("industries/".length);
+      return industrySlugs.has(slug);
+    }
+    if (clean.startsWith("blog/")) {
+      const slug = clean.slice("blog/".length);
+      return blogSlugs.has(slug) || fs.existsSync(path.join(publicRoot, clean));
+    }
+    const noExt = clean.replace(/\.html$/, "").replace(/\.md$/, "");
+    return (
+      fs.existsSync(path.join(docsRoot, `${noExt}.md`)) ||
+      fs.existsSync(path.join(docsRoot, noExt, "index.md")) ||
+      fs.existsSync(path.join(publicRoot, clean))
+    );
+  }
+
+  const resolved = path.resolve(path.dirname(fromFile), href);
+  if (!resolved.startsWith(docsRoot)) return false;
+  const noExt = resolved.replace(/\.html$/, "").replace(/\.md$/, "");
+  return fs.existsSync(resolved) || fs.existsSync(`${noExt}.md`) || fs.existsSync(path.join(noExt, "index.md"));
+}
+
+const mdLinkRe = /(?<!!)\[[^\]]+\]\((?:<([^>]+)>|([^)\s]+(?:\([^)]*\)[^)\s]*)*))(?:\s+"[^"]*")?\)/g;
+for (const file of mdFiles) {
+  const rel = path.relative(docsRoot, file);
+  const lines = fs.readFileSync(file, "utf8").split("\n");
+  let inFence = false;
+  let inDisplayMath = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (/^\s*\$\$/.test(line)) {
+      inDisplayMath = !inDisplayMath;
+      continue;
+    }
+    if (inDisplayMath) continue;
+    const stripped = line
+      .replace(/`[^`]*`/g, "")
+      .replace(/\$\$[^$]*\$\$/g, "")
+      .replace(/\$[^$\s][^$]*?\$/g, "");
+    mdLinkRe.lastIndex = 0;
+    for (const m of stripped.matchAll(mdLinkRe)) {
+      const target = (m[1] ?? m[2] ?? "").trim();
+      if (!target || target.startsWith("#") || /^(?:https?:|mailto:|tel:|data:|javascript:)/i.test(target)) {
+        continue;
+      }
+      if (!internalLinkExists(file, target)) {
+        problems.push({
+          file: rel,
+          line: i + 1,
+          message: `broken internal link '${target}'`,
+        });
+      }
     }
   }
 }

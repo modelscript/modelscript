@@ -601,7 +601,6 @@ ${tailSlice}`;
         f !== "notebook-renderer.ts" &&
         f !== "notebookRenderer.ts" &&
         f !== "chat-worker.ts" &&
-        f !== "rpc-bridge.ts" &&
         f !== "training-studio-panel.ts" &&
         !f.startsWith("base-")
       ) {

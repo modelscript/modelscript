@@ -605,4 +605,81 @@ describe("OMEdit Diagram Rendering Parity", () => {
       "Should not render full qualified enum path in %controllerType",
     );
   });
+
+  it("includes Placement(visible=false) diagram components with opacity=0 while skipping icon-only ports", async () => {
+    const realOut: any = {
+      name: "RealOutput",
+      classKind: ModelicaClassKind.CONNECTOR,
+      annotation: (k: string) =>
+        k === "Icon"
+          ? {
+              coordinateSystem: {
+                extent: [
+                  [-100, -100],
+                  [100, 100],
+                ],
+              },
+              graphics: [
+                {
+                  "@type": "Polygon",
+                  points: [
+                    [-100, 100],
+                    [100, 0],
+                    [-100, -100],
+                  ],
+                  lineColor: [0, 0, 127],
+                },
+              ],
+            }
+          : null,
+    };
+
+    const machine: any = {
+      name: "SM_ReluctanceRotor",
+      classKind: ModelicaClassKind.MODEL,
+      entry: { resourceId: "SM_ReluctanceRotor.mo" },
+      components: [
+        {
+          name: "ir",
+          classInstance: realOut,
+          annotation: (k: string) =>
+            k === "Placement"
+              ? {
+                  "@type": "Placement",
+                  visible: false,
+                }
+              : null,
+        },
+        {
+          name: "y_iconOnly",
+          classInstance: realOut,
+          annotation: (k: string) =>
+            k === "Placement"
+              ? {
+                  "@type": "Placement",
+                  visible: false,
+                  iconTransformation: {
+                    extent: [
+                      [100, -10],
+                      [120, 10],
+                    ],
+                  },
+                }
+              : null,
+        },
+      ],
+      connectEquations: [],
+      annotation: () => null,
+    };
+
+    const data = await buildDiagramData(machine);
+    const irNode = data.nodes.find((n) => n.id === "ir");
+    assert.ok(irNode, "Component with Placement(visible=false) should be present in DiagramData.nodes");
+    assert.strictEqual(irNode.opacity, 0, "Hidden Placement(visible=false) node should have opacity=0");
+    assert.strictEqual(
+      data.nodes.find((n) => n.id === "y_iconOnly"),
+      undefined,
+      "Icon-only connector without diagram transformation should remain excluded in diagram mode",
+    );
+  });
 });

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Heading } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { getPost, getPostParents, getPostReplies } from "../api";
+import { getPost, getPostParents, getPostReplies, type SocialPostRecord } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PageHeader from "../components/PageHeader";
 import { updateStickyScrollVars } from "../components/ScrollToTop";
-import Spinner from "../components/Spinner";
 import type { PostItem } from "../types/api";
 import {
   estimateReadingTimeMinutes,
@@ -22,6 +22,20 @@ import type { ActiveBotTypingState } from "./post-detail";
 import { PostDetailThreadView } from "./post-detail";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
+function toPostItem(p: SocialPostRecord): PostItem {
+  return {
+    ...(p as unknown as PostItem),
+    author_id: p.author_id ?? p.user_id ?? 0,
+    display_name: p.display_name ?? undefined,
+    avatar_url: p.avatar_url ?? undefined,
+    title: p.title ?? undefined,
+    like_count: p.like_count ?? p.likes_count ?? 0,
+    reply_count: p.reply_count ?? p.replies_count ?? 0,
+    repost_count: p.repost_count ?? p.reposts_count ?? 0,
+    metadata: p.metadata ?? undefined,
+  };
+}
 
 const PostDetailPage: React.FC = () => {
   const { id } = useParams();
@@ -68,7 +82,7 @@ const PostDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [activeBotTyping, setActiveBotTyping] = useState<ActiveBotTypingState | null>(null);
 
-  const postIdRef = useRef<number>(post?.id ?? Number(id));
+  const postIdRef = useRef<number | string>(post?.id ?? Number(id));
   useEffect(() => {
     postIdRef.current = post?.id ?? Number(id);
   }, [id, post?.id]);
@@ -107,7 +121,7 @@ const PostDetailPage: React.FC = () => {
                   if (id) {
                     getPostReplies(id)
                       .then((res) => {
-                        if (res?.posts) setReplies(res.posts);
+                        if (res?.posts) setReplies(res.posts.map(toPostItem));
                       })
                       .catch(() => {});
                   }
@@ -289,7 +303,7 @@ const PostDetailPage: React.FC = () => {
   }, []);
 
   useIsomorphicLayoutEffect(() => {
-    if (loading || !post) return;
+    if (loading || !post) return undefined;
 
     hasUserScrolledRef.current = false;
 
@@ -304,6 +318,7 @@ const PostDetailPage: React.FC = () => {
     } else {
       window.scrollTo({ top: 0, behavior: "instant" });
       updateStickyScrollVars(0);
+      return undefined;
     }
   }, [loading, post, parents.length, alignPostToTop]);
 
@@ -370,9 +385,9 @@ const PostDetailPage: React.FC = () => {
           getPostParents(id),
         ]);
 
-        setPost(postData.post);
-        setReplies(repliesData.posts || []);
-        setParents(parentsData.posts || []);
+        setPost(postData.post ? toPostItem(postData.post) : null);
+        setReplies((repliesData.posts || []).map(toPostItem));
+        setParents((parentsData.posts || []).map(toPostItem));
       } catch (err) {
         console.error(err);
       } finally {

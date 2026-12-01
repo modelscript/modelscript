@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Box from "./Box";
+import Box from "@modelscript/editor/internal/Box";
 
 import {
   BookIcon,
@@ -41,7 +41,7 @@ import { useInstanceBranding } from "../InstanceBrandingContext";
 import { ComposeContext, type ComposeInitialState } from "./ComposeContext";
 import ProductTourOverlay from "./ProductTourOverlay";
 
-const ComposeModal = React.lazy(() => import("./ComposeModal"));
+const ComposeModal = React.lazy(() => import("./compose-modal"));
 const DevFlagsModal = React.lazy(() => import("./DevFlagsModal").then((m) => ({ default: m.DevFlagsModal })));
 
 const ShellContainer = styled.div<{ $hasGuestBanner?: boolean | undefined; $isChatLayout?: boolean | undefined }>`
@@ -442,9 +442,9 @@ const AppShell: React.FC = () => {
   const hasCaeJobs = useFeatureFlag("cae_cloud_solver");
   const hasIde = useFeatureFlag("heavy_vscode_ide");
   const hasPackages = useFeatureFlag("package_browser");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
-  const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
+  const hasRepos = useFeatureFlag("git_repositories");
+  const hasReferences = useFeatureFlag("references");
+  const hasFeeds = useFeatureFlag("feeds_page");
   const branding = useInstanceBranding();
   const brandName =
     !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
@@ -1201,11 +1201,11 @@ const AppShell: React.FC = () => {
                         const res = await topUpCredits(amt);
                         await refreshWallet();
                         window.dispatchEvent(new Event("modelscript:wallet-update"));
-                        const resObj = res as { newBalance?: number; balance?: number } | null | undefined;
+                        const resObj = res as { newBalance?: number; creditBalance?: number } | null | undefined;
                         const newBal =
                           typeof resObj?.newBalance === "number"
                             ? resObj.newBalance
-                            : (resObj?.balance ?? creditBalance + amt);
+                            : (resObj?.creditBalance ?? creditBalance + amt);
                         setTopUpSuccess(`Added +${amt} credits! New balance: ${newBal.toFixed(2)} cr`);
                       } catch (err: unknown) {
                         const errorMsg =

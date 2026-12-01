@@ -189,7 +189,6 @@
   "dependencies": {
     "@antv/layout": "^0.3.25",
     "@modelscript/canvas": "workspace:*",
-    "helmlab": "^1.0.2",
     "vscode-languageserver-protocol": "^3.18.2"
   },
   "devDependencies": {

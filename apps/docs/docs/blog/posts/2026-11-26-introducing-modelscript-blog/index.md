@@ -75,7 +75,7 @@ At build time, VitePress rewrites each folder to a clean URL (`https://modelscri
 
 Over the coming weeks we'll share deep dives on:
 
-1. **Linear-Memory WebAssembly Compilers**: How our struct-of-arrays DAE arena eliminates intermediate AST allocations across 169 engineering languages.
+1. **Linear-Memory WebAssembly Compilers**: How our struct-of-arrays DAE arena eliminates intermediate AST allocations across {{metrics.languages}} engineering languages.
 2. **Polyglot Digital Threads**: Linking SysML v2 requirements, Modelica dynamics, and STEP CAD geometry into a single computable graph.
 3. **Formal Verification in the Browser**: Running symbolic index reduction, BLT partitioning, and SMT checks client-side.
 

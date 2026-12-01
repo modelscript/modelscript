@@ -71,14 +71,6 @@ export async function getPrivateKey(keyId: string): Promise<CryptoKey | null> {
 }
 
 /**
- * Check if a private key exists in IndexedDB.
- */
-export async function hasPrivateKey(keyId: string): Promise<boolean> {
-  const key = await getPrivateKey(keyId);
-  return key !== null;
-}
-
-/**
  * Delete a private key from IndexedDB.
  */
 export async function deletePrivateKey(keyId: string): Promise<void> {
@@ -172,24 +164,6 @@ export async function saveDeviceSigningKey(keyRecord: StoredDeviceKey): Promise<
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
   });
-}
-
-/**
- * Retrieve a device signing key by its ID or fingerprint.
- */
-export async function getDeviceSigningKey(id: string): Promise<StoredDeviceKey | null> {
-  try {
-    const db = await openDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(DEVICE_KEY_STORE, "readonly");
-      const store = tx.objectStore(DEVICE_KEY_STORE);
-      const req = store.get(id);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return null;
-  }
 }
 
 /**

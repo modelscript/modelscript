@@ -13,6 +13,8 @@ const EMPTY_PAIR_KEY: u64 = 0xFFFFFFFFFFFFFFFF;
 let g_bpeAllocated: bool = false;
 let g_tokOffsetPtr: usize = 0; // i32[MAX_VOCAB]
 let g_tokLenPtr: usize = 0;    // i32[MAX_VOCAB]
+let g_mergeLeftPtr: usize = 0; // i32[MAX_VOCAB]
+let g_mergeRightPtr: usize = 0;// i32[MAX_VOCAB]
 let g_tokPoolPtr: usize = 0;   // u8[TOKEN_POOL_CAP]
 let g_pairKeyPtr: usize = 0;   // u64[PAIR_MAP_CAP]
 let g_pairValPtr: usize = 0;   // i32[PAIR_MAP_CAP]
@@ -68,6 +70,8 @@ function ensureAllocated(): void {
   if (g_bpeAllocated) return;
   g_tokOffsetPtr = persistentAlloc((MAX_VOCAB as usize) << 2, 4);
   g_tokLenPtr = persistentAlloc((MAX_VOCAB as usize) << 2, 4);
+  g_mergeLeftPtr = persistentAlloc((MAX_VOCAB as usize) << 2, 4);
+  g_mergeRightPtr = persistentAlloc((MAX_VOCAB as usize) << 2, 4);
   g_tokPoolPtr = persistentAlloc(TOKEN_POOL_CAP as usize, 16);
   g_pairKeyPtr = persistentAlloc((PAIR_MAP_CAP as usize) << 3, 8);
   g_pairValPtr = persistentAlloc((PAIR_MAP_CAP as usize) << 2, 4);
@@ -80,6 +84,9 @@ export function bpe_init(maxVocab: i32): void {
   if (mv < 256) mv = 256;
   if (mv > MAX_VOCAB) mv = MAX_VOCAB;
   g_maxVocab = mv;
+
+  memory.fill(g_mergeLeftPtr, 0xFF, (MAX_VOCAB as usize) << 2);
+  memory.fill(g_mergeRightPtr, 0xFF, (MAX_VOCAB as usize) << 2);
 
   for (let i: i32 = 0; i < 256; i++) {
     store<i32>(g_tokOffsetPtr + ((i as usize) << 2), i);
@@ -188,6 +195,8 @@ export function bpe_train(textPtr: usize, textLen: i32, targetVocabSize: i32): i
     const newId: i32 = g_vocabSize;
     store<i32>(g_tokOffsetPtr + ((newId as usize) << 2), g_tokPoolUsed);
     store<i32>(g_tokLenPtr + ((newId as usize) << 2), lenL + lenR);
+    store<i32>(g_mergeLeftPtr + ((newId as usize) << 2), bestLeft);
+    store<i32>(g_mergeRightPtr + ((newId as usize) << 2), bestRight);
     memory.copy(g_tokPoolPtr + (g_tokPoolUsed as usize), g_tokPoolPtr + (offL as usize), lenL as usize);
     memory.copy(g_tokPoolPtr + ((g_tokPoolUsed + lenL) as usize), g_tokPoolPtr + (offR as usize), lenR as usize);
     g_tokPoolUsed += lenL + lenR;
@@ -331,5 +340,54 @@ export function bpe_get_token_bytes(tokenId: i32, outPtr: usize, maxLen: i32): i
 }
 
 export function bpe_get_vocab_size(): i32 {
+  return g_vocabSize;
+}
+
+export function bpe_get_merge(tokenId: i32, outPairPtr: usize): i32 {
+  if (g_vocabSize == 0 || tokenId < 256 || tokenId >= g_vocabSize || outPairPtr == 0) {
+    return 0;
+  }
+  const left: i32 = load<i32>(g_mergeLeftPtr + ((tokenId as usize) << 2));
+  const right: i32 = load<i32>(g_mergeRightPtr + ((tokenId as usize) << 2));
+  if (left < 0 || right < 0) return 0;
+  store<i32>(outPairPtr, left);
+  store<i32>(outPairPtr + 4, right);
+  return 1;
+}
+
+export function bpe_load_merges(pairsPtr: usize, mergeCount: i32): i32 {
+  let targetMax: i32 = 256 + (mergeCount > 0 ? mergeCount : 0);
+  if (targetMax > MAX_VOCAB) targetMax = MAX_VOCAB;
+  bpe_init(targetMax);
+  if (pairsPtr == 0 || mergeCount <= 0) {
+    return g_vocabSize;
+  }
+
+  for (let m: i32 = 0; m < mergeCount; m++) {
+    if (g_vocabSize >= g_maxVocab) break;
+    const left: i32 = load<i32>(pairsPtr + (((m * 2) as usize) << 2));
+    const right: i32 = load<i32>(pairsPtr + (((m * 2 + 1) as usize) << 2));
+    if (left < 0 || left >= g_vocabSize || right < 0 || right >= g_vocabSize) {
+      break;
+    }
+
+    const lenL: i32 = load<i32>(g_tokLenPtr + ((left as usize) << 2));
+    const lenR: i32 = load<i32>(g_tokLenPtr + ((right as usize) << 2));
+    const offL: i32 = load<i32>(g_tokOffsetPtr + ((left as usize) << 2));
+    const offR: i32 = load<i32>(g_tokOffsetPtr + ((right as usize) << 2));
+    if (g_tokPoolUsed + lenL + lenR > TOKEN_POOL_CAP) break;
+
+    const newId: i32 = g_vocabSize;
+    store<i32>(g_tokOffsetPtr + ((newId as usize) << 2), g_tokPoolUsed);
+    store<i32>(g_tokLenPtr + ((newId as usize) << 2), lenL + lenR);
+    store<i32>(g_mergeLeftPtr + ((newId as usize) << 2), left);
+    store<i32>(g_mergeRightPtr + ((newId as usize) << 2), right);
+    memory.copy(g_tokPoolPtr + (g_tokPoolUsed as usize), g_tokPoolPtr + (offL as usize), lenL as usize);
+    memory.copy(g_tokPoolPtr + ((g_tokPoolUsed + lenL) as usize), g_tokPoolPtr + (offR as usize), lenR as usize);
+    g_tokPoolUsed += lenL + lenR;
+    g_vocabSize++;
+    insertPairRank(left, right, newId);
+  }
+
   return g_vocabSize;
 }

@@ -55,9 +55,13 @@ npm test --workspace=@modelscript/melcor
 # Validate and lint MELCOR models
 msx lint model.mel
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/melcor test
+# Inspect parsed symbols and model summary
+msx inspect model.mel
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="melcor" />
 
 ---
 

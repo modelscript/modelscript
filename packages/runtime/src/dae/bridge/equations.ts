@@ -376,7 +376,6 @@ export class WasmDaeEquations extends WasmDaeVariables {
     const meta: WhenEquationMeta = {
       conditionExprId,
       bodyEquations: [],
-      equations: [],
       elseWhenClauses: [],
       elseEquations: [],
     };
@@ -393,7 +392,6 @@ export class WasmDaeEquations extends WasmDaeVariables {
     }
     const meta = this.whenMeta.get(whenIdx);
     if (meta) {
-      meta.equations.push({ kind, lhs: lhsId, rhs: rhsId });
       meta.bodyEquations.push({ kind, lhsExprId: lhsId, rhsExprId: rhsId });
     }
     return 0;
@@ -425,7 +423,6 @@ export class WasmDaeEquations extends WasmDaeVariables {
       indexNameId,
       rangeExprId,
       bodyEquations: [],
-      equations: [],
     };
     this.forMeta.set(idx, meta);
     return idx;
@@ -440,7 +437,6 @@ export class WasmDaeEquations extends WasmDaeVariables {
     }
     const meta = this.forMeta.get(forIdx);
     if (meta) {
-      meta.equations.push({ kind, lhs: lhsId, rhs: rhsId });
       meta.bodyEquations.push({ kind, lhsExprId: lhsId, rhsExprId: rhsId });
     }
     return 0;

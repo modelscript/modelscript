@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   BookIcon,
   CheckIcon,
@@ -42,9 +44,7 @@ import {
   type SpacePageRecord,
 } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { PostMarkdownContent } from "../components/post/PostMarkdownContent";
-import Spinner from "../components/Spinner";
 import { useToast } from "../components/ToastContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
@@ -1072,78 +1072,84 @@ export const SpacePage: React.FC = () => {
                   <span style={{ fontSize: "11.5px", color: "var(--color-fg-muted)" }}>Live Real-Time Feed</span>
                 </CockpitBoxHeader>
                 <div>
-                  {messages.slice(0, 3).map((m) => (
-                    <div
-                      key={`act-${m.id}`}
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "12px",
-                        padding: "12px 16px",
-                        borderBottom: "1px solid var(--color-border-muted)",
-                      }}
-                    >
+                  {messages.slice(0, 3).map((m) => {
+                    const msgChannelSlug =
+                      (m as SpaceMessageRecord & { channel_slug?: string | undefined }).channel_slug ||
+                      channels.find((c) => c.id === m.channel_id)?.slug ||
+                      activeChannelSlug;
+                    return (
                       <div
+                        key={`act-${m.id}`}
                         style={{
-                          width: "28px",
-                          height: "28px",
-                          borderRadius: "50%",
-                          background: "var(--color-canvas-subtle)",
-                          border: "1px solid var(--color-border-default)",
                           display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          fontSize: "12px",
-                          flexShrink: 0,
-                          color: "var(--color-fg-muted)",
+                          alignItems: "flex-start",
+                          gap: "12px",
+                          padding: "12px 16px",
+                          borderBottom: "1px solid var(--color-border-muted)",
                         }}
                       >
-                        <CommentDiscussionIcon size={14} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
                         <div
                           style={{
+                            width: "28px",
+                            height: "28px",
+                            borderRadius: "50%",
+                            background: "var(--color-canvas-subtle)",
+                            border: "1px solid var(--color-border-default)",
                             display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "baseline",
-                            gap: "8px",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: "12px",
+                            flexShrink: 0,
+                            color: "var(--color-fg-muted)",
                           }}
                         >
-                          <div style={{ fontSize: "13px", color: "var(--color-fg-default)", lineHeight: 1.4 }}>
-                            <strong>{m.sender_name || `@${m.author_username || "engineer"}`}</strong>{" "}
-                            <span style={{ color: "var(--color-fg-muted)" }}>posted in</span>{" "}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveChannelSlug(m.channel_slug || activeChannelSlug);
-                                setActiveTab("chat");
-                              }}
-                              style={{
-                                fontFamily: "var(--font-mono)",
-                                color: "var(--color-accent-fg)",
-                                fontWeight: 600,
-                                background: "none",
-                                border: "none",
-                                padding: 0,
-                                cursor: "pointer",
-                                fontSize: "inherit",
-                              }}
-                            >
-                              #{m.channel_slug || activeChannelSlug}
-                            </button>
-                            :{" "}
-                            <span style={{ color: "var(--color-fg-muted)" }}>
-                              "{m.content.slice(0, 75)}
-                              {m.content.length > 75 ? "..." : ""}"
+                          <CommentDiscussionIcon size={14} />
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "baseline",
+                              gap: "8px",
+                            }}
+                          >
+                            <div style={{ fontSize: "13px", color: "var(--color-fg-default)", lineHeight: 1.4 }}>
+                              <strong>{m.sender_name || `@${m.author_username || "engineer"}`}</strong>{" "}
+                              <span style={{ color: "var(--color-fg-muted)" }}>posted in</span>{" "}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveChannelSlug(msgChannelSlug);
+                                  setActiveTab("chat");
+                                }}
+                                style={{
+                                  fontFamily: "var(--font-mono)",
+                                  color: "var(--color-accent-fg)",
+                                  fontWeight: 600,
+                                  background: "none",
+                                  border: "none",
+                                  padding: 0,
+                                  cursor: "pointer",
+                                  fontSize: "inherit",
+                                }}
+                              >
+                                #{msgChannelSlug}
+                              </button>
+                              :{" "}
+                              <span style={{ color: "var(--color-fg-muted)" }}>
+                                "{m.content.slice(0, 75)}
+                                {m.content.length > 75 ? "..." : ""}"
+                              </span>
+                            </div>
+                            <span style={{ fontSize: "11px", color: "var(--color-fg-muted)", whiteSpace: "nowrap" }}>
+                              {m.created_at}
                             </span>
                           </div>
-                          <span style={{ fontSize: "11px", color: "var(--color-fg-muted)", whiteSpace: "nowrap" }}>
-                            {m.created_at}
-                          </span>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
 
                   {ecos.slice(0, 2).map((eco) => (
                     <div
@@ -1442,7 +1448,7 @@ export const SpacePage: React.FC = () => {
                     >
                       Team & Signatories ({members.length})
                     </span>
-                    {viewerState.canManage && (
+                    {viewerState.canAdmin && (
                       <button
                         type="button"
                         onClick={() => setActiveTab("settings")}
@@ -1497,7 +1503,7 @@ export const SpacePage: React.FC = () => {
                           variant={
                             m.role === "owner"
                               ? "danger"
-                              : m.role === "maintainer" || m.role === "lead_engineer"
+                              : (m.role as string) === "maintainer" || m.role === "lead_engineer"
                                 ? "attention"
                                 : "secondary"
                           }
@@ -2459,7 +2465,7 @@ export const SpacePage: React.FC = () => {
             boxSizing: "border-box",
           }}
         >
-          <SpaceCanvasTab spaceSlug={detail?.space.slug || slug || "default"} spaceName={detail?.space.name} />
+          <SpaceCanvasTab spaceSlug={detail?.space.slug || spaceSlug || "default"} spaceName={detail?.space.name} />
         </div>
       )}
 

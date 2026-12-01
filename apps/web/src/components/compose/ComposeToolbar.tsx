@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookIcon,
   ChevronDownIcon,
@@ -18,7 +19,6 @@ import React from "react";
 import type { AiPolishMode } from "../../api";
 import { useFeatureFlag } from "../../FeatureFlagContext";
 import type { ComposerAiEngineMode } from "../../util/composer-ai";
-import Box from "../Box";
 import SimpleEmojiPicker from "../SimpleEmojiPicker";
 import { getAttachAcceptList } from "./attach";
 import { ActionIconButton, CommandPill, TweetButton } from "./styles";
@@ -147,10 +147,8 @@ export const ComposeToolbar: React.FC<ComposeToolbarProps> = ({
     };
   }, [showAiMenu]);
 
-  const hasComposerAiPolish = useFeatureFlag("composer_ai_polish");
-  const hasAiPolishAlias = useFeatureFlag("ai_polish");
-  const isAiPolishFeatureEnabled = hasComposerAiPolish || hasAiPolishAlias;
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
+  const isAiPolishFeatureEnabled = useFeatureFlag("composer_ai_polish");
+  const hasReferences = useFeatureFlag("references");
   const hasTextToPolish = Boolean(content.trim() || hasNotebookContent);
   const isAiRunning = Boolean(aiBusy);
   const hasEnteredContent = Boolean(content.trim() || artifactId !== null || hasNotebookContent);

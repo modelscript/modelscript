@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { parseApdl } from "../parser/deck-parser.js";
-import type { ApdlAnalysisType, ApdlModel, ApdlParsedDeck, ApdlSection, ApdlStatement } from "../types.js";
+import type { ApdlAnalysisType, ApdlElement, ApdlModel, ApdlParsedDeck, ApdlSection, ApdlStatement } from "../types.js";
 
 const MAX_LOOP_ITERATIONS = 100_000;
 
@@ -402,6 +402,60 @@ export function expandApdlMacros(sourceOrDeck: string | ApdlParsedDeck): ApdlMod
     return id;
   };
 
+  /**
+   * Resolves a node selection/range specification (`Node`, `NEND`, `NINC`) for `D` / `F` commands.
+   */
+  const resolveTargetNodes = (nodeArgRaw: string | undefined, nendArg?: string, nincArg?: string): number[] => {
+    const nodeArg = (nodeArgRaw ?? "").trim().toUpperCase();
+    if (!nodeArg || nodeArg === "P") return [];
+    if (nodeArg === "ALL") {
+      return Array.from(model.nodes.keys()).sort((a, b) => a - b);
+    }
+
+    const start = Math.round(evalNum(nodeArg, 0));
+    if (start <= 0) return [];
+
+    const hasNend = Boolean(nendArg && nendArg.trim().length > 0);
+    const end = hasNend ? Math.round(evalNum(nendArg, start)) : start;
+    const rawInc = nincArg && nincArg.trim().length > 0 ? Math.round(evalNum(nincArg, 1)) : 1;
+    const inc = rawInc === 0 ? 1 : rawInc;
+
+    if (!hasNend || end === start) {
+      return [start];
+    }
+    if ((inc > 0 && end < start) || (inc < 0 && end > start)) {
+      return [];
+    }
+
+    if (model.nodes.size > 0) {
+      const matched: number[] = [];
+      for (const nid of model.nodes.keys()) {
+        if (inc > 0) {
+          if (nid >= start && nid <= end && (nid - start) % inc === 0) {
+            matched.push(nid);
+          }
+        } else if (nid <= start && nid >= end && (start - nid) % -inc === 0) {
+          matched.push(nid);
+        }
+      }
+      matched.sort((a, b) => (inc > 0 ? a - b : b - a));
+      return matched;
+    }
+
+    const out: number[] = [];
+    let count = 0;
+    if (inc > 0) {
+      for (let n = start; n <= end && count < MAX_LOOP_ITERATIONS; n += inc, count++) {
+        out.push(n);
+      }
+    } else {
+      for (let n = start; n >= end && count < MAX_LOOP_ITERATIONS; n += inc, count++) {
+        out.push(n);
+      }
+    }
+    return out;
+  };
+
   const execCommand = (cmd: string, args: string[], line: number): void => {
     switch (cmd) {
       case "ET": {
@@ -580,6 +634,72 @@ export function expandApdlMacros(sourceOrDeck: string | ApdlParsedDeck): ApdlMod
         });
         break;
       }
+      case "EGEN": {
+        // EGEN, ITIME, NINC, IEL1, IEL2, IEINC, MINC, TINC, RINC, CINC, SINC
+        const itime = Math.round(evalNum(args[0], 1));
+        if (itime <= 1) break;
+        const ninc = Math.round(evalNum(args[1], 0));
+        const iel1Raw = (args[2] ?? "").trim().toUpperCase();
+
+        const pattern: ApdlElement[] = [];
+        if (iel1Raw === "ALL") {
+          pattern.push(...Array.from(model.elements.values()).sort((a, b) => a.id - b.id));
+        } else if (iel1Raw && iel1Raw !== "P") {
+          const iel1 = Math.round(evalNum(iel1Raw, 0));
+          if (iel1 < 0) {
+            const allElems = Array.from(model.elements.values());
+            pattern.push(...allElems.slice(Math.max(0, allElems.length + iel1)));
+          } else if (iel1 > 0) {
+            const hasIel2 = Boolean(args[3] && args[3].trim().length > 0);
+            const iel2 = hasIel2 ? Math.round(evalNum(args[3], iel1)) : iel1;
+            const rawIeinc = args[4] && args[4].trim().length > 0 ? Math.round(evalNum(args[4], 1)) : 1;
+            const ieinc = rawIeinc === 0 ? 1 : rawIeinc;
+
+            if (iel2 === iel1) {
+              const el = model.elements.get(iel1);
+              if (el) pattern.push(el);
+            } else if (ieinc > 0 && iel2 >= iel1) {
+              for (const el of model.elements.values()) {
+                if (el.id >= iel1 && el.id <= iel2 && (el.id - iel1) % ieinc === 0) {
+                  pattern.push(el);
+                }
+              }
+              pattern.sort((a, b) => a.id - b.id);
+            } else if (ieinc < 0 && iel2 <= iel1) {
+              for (const el of model.elements.values()) {
+                if (el.id <= iel1 && el.id >= iel2 && (iel1 - el.id) % -ieinc === 0) {
+                  pattern.push(el);
+                }
+              }
+              pattern.sort((a, b) => b.id - a.id);
+            }
+          }
+        }
+
+        if (pattern.length === 0) break;
+        const minc = Math.round(evalNum(args[5], 0));
+        const tinc = Math.round(evalNum(args[6], 0));
+        const rinc = Math.round(evalNum(args[7], 0));
+        const sinc = Math.round(evalNum(args[9], 0));
+
+        const totalCopies = Math.min(itime - 1, MAX_LOOP_ITERATIONS);
+        for (let step = 1; step <= totalCopies; step++) {
+          for (const srcElem of pattern) {
+            while (model.elements.has(nextElemId)) nextElemId++;
+            const id = nextElemId++;
+            model.elements.set(id, {
+              id,
+              typeId: srcElem.typeId + step * tinc,
+              matId: srcElem.matId + step * minc,
+              realId: srcElem.realId + step * rinc,
+              secId: srcElem.secId + step * sinc,
+              nodes: srcElem.nodes.map((nid) => nid + step * ninc),
+              line,
+            });
+          }
+        }
+        break;
+      }
       case "ESIZE": {
         if (args[0]) globalEsize = evalNum(args[0], 0);
         if (args[1]) globalNdiv = Math.round(evalNum(args[1], 0));
@@ -627,23 +747,19 @@ export function expandApdlMacros(sourceOrDeck: string | ApdlParsedDeck): ApdlMod
         break;
       }
       case "D": {
-        const nodeArg = (args[0] ?? "").toUpperCase();
-        const dof = (args[1] ?? "ALL").toUpperCase();
+        const targetNodes = resolveTargetNodes(args[0], args[4], args[5]);
+        const dof = (args[1] && args[1].trim() ? args[1] : "ALL").toUpperCase();
         const val = evalNum(args[2], 0);
-        if (nodeArg === "ALL") {
-          for (const n of model.nodes.values()) {
-            model.constraints.push({ node: n.id, dof, value: val, line });
-          }
-        } else {
-          const node = Math.round(evalNum(nodeArg, 0));
+        for (const node of targetNodes) {
           model.constraints.push({ node, dof, value: val, line });
         }
         // Additional DOFs on the same D command (fields 6..10 in APDL: D, Node, Lab, VALUE, VALUE2, NEND, NINC, Lab2, Lab3...)
         for (let k = 6; k < args.length; k++) {
           const extraDof = (args[k] ?? "").toUpperCase();
           if (extraDof && /^(UX|UY|UZ|ROTX|ROTY|ROTZ|ALL)$/.test(extraDof)) {
-            const node = Math.round(evalNum(nodeArg, 0));
-            model.constraints.push({ node, dof: extraDof, value: val, line });
+            for (const node of targetNodes) {
+              model.constraints.push({ node, dof: extraDof, value: val, line });
+            }
           }
         }
         break;
@@ -664,15 +780,10 @@ export function expandApdlMacros(sourceOrDeck: string | ApdlParsedDeck): ApdlMod
         break;
       }
       case "F": {
-        const nodeArg = (args[0] ?? "").toUpperCase();
-        const dof = (args[1] ?? "FY").toUpperCase();
+        const targetNodes = resolveTargetNodes(args[0], args[4], args[5]);
+        const dof = (args[1] && args[1].trim() ? args[1] : "FY").toUpperCase();
         const val = evalNum(args[2], 0);
-        if (nodeArg === "ALL") {
-          for (const n of model.nodes.values()) {
-            model.forces.push({ node: n.id, dof, value: val, line });
-          }
-        } else {
-          const node = Math.round(evalNum(nodeArg, 0));
+        for (const node of targetNodes) {
           model.forces.push({ node, dof, value: val, line });
         }
         break;

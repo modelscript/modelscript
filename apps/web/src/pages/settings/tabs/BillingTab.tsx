@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   ArrowLeftIcon,
@@ -35,7 +36,6 @@ import {
 } from "../../../api";
 import { getMyOrganizations, type Organization } from "../../../api/organizations";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
 import { useFeatureFlags } from "../../../FeatureFlagContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
@@ -346,7 +346,7 @@ type BillingSummaryView = UserBillingSummary & {
   subscriptionStatus: string;
   profiles: ComputeProfileInfo[];
   wallet: {
-    balance: number;
+    creditBalance: number;
     total_spent: number;
     total_jobs_dispatched: number;
     total_cpu_core_hours: number;
@@ -420,7 +420,7 @@ const DEFAULT_COMMUNITY_VIEW: BillingSummaryView = {
   subscriptionStatus: "inactive",
   profiles: [],
   wallet: {
-    balance: 0,
+    creditBalance: 0,
     total_spent: 0,
     total_jobs_dispatched: 0,
     total_cpu_core_hours: 0,
@@ -492,9 +492,7 @@ function normalizeBillingSummary(raw: unknown): BillingSummaryView {
   }
   const rawObj = raw as Record<string, unknown>;
   const wallet = rawObj["wallet"] as Record<string, unknown> | undefined;
-  const balance = Number(
-    wallet?.["balance"] ?? rawObj["balance"] ?? rawObj["creditBalance"] ?? rawObj["credit_balance"] ?? 0,
-  );
+  const creditBalance = Number(wallet?.["creditBalance"] ?? rawObj["creditBalance"] ?? rawObj["credit_balance"] ?? 0);
   const totalSpent = Number(wallet?.["total_spent"] ?? rawObj["totalSpent"] ?? rawObj["total_spent"] ?? 0);
   const totalJobs = Number(wallet?.["total_jobs_dispatched"] ?? rawObj["totalJobs"] ?? rawObj["total_jobs"] ?? 0);
   const totalCpuSeconds = Number(rawObj["totalCpuSeconds"] ?? rawObj["total_cpu_seconds"] ?? 0);
@@ -510,12 +508,12 @@ function normalizeBillingSummary(raw: unknown): BillingSummaryView {
         ? (rawObj["transactions"] as unknown[])
         : [];
 
-  const normalizedTxs = normalizeTransactions(rawTxs, balance);
+  const normalizedTxs = normalizeTransactions(rawTxs, creditBalance);
   const profiles = Array.isArray(rawObj["profiles"]) ? (rawObj["profiles"] as ComputeProfileInfo[]) : [];
 
   return {
     userId: Number(rawObj["userId"] ?? rawObj["user_id"] ?? 0),
-    creditBalance: balance,
+    creditBalance,
     totalSpent,
     totalJobs,
     totalCpuSeconds,
@@ -526,7 +524,7 @@ function normalizeBillingSummary(raw: unknown): BillingSummaryView {
     subscriptionStatus: String(rawObj["subscriptionStatus"] ?? rawObj["subscription_status"] ?? "inactive"),
     profiles,
     wallet: {
-      balance,
+      creditBalance,
       total_spent: totalSpent,
       total_jobs_dispatched: totalJobs,
       total_cpu_core_hours: totalCpuCoreHours,
@@ -677,7 +675,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
         const normalized = normalizeBillingSummary(summaryData);
         setBillingSummary(normalized);
         if (txPage && Array.isArray(txPage.transactions)) {
-          const normalizedPage = normalizeTransactions(txPage.transactions, normalized.wallet.balance);
+          const normalizedPage = normalizeTransactions(txPage.transactions, normalized.wallet.creditBalance);
           setLedgerTransactions(normalizedPage);
           setTxTotal(typeof txPage.total === "number" ? txPage.total : normalizedPage.length);
           setSummaryError(null);
@@ -739,7 +737,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
 
     let cancelled = false;
     let timerId: ReturnType<typeof setTimeout> | null = null;
-    const baselineBalance = latestSummaryRef.current?.wallet.balance ?? null;
+    const baselineBalance = latestSummaryRef.current?.wallet.creditBalance ?? null;
     const baselineTier = latestSummaryRef.current?.activeTier ?? null;
     const baselineTxCount = latestTxCountRef.current;
 
@@ -754,7 +752,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
       if (cancelled) return;
 
       const balanceChanged =
-        result !== null && baselineBalance !== null && result.summary.wallet.balance !== baselineBalance;
+        result !== null && baselineBalance !== null && result.summary.wallet.creditBalance !== baselineBalance;
       const tierChanged = result !== null && baselineTier !== null && result.summary.activeTier !== baselineTier;
       const txCountChanged = result !== null && result.txCount > baselineTxCount;
 
@@ -860,15 +858,17 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
           : await topUpCredits(amount, "sandbox_card");
       setBillingSummary((prev) => {
         if (!prev) return null;
-        const uw = updatedWallet as { newBalance?: number; balance?: number } | null | undefined;
+        const uw = updatedWallet as { newBalance?: number; creditBalance?: number } | null | undefined;
         const nextBalance =
-          typeof uw?.newBalance === "number" ? uw.newBalance : (uw?.balance ?? prev.wallet.balance + amount);
+          typeof uw?.newBalance === "number"
+            ? uw.newBalance
+            : (uw?.creditBalance ?? prev.wallet.creditBalance + amount);
         return {
           ...prev,
           creditBalance: nextBalance,
           wallet: {
             ...prev.wallet,
-            balance: nextBalance,
+            creditBalance: nextBalance,
           },
         };
       });
@@ -933,7 +933,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
     setError(null);
     try {
       const page = await getUserTransactions(TX_PAGE_SIZE, ledgerTransactions.length);
-      const fallbackBal = billingSummary?.wallet.balance ?? 0;
+      const fallbackBal = billingSummary?.wallet.creditBalance ?? 0;
       const nextRows = normalizeTransactions(page.transactions ?? [], fallbackBal);
       setLedgerTransactions((prev) => {
         const seen = new Set(prev.map((tx) => String(tx.id)));
@@ -1462,7 +1462,7 @@ export const BillingTab: React.FC<BillingTabProps> = ({ onBack }) => {
                   marginTop: "4px",
                 }}
               >
-                {`${billingSummary?.wallet.balance.toFixed(2) ?? "0.00"} cr`}
+                {`${billingSummary?.wallet.creditBalance.toFixed(2) ?? "0.00"} cr`}
               </div>
               <span
                 style={{

@@ -12,6 +12,7 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/spice-rlvr-benchmark.js";
 export * from "./parser/spice-parser.js";
 export * from "./projections/index.js";
 export * from "./solvers/index.js";

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import CsvViewer from "@modelscript/editor/internal/CsvViewer";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { GraphIcon, TableIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -7,9 +10,6 @@ import { VegaEmbed } from "react-vega";
 import styled from "styled-components";
 import { useThemeTokens } from "../../theme-tokens";
 import { getErrorMessage } from "../../util/error";
-import Box from "../Box";
-import Spinner from "../Spinner";
-import CsvViewer from "./CsvViewer";
 
 interface VegaDataEntry {
   name?: string | undefined;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import styledImport from "styled-components";
-import Box from "../Box";
 
 const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;

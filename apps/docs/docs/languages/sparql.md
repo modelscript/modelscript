@@ -51,6 +51,20 @@ const diagnostics = lintSparqlDocument(cstRoot, sourceText);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a SPARQL 1.1 query file
+msx lint query.rq
+msx inspect query.rq
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="sparql" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="sparql" />

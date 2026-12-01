@@ -19,7 +19,7 @@ const features: Feature[] = [
   },
   {
     icon: "shield",
-    title: `${METRICS.lintRulesFormatted}+ Compiler Lint Rules`,
+    title: `${METRICS.lintRulesFormatted} Compiler Lint Rules`,
     description: "Pre-flight checks for unit consistency, typing, causality, acausal balancing, and syntax errors as you type.",
   },
   {
@@ -35,11 +35,11 @@ const features: Feature[] = [
   {
     icon: "cube",
     title: "Bundled MSL & Standard Libraries",
-    description: "Pre-indexed Modelica Standard Library (MSL 4.0.0), SysML v2 standard libraries, and schema definitions ready out of the box.",
+    description: "Pre-indexed Modelica Standard Library (MSL 4.1.0), SysML v2 standard libraries, and schema definitions ready out of the box.",
   },
   {
     icon: "cpu",
-    title: "100% Offline & Private",
+    title: "100% Offline & Local",
     description: "Native WebAssembly GLR execution; zero cloud telemetry or internet dependency. Safe for air-gapped engineering.",
   },
 ];

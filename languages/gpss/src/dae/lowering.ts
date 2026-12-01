@@ -125,6 +125,21 @@ export function lowerGpssToDae(builder: IDaeBuilder, model: GpssModel): GpssDaeL
     );
     equationCount++;
 
+    // M/M/1 queue length: fac_Lq = (fac_rho * fac_rho) / max(1e-6, 1.0 - fac_rho)
+    const oneMinusRho = builder.addBinaryExpr(BinOp.Sub, builder.addRealLiteral(1.0), builder.addName(rhoVar));
+    const epsExpr = builder.addRealLiteral(1e-6);
+    const denomExpr = builder.addIfElse(builder.addBinaryExpr(BinOp.Gt, oneMinusRho, epsExpr), oneMinusRho, epsExpr);
+    builder.addEquation(
+      EqKind.Simple,
+      builder.addName(lqVar),
+      builder.addBinaryExpr(
+        BinOp.Div,
+        builder.addBinaryExpr(BinOp.Mul, builder.addName(rhoVar), builder.addName(rhoVar)),
+        denomExpr,
+      ),
+    );
+    equationCount++;
+
     // Little's Law: fac_L = fac_lambda * fac_W
     builder.addEquation(
       EqKind.Simple,
@@ -208,8 +223,8 @@ export function lowerGpssToDae(builder: IDaeBuilder, model: GpssModel): GpssDaeL
     const qLenVar = getOrAddVar(`que_${id}_Q`, Variability.Continuous, 0.0);
     stateVarIndices.push(qLenVar);
 
-    const inflowVar = getOrAddVar(`que_${id}_inflow`, Variability.Continuous, lambda);
-    const outflowVar = getOrAddVar(`que_${id}_outflow`, Variability.Continuous, Math.min(lambda, mu));
+    const inflowVar = getOrAddVar(`que_${id}_inflow`, Variability.Parameter, lambda);
+    const outflowVar = getOrAddVar(`que_${id}_outflow`, Variability.Parameter, Math.min(lambda, mu));
     const waitVar = getOrAddVar(`que_${id}_Wq`, Variability.Continuous, 0.0);
 
     // Fluid conservation: der(que_Q) = que_inflow - que_outflow

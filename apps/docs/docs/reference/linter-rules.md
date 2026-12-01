@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 2392 rules across 149 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 2521 rules across 170 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **2392 diagnostic rules** across **149 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2521 diagnostic rules** across **170 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -38,6 +38,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [NIST OSCAL](#oscal)                      | `@modelscript/oscal`        |    13 | `msx oscal`             |
 | [SSP](#ssp)                               | `@modelscript/ssp`          |    18 | `msx lint`              |
 | [OWL2](#owl2)                             | `@modelscript/owl2`         |    24 | `msx lint`              |
+| [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`       |     5 | Language server / API   |
 | [STEP (ISO 10303)](#step)                 | `@modelscript/step`         |    14 | `msx lint`              |
 | [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    12 | `msx qif validate`      |
 | [OpenSCAD](#scad)                         | `@modelscript/scad`         |    13 | `msx lint`              |
@@ -69,6 +70,21 @@ The **CLI** column below shows which command reports each language's rules.
 | [OCPP](#ocpp)                             | `@modelscript/ocpp`         |     5 | `msx lint`              |
 | [OpenADR](#openadr)                       | `@modelscript/openadr`      |     4 | `msx lint`              |
 | [LBNL TOUGH](#tough)                      | `@modelscript/tough`        |     5 | `msx lint`              |
+| [MATPOWER](#matpower)                     | `@modelscript/matpower`     |    10 | `msx matpower lint`     |
+| [IEEE COMTRADE](#comtrade)                | `@modelscript/comtrade`     |     5 | `msx comtrade lint`     |
+| [IEC 61850 SCL](#scl)                     | `@modelscript/scl`          |     6 | `msx scl lint`          |
+| [ATP-EMTP](#atp)                          | `@modelscript/atp`          |     4 | `msx atp lint`          |
+| [IEEE 1815 / DNP3](#dnp3)                 | `@modelscript/dnp3`         |     4 | `msx dnp3 lint`         |
+| [ASPEN OneLiner / CAPE](#oneliner)        | `@modelscript/oneliner`     |     4 | `msx oneliner lint`     |
+| [SEL Relay Settings](#sel)                | `@modelscript/sel`          |     4 | `msx sel lint`          |
+| [IEEE C37.118 Synchrophasor](#c37118)     | `@modelscript/c37118`       |     6 | Language server / API   |
+| [Eaton CYME](#cyme)                       | `@modelscript/cyme`         |     6 | Language server / API   |
+| [GridLAB-D](#gridlabd)                    | `@modelscript/gridlabd`     |    10 | Language server / API   |
+| [IEC 60870-5-104](#iec104)                | `@modelscript/iec104`       |     7 | Language server / API   |
+| [PLS-CADD](#plscadd)                      | `@modelscript/plscadd`      |     6 | Language server / API   |
+| [PowerWorld Simulator](#powerworld)       | `@modelscript/powerworld`   |     7 | Language server / API   |
+| [PyPSA](#pypsa)                           | `@modelscript/pypsa`        |     7 | Language server / API   |
+| [RTDS / RSCAD](#rtds)                     | `@modelscript/rtds`         |     6 | Language server / API   |
 | [OLGA](#olga)                             | `@modelscript/olga`         |    13 | `msx olga lint`         |
 | [PipelineStudio](#lps)                    | `@modelscript/lps`          |    12 | `msx lint`              |
 | [ECLIPSE](#eclipse)                       | `@modelscript/eclipse`      |    10 | `msx eclipse lint`      |
@@ -76,6 +92,8 @@ The **CLI** column below shows which command reports each language's rules.
 | [RELAP5-3D](#relap5)                      | `@modelscript/relap5`       |    10 | `msx relap5 lint`       |
 | [SIMA / SIMO / RIFLEX](#sima)             | `@modelscript/sima`         |    15 | `msx lint`              |
 | [SPICE](#spice)                           | `@modelscript/spice`        |    13 | `msx lint`              |
+| [atopile](#atopile)                       | `@modelscript/atopile`      |     4 | `msx atopile lint`      |
+| [KiCad ECAD](#kicad)                      | `@modelscript/kicad`        |    12 | `msx kicad lint`        |
 | [Verilog-A / AMS](#verilog-a)             | `@modelscript/verilog-a`    |    10 | `msx verilog-a lint`    |
 | [IBIS](#ibis)                             | `@modelscript/ibis`         |     9 | `msx ibis lint`         |
 | [Touchstone](#touchstone)                 | `@modelscript/touchstone`   |    10 | `msx touchstone lint`   |
@@ -84,7 +102,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [TIA-598-D Outside Plant](#fiber)         | `@modelscript/fiber`        |     6 | `msx fiber`             |
 | [URDF / Xacro](#urdf)                     | `@modelscript/urdf`         |    14 | `msx lint`              |
 | [PLCopen / IEC 61131-3](#plcopen)         | `@modelscript/plcopen`      |    13 | `msx plcopen lint`      |
-| [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml` |    12 | Language server / API   |
+| [AutomationML (IEC 62714)](#automationml) | `@modelscript/automationml` |    12 | `msx aml lint`          |
 | [MSC Adams](#adams)                       | `@modelscript/adams`        |     9 | `msx adams lint`        |
 | [EnergyPlus](#energyplus)                 | `@modelscript/energyplus`   |     8 | `msx energyplus lint`   |
 | [EPANET](#epanet)                         | `@modelscript/epanet`       |     8 | `msx epanet lint`       |
@@ -92,6 +110,9 @@ The **CLI** column below shows which command reports each language's rules.
 | [USACE HEC-RAS](#hec-ras)                 | `@modelscript/hec-ras`      |     8 | `msx lint`              |
 | [USGS MODFLOW](#modflow)                  | `@modelscript/modflow`      |     6 | `msx lint`              |
 | [EPA LandGEM](#landgem)                   | `@modelscript/landgem`      |     6 | `msx lint`              |
+| [USACE HEC-HMS](#hec-hms)                 | `@modelscript/hec-hms`      |     6 | `msx hec-hms lint`      |
+| [OGC WaterML 2.0](#waterml)               | `@modelscript/waterml`      |     5 | `msx waterml lint`      |
+| [IWA Activated Sludge Models](#asm)       | `@modelscript/asm`          |     5 | `msx asm lint`          |
 | [Aspen Plus / HYSYS](#aspen)              | `@modelscript/aspen`        |    18 | `msx aspen lint`        |
 | [gPROMS / PML](#gproms)                   | `@modelscript/gproms`       |    10 | Language server / API   |
 | [Cantera](#cantera)                       | `@modelscript/cantera`      |    13 | Language server / API   |
@@ -178,11 +199,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [Motorola S-Record](#srec)                | `@modelscript/srec`         |     9 | Language server / API   |
 | [JEDEC JESD3](#jedec)                     | `@modelscript/jedec`        |    16 | Language server / API   |
 | [ASN.1 (X.208 / X.680)](#asn1)            | `@modelscript/asn1`         |    17 | Language server / API   |
-| [modelscript](#modelscript)               | `@modelscript/modelscript`  |    11 | Language server / API   |
-
-::: info Not yet listed
-These languages have linters whose rules are not exported as a catalog yet, so they can't be listed here: [ASPEN OneLiner / CAPE](../languages/oneliner.md), [atopile](../languages/atopile.md), [ATP-EMTP](../languages/atp.md), [Eaton CYME](../languages/cyme.md), [GridLAB-D](../languages/gridlabd.md), [IEC 60870-5-104](../languages/iec104.md), [IEC 61850 SCL](../languages/scl.md), [IEEE 1815 / DNP3](../languages/dnp3.md), [IEEE C37.118 Synchrophasor](../languages/c37118.md), [IEEE COMTRADE](../languages/comtrade.md), [IWA Activated Sludge Models](../languages/asm.md), [KiCad ECAD](../languages/kicad.md), [MATPOWER](../languages/matpower.md), [OGC WaterML 2.0](../languages/waterml.md), [PLS-CADD](../languages/plscadd.md), [PowerWorld Simulator](../languages/powerworld.md), [PyPSA](../languages/pypsa.md), [RTDS / RSCAD](../languages/rtds.md), [SEL Relay Settings](../languages/sel.md), [SPARQL 1.1](../languages/sparql.md), [USACE HEC-HMS](../languages/hec-hms.md). See each language guide for details.
-:::
+| [modelscript](#modelscript)               | `@modelscript/modelscript`  |    11 | `msx hub`               |
 
 ## Modelica {#modelica}
 
@@ -828,6 +845,18 @@ Ontologies & description-logic reasoning. **24 rules** · `@modelscript/owl2` ·
 | <span id="owl2-o5003"></span>`O5003` | `unsatisfiable-class`                    | <Badge type="danger" text="error" />    | Class '<code>&lt;classIri&gt;</code>' is unsatisfiable (equivalent to owl:Nothing): <code>&lt;reason&gt;</code>.                                                                                                         |
 | <span id="owl2-o5004"></span>`O5004` | `ontology-inconsistent`                  | <Badge type="danger" text="error" />    | Ontology is logically inconsistent: <code>&lt;explanation&gt;</code>                                                                                                                                                     |
 | <span id="owl2-o6001"></span>`O6001` | `profile-el-violation`                   | <Badge type="warning" text="warning" /> | Construct '<code>&lt;construct&gt;</code>' is outside the OWL 2 EL profile.                                                                                                                                              |
+
+## SPARQL 1.1 {#sparql}
+
+RDF knowledge-graph & digital-thread semantic queries. **5 rules** · `@modelscript/sparql` · Source: `languages/sparql/src/errors.ts` · [Language guide](../languages/sparql.md)
+
+| Code                                   | Rule                      | Severity                                | Message                                                                                |
+| :------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------- |
+| <span id="sparql-s1001"></span>`S1001` | `parse-error`             | <Badge type="danger" text="error" />    | SPARQL syntax error near '<code>&lt;snippet&gt;</code>'.                               |
+| <span id="sparql-s2001"></span>`S2001` | `undeclared-prefix`       | <Badge type="danger" text="error" />    | Undeclared prefix '<code>&lt;prefix&gt;</code>' in '<code>&lt;qname&gt;</code>'.       |
+| <span id="sparql-s2002"></span>`S2002` | `duplicate-prefix`        | <Badge type="warning" text="warning" /> | Prefix '<code>&lt;prefix&gt;</code>' is declared more than once.                       |
+| <span id="sparql-s3001"></span>`S3001` | `unbound-select-variable` | <Badge type="warning" text="warning" /> | Projected variable '?<code>&lt;varName&gt;</code>' is never bound in the WHERE clause. |
+| <span id="sparql-s4001"></span>`S4001` | `disallowed-service`      | <Badge type="danger" text="error" />    | Federated SPARQL SERVICE clauses are not permitted.                                    |
 
 ## STEP (ISO 10303) {#step}
 
@@ -1485,6 +1514,203 @@ Geothermal reservoir & wellbore flashing thermodynamics. **5 rules** · `@models
 | <span id="tough-m4001"></span>`M4001` | `tough-dangling-connection`  | <Badge type="danger" text="error" />    | Connection #<code>&lt;connIndex&gt;</code> references undefined grid block '<code>&lt;elem&gt;</code>'.                                                                              |
 | <span id="tough-m5001"></span>`M5001` | `tough-negative-temperature` | <Badge type="warning" text="warning" /> | Element '<code>&lt;elem&gt;</code>' initial temperature is sub-zero (<code>&lt;tempC&gt;</code> °C). Sub-zero temperatures risk freezing phase changes not handled by standard EOS1. |
 
+## MATPOWER {#matpower}
+
+Power flow & optimal power flow (OPF). **10 rules** · `@modelscript/matpower` · Source: `languages/matpower/src/errors.ts` · [Language guide](../languages/matpower.md)
+
+| Code                                       | Rule                      | Severity                                | Message                                                                                                                                                             |
+| :----------------------------------------- | :------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| <span id="matpower-mp2001"></span>`MP2001` | `duplicate-bus`           | <Badge type="danger" text="error" />    | Duplicate bus number '<code>&lt;busId&gt;</code>' found in mpc.bus.                                                                                                 |
+| <span id="matpower-mp2002"></span>`MP2002` | `branch-unknown-bus`      | <Badge type="danger" text="error" />    | Branch connects to nonexistent bus '<code>&lt;busId&gt;</code>'.                                                                                                    |
+| <span id="matpower-mp2003"></span>`MP2003` | `gen-unknown-bus`         | <Badge type="danger" text="error" />    | Generator is connected to nonexistent bus '<code>&lt;busId&gt;</code>'.                                                                                             |
+| <span id="matpower-mp3001"></span>`MP3001` | `no-slack-bus`            | <Badge type="danger" text="error" />    | No reference/slack bus (type 3) defined in mpc.bus.                                                                                                                 |
+| <span id="matpower-mp3002"></span>`MP3002` | `multiple-slack-buses`    | <Badge type="warning" text="warning" /> | Multiple reference/slack buses (type 3) defined in mpc.bus.                                                                                                         |
+| <span id="matpower-mp3003"></span>`MP3003` | `zero-impedance`          | <Badge type="danger" text="error" />    | Branch from bus '<code>&lt;fromBus&gt;</code>' to bus '<code>&lt;toBus&gt;</code>' has zero series impedance (R=0, X=0).                                            |
+| <span id="matpower-mp3004"></span>`MP3004` | `voltage-limits-inverted` | <Badge type="danger" text="error" />    | Bus '<code>&lt;busId&gt;</code>' has inverted voltage limits: Vmin (<code>&lt;vmin&gt;</code>) &gt; Vmax (<code>&lt;vmax&gt;</code>).                               |
+| <span id="matpower-mp3005"></span>`MP3005` | `gen-plimits-inverted`    | <Badge type="danger" text="error" />    | Generator at bus '<code>&lt;busId&gt;</code>' has inverted active power limits: Pmin (<code>&lt;pmin&gt;</code> MW) &gt; Pmax (<code>&lt;pmax&gt;</code> MW).       |
+| <span id="matpower-mp3006"></span>`MP3006` | `gen-qlimits-inverted`    | <Badge type="danger" text="error" />    | Generator at bus '<code>&lt;busId&gt;</code>' has inverted reactive power limits: Qmin (<code>&lt;qmin&gt;</code> MVAr) &gt; Qmax (<code>&lt;qmax&gt;</code> MVAr). |
+| <span id="matpower-mp4001"></span>`MP4001` | `isolated-bus`            | <Badge type="warning" text="warning" /> | Bus '<code>&lt;busId&gt;</code>' is electrically isolated with no active incident branches.                                                                         |
+
+## IEEE COMTRADE {#comtrade}
+
+Digital fault recorder & transient disturbance analysis. **5 rules** · `@modelscript/comtrade` · Source: `languages/comtrade/src/errors.ts` · [Language guide](../languages/comtrade.md)
+
+| Code                                       | Rule                     | Severity                             | Message                                                                                                                                                               |
+| :----------------------------------------- | :----------------------- | :----------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="comtrade-ct1001"></span>`CT1001` | `index-mismatch`         | <Badge type="danger" text="error" /> | Declared total channels (<code>&lt;nTotal&gt;</code>) does not match sum of analog (<code>&lt;nAnalog&gt;</code>) + digital (<code>&lt;nDigital&gt;</code>) channels. |
+| <span id="comtrade-ct2001"></span>`CT2001` | `non-monotonic-time`     | <Badge type="danger" text="error" /> | Retrograde/non-monotonic timestamp at sample <code>&lt;sampleIndex&gt;</code>: t=<code>&lt;tCurr&gt;</code> &lt; tPrev=<code>&lt;tPrev&gt;</code>.                    |
+| <span id="comtrade-ct3001"></span>`CT3001` | `channel-count-mismatch` | <Badge type="danger" text="error" /> | Data channel series count (<code>&lt;actualCount&gt;</code>) does not match CFG channel count (<code>&lt;expectedCount&gt;</code>).                                   |
+| <span id="comtrade-ct3002"></span>`CT3002` | `invalid-line-frequency` | <Badge type="danger" text="error" /> | Invalid non-positive line frequency (<code>&lt;lineFreq&gt;</code> Hz). Expected 50 or 60 Hz.                                                                         |
+| <span id="comtrade-ct4001"></span>`CT4001` | `invalid-sample-rate`    | <Badge type="danger" text="error" /> | No valid positive sampling rates defined in COMTRADE configuration or zero time samples.                                                                              |
+
+## IEC 61850 SCL {#scl}
+
+Substation automation, GOOSE & Sampled Values dataflow. **6 rules** · `@modelscript/scl` · Source: `languages/scl/src/errors.ts` · [Language guide](../languages/scl.md)
+
+| Code                                    | Rule                         | Severity                                | Message                                                                                                                                                                             |
+| :-------------------------------------- | :--------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="scl-scl1001"></span>`SCL1001` | `invalid-header`             | <Badge type="danger" text="error" />    | SCL document is missing a valid &lt;Header id&gt; attribute.                                                                                                                        |
+| <span id="scl-scl2001"></span>`SCL2001` | `missing-required-ln`        | <Badge type="danger" text="error" />    | IED '<code>&lt;iedName&gt;</code>' lacks mandatory logical node zero (LLN0).                                                                                                        |
+| <span id="scl-scl2002"></span>`SCL2002` | `unbound-dataset`            | <Badge type="danger" text="error" />    | GSEControl '<code>&lt;gseName&gt;</code>' in IED '<code>&lt;iedName&gt;</code>' references non-existent DataSet '<code>&lt;datSet&gt;</code>'.                                      |
+| <span id="scl-scl3001"></span>`SCL3001` | `missing-subnet-address`     | <Badge type="warning" text="warning" /> | GOOSE control '<code>&lt;gseName&gt;</code>' on IED '<code>&lt;iedName&gt;</code>' lacks a <code>&lt;ConnectedAP&gt;</code> address entry in <code>&lt;Communication&gt;</code>.    |
+| <span id="scl-scl3002"></span>`SCL3002` | `trip-latency-violation`     | <Badge type="danger" text="error" />    | GOOSE trip stream '<code>&lt;gseName&gt;</code>' in IED '<code>&lt;iedName&gt;</code>' minTime=<code>&lt;minTimeMs&gt;</code>ms exceeds IEC 61850-5 Type 1A 4ms trip latency limit. |
+| <span id="scl-scl4001"></span>`SCL4001` | `equipment-missing-terminal` | <Badge type="warning" text="warning" /> | ConductingEquipment '<code>&lt;equipmentName&gt;</code>' in bay '<code>&lt;bayName&gt;</code>' has no defined <code>&lt;Terminal&gt;</code> connections.                            |
+
+## ATP-EMTP {#atp}
+
+Electromagnetic transient program card decks. **4 rules** · `@modelscript/atp` · Source: `languages/atp/src/errors.ts` · [Language guide](../languages/atp.md)
+
+| Code                                    | Rule                      | Severity                                | Message                                                                                                                                                                |
+| :-------------------------------------- | :------------------------ | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="atp-atp1001"></span>`ATP1001` | `invalid-control`         | <Badge type="danger" text="error" />    | Invalid simulation control: deltaT (<code>&lt;deltaTSec&gt;</code>s) must be &gt; 0 and &lt; tMax (<code>&lt;tMaxSec&gt;</code>s).                                     |
+| <span id="atp-atp2001"></span>`ATP2001` | `dangling-bus`            | <Badge type="warning" text="warning" /> | Bus '<code>&lt;node&gt;</code>' is a dangling node with only 1 branch connection and no source injection.                                                              |
+| <span id="atp-atp3001"></span>`ATP3001` | `negative-parameter`      | <Badge type="danger" text="error" />    | Branch <code>&lt;node1&gt;</code>-<code>&lt;node2&gt;</code> has negative RLC parameter (<code>&lt;resistanceOhms&gt;</code>).                                         |
+| <span id="atp-atp4001"></span>`ATP4001` | `switch-timing-violation` | <Badge type="warning" text="warning" /> | Switch <code>&lt;node1&gt;</code>-<code>&lt;node2&gt;</code> has close time (<code>&lt;tCloseSec&gt;</code>s) greater than open time (<code>&lt;tOpenSec&gt;</code>s). |
+
+## IEEE 1815 / DNP3 {#dnp3}
+
+Utility digital twin & SCADA deadband telemetry. **4 rules** · `@modelscript/dnp3` · Source: `languages/dnp3/src/errors.ts` · [Language guide](../languages/dnp3.md)
+
+| Code                                     | Rule                       | Severity                             | Message                                                                                                                                                                              |
+| :--------------------------------------- | :------------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="dnp3-dnp1001"></span>`DNP1001` | `duplicate-point-index`    | <Badge type="danger" text="error" /> | Duplicate point index <code>&lt;index&gt;</code> detected in <code>&lt;group&gt;</code> ('<code>&lt;pointName&gt;</code>').                                                          |
+| <span id="dnp3-dnp2001"></span>`DNP2001` | `invalid-address`          | <Badge type="danger" text="error" /> | Invalid DNP3 station address (<code>&lt;address&gt;</code>). DNP3 addresses must be between 0 and 65519.                                                                             |
+| <span id="dnp3-dnp3001"></span>`DNP3001` | `invalid-scaling-deadband` | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has invalid deadband (<code>&lt;deadband&gt;</code>) or zero scaling multiplier.            |
+| <span id="dnp3-dnp4001"></span>`DNP4001` | `inverted-limits`          | <Badge type="danger" text="error" /> | Analog input '<code>&lt;pointName&gt;</code>' &#91;index <code>&lt;index&gt;</code>&#93; has minVal (<code>&lt;minVal&gt;</code>) greater than maxVal (<code>&lt;maxVal&gt;</code>). |
+
+## ASPEN OneLiner / CAPE {#oneliner}
+
+Short-circuit fault currents & TOC protection coordination. **4 rules** · `@modelscript/oneliner` · Source: `languages/oneliner/src/errors.ts` · [Language guide](../languages/oneliner.md)
+
+| Code                                         | Rule                    | Severity                             | Message                                                                                                                             |
+| :------------------------------------------- | :---------------------- | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="oneliner-olx1001"></span>`OLX1001` | `duplicate-id`          | <Badge type="danger" text="error" /> | Duplicate bus or branch ID detected: '<code>&lt;elementId&gt;</code>'.                                                              |
+| <span id="oneliner-olx2001"></span>`OLX2001` | `unknown-bus`           | <Badge type="danger" text="error" /> | Branch '<code>&lt;branchId&gt;</code>' references undefined terminal bus '<code>&lt;busId&gt;</code>'.                              |
+| <span id="oneliner-olx3001"></span>`OLX3001` | `invalid-impedance`     | <Badge type="danger" text="error" /> | Branch '<code>&lt;branchId&gt;</code>' has non-positive positive-sequence reactance X1=<code>&lt;x1&gt;</code>.                     |
+| <span id="oneliner-olx4001"></span>`OLX4001` | `invalid-relay-setting` | <Badge type="danger" text="error" /> | Relay '<code>&lt;relayId&gt;</code>' has invalid pickup, time dial, or inverted distance zone reach (<code>&lt;setting&gt;</code>). |
+
+## SEL Relay Settings {#sel}
+
+Schweitzer relay settings, SELogic & 50/51/21 protection. **4 rules** · `@modelscript/sel` · Source: `languages/sel/src/errors.ts` · [Language guide](../languages/sel.md)
+
+| Code                                    | Rule                          | Severity                                | Message                                                                                                                                         |
+| :-------------------------------------- | :---------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="sel-sel1001"></span>`SEL1001` | `missing-relay-metadata`      | <Badge type="warning" text="warning" /> | Relay identifier (RID) or relay model type is missing or using default placeholder.                                                             |
+| <span id="sel-sel2001"></span>`SEL2001` | `undefined-selogic-reference` | <Badge type="danger" text="error" />    | Group <code>&lt;group&gt;</code>: Undefined Relay Word bit or equation reference '<code>&lt;token&gt;</code>' in '<code>&lt;target&gt;</code>'. |
+| <span id="sel-sel3001"></span>`SEL3001` | `inverted-pickup-or-reach`    | <Badge type="danger" text="error" />    | Group <code>&lt;group&gt;</code>: Instantaneous pickup 50P1P or distance zone reach ordering violates coordination bounds.                      |
+| <span id="sel-sel4001"></span>`SEL4001` | `circular-selogic-dependency` | <Badge type="danger" text="error" />    | Group <code>&lt;group&gt;</code>: Circular SELogic dependency detected involving variable '<code>&lt;variable&gt;</code>'.                      |
+
+## IEEE C37.118 Synchrophasor {#c37118}
+
+Synchrophasor PMU streaming telemetry & wide-area monitoring. **6 rules** · `@modelscript/c37118` · Source: `languages/c37118/src/errors.ts` · [Language guide](../languages/c37118.md)
+
+| Code                                         | Rule                        | Severity                                | Message                                                                                                                                      |
+| :------------------------------------------- | :-------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="c37118-c37_2001"></span>`C37_2001` | `duplicate-phasor-name`     | <Badge type="danger" text="error" />    | Duplicate phasor channel name '<code>&lt;channelName&gt;</code>'.                                                                            |
+| <span id="c37118-c37_3001"></span>`C37_3001` | `frequency-deviation`       | <Badge type="warning" text="warning" /> | Frame '<code>&lt;timestamp&gt;</code>' frequency <code>&lt;freqHz&gt;</code> Hz deviates &gt;5 Hz from nominal <code>&lt;fnom&gt;</code> Hz. |
+| <span id="c37118-c37_1002"></span>`C37_1002` | `invalid-data-rate`         | <Badge type="danger" text="error" />    | Invalid reporting rate <code>&lt;dataRate&gt;</code> frames/s; must be positive.                                                             |
+| <span id="c37118-c37_1001"></span>`C37_1001` | `invalid-idcode`            | <Badge type="danger" text="error" />    | Invalid PMU IDCODE <code>&lt;idcode&gt;</code>; must be in &#91;1, 65534&#93;.                                                               |
+| <span id="c37118-c37_2002"></span>`C37_2002` | `non-positive-scale-factor` | <Badge type="danger" text="error" />    | Phasor channel '<code>&lt;channelName&gt;</code>' has non-positive scaleFactor (<code>&lt;scaleFactor&gt;</code>).                           |
+| <span id="c37118-c37_3002"></span>`C37_3002` | `rocof-threshold-exceeded`  | <Badge type="warning" text="warning" /> | Frame '<code>&lt;timestamp&gt;</code>' ROCOF (<code>&lt;rocofHzPerSec&gt;</code> Hz/s) exceeds ±10 Hz/s threshold.                           |
+
+## Eaton CYME {#cyme}
+
+Distribution network load flow, hosting capacity & protection. **6 rules** · `@modelscript/cyme` · Source: `languages/cyme/src/errors.ts` · [Language guide](../languages/cyme.md)
+
+| Code                                       | Rule                           | Severity                                | Message                                                                                                  |
+| :----------------------------------------- | :----------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| <span id="cyme-cyme1001"></span>`CYME1001` | `empty-network`                | <Badge type="warning" text="warning" /> | CYME network contains no nodes.                                                                          |
+| <span id="cyme-cyme2001"></span>`CYME2001` | `duplicate-node`               | <Badge type="danger" text="error" />    | Duplicate NodeID '<code>&lt;nodeId&gt;</code>'.                                                          |
+| <span id="cyme-cyme2002"></span>`CYME2002` | `unresolved-node`              | <Badge type="danger" text="error" />    | Element '<code>&lt;elementId&gt;</code>' references unresolved NodeID '<code>&lt;nodeId&gt;</code>'.     |
+| <span id="cyme-cyme3001"></span>`CYME3001` | `non-positive-nominal-voltage` | <Badge type="danger" text="error" />    | Node '<code>&lt;nodeId&gt;</code>' has non-positive nominal voltage (<code>&lt;nominalKv&gt;</code> kV). |
+| <span id="cyme-cyme3002"></span>`CYME3002` | `negative-section-length`      | <Badge type="danger" text="error" />    | Section '<code>&lt;sectionId&gt;</code>' has negative length (<code>&lt;lengthMeters&gt;</code> m).      |
+| <span id="cyme-cyme4001"></span>`CYME4001` | `no-source-node`               | <Badge type="warning" text="warning" /> | No substation Source node declared in CYME network.                                                      |
+
+## GridLAB-D {#gridlabd}
+
+Agent-based distribution grid & transactive energy simulation. **10 rules** · `@modelscript/gridlabd` · Source: `languages/gridlabd/src/errors.ts` · [Language guide](../languages/gridlabd.md)
+
+| Code                                         | Rule                        | Severity                                | Message                                                                                                                                         |
+| :------------------------------------------- | :-------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="gridlabd-glm1001"></span>`GLM1001` | `missing-clock`             | <Badge type="warning" text="warning" /> | Missing 'clock' block; simulation time horizon is unspecified.                                                                                  |
+| <span id="gridlabd-glm1002"></span>`GLM1002` | `clock-missing-starttime`   | <Badge type="warning" text="warning" /> | Clock block is missing 'starttime' (or 'timestamp').                                                                                            |
+| <span id="gridlabd-glm2001"></span>`GLM2001` | `duplicate-object-name`     | <Badge type="danger" text="error" />    | Duplicate object name '<code>&lt;objectName&gt;</code>' (previously declared at line <code>&lt;prevLine&gt;</code>).                            |
+| <span id="gridlabd-glm2002"></span>`GLM2002` | `unresolved-reference`      | <Badge type="danger" text="error" />    | Unresolved <code>&lt;refKind&gt;</code> '<code>&lt;refName&gt;</code>' on '<code>&lt;objName&gt;</code>'.                                       |
+| <span id="gridlabd-glm3001"></span>`GLM3001` | `missing-powerflow-module`  | <Badge type="danger" text="error" />    | Powerflow objects are present, but 'module powerflow;' is not declared.                                                                         |
+| <span id="gridlabd-glm3002"></span>`GLM3002` | `missing-topology-endpoint` | <Badge type="danger" text="error" />    | Link or DER object '<code>&lt;objName&gt;</code>' (<code>&lt;className&gt;</code>) is missing required 'from'/'to' buses or 'parent' reference. |
+| <span id="gridlabd-glm3003"></span>`GLM3003` | `invalid-nominal-voltage`   | <Badge type="warning" text="warning" /> | Powerflow node '<code>&lt;objName&gt;</code>' has missing or non-positive 'nominal&#95;voltage'.                                                |
+| <span id="gridlabd-glm3004"></span>`GLM3004` | `phase-mismatch`            | <Badge type="warning" text="warning" /> | Phase '<code>&lt;phase&gt;</code>' on '<code>&lt;objName&gt;</code>' is not present on connected bus '<code>&lt;busName&gt;</code>'.            |
+| <span id="gridlabd-glm4001"></span>`GLM4001` | `no-swing-bus`              | <Badge type="warning" text="warning" /> | No 'bustype SWING' node found in powerflow network.                                                                                             |
+| <span id="gridlabd-glm4002"></span>`GLM4002` | `multiple-swing-buses`      | <Badge type="warning" text="warning" /> | Multiple SWING buses declared (<code>&lt;buses&gt;</code>).                                                                                     |
+
+## IEC 60870-5-104 {#iec104}
+
+Substation telecontrol & SCADA protocol telemetry. **7 rules** · `@modelscript/iec104` · Source: `languages/iec104/src/errors.ts` · [Language guide](../languages/iec104.md)
+
+| Code                                               | Rule                     | Severity                                | Message                                                                                                                          |
+| :------------------------------------------------- | :----------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="iec104-iec104_2002"></span>`IEC104_2002` | `duplicate-ioa`          | <Badge type="danger" text="error" />    | Duplicate IOA <code>&lt;ioa&gt;</code> on point '<code>&lt;pointName&gt;</code>'.                                                |
+| <span id="iec104-iec104_1003"></span>`IEC104_1003` | `invalid-apci-timeout`   | <Badge type="warning" text="warning" /> | APCI timeout t1 (<code>&lt;t1&gt;</code>s) should exceed t2 (<code>&lt;t2&gt;</code>s).                                          |
+| <span id="iec104-iec104_1002"></span>`IEC104_1002` | `invalid-apci-window`    | <Badge type="danger" text="error" />    | Invalid APCI window parameters (k=<code>&lt;k&gt;</code>, w=<code>&lt;w&gt;</code>); require 0 &lt; w &lt;= k.                   |
+| <span id="iec104-iec104_1001"></span>`IEC104_1001` | `invalid-common-address` | <Badge type="danger" text="error" />    | Invalid ASDU Common Address <code>&lt;commonAddress&gt;</code>; must be in &#91;1, 65534&#93;.                                   |
+| <span id="iec104-iec104_2001"></span>`IEC104_2001` | `ioa-out-of-range`       | <Badge type="danger" text="error" />    | Information Object Address (IOA) <code>&lt;ioa&gt;</code> for '<code>&lt;pointName&gt;</code>' is outside &#91;1, 16777215&#93;. |
+| <span id="iec104-iec104_3002"></span>`IEC104_3002` | `negative-deadband`      | <Badge type="danger" text="error" />    | Point '<code>&lt;pointName&gt;</code>' (IOA <code>&lt;ioa&gt;</code>) has negative deadband (<code>&lt;deadband&gt;</code>).     |
+| <span id="iec104-iec104_3001"></span>`IEC104_3001` | `zero-scale-factor`      | <Badge type="warning" text="warning" /> | Point '<code>&lt;pointName&gt;</code>' (IOA <code>&lt;ioa&gt;</code>) has zero scale factor.                                     |
+
+## PLS-CADD {#plscadd}
+
+Overhead transmission line sag-tension & structure clearances. **6 rules** · `@modelscript/plscadd` · Source: `languages/plscadd/src/errors.ts` · [Language guide](../languages/plscadd.md)
+
+| Code                                                | Rule                     | Severity                                | Message                                                                                                                                                                             |
+| :-------------------------------------------------- | :----------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="plscadd-plscadd1001"></span>`PLSCADD1001` | `empty-model`            | <Badge type="warning" text="warning" /> | PLS-CADD model contains no structures, spans, or terrain points.                                                                                                                    |
+| <span id="plscadd-plscadd2001"></span>`PLSCADD2001` | `duplicate-structure-id` | <Badge type="danger" text="error" />    | Duplicate structure ID '<code>&lt;structureId&gt;</code>'.                                                                                                                          |
+| <span id="plscadd-plscadd2002"></span>`PLSCADD2002` | `unresolved-reference`   | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' references unresolved structure or conductor '<code>&lt;target&gt;</code>'.                                                                      |
+| <span id="plscadd-plscadd3001"></span>`PLSCADD3001` | `non-positive-tension`   | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' has non-positive horizontal tension (<code>&lt;tensionN&gt;</code> N).                                                                           |
+| <span id="plscadd-plscadd4001"></span>`PLSCADD4001` | `clearance-violation`    | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' ground clearance (<code>&lt;clearanceM&gt;</code> m) is below minimum required (<code>&lt;minClearanceM&gt;</code> m).                           |
+| <span id="plscadd-plscadd4002"></span>`PLSCADD4002` | `rated-tension-exceeded` | <Badge type="danger" text="error" />    | Span '<code>&lt;spanId&gt;</code>' tension (<code>&lt;tensionN&gt;</code> N) exceeds conductor '<code>&lt;conductorName&gt;</code>' rated strength (<code>&lt;ratedN&gt;</code> N). |
+
+## PowerWorld Simulator {#powerworld}
+
+Transmission power flow, contingency screening & OPF. **7 rules** · `@modelscript/powerworld` · Source: `languages/powerworld/src/errors.ts` · [Language guide](../languages/powerworld.md)
+
+| Code                                         | Rule                           | Severity                                | Message                                                                                                                                                                                  |
+| :------------------------------------------- | :----------------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="powerworld-pw1001"></span>`PW1001` | `empty-aux-file`               | <Badge type="warning" text="warning" /> | Empty PowerWorld .aux file: no DATA or SCRIPT blocks found.                                                                                                                              |
+| <span id="powerworld-pw2001"></span>`PW2001` | `duplicate-bus-num`            | <Badge type="danger" text="error" />    | Duplicate BusNum <code>&lt;busNum&gt;</code> (previously declared at line <code>&lt;prevLine&gt;</code>).                                                                                |
+| <span id="powerworld-pw2002"></span>`PW2002` | `unresolved-bus-num`           | <Badge type="danger" text="error" />    | Element '<code>&lt;elementId&gt;</code>' references unresolved BusNum <code>&lt;busNum&gt;</code>.                                                                                       |
+| <span id="powerworld-pw3001"></span>`PW3001` | `invalid-electrical-parameter` | <Badge type="danger" text="error" />    | Bus <code>&lt;busNum&gt;</code> has non-positive nominal voltage (<code>&lt;nomVoltKv&gt;</code> kV) or branch has zero impedance (R=0, X=0).                                            |
+| <span id="powerworld-pw3002"></span>`PW3002` | `invalid-generator-limits`     | <Badge type="danger" text="error" />    | Generator '<code>&lt;genId&gt;</code>' at Bus <code>&lt;busNum&gt;</code> has GenMWMax (<code>&lt;mwMax&gt;</code>) &lt; GenMWMin (<code>&lt;mwMin&gt;</code>) or out-of-range dispatch. |
+| <span id="powerworld-pw4001"></span>`PW4001` | `no-slack-bus`                 | <Badge type="warning" text="warning" /> | No slack bus (BusSlack = YES) declared in Bus data.                                                                                                                                      |
+| <span id="powerworld-pw4002"></span>`PW4002` | `non-positive-thermal-rating`  | <Badge type="warning" text="warning" /> | Branch <code>&lt;fromBus&gt;</code>-<code>&lt;toBus&gt;</code> (<code>&lt;circuit&gt;</code>) has non-positive thermal rating LineAMVA (<code>&lt;rateAMva&gt;</code>).                  |
+
+## PyPSA {#pypsa}
+
+Sector-coupled power & energy system capacity expansion. **7 rules** · `@modelscript/pypsa` · Source: `languages/pypsa/src/errors.ts` · [Language guide](../languages/pypsa.md)
+
+| Code                                          | Rule                         | Severity                                | Message                                                                                                  |
+| :-------------------------------------------- | :--------------------------- | :-------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| <span id="pypsa-pypsa1001"></span>`PYPSA1001` | `empty-network`              | <Badge type="warning" text="warning" /> | PyPSA network contains no buses.                                                                         |
+| <span id="pypsa-pypsa2001"></span>`PYPSA2001` | `duplicate-bus-name`         | <Badge type="danger" text="error" />    | Duplicate bus name '<code>&lt;busName&gt;</code>'.                                                       |
+| <span id="pypsa-pypsa2002"></span>`PYPSA2002` | `unresolved-bus`             | <Badge type="danger" text="error" />    | Component '<code>&lt;componentName&gt;</code>' references unresolved bus '<code>&lt;busName&gt;</code>'. |
+| <span id="pypsa-pypsa3001"></span>`PYPSA3001` | `non-positive-voltage`       | <Badge type="danger" text="error" />    | Bus '<code>&lt;busName&gt;</code>' has non-positive nominal voltage (<code>&lt;vNomKv&gt;</code> kV).    |
+| <span id="pypsa-pypsa3002"></span>`PYPSA3002` | `negative-p-nom`             | <Badge type="danger" text="error" />    | Generator '<code>&lt;genName&gt;</code>' has negative p&#95;nom (<code>&lt;pNomMw&gt;</code> MW).        |
+| <span id="pypsa-pypsa3003"></span>`PYPSA3003` | `zero-impedance-line`        | <Badge type="warning" text="warning" /> | Line '<code>&lt;lineName&gt;</code>' has zero impedance (r=0, x=0).                                      |
+| <span id="pypsa-pypsa3004"></span>`PYPSA3004` | `invalid-storage-efficiency` | <Badge type="danger" text="error" />    | StorageUnit '<code>&lt;storageName&gt;</code>' efficiencies must be in (0, 1&#93;.                       |
+
+## RTDS / RSCAD {#rtds}
+
+Real-time digital simulator EMT drafts & HIL models. **6 rules** · `@modelscript/rtds` · Source: `languages/rtds/src/errors.ts` · [Language guide](../languages/rtds.md)
+
+| Code                                       | Rule                        | Severity                                | Message                                                                                               |
+| :----------------------------------------- | :-------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| <span id="rtds-rtds1001"></span>`RTDS1001` | `invalid-time-step`         | <Badge type="danger" text="error" />    | Invalid RTDS TIME&#95;STEP (<code>&lt;timeStepSec&gt;</code> s); must be positive.                    |
+| <span id="rtds-rtds1002"></span>`RTDS1002` | `large-time-step`           | <Badge type="warning" text="warning" /> | RTDS TIME&#95;STEP (<code>&lt;timeStepUs&gt;</code> us) exceeds typical 50-100 us real-time EMT step. |
+| <span id="rtds-rtds2001"></span>`RTDS2001` | `duplicate-component-name`  | <Badge type="danger" text="error" />    | Duplicate component name '<code>&lt;componentName&gt;</code>'.                                        |
+| <span id="rtds-rtds2002"></span>`RTDS2002` | `unconnected-component`     | <Badge type="danger" text="error" />    | Component '<code>&lt;componentName&gt;</code>' has no connected nodes.                                |
+| <span id="rtds-rtds3001"></span>`RTDS3001` | `negative-rlc-parameter`    | <Badge type="danger" text="error" />    | Component '<code>&lt;componentName&gt;</code>' has negative R/L/C parameter.                          |
+| <span id="rtds-rtds4001"></span>`RTDS4001` | `missing-excitation-source` | <Badge type="warning" text="warning" /> | No SOURCE or IBR excitation component found in RTDS draft.                                            |
+
 ## OLGA {#olga}
 
 Transient multiphase flow assurance. **13 rules** · `@modelscript/olga` · Source: `languages/olga/src/errors.ts` · [Language guide](../languages/olga.md)
@@ -1613,6 +1839,36 @@ Analog circuit simulation. **13 rules** · `@modelscript/spice` · Source: `lang
 | <span id="spice-m7111"></span>`M7111` | `spice-zero-resistor-short`   | <Badge type="warning" text="warning" /> | Resistor '<code>&lt;compName&gt;</code>' specifies zero resistance; forms ideal short-circuit.                                                                                               |
 | <span id="spice-m7112"></span>`M7112` | `spice-inductor-cutset`       | <Badge type="danger" text="error" />    | Inductor '<code>&lt;compName&gt;</code>' forms an inductive cutset with ungrounded nodes.                                                                                                    |
 | <span id="spice-m7113"></span>`M7113` | `spice-unconnected-pin`       | <Badge type="warning" text="warning" /> | Subcircuit instance '<code>&lt;compName&gt;</code>' port '<code>&lt;pin&gt;</code>' is left unconnected.                                                                                     |
+
+## atopile {#atopile}
+
+Code-first electronic hardware & PCB design. **4 rules** · `@modelscript/atopile` · Source: `languages/atopile/src/errors.ts` · [Language guide](../languages/atopile.md)
+
+| Code                                    | Rule                           | Severity                             | Message                                                                                                                                                                                                                                                            |
+| :-------------------------------------- | :----------------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="atopile-a1001"></span>`A1001` | `parse-error`                  | <Badge type="danger" text="error" /> | Atopile syntax error: <code>&lt;detail&gt;</code>.                                                                                                                                                                                                                 |
+| <span id="atopile-a2001"></span>`A2001` | `duplicate-declaration`        | <Badge type="danger" text="error" /> | Duplicate atopile declaration '<code>&lt;name&gt;</code>'.                                                                                                                                                                                                         |
+| <span id="atopile-a2002"></span>`A2002` | `unresolved-type`              | <Badge type="danger" text="error" /> | Unresolved type '<code>&lt;typeName&gt;</code>' for instance '<code>&lt;instanceName&gt;</code>' in '<code>&lt;blockName&gt;</code>'.                                                                                                                              |
+| <span id="atopile-a3001"></span>`A3001` | `physical-constraint-violated` | <Badge type="danger" text="error" /> | Physical constraint violated: '<code>&lt;target&gt;</code>' (<code>&lt;raw&gt;</code>, range &#91;<code>&lt;min&gt;</code>, <code>&lt;max&gt;</code>&#93;) fails 'assert <code>&lt;target&gt;</code> <code>&lt;operator&gt;</code> <code>&lt;boundRaw&gt;</code>'. |
+
+## KiCad ECAD {#kicad}
+
+PCB layouts, schematics, footprints & DRC/DFM verification. **12 rules** · `@modelscript/kicad` · Source: `languages/kicad/src/errors.ts` · [Language guide](../languages/kicad.md)
+
+| Code                                  | Rule                               | Severity                                | Message                                                                                                                                 |
+| :------------------------------------ | :--------------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="kicad-k1001"></span>`K1001` | `kicad-syntax-error`               | <Badge type="danger" text="error" />    | <code>&lt;detail&gt;</code>                                                                                                             |
+| <span id="kicad-k1002"></span>`K1002` | `kicad-missing-root-sexpr`         | <Badge type="danger" text="error" />    | Missing top-level '(<code>&lt;expectedRoot&gt;</code> ...)' S-expression.                                                               |
+| <span id="kicad-k2001"></span>`K2001` | `kicad-duplicate-pcb-refdes`       | <Badge type="danger" text="error" />    | Duplicate reference designator '<code>&lt;refDes&gt;</code>' on PCB.                                                                    |
+| <span id="kicad-k2002"></span>`K2002` | `kicad-duplicate-schematic-refdes` | <Badge type="danger" text="error" />    | Duplicate schematic reference designator '<code>&lt;refDes&gt;</code>'.                                                                 |
+| <span id="kicad-k2003"></span>`K2003` | `kicad-unresolved-lib-id`          | <Badge type="danger" text="error" />    | Symbol '<code>&lt;symbolRef&gt;</code>' references lib&#95;id '<code>&lt;libId&gt;</code>' which is not defined in lib&#95;symbols.     |
+| <span id="kicad-k3001"></span>`K3001` | `kicad-erc-output-conflict`        | <Badge type="danger" text="error" />    | ERC output conflict on net '<code>&lt;netName&gt;</code>': multiple output pins (<code>&lt;drivers&gt;</code>) connected together.      |
+| <span id="kicad-k3002"></span>`K3002` | `kicad-erc-unconnected-pin`        | <Badge type="warning" text="warning" /> | ERC unconnected pin '<code>&lt;pinRef&gt;</code>' (<code>&lt;pinName&gt;</code>).                                                       |
+| <span id="kicad-k3003"></span>`K3003` | `kicad-erc-undriven-power-in`      | <Badge type="warning" text="warning" /> | ERC power pin '<code>&lt;pinRef&gt;</code>' on net '<code>&lt;netName&gt;</code>' is not driven by a power&#95;out pin or PWR&#95;FLAG. |
+| <span id="kicad-k4001"></span>`K4001` | `kicad-missing-pcb-refdes`         | <Badge type="warning" text="warning" /> | Footprint '<code>&lt;libId&gt;</code>' is missing a Reference designator.                                                               |
+| <span id="kicad-k4002"></span>`K4002` | `kicad-undeclared-net-id`          | <Badge type="danger" text="error" />    | <code>&lt;target&gt;</code> references undeclared net ID '<code>&lt;netId&gt;</code>'.                                                  |
+| <span id="kicad-k4003"></span>`K4003` | `kicad-missing-value-property`     | <Badge type="warning" text="warning" /> | Component '<code>&lt;symbolRef&gt;</code>' is missing a Value property.                                                                 |
+| <span id="kicad-k5001"></span>`K5001` | `kicad-missing-edge-cuts-outline`  | <Badge type="warning" text="warning" /> | Board is missing a closed outline on layer 'Edge.Cuts'.                                                                                 |
 
 ## Verilog-A / AMS {#verilog-a}
 
@@ -1869,6 +2125,43 @@ Solid waste methane decay & landfill biogas CHP. **6 rules** · `@modelscript/la
 | <span id="landgem-m3002"></span>`M3002` | `landgem-digester-ph-inhibition`    | <Badge type="danger" text="error" /> | Digester '<code>&lt;digester&gt;</code>' operating pH (<code>&lt;ph&gt;</code>) causes severe methanogenic inhibition. Optimum pH is 6.8 - 7.6.                |
 | <span id="landgem-m4001"></span>`M4001` | `landgem-invalid-year-range`        | <Badge type="danger" text="error" /> | Landfill site '<code>&lt;site&gt;</code>' closing year (<code>&lt;close&gt;</code>) must be greater than or equal to opening year (<code>&lt;open&gt;</code>). |
 | <span id="landgem-m4002"></span>`M4002` | `landgem-negative-waste-mass`       | <Badge type="danger" text="error" /> | Waste acceptance in year <code>&lt;year&gt;</code> has negative mass (<code>&lt;mass&gt;</code> Mg). Waste mass must be non-negative.                          |
+
+## USACE HEC-HMS {#hec-hms}
+
+Precipitation runoff, SCS-CN excess & Muskingum routing. **6 rules** · `@modelscript/hec-hms` · Source: `languages/hec-hms/src/errors.ts` · [Language guide](../languages/hec-hms.md)
+
+| Code                                        | Rule                   | Severity                             | Message                                                                                                                              |
+| :------------------------------------------ | :--------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="hec-hms-hms1001"></span>`HMS1001` | `invalid-area`         | <Badge type="danger" text="error" /> | Subbasin '<code>&lt;name&gt;</code>' has invalid non-positive drainage area (<code>&lt;area&gt;</code>).                             |
+| <span id="hec-hms-hms2001"></span>`HMS2001` | `unknown-downstream`   | <Badge type="danger" text="error" /> | Element '<code>&lt;name&gt;</code>' references unknown downstream element '<code>&lt;downstream&gt;</code>'.                         |
+| <span id="hec-hms-hms2002"></span>`HMS2002` | `topological-cycle`    | <Badge type="danger" text="error" /> | Drainage network contains a topological cycle involving element '<code>&lt;elementName&gt;</code>'.                                  |
+| <span id="hec-hms-hms3001"></span>`HMS3001` | `invalid-curve-number` | <Badge type="danger" text="error" /> | Subbasin '<code>&lt;name&gt;</code>' has out-of-bounds Curve Number (<code>&lt;curveNumber&gt;</code>). Must be in (0, 100&#93;.     |
+| <span id="hec-hms-hms3002"></span>`HMS3002` | `invalid-muskingum-x`  | <Badge type="danger" text="error" /> | Reach '<code>&lt;name&gt;</code>' has Muskingum X weighting factor (<code>&lt;x&gt;</code>) outside stable range &#91;0.0, 0.5&#93;. |
+| <span id="hec-hms-hms3003"></span>`HMS3003` | `invalid-muskingum-k`  | <Badge type="danger" text="error" /> | Reach '<code>&lt;name&gt;</code>' has non-positive Muskingum travel time K (<code>&lt;k&gt;</code> hrs).                             |
+
+## OGC WaterML 2.0 {#waterml}
+
+Streamflow telemetry & stage-discharge rating curves. **5 rules** · `@modelscript/waterml` · Source: `languages/waterml/src/errors.ts` · [Language guide](../languages/waterml.md)
+
+| Code                                        | Rule                   | Severity                                | Message                                                                                                                                  |
+| :------------------------------------------ | :--------------------- | :-------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="waterml-wml1001"></span>`WML1001` | `empty-collection`     | <Badge type="danger" text="error" />    | WaterML collection has an unspecified ID or contains no observation time series.                                                         |
+| <span id="waterml-wml1002"></span>`WML1002` | `missing-series-id`    | <Badge type="danger" text="error" />    | Timeseries is missing a valid identifier (seriesId).                                                                                     |
+| <span id="waterml-wml2001"></span>`WML2001` | `non-monotonic-time`   | <Badge type="danger" text="error" />    | Non-monotonic timestamp detected at index <code>&lt;index&gt;</code>: <code>&lt;currTime&gt;</code> &lt;= <code>&lt;prevTime&gt;</code>. |
+| <span id="waterml-wml3001"></span>`WML3001` | `negative-observation` | <Badge type="warning" text="warning" /> | Negative streamflow discharge (<code>&lt;value&gt;</code> <code>&lt;unit&gt;</code>) observed at index <code>&lt;index&gt;</code>.       |
+| <span id="waterml-wml4001"></span>`WML4001` | `invalid-rating-curve` | <Badge type="danger" text="error" />    | Rating curve coefficient 'a' or exponent 'b' must be positive (got <code>&lt;value&gt;</code>).                                          |
+
+## IWA Activated Sludge Models {#asm}
+
+Biokinetics, Petersen matrix & Takács clarifier settling. **5 rules** · `@modelscript/asm` · Source: `languages/asm/src/errors.ts` · [Language guide](../languages/asm.md)
+
+| Code                                    | Rule                         | Severity                                | Message                                                                                                                                                     |
+| :-------------------------------------- | :--------------------------- | :-------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="asm-asm1001"></span>`ASM1001` | `invalid-plant-name`         | <Badge type="danger" text="error" />    | Wastewater plant must have a non-empty identifier name.                                                                                                     |
+| <span id="asm-asm2001"></span>`ASM2001` | `non-positive-volume`        | <Badge type="danger" text="error" />    | Bioreactor '<code>&lt;reactorName&gt;</code>' has non-positive volume (<code>&lt;volumeM3&gt;</code> m3).                                                   |
+| <span id="asm-asm2002"></span>`ASM2002` | `missing-aeration`           | <Badge type="warning" text="warning" /> | Aerobic bioreactor '<code>&lt;reactorName&gt;</code>' lacks positive aeration (kla &lt;= 0 or do&#95;target &lt;= 0). Biomass may suffer oxygen starvation. |
+| <span id="asm-asm3001"></span>`ASM3001` | `negative-concentration`     | <Badge type="danger" text="error" />    | Influent component '<code>&lt;component&gt;</code>' has negative concentration (<code>&lt;value&gt;</code> g/m3).                                           |
+| <span id="asm-asm4001"></span>`ASM4001` | `invalid-clarifier-geometry` | <Badge type="danger" text="error" />    | Clarifier '<code>&lt;clarifierName&gt;</code>' has non-positive dimensions (area=<code>&lt;areaM2&gt;</code> m2, depth=<code>&lt;heightM&gt;</code> m).     |
 
 ## Aspen Plus / HYSYS {#aspen}
 

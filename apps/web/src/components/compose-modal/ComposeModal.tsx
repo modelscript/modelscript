@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ColumnsIcon, EyeIcon, PencilIcon, ScreenFullIcon, XIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createArtifactView, getPost } from "../../api";
 import { createCellId, type NotebookCell, type TutorialDifficulty } from "../../util/notebook";
-import Box from "../Box";
 import ComposeBox from "../ComposeBox";
 import { useToast } from "../ToastContext";
 import { ConfirmSaveModal } from "./ConfirmSaveModal";
@@ -33,7 +33,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
   const [content, setContent] = useState(initialState?.content || initialState?.defaultText || "");
   const [contentWarning, setContentWarning] = useState(initialState?.contentWarning || "");
-  const [artifactId, setArtifactId] = useState<number | null>(
+  const [artifactId, setArtifactId] = useState<string | number | null>(
     initialState?.artifactId ?? initialState?.artifactViewId ?? null,
   );
   const [notebookMode, setNotebookMode] = useState<boolean>(

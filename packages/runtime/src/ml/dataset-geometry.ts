@@ -17,7 +17,8 @@
  */
 
 import { ConstrainedZonotope, solveBoundedLp } from "../analysis/wasm_constrained_zonotope.js";
-import { compileRelationalHypergraph, fnv1a32 } from "./hypergraph-compiler.js";
+import { fnv1a32 } from "../utils/hash.js";
+import { compileRelationalHypergraph } from "./hypergraph-compiler.js";
 import type { RecipeExampleInput } from "./recipe-debugger.js";
 import type { RelTypeId, RelationalHypergraphRecord, RelationalTokenSpan } from "./schemas.js";
 

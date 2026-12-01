@@ -28,47 +28,102 @@
  * - PI step-size controller tuned for rapid convergence through stiff transients and sharp discontinuities.
  */
 
+import { getDefaultWasmExports } from "@modelscript/runtime";
 import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
+import { WasmScratchPool, type WasmMemoryHost, type WasmScratchScope } from "@modelscript/solve";
 import type { CommonSolverResult, DAEProblem, ODEProblem, SolverStats } from "../core/problem-types.js";
 
-// ── RODAS4P Steinebach Butcher Tableau Coefficients ──
+interface Rodas4PWasmExports extends WasmMemoryHost {
+  rodas4p_assemble_and_factor?: (
+    n: number,
+    invGammaH: number,
+    hasMass: number,
+    mPtr: number,
+    jPtr: number,
+    wPtr: number,
+    pivPtr: number,
+    scalePtr: number,
+  ) => number;
+  rodas4p_stage_step?: (
+    stage: number,
+    n: number,
+    h: number,
+    hasMass: number,
+    mPtr: number,
+    wPtr: number,
+    pivPtr: number,
+    scalePtr: number,
+    yPtr: number,
+    fStagePtr: number,
+    dfdtPtr: number,
+    kBufPtr: number,
+    mkBufPtr: number,
+    yStagePtr: number,
+    luScratchPtr: number,
+  ) => number;
+  rodas4p_error_norm?: (
+    n: number,
+    yPtr: number,
+    yEmbPtr: number,
+    k6Ptr: number,
+    yNewPtr: number,
+    atol: number,
+    rtol: number,
+  ) => number;
+}
+
+interface Rodas4PWasmContext {
+  wasm: Rodas4PWasmExports;
+  hasMass: number;
+  mPtr: number;
+  jPtr: number;
+  wPtr: number;
+  pivPtr: number;
+  scalePtr: number;
+  yPtr: number;
+  fStagePtr: number;
+  dfdtPtr: number;
+  kBufPtr: number;
+  mkBufPtr: number;
+  yStagePtr: number;
+  luScratchPtr: number;
+  yNewPtr: number;
+  yStageJs: number[];
+  jFlat: Float64Array;
+  dfdtScratch: Float64Array;
+  yPertScratch: number[];
+}
+
+const _rodas4pScratchPools = new WeakMap<object, WasmScratchPool>();
+function getRodas4PPool(wasm: WasmMemoryHost): WasmScratchPool {
+  let pool = _rodas4pScratchPools.get(wasm);
+  if (!pool) {
+    pool = new WasmScratchPool(wasm, 65536);
+    _rodas4pScratchPools.set(wasm, pool);
+  }
+  return pool;
+}
+
+function writeVecToWasm(wasm: WasmMemoryHost, ptr: number, src: number[], n: number): void {
+  const view = new Float64Array(wasm.memory.buffer, ptr, n);
+  for (let i = 0; i < n; i++) {
+    view[i] = src[i] ?? 0;
+  }
+}
+
+function readVecFromWasm(wasm: WasmMemoryHost, ptr: number, dst: number[], n: number): void {
+  const view = new Float64Array(wasm.memory.buffer, ptr, n);
+  for (let i = 0; i < n; i++) {
+    dst[i] = view[i]!;
+  }
+}
+
+// ── RODAS4P Steinebach Butcher Tableau Stage Time Coefficients ──
 export const RODAS4P_GAMMA = 0.25;
 
 const C2 = 3.0 * RODAS4P_GAMMA; // 0.75
 const C3 = 0.21;
 const C4 = 0.63;
-
-const A21 = 3.0;
-const A31 = 1.831036793486759;
-const A32 = 0.4955183967433795;
-const A41 = 2.304376582692669;
-const A42 = -0.05249275245743001;
-const A43 = -1.176798761832782;
-const A51 = -7.170454962423024;
-const A52 = -4.741636671481785;
-const A53 = -16.31002631330971;
-const A54 = -1.062004044111401;
-
-const C21 = -12.0;
-const C31 = -8.791795173947035;
-const C32 = -2.207865586973518;
-const C41 = 10.81793056857153;
-const C42 = 6.780270611428266;
-const C43 = 19.5348594464241;
-const C51 = 34.19095006749676;
-const C52 = 15.49671153725963;
-const C53 = 54.7476087596413;
-const C54 = 14.16005392148534;
-const C61 = 34.62605830930532;
-const C62 = 15.30084976114473;
-const C63 = 56.99955578662667;
-const C64 = 18.40807009793095;
-const C65 = -5.714285714285717;
-
-const D1 = 0.25;
-const D2 = -0.5;
-const D3 = -0.023504;
-const D4 = -0.0362;
 
 /**
  * RODAS4P Continuous Extension:
@@ -106,19 +161,21 @@ export interface Rodas4PResult extends CommonSolverResult {
 
 export type Rosenbrock23Result = Rodas4PResult;
 
-function computeJacobian(
+function computeJacobianFlat(
   f: (t: number, y: number[]) => number[],
   t: number,
   y: number[],
   f0: number[],
-): Float64Array[] {
+  outJ?: Float64Array,
+  yPertScratch?: number[],
+): Float64Array {
   const n = y.length;
-  const J: Float64Array[] = new Array(n);
+  const J = outJ ?? new Float64Array(n * n);
+  const yPert = yPertScratch ?? new Array<number>(n);
   for (let i = 0; i < n; i++) {
-    J[i] = new Float64Array(n);
+    yPert[i] = y[i] ?? 0;
   }
 
-  const yPert = [...y];
   for (let j = 0; j < n; j++) {
     const yj = y[j] ?? 0;
     const h = Math.max(1e-8, 1e-8 * Math.abs(yj));
@@ -126,42 +183,30 @@ function computeJacobian(
     const fPert = f(t, yPert);
     yPert[j] = yj;
 
+    const invH = 1.0 / h;
     for (let i = 0; i < n; i++) {
-      J[i]![j] = ((fPert[i] ?? 0) - (f0[i] ?? 0)) / h;
+      J[i * n + j] = ((fPert[i] ?? 0) - (f0[i] ?? 0)) * invH;
     }
   }
   return J;
 }
 
-function computeDfDt(f: (t: number, y: number[]) => number[], t: number, y: number[], f0: number[]): Float64Array {
+function computeDfDt(
+  f: (t: number, y: number[]) => number[],
+  t: number,
+  y: number[],
+  f0: number[],
+  outDfDt?: Float64Array,
+): Float64Array {
   const n = y.length;
-  const dfdt = new Float64Array(n);
+  const dfdt = outDfDt ?? new Float64Array(n);
   const dt = Math.max(1e-8, 1e-8 * Math.abs(t));
   const fNext = f(t + dt, y);
+  const invDt = 1.0 / dt;
   for (let i = 0; i < n; i++) {
-    dfdt[i] = ((fNext[i] ?? 0) - (f0[i] ?? 0)) / dt;
+    dfdt[i] = ((fNext[i] ?? 0) - (f0[i] ?? 0)) * invDt;
   }
   return dfdt;
-}
-
-/**
- * Multiply mass matrix M by vector v: out = M * v.
- */
-function applyMass(out: Float64Array, v: Float64Array, massMatrix: number[][] | undefined, n: number): void {
-  if (!massMatrix) {
-    out.set(v);
-    return;
-  }
-  for (let i = 0; i < n; i++) {
-    let sum = 0;
-    const row = massMatrix[i];
-    if (row) {
-      for (let j = 0; j < n; j++) {
-        sum += (row[j] ?? 0) * (v[j] ?? 0);
-      }
-    }
-    out[i] = sum;
-  }
 }
 
 function hermiteInterpRodas(
@@ -266,302 +311,321 @@ export function rodas4p(
   }
 
   const gamma = RODAS4P_GAMMA;
+  const stageTimeFractions = [0, C2, C3, C4, 1.0, 1.0];
 
-  // Stage vectors k1..k6
-  const k1 = new Float64Array(n);
-  const k2 = new Float64Array(n);
-  const k3 = new Float64Array(n);
-  const k4 = new Float64Array(n);
-  const k5 = new Float64Array(n);
-  const k6 = new Float64Array(n);
+  const wasm = n > 0 ? (getDefaultWasmExports() as Rodas4PWasmExports | null) : null;
+  if (
+    n > 0 &&
+    (!wasm ||
+      typeof wasm.rodas4p_assemble_and_factor !== "function" ||
+      typeof wasm.rodas4p_stage_step !== "function" ||
+      typeof wasm.rodas4p_error_norm !== "function")
+  ) {
+    throw new Error(
+      "rodas4p requires WebAssembly runtime exports (rodas4p_assemble_and_factor, rodas4p_stage_step, rodas4p_error_norm)",
+    );
+  }
 
-  const Mk1 = new Float64Array(n);
-  const Mk2 = new Float64Array(n);
-  const Mk3 = new Float64Array(n);
-  const Mk4 = new Float64Array(n);
-  const Mk5 = new Float64Array(n);
+  let wasmScope: WasmScratchScope | null = null;
+  let wasmCtx: Rodas4PWasmContext | null = null;
 
-  const rhs = new Float64Array(n);
-  const yStage = new Array<number>(n);
-
-  while ((tEnd > t0 ? t < tEnd - 1e-14 : t > tEnd + 1e-14) && stats.acceptedSteps + stats.rejectedSteps < maxSteps) {
-    if (tEnd > t0) {
-      if (t + h > tEnd) h = tEnd - t;
-    } else {
-      if (t + h < tEnd) h = tEnd - t;
-    }
-
-    if (Math.abs(h) < minStep) {
-      stats.converged = false;
-      break;
-    }
-
-    const f0 = f(t, y);
-    stats.fEvals++;
-
-    // Compute Jacobian J at (t, y) and df/dt
-    const J = computeJacobian(f, t, y, f0);
-    stats.jacobianEvals!++;
-    const dfdt = computeDfDt(f, t, y, f0);
-
-    // Form flat iteration matrix W = (1 / (h * gamma)) * M - J
-    const fac = 1.0 / (h * gamma);
-    const W = new Float64Array(n * n);
-    for (let i = 0; i < n; i++) {
-      const rowOff = i * n;
-      for (let j = 0; j < n; j++) {
-        const mij = massMatrix ? (massMatrix[i]?.[j] ?? 0) : i === j ? 1.0 : 0.0;
-        W[rowOff + j] = fac * mij - (J[i]![j] ?? 0);
+  if (n > 0 && wasm) {
+    const hasMass = massMatrix ? 1 : 0;
+    wasmScope = getRodas4PPool(wasm).scope();
+    const alloc8 = (bytes: number): number => wasmScope!.allocU8((bytes + 7) & ~7).ptr;
+    const nnBytes = n * n * 8;
+    const nBytes = n * 8;
+    const pivBytes = (n * 4 + 7) & ~7;
+    let mPtr = 0;
+    if (hasMass) {
+      mPtr = alloc8(nnBytes);
+      const mView = new Float64Array(wasm.memory.buffer, mPtr, n * n);
+      for (let i = 0; i < n; i++) {
+        const rowOff = i * n;
+        for (let j = 0; j < n; j++) {
+          mView[rowOff + j] = massMatrix![i]?.[j] ?? 0;
+        }
       }
     }
+    wasmCtx = {
+      wasm,
+      hasMass,
+      mPtr,
+      jPtr: alloc8(nnBytes),
+      wPtr: alloc8(nnBytes),
+      pivPtr: alloc8(pivBytes),
+      scalePtr: alloc8(nBytes),
+      yPtr: alloc8(nBytes),
+      fStagePtr: alloc8(nBytes),
+      dfdtPtr: alloc8(nBytes),
+      kBufPtr: alloc8(6 * nBytes),
+      mkBufPtr: hasMass ? alloc8(5 * nBytes) : 0,
+      yStagePtr: alloc8(nBytes),
+      luScratchPtr: alloc8(nBytes),
+      yNewPtr: alloc8(nBytes),
+      yStageJs: new Array<number>(n),
+      jFlat: new Float64Array(n * n),
+      dfdtScratch: new Float64Array(n),
+      yPertScratch: new Array<number>(n),
+    };
+  }
 
-    // LU factorize W once per step (dispatches to WASM for n >= 16)
-    const lu = luFactorFlat(W, n);
-    stats.luFactorizations!++;
+  try {
+    while ((tEnd > t0 ? t < tEnd - 1e-14 : t > tEnd + 1e-14) && stats.acceptedSteps + stats.rejectedSteps < maxSteps) {
+      if (tEnd > t0) {
+        if (t + h > tEnd) h = tEnd - t;
+      } else {
+        if (t + h < tEnd) h = tEnd - t;
+      }
 
-    const invH = 1.0 / h;
-
-    // ── Stage 1: W * k1 = f0 + (h * d1) * dfdt ──
-    for (let i = 0; i < n; i++) {
-      rhs[i] = (f0[i] ?? 0) + h * D1 * dfdt[i]!;
-    }
-    k1.set(rhs);
-    luSolveFlat(lu, k1);
-    applyMass(Mk1, k1, massMatrix, n);
-
-    // ── Stage 2: y_stage = y + a21 * k1 ──
-    for (let i = 0; i < n; i++) {
-      yStage[i] = (y[i] ?? 0) + A21 * (k1[i] ?? 0);
-    }
-    const f1 = f(t + C2 * h, yStage);
-    stats.fEvals++;
-
-    // rhs2 = f1 + (C21 / h) * Mk1 + (h * d2) * dfdt
-    for (let i = 0; i < n; i++) {
-      rhs[i] = (f1[i] ?? 0) + C21 * invH * Mk1[i]! + h * D2 * dfdt[i]!;
-    }
-    k2.set(rhs);
-    luSolveFlat(lu, k2);
-    applyMass(Mk2, k2, massMatrix, n);
-
-    // ── Stage 3: y_stage = y + a31 * k1 + a32 * k2 ──
-    for (let i = 0; i < n; i++) {
-      yStage[i] = (y[i] ?? 0) + A31 * (k1[i] ?? 0) + A32 * (k2[i] ?? 0);
-    }
-    const f2 = f(t + C3 * h, yStage);
-    stats.fEvals++;
-
-    // rhs3 = f2 + invH * (C31 * Mk1 + C32 * Mk2) + (h * d3) * dfdt
-    for (let i = 0; i < n; i++) {
-      rhs[i] = (f2[i] ?? 0) + invH * (C31 * Mk1[i]! + C32 * Mk2[i]!) + h * D3 * dfdt[i]!;
-    }
-    k3.set(rhs);
-    luSolveFlat(lu, k3);
-    applyMass(Mk3, k3, massMatrix, n);
-
-    // ── Stage 4: y_stage = y + a41 * k1 + a42 * k2 + a43 * k3 ──
-    for (let i = 0; i < n; i++) {
-      yStage[i] = (y[i] ?? 0) + A41 * (k1[i] ?? 0) + A42 * (k2[i] ?? 0) + A43 * (k3[i] ?? 0);
-    }
-    const f3 = f(t + C4 * h, yStage);
-    stats.fEvals++;
-
-    // rhs4 = f3 + invH * (C41*Mk1 + C42*Mk2 + C43*Mk3) + (h * d4) * dfdt
-    for (let i = 0; i < n; i++) {
-      rhs[i] = (f3[i] ?? 0) + invH * (C41 * Mk1[i]! + C42 * Mk2[i]! + C43 * Mk3[i]!) + h * D4 * dfdt[i]!;
-    }
-    k4.set(rhs);
-    luSolveFlat(lu, k4);
-    applyMass(Mk4, k4, massMatrix, n);
-
-    // ── Stage 5: y5 = y + a51*k1 + a52*k2 + a53*k3 + a54*k4 ──
-    for (let i = 0; i < n; i++) {
-      yStage[i] = (y[i] ?? 0) + A51 * (k1[i] ?? 0) + A52 * (k2[i] ?? 0) + A53 * (k3[i] ?? 0) + A54 * (k4[i] ?? 0);
-    }
-    const f4 = f(t + h, yStage);
-    stats.fEvals++;
-
-    // rhs5 = f4 + invH * (C51*Mk1 + C52*Mk2 + C53*Mk3 + C54*Mk4)
-    for (let i = 0; i < n; i++) {
-      rhs[i] = (f4[i] ?? 0) + invH * (C51 * Mk1[i]! + C52 * Mk2[i]! + C53 * Mk3[i]! + C54 * Mk4[i]!);
-    }
-    k5.set(rhs);
-    luSolveFlat(lu, k5);
-    applyMass(Mk5, k5, massMatrix, n);
-
-    // y_embedded = yStage + k5 (3rd-order embedded solution)
-    const yEmbedded = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      yEmbedded[i] = (yStage[i] ?? 0) + (k5[i] ?? 0);
-    }
-    const fEmbedded = f(t + h, yEmbedded);
-    stats.fEvals++;
-
-    // ── Stage 6: Error estimation stage ──
-    // rhs6 = fEmbedded + invH * (C61*Mk1 + C62*Mk2 + C63*Mk3 + C64*Mk4 + C65*Mk5)
-    for (let i = 0; i < n; i++) {
-      rhs[i] =
-        (fEmbedded[i] ?? 0) + invH * (C61 * Mk1[i]! + C62 * Mk2[i]! + C63 * Mk3[i]! + C64 * Mk4[i]! + C65 * Mk5[i]!);
-    }
-    k6.set(rhs);
-    luSolveFlat(lu, k6);
-
-    // ── 4th-Order Solution: yNew = yEmbedded + k6 ──
-    const yNew = new Array<number>(n);
-    for (let i = 0; i < n; i++) {
-      yNew[i] = (yEmbedded[i] ?? 0) + (k6[i] ?? 0);
-    }
-
-    // ── Error estimate is directly k6 ──
-    let maxErrorRatio = 0.0;
-    for (let i = 0; i < n; i++) {
-      const err_i = Math.abs(k6[i] ?? 0);
-      const tol = atol + rtol * Math.max(Math.abs(y[i] ?? 0), Math.abs(yNew[i] ?? 0));
-      maxErrorRatio = Math.max(maxErrorRatio, err_i / tol);
-    }
-
-    const acceptedByTol = Number.isFinite(maxErrorRatio) && maxErrorRatio <= 1.0;
-    const acceptedAtMinStep = Number.isFinite(maxErrorRatio) && Math.abs(h) <= minStep * 2 && maxErrorRatio <= 2.0;
-    if (acceptedByTol || acceptedAtMinStep) {
-      if (acceptedAtMinStep && !acceptedByTol) {
+      if (Math.abs(h) < minStep) {
         stats.converged = false;
+        break;
       }
-      // Step accepted
-      stats.acceptedSteps++;
-      const fNew = f(t + h, yNew);
+
+      const f0 = f(t, y);
       stats.fEvals++;
 
-      if (effEventFunctions && effEventFunctions.length > 0) {
-        const currEventVals = effEventFunctions.map((ef) => ef(t + h, yNew));
-        let eventTriggered = -1;
-        let eventDir: 1 | -1 = 1;
-        let bestTEvent = tEnd >= t0 ? Infinity : -Infinity;
-        let bestYEvent: number[] = [...yNew];
+      let maxErrorRatio = 0.0;
+      let yNew: number[];
 
-        for (let ei = 0; ei < effEventFunctions.length; ei++) {
-          const vPrev = prevEventVals[ei] ?? 0;
-          const vCurr = currEventVals[ei] ?? 0;
-          const expectedDir = effEventDirections?.[ei] ?? 0;
+      if (n === 0) {
+        stats.jacobianEvals!++;
+        stats.luFactorizations!++;
+        yNew = [];
+      } else {
+        const ctx = wasmCtx!;
+        const w = ctx.wasm;
 
-          if (vPrev * vCurr < 0 && Math.max(Math.abs(vPrev), Math.abs(vCurr)) > 1e-14) {
-            const evDir: 1 | -1 = vCurr > vPrev ? 1 : -1;
-            if (expectedDir === 0 || expectedDir === evDir) {
-              let tLeft = t;
-              let tRight = t + h;
-              let yCand = [...yNew];
-              let valLeft = vPrev;
+        // Compute Jacobian J at (t, y) and df/dt
+        computeJacobianFlat(f, t, y, f0, ctx.jFlat, ctx.yPertScratch);
+        stats.jacobianEvals!++;
+        computeDfDt(f, t, y, f0, ctx.dfdtScratch);
 
-              for (let iter = 0; iter < 30; iter++) {
-                const tMid = 0.5 * (tLeft + tRight);
-                const thetaMid = (tMid - t) / h;
-                const yMid = hermiteInterpRodas(y, yNew, f0, fNew, h, thetaMid, n);
-                const valMid = effEventFunctions[ei]!(tMid, yMid);
-
-                if (Math.abs(valMid) < 1e-12 || Math.abs(tRight - tLeft) < 1e-14) {
-                  yCand = yMid;
-                  tRight = tMid;
-                  break;
-                }
-                if (valLeft * valMid <= 0) {
-                  tRight = tMid;
-                } else {
-                  tLeft = tMid;
-                  valLeft = valMid;
-                }
-                yCand = yMid;
-              }
-
-              const isEarlier = tEnd >= t0 ? tRight < bestTEvent : tRight > bestTEvent;
-              if (isEarlier) {
-                bestTEvent = tRight;
-                bestYEvent = yCand;
-                eventTriggered = ei;
-                eventDir = evDir;
-              }
-            }
-          }
-        }
-
-        if (eventTriggered >= 0) {
-          const tEvent = bestTEvent;
-          const yEvent = bestYEvent;
-          const hasOutputGrid = denseOutputs && options.equidistantOutput !== false;
-
-          if (hasOutputGrid && outputTimes) {
-            while (outIdx < outputTimes.length) {
-              const tTarget = outputTimes[outIdx]!;
-              const beforeEvent = tEnd >= t0 ? tTarget < tEvent - 1e-14 : tTarget > tEvent + 1e-14;
-              if (beforeEvent) {
-                const theta = (tTarget - t) / h;
-                const yTarget = hermiteInterpRodas(y, yNew, f0, fNew, h, theta, n);
-                resultTimes.push(tTarget);
-                resultStates.push(yTarget);
-                outIdx++;
-              } else {
-                break;
-              }
-            }
-          }
-
-          if (effEventCallback) {
-            y = effEventCallback(tEvent, yEvent, eventTriggered, eventDir);
+        // Assemble and LU-factorize W = (1 / (h * gamma)) * M - J in WASM
+        new Float64Array(w.memory.buffer, ctx.jPtr, n * n).set(ctx.jFlat);
+        const factored = w.rodas4p_assemble_and_factor!(
+          n,
+          1.0 / (h * gamma),
+          ctx.hasMass,
+          ctx.mPtr,
+          ctx.jPtr,
+          ctx.wPtr,
+          ctx.pivPtr,
+          ctx.scalePtr,
+        );
+        stats.luFactorizations!++;
+        if (!factored) {
+          stats.rejectedSteps++;
+          if (Math.abs(h) <= minStep * 1.01) {
+            h = dir * (Math.abs(h) * 0.5);
           } else {
-            y = yEvent;
+            h = dir * Math.max(minStep, Math.abs(h) * 0.25);
           }
-
-          if (hasOutputGrid && outputTimes) {
-            if (outIdx < outputTimes.length && Math.abs(outputTimes[outIdx]! - tEvent) <= 1e-14) {
-              resultTimes.push(outputTimes[outIdx]!);
-              resultStates.push([...y]);
-              outIdx++;
-            }
-          } else {
-            resultTimes.push(tEvent);
-            resultStates.push([...y]);
-          }
-
-          t = tEvent;
-          prevEventVals = computeEventValuesWithProbe(t, y);
-          h = dir * Math.max(minStep, Math.min(Math.abs(h) * 0.5, maxStep));
           continue;
         }
-        prevEventVals = currEventVals;
-      }
 
-      if (denseOutputs && outputTimes) {
-        while (outIdx < outputTimes.length) {
-          const tTarget = outputTimes[outIdx]!;
-          if ((tEnd > t0 && tTarget <= t + h) || (tEnd < t0 && tTarget >= t + h)) {
-            const theta = (tTarget - t) / h;
-            const yTarget = hermiteInterpRodas(y, yNew, f0, fNew, h, theta, n);
-            resultTimes.push(tTarget);
-            resultStates.push(yTarget);
-            outIdx++;
-          } else {
-            break;
-          }
+        writeVecToWasm(w, ctx.yPtr, y, n);
+        writeVecToWasm(w, ctx.fStagePtr, f0, n);
+        new Float64Array(w.memory.buffer, ctx.dfdtPtr, n).set(ctx.dfdtScratch);
+
+        // Execute 6-stage Steinebach RODAS4P in linear memory
+        w.rodas4p_stage_step!(
+          1,
+          n,
+          h,
+          ctx.hasMass,
+          ctx.mPtr,
+          ctx.wPtr,
+          ctx.pivPtr,
+          ctx.scalePtr,
+          ctx.yPtr,
+          ctx.fStagePtr,
+          ctx.dfdtPtr,
+          ctx.kBufPtr,
+          ctx.mkBufPtr,
+          ctx.yStagePtr,
+          ctx.luScratchPtr,
+        );
+
+        for (let stage = 2; stage <= 6; stage++) {
+          readVecFromWasm(w, ctx.yStagePtr, ctx.yStageJs, n);
+          const fStage = f(t + stageTimeFractions[stage - 1]! * h, ctx.yStageJs);
+          stats.fEvals++;
+          writeVecToWasm(w, ctx.fStagePtr, fStage, n);
+          w.rodas4p_stage_step!(
+            stage,
+            n,
+            h,
+            ctx.hasMass,
+            ctx.mPtr,
+            ctx.wPtr,
+            ctx.pivPtr,
+            ctx.scalePtr,
+            ctx.yPtr,
+            ctx.fStagePtr,
+            ctx.dfdtPtr,
+            ctx.kBufPtr,
+            ctx.mkBufPtr,
+            ctx.yStagePtr,
+            ctx.luScratchPtr,
+          );
         }
-      } else {
-        resultTimes.push(t + h);
-        resultStates.push([...yNew]);
+
+        // Compute 4th-order yNew = yEmbedded + k6 and WRMS error norm in WASM
+        const k6Ptr = ctx.kBufPtr + 5 * n * 8;
+        maxErrorRatio = w.rodas4p_error_norm!(n, ctx.yPtr, ctx.yStagePtr, k6Ptr, ctx.yNewPtr, atol, rtol);
+        yNew = new Array<number>(n);
+        if (Number.isFinite(maxErrorRatio)) {
+          readVecFromWasm(w, ctx.yNewPtr, yNew, n);
+        }
       }
 
-      t += h;
-      y = [...yNew];
+      const acceptedByTol = Number.isFinite(maxErrorRatio) && maxErrorRatio <= 1.0;
+      const acceptedAtMinStep = Number.isFinite(maxErrorRatio) && Math.abs(h) <= minStep * 2 && maxErrorRatio <= 2.0;
+      if (acceptedByTol || acceptedAtMinStep) {
+        if (acceptedAtMinStep && !acceptedByTol) {
+          stats.converged = false;
+        }
+        // Step accepted
+        stats.acceptedSteps++;
+        const fNew = f(t + h, yNew);
+        stats.fEvals++;
 
-      // 4th-order step adaptation
-      const factor = Math.min(4.0, Math.max(0.2, 0.9 * Math.pow(Math.max(maxErrorRatio, 1e-8), -0.25)));
-      h = dir * Math.min(maxStep, Math.max(minStep, Math.abs(h) * factor));
-    } else {
-      // Step rejected
-      stats.rejectedSteps++;
-      if (!Number.isFinite(maxErrorRatio) || Math.abs(h) <= minStep * 1.01) {
-        h = dir * (Math.abs(h) * 0.5);
+        if (effEventFunctions && effEventFunctions.length > 0) {
+          const currEventVals = effEventFunctions.map((ef) => ef(t + h, yNew));
+          let eventTriggered = -1;
+          let eventDir: 1 | -1 = 1;
+          let bestTEvent = tEnd >= t0 ? Infinity : -Infinity;
+          let bestYEvent: number[] = [...yNew];
+
+          for (let ei = 0; ei < effEventFunctions.length; ei++) {
+            const vPrev = prevEventVals[ei] ?? 0;
+            const vCurr = currEventVals[ei] ?? 0;
+            const expectedDir = effEventDirections?.[ei] ?? 0;
+
+            if (vPrev * vCurr < 0 && Math.max(Math.abs(vPrev), Math.abs(vCurr)) > 1e-14) {
+              const evDir: 1 | -1 = vCurr > vPrev ? 1 : -1;
+              if (expectedDir === 0 || expectedDir === evDir) {
+                let tLeft = t;
+                let tRight = t + h;
+                let yCand = [...yNew];
+                let valLeft = vPrev;
+
+                for (let iter = 0; iter < 30; iter++) {
+                  const tMid = 0.5 * (tLeft + tRight);
+                  const thetaMid = (tMid - t) / h;
+                  const yMid = hermiteInterpRodas(y, yNew, f0, fNew, h, thetaMid, n);
+                  const valMid = effEventFunctions[ei]!(tMid, yMid);
+
+                  if (Math.abs(valMid) < 1e-12 || Math.abs(tRight - tLeft) < 1e-14) {
+                    yCand = yMid;
+                    tRight = tMid;
+                    break;
+                  }
+                  if (valLeft * valMid <= 0) {
+                    tRight = tMid;
+                  } else {
+                    tLeft = tMid;
+                    valLeft = valMid;
+                  }
+                  yCand = yMid;
+                }
+
+                const isEarlier = tEnd >= t0 ? tRight < bestTEvent : tRight > bestTEvent;
+                if (isEarlier) {
+                  bestTEvent = tRight;
+                  bestYEvent = yCand;
+                  eventTriggered = ei;
+                  eventDir = evDir;
+                }
+              }
+            }
+          }
+
+          if (eventTriggered >= 0) {
+            const tEvent = bestTEvent;
+            const yEvent = bestYEvent;
+            const hasOutputGrid = denseOutputs && options.equidistantOutput !== false;
+
+            if (hasOutputGrid && outputTimes) {
+              while (outIdx < outputTimes.length) {
+                const tTarget = outputTimes[outIdx]!;
+                const beforeEvent = tEnd >= t0 ? tTarget < tEvent - 1e-14 : tTarget > tEvent + 1e-14;
+                if (beforeEvent) {
+                  const theta = (tTarget - t) / h;
+                  const yTarget = hermiteInterpRodas(y, yNew, f0, fNew, h, theta, n);
+                  resultTimes.push(tTarget);
+                  resultStates.push(yTarget);
+                  outIdx++;
+                } else {
+                  break;
+                }
+              }
+            }
+
+            if (effEventCallback) {
+              y = effEventCallback(tEvent, yEvent, eventTriggered, eventDir);
+            } else {
+              y = yEvent;
+            }
+
+            if (hasOutputGrid && outputTimes) {
+              if (outIdx < outputTimes.length && Math.abs(outputTimes[outIdx]! - tEvent) <= 1e-14) {
+                resultTimes.push(outputTimes[outIdx]!);
+                resultStates.push([...y]);
+                outIdx++;
+              }
+            } else {
+              resultTimes.push(tEvent);
+              resultStates.push([...y]);
+            }
+
+            t = tEvent;
+            prevEventVals = computeEventValuesWithProbe(t, y);
+            h = dir * Math.max(minStep, Math.min(Math.abs(h) * 0.5, maxStep));
+            continue;
+          }
+          prevEventVals = currEventVals;
+        }
+
+        if (denseOutputs && outputTimes) {
+          while (outIdx < outputTimes.length) {
+            const tTarget = outputTimes[outIdx]!;
+            if ((tEnd > t0 && tTarget <= t + h) || (tEnd < t0 && tTarget >= t + h)) {
+              const theta = (tTarget - t) / h;
+              const yTarget = hermiteInterpRodas(y, yNew, f0, fNew, h, theta, n);
+              resultTimes.push(tTarget);
+              resultStates.push(yTarget);
+              outIdx++;
+            } else {
+              break;
+            }
+          }
+        } else {
+          resultTimes.push(t + h);
+          resultStates.push([...yNew]);
+        }
+
+        t += h;
+        y = [...yNew];
+
+        // 4th-order step adaptation
+        const factor = Math.min(4.0, Math.max(0.2, 0.9 * Math.pow(Math.max(maxErrorRatio, 1e-8), -0.25)));
+        h = dir * Math.min(maxStep, Math.max(minStep, Math.abs(h) * factor));
       } else {
-        const factor = Math.min(1.0, Math.max(0.1, 0.9 * Math.pow(maxErrorRatio, -0.25)));
-        h = dir * Math.max(minStep, Math.abs(h) * factor);
+        // Step rejected
+        stats.rejectedSteps++;
+        if (!Number.isFinite(maxErrorRatio) || Math.abs(h) <= minStep * 1.01) {
+          h = dir * (Math.abs(h) * 0.5);
+        } else {
+          const factor = Math.min(1.0, Math.max(0.1, 0.9 * Math.pow(maxErrorRatio, -0.25)));
+          h = dir * Math.max(minStep, Math.abs(h) * factor);
+        }
       }
     }
+  } finally {
+    wasmScope?.dispose();
   }
 
   return {
@@ -639,7 +703,7 @@ export function rosenbrock23(
     // 1. Evaluate base derivative f0 = f(t, y) and numerical Jacobian J = df/dy
     const f0 = f(t, y);
     stats.fEvals++;
-    const J = computeJacobian(f, t, y, f0);
+    const J = computeJacobianFlat(f, t, y, f0);
     stats.jacobianEvals!++;
 
     // 2. Assemble flat Rosenbrock iteration matrix W = M - d * h * J (where M is massMatrix or I)
@@ -648,7 +712,7 @@ export function rosenbrock23(
       const rowOff = i * n;
       for (let j = 0; j < n; j++) {
         const mij = massMatrix ? (massMatrix[i]?.[j] ?? 0) : i === j ? 1.0 : 0.0;
-        W[rowOff + j] = mij - d * h * (J[i]![j] ?? 0);
+        W[rowOff + j] = mij - d * h * (J[rowOff + j] ?? 0);
       }
     }
 

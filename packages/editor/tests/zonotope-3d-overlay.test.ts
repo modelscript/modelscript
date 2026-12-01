@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
 import {
   buildCadGhostShellSpecs,
   buildSymmetryCouplingPair,
   buildWamReachabilityTubeRings,
   inferWamWaypointsFromSpecs,
   type WamTrajectoryWaypoint,
-} from "../src/workbench/util/zonotope-3d-geometry.js";
+} from "@modelscript/cad-viewer/zonotope-3d-geometry.js";
 import {
   createInitialZonotopeWorkbenchState,
   parseLinearConstraintExpression,
-} from "../src/workbench/util/zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 
 function assertClose(actual: number, expected: number, eps = 1e-9, label?: string): void {
   assert.ok(Math.abs(actual - expected) <= eps, `${label ?? "value"}: expected ${expected}, got ${actual}`);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowRightIcon,
   BeakerIcon,
@@ -13,7 +14,6 @@ import {
 import { Text } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import { createStudyTemplate } from "../../../api";
-import Box from "../../../components/Box";
 import { BUILTIN_HPC_TEMPLATES } from "../../../components/cloud-sim/hpcTemplates";
 import { getApiErrorMessage } from "../../../util/error";
 import { safeJsonParse } from "../../../util/json";
@@ -355,8 +355,12 @@ export const TemplatesTab: React.FC<TemplatesTabProps> = ({
       setNewPkgName("");
       setNewRawStandardContent("");
       onTemplateCreated?.();
-      if (created?.slug) {
-        onSelectTemplate(created.slug);
+      const createdSlug =
+        typeof created === "object" && created !== null && "slug" in created && typeof created.slug === "string"
+          ? created.slug
+          : undefined;
+      if (createdSlug) {
+        onSelectTemplate(createdSlug);
       }
     } catch (err: unknown) {
       setSubmitError(getApiErrorMessage(err, "Failed to publish study template"));

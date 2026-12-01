@@ -11,7 +11,20 @@ import { Compile } from "../commands/compile.js";
 import { Instantiate } from "../commands/instantiate.js";
 import { Lint } from "../commands/lint.js";
 import { Simulate } from "../commands/simulate.js";
+import { enforceEnterpriseCliEntitlement, setEnterpriseEntitlementThrowMode } from "../util/entitlement.js";
+import { LanguageResolver } from "../util/language-registry.js";
 import { getSocketPath } from "./socket-path.js";
+
+setEnterpriseEntitlementThrowMode(true);
+
+class DaemonExitError extends Error {
+  readonly code: number;
+  constructor(code: number) {
+    super(`Daemon command exited with code ${code}`);
+    this.name = "DaemonExitError";
+    this.code = code;
+  }
+}
 
 let executionLock = Promise.resolve();
 function executeSerialized<T>(fn: () => Promise<T>): Promise<T> {
@@ -101,6 +114,7 @@ const server = net.createServer((socket) => {
           const origStderrWrite = process.stderr.write.bind(process.stderr);
           const origConsoleLog = console.log;
           const origConsoleError = console.error;
+          const origExit = process.exit;
 
           process.stdout.write = ((chunk: unknown) => {
             socket.write(JSON.stringify({ type: "stdout", data: String(chunk) }) + "\n");
@@ -120,9 +134,35 @@ const server = net.createServer((socket) => {
             socket.write(JSON.stringify({ type: "stderr", data: args.map(String).join(" ") + "\n" }) + "\n");
           };
 
+          process.exit = ((code?: number) => {
+            throw new DaemonExitError(code ?? 0);
+          }) as typeof process.exit;
+
           let exitCode = 0;
           try {
             const cmd = argv[0];
+            if (typeof cmd === "string") {
+              await enforceEnterpriseCliEntitlement(cmd, { throwOnError: true });
+            }
+            for (let i = 0; i < argv.length; i++) {
+              const tok = String(argv[i] ?? "");
+              if ((tok === "--lang" || tok === "--language") && argv[i + 1]) {
+                await enforceEnterpriseCliEntitlement(String(argv[i + 1]), { throwOnError: true });
+              } else if (tok.startsWith("--lang=")) {
+                await enforceEnterpriseCliEntitlement(tok.slice("--lang=".length), { throwOnError: true });
+              } else if (tok.startsWith("--language=")) {
+                await enforceEnterpriseCliEntitlement(tok.slice("--language=".length), { throwOnError: true });
+              } else if (!tok.startsWith("-") && i > 0 && tok.includes(".")) {
+                try {
+                  const resolved = await LanguageResolver.resolve(tok);
+                  await enforceEnterpriseCliEntitlement(resolved.manifest.id, { throwOnError: true });
+                } catch (entErr: unknown) {
+                  if (entErr instanceof Error && entErr.name === "EnterpriseEntitlementError") {
+                    throw entErr;
+                  }
+                }
+              }
+            }
             if (cmd === "compile" || cmd === "flatten") {
               await yargs(argv).command(Compile).exitProcess(false).parse();
             } else if (cmd === "instantiate") {
@@ -142,14 +182,19 @@ const server = net.createServer((socket) => {
               process.exitCode = 0;
             }
           } catch (err: unknown) {
-            exitCode = 1;
-            socket.write(
-              JSON.stringify({
-                type: "stderr",
-                data: (err instanceof Error ? (err.stack ?? err.message) : String(err)) + "\n",
-              }) + "\n",
-            );
+            if (err instanceof DaemonExitError) {
+              exitCode = err.code;
+            } else {
+              exitCode = 1;
+              socket.write(
+                JSON.stringify({
+                  type: "stderr",
+                  data: (err instanceof Error ? (err.stack ?? err.message) : String(err)) + "\n",
+                }) + "\n",
+              );
+            }
           } finally {
+            process.exit = origExit;
             process.stdout.write = origStdoutWrite;
             process.stderr.write = origStderrWrite;
             console.log = origConsoleLog;

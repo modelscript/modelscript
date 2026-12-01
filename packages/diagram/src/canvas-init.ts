@@ -19,11 +19,13 @@ import {
   getDefaultConnectorForGraph,
   getOptionsForGraph,
   getReadOnlyForGraph,
+  getSelectedNodeIdForGraph,
   setActiveFlipSelectedNodes,
   setActiveGraph,
   setActiveRotateSelectedNodes,
   setActiveSyncAlignmentToolbar,
   setCurrentOptions,
+  setSelectedNodeIdForGraph,
 } from "./canvas-state.js";
 import type {
   CanvasInteractionFlags,
@@ -637,6 +639,19 @@ export function initGraph(isDark: boolean, targetContainer?: HTMLElement): Graph
       }
     });
     editing.syncAlignmentToolbar();
+
+    const selectedNodes = (typeof g.getSelectedCells === "function" ? g.getSelectedCells() : []).filter(
+      (c: Cell) => typeof c.isNode === "function" && c.isNode() && !isEphemeralDiagramNode(c.id),
+    );
+    if (selectedNodes.length === 0) {
+      const hadSelectedNode =
+        getSelectedNodeIdForGraph(g) !== null ||
+        removed.some((c: Cell) => typeof c.isNode === "function" && c.isNode() && !isEphemeralDiagramNode(c.id));
+      if (hadSelectedNode) {
+        setSelectedNodeIdForGraph(g, null);
+        getOptionsForGraph(g)?.onSelect?.(null);
+      }
+    }
   });
 
   // ── Viewport Level-of-Detail (LOD) & Scale/Translate Sync ──

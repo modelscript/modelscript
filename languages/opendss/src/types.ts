@@ -84,6 +84,8 @@ export interface DssLoad {
   kvar: number;
   pf?: number | undefined;
   model?: number | undefined;
+  conn?: string | undefined;
+  vminpu?: number | undefined;
   daily?: string | undefined;
   yearly?: string | undefined;
   duty?: string | undefined;
@@ -278,6 +280,9 @@ export interface DssWireData {
   normAmps?: number | undefined;
   emergAmps?: number | undefined;
   units?: string | undefined;
+  rUnits?: string | undefined;
+  gmrUnits?: string | undefined;
+  radUnits?: string | undefined;
   range: DssRange;
 }
 
@@ -339,6 +344,10 @@ export interface DssLineGeometry {
   nphases: number;
   wires: string[];
   spacing: string;
+  x?: number[] | undefined;
+  y?: number[] | undefined;
+  units?: string | undefined;
+  condUnits?: (string | undefined)[] | undefined;
   cncables?: string[] | undefined;
   tscables?: string[] | undefined;
   reduce: boolean;

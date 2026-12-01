@@ -14,6 +14,12 @@ import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputFormat, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const CCSDS_ACTIONS = [
   "inspect",
@@ -84,19 +90,11 @@ export const CcsdsCommand: CommandModule<Record<string, unknown>, Record<string,
     const outFile = resolveOutputPath(argv);
     const format = resolveOutputFormat(argv);
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const doc = parseCcsds(content, file);
 
       switch (action) {
@@ -173,10 +171,10 @@ export const CcsdsCommand: CommandModule<Record<string, unknown>, Record<string,
             console.log(`Found ${diags.length} diagnostic(s) in ${file}:`);
             for (const d of diags) {
               const loc = `${file}:${d.range.startLine}:${d.range.startColumn}`;
-              console.log(`  [${d.code}] [${d.severity.toUpperCase()}] ${loc} - ${d.message}`);
+              console.log(`  [${d.code}] ${formatLintSeverity(d.severity, "bracket")} ${loc} - ${d.message}`);
             }
           }
-          if (diags.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diags)) {
             process.exitCode = 1;
           }
           break;
@@ -243,23 +241,17 @@ export const CcsdsCommand: CommandModule<Record<string, unknown>, Record<string,
 
         case "to-modelica": {
           const modelica = ccsdsToModelica(doc);
-          if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), modelica, "utf-8");
-            console.log(`Saved Modelica astrodynamics model to ${outFile}`);
-          } else {
-            console.log(modelica);
-          }
+          writeOrPreviewTextOutput(modelica, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica astrodynamics model to ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml": {
           const sysml = ccsdsToSysml(doc);
-          if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), sysml, "utf-8");
-            console.log(`Saved SysML v2 model to ${outFile}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SysML v2 model to ${rawOut}`,
+          });
           break;
         }
 

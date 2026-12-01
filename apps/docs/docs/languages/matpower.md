@@ -146,6 +146,10 @@ const psseCase = matpowerToPsseRaw(mpc);
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="matpower" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="matpower" />

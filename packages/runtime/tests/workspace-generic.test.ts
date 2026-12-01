@@ -168,13 +168,7 @@ async function runTests() {
 
   // 6. LanguageWorkspaceIndex and Composite Pattern Compliance
   {
-    const { LanguageWorkspaceIndex, WorkspaceIndex, WasmWorkspaceIndex } = await import("../src/index.js");
-    assert.strictEqual(LanguageWorkspaceIndex, WorkspaceIndex, "WorkspaceIndex is alias for LanguageWorkspaceIndex");
-    assert.strictEqual(
-      LanguageWorkspaceIndex,
-      WasmWorkspaceIndex,
-      "WasmWorkspaceIndex is alias for LanguageWorkspaceIndex",
-    );
+    const { LanguageWorkspaceIndex } = await import("../src/index.js");
 
     const langIdx = new LanguageWorkspaceIndex();
     assert.strictEqual(langIdx.version, 0);
@@ -197,14 +191,10 @@ async function runTests() {
     assert.strictEqual(langIdx.getIndex(), symIdx, "getIndex returns same index");
 
     // Test reindexDocument
-    langIdx.reindexDocument("file:///model.mo", () => mockRootNode);
-    assert(langIdx.version > 0, "Version bumps after reindex");
-
-    // Test legacy markDirty alias
     const vBefore = langIdx.version;
-    langIdx.markDirty("file:///model.mo", () => mockRootNode);
-    assert(langIdx.version > vBefore, "Version bumps after markDirty");
-    console.log("✓ LanguageWorkspaceIndex and aliases passed");
+    langIdx.reindexDocument("file:///model.mo", () => mockRootNode);
+    assert(langIdx.version > vBefore, "Version bumps after reindex");
+    console.log("✓ LanguageWorkspaceIndex passed");
   }
 
   // 7. Automated Document Ingestion on setDocument

@@ -236,7 +236,8 @@ describe("Modular API Domain Resources Client Suite", () => {
 
       mockApiCall("get", { job: { id: "job_export_1", status: "completed", format: "zip", createdAt: "2026-10-26" } });
       const status = await getUserDataArchiveStatus("job_export_1");
-      assert.equal(lastRequest?.url, "/users/me/export/status?jobId=job_export_1");
+      assert.equal(lastRequest?.url, "/users/me/export/status");
+      assert.deepEqual(lastRequest?.params, { jobId: "job_export_1" });
       assert.equal(status?.status, "completed");
     });
 

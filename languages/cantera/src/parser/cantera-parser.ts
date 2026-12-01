@@ -121,14 +121,9 @@ function makeRange(lineStarts: number[], startOffset: number, endOffset: number)
 // Numeric & Unit Parsing Helpers (Zero-Regex)
 // ============================================================================
 
-/**
- * Parses a number optionally followed by an activation energy unit
- * (e.g. "15000.0", "15000 cal/mol", "15.0 kcal/mol", "1.5e7 J/kmol").
- * Converts activation energy to J/mol when unit is explicitly specified.
- */
-function parseNumericWithUnit(raw: string, defaultEaUnit?: string | undefined): number {
+function splitLeadingNumberAndUnit(raw: string): { val: number; unit: string; valid: boolean } {
   const cleaned = stripQuotes(raw);
-  if (cleaned.length === 0) return 0;
+  if (cleaned.length === 0) return { val: 0, unit: "", valid: false };
 
   let i = 0;
   const n = cleaned.length;
@@ -148,11 +143,24 @@ function parseNumericWithUnit(raw: string, defaultEaUnit?: string | undefined): 
   }
 
   const numStr = cleaned.slice(numStart, i);
+  if (numStr.length === 0) return { val: 0, unit: "", valid: false };
   const val = Number(numStr);
-  if (Number.isNaN(val)) return 0;
+  if (Number.isNaN(val)) return { val: 0, unit: "", valid: false };
 
-  const unitPart = trimText(cleaned.slice(i));
-  const effectiveUnit = unitPart.length > 0 ? unitPart : (defaultEaUnit ?? "");
+  const unit = trimText(cleaned.slice(i));
+  return { val, unit, valid: true };
+}
+
+/**
+ * Parses a number optionally followed by an activation energy unit
+ * (e.g. "15000.0", "15000 cal/mol", "15.0 kcal/mol", "1.5e7 J/kmol").
+ * Converts activation energy to J/mol when unit is explicitly or implicitly specified.
+ */
+function parseNumericWithUnit(raw: string, defaultEaUnit?: string | undefined): number {
+  const { val, unit, valid } = splitLeadingNumberAndUnit(raw);
+  if (!valid) return 0;
+
+  const effectiveUnit = unit.length > 0 ? unit : (defaultEaUnit ?? "");
 
   if (effectiveUnit === "cal/mol") {
     return val * 4.184;
@@ -160,13 +168,88 @@ function parseNumericWithUnit(raw: string, defaultEaUnit?: string | undefined): 
   if (effectiveUnit === "kcal/mol") {
     return val * 4184.0;
   }
+  if (effectiveUnit === "cal/kmol") {
+    return val * 4.184e-3;
+  }
+  if (effectiveUnit === "kcal/kmol") {
+    return val * 4.184;
+  }
   if (effectiveUnit === "J/kmol") {
     return val * 1e-3;
+  }
+  if (effectiveUnit === "kJ/kmol") {
+    return val;
   }
   if (effectiveUnit === "kJ/mol") {
     return val * 1000.0;
   }
+  if (effectiveUnit === "K") {
+    return val * 8.31446261815324;
+  }
+  if (effectiveUnit === "eV") {
+    return val * 96485.33212;
+  }
   return val;
+}
+
+function parsePressureToPa(raw: string, defaultPressureUnit?: string | undefined): number {
+  const { val, unit, valid } = splitLeadingNumberAndUnit(raw);
+  if (!valid) return 0;
+
+  const effectiveUnit = unit.length > 0 ? unit : (defaultPressureUnit ?? "");
+  if (effectiveUnit === "atm") return val * 101325.0;
+  if (effectiveUnit === "bar") return val * 1e5;
+  if (effectiveUnit === "mbar") return val * 100.0;
+  if (effectiveUnit === "kPa") return val * 1e3;
+  if (effectiveUnit === "MPa") return val * 1e6;
+  if (effectiveUnit === "torr" || effectiveUnit === "mmHg") return val * (101325.0 / 760.0);
+  if (effectiveUnit === "psi") return val * 6894.757293168361;
+  return val;
+}
+
+function getLengthToMetersFactor(unit: string | undefined): number {
+  if (!unit || unit === "m") return 1.0;
+  if (unit === "cm") return 1e-2;
+  if (unit === "mm") return 1e-3;
+  if (unit === "um") return 1e-6;
+  if (unit === "nm") return 1e-9;
+  if (unit === "km") return 1e3;
+  if (unit === "in") return 0.0254;
+  if (unit === "ft") return 0.3048;
+  return 1.0;
+}
+
+function getTimeToSecondsFactor(unit: string | undefined): number {
+  if (!unit || unit === "s" || unit === "sec") return 1.0;
+  if (unit === "ms") return 1e-3;
+  if (unit === "us") return 1e-6;
+  if (unit === "ns") return 1e-9;
+  if (unit === "min") return 60.0;
+  if (unit === "hr" || unit === "h") return 3600.0;
+  return 1.0;
+}
+
+function getQuantityToMolesFactor(unit: string | undefined): number {
+  if (!unit || unit === "mol" || unit === "mole" || unit === "moles") return 1.0;
+  if (unit === "kmol" || unit === "kmole" || unit === "kmoles") return 1e3;
+  if (unit === "mmol") return 1e-3;
+  if (unit === "umol") return 1e-6;
+  if (unit === "molec" || unit === "molecule" || unit === "molecules") return 1.0 / 6.02214076e23;
+  return 1.0;
+}
+
+/**
+ * Converts a pre-exponential factor A from mechanism (length, time, quantity) units
+ * into internal solver SI units (m, s, mol):
+ *   [A] = (length^3 / quantity)^(concOrder - 1) / time.
+ */
+function computeRateConstantAFactor(units: Record<string, string> | undefined, concOrder: number): number {
+  if (!units) return 1.0;
+  const lengthToM = getLengthToMetersFactor(units["length"]);
+  const quantityToMol = getQuantityToMolesFactor(units["quantity"]);
+  const timeToS = getTimeToSecondsFactor(units["time"]);
+  const volPerMolFactor = (lengthToM * lengthToM * lengthToM) / quantityToMol;
+  return Math.pow(volPerMolFactor, concOrder - 1) / timeToS;
 }
 
 // ============================================================================
@@ -956,16 +1039,28 @@ function parseStringList(raw: YamlValue | undefined): string[] {
   return [];
 }
 
+function parsePreExponentialA(raw: YamlValue | undefined, aUnitFactor: number): number {
+  if (typeof raw === "number") return raw * aUnitFactor;
+  if (typeof raw === "string") {
+    const parsed = splitLeadingNumberAndUnit(raw);
+    if (parsed.valid) {
+      return parsed.val * aUnitFactor;
+    }
+  }
+  return asNumber(raw, 0) * aUnitFactor;
+}
+
 function parseArrheniusRateValue(
   raw: YamlValue | undefined,
   defaultEaUnit: string | undefined,
+  aUnitFactor: number,
   lineStarts: number[],
 ): ArrheniusRate | undefined {
   if (raw === undefined || raw === null) return undefined;
   const arr = asArray(raw);
   if (arr && arr.length >= 3) {
     return {
-      A: asNumber(arr[0], 0),
+      A: parsePreExponentialA(arr[0], aUnitFactor),
       b: asNumber(arr[1], 0),
       Ea:
         typeof arr[2] === "string"
@@ -981,7 +1076,7 @@ function parseArrheniusRateValue(
         ? parseNumericWithUnit(rawEa, defaultEaUnit)
         : parseNumericWithUnit(String(asNumber(rawEa, 0)), defaultEaUnit);
     return {
-      A: asNumber(rec["A"], 0),
+      A: parsePreExponentialA(rec["A"], aUnitFactor),
       b: asNumber(rec["b"], 0),
       Ea: eaVal,
       range: extractNodeRange(rec, lineStarts),
@@ -1026,12 +1121,7 @@ function parseYamlCanteraDocument(
     if (stateRec) {
       state = {
         T: stateRec["T"] !== undefined ? parseNumericWithUnit(asString(stateRec["T"])) : undefined,
-        P:
-          stateRec["P"] !== undefined
-            ? asString(stateRec["P"]).includes("atm")
-              ? parseNumericWithUnit(asString(stateRec["P"])) * 101325.0
-              : parseNumericWithUnit(asString(stateRec["P"]))
-            : undefined,
+        P: stateRec["P"] !== undefined ? parsePressureToPa(asString(stateRec["P"]), units?.["pressure"]) : undefined,
         X: stateRec["X"] !== undefined ? parseNumberMap(stateRec["X"]) : undefined,
         Y: stateRec["Y"] !== undefined ? parseNumberMap(stateRec["Y"]) : undefined,
       };
@@ -1121,16 +1211,8 @@ function parseYamlCanteraDocument(
     const parsedEq = parseReactionEquation(equation);
 
     const explicitType = rRec["type"] !== undefined ? asString(rRec["type"]) : undefined;
-    const lowRateConstant = parseArrheniusRateValue(
-      rRec["low-P-rate-constant"] ?? rRec["low_P_rate_constant"],
-      defaultEaUnit,
-      lineStarts,
-    );
-    const highRateConstant = parseArrheniusRateValue(
-      rRec["rate-constant"] ?? rRec["high-P-rate-constant"] ?? rRec["rate_constant"],
-      defaultEaUnit,
-      lineStarts,
-    ) ?? { A: 1.0, b: 0.0, Ea: 0.0 };
+    const rawLowRate = rRec["low-P-rate-constant"] ?? rRec["low_P_rate_constant"];
+    const rawHighRate = rRec["rate-constant"] ?? rRec["high-P-rate-constant"] ?? rRec["rate_constant"];
 
     let troe: TroeFalloff | undefined;
     const troeRec = asRecord(rRec["Troe"] ?? rRec["troe"]);
@@ -1152,7 +1234,7 @@ function parseYamlCanteraDocument(
       explicitType === "plog"
     ) {
       type = explicitType;
-    } else if (lowRateConstant !== undefined || troe !== undefined) {
+    } else if (rawLowRate !== undefined || troe !== undefined) {
       type = "falloff";
     }
 
@@ -1160,6 +1242,23 @@ function parseYamlCanteraDocument(
     const efficiencies = effRaw !== undefined ? parseNumberMap(effRaw) : undefined;
     const duplicate = rRec["duplicate"] === true || rRec["duplicate"] === "true" ? true : undefined;
     const orders = rRec["orders"] !== undefined ? parseNumberMap(rRec["orders"]) : undefined;
+
+    let sumReactantOrders = 0;
+    for (const react of parsedEq.reactants) {
+      sumReactantOrders += orders?.[react.species] ?? react.stoichiometry;
+    }
+
+    const highConcOrder = sumReactantOrders + (type === "three-body" ? 1 : 0);
+    const lowConcOrder = sumReactantOrders + 1;
+    const highAFactor = computeRateConstantAFactor(units, highConcOrder);
+    const lowAFactor = computeRateConstantAFactor(units, lowConcOrder);
+
+    const lowRateConstant = parseArrheniusRateValue(rawLowRate, defaultEaUnit, lowAFactor, lineStarts);
+    const highRateConstant = parseArrheniusRateValue(rawHighRate, defaultEaUnit, highAFactor, lineStarts) ?? {
+      A: 1.0,
+      b: 0.0,
+      Ea: 0.0,
+    };
 
     const id = rRec["id"] !== undefined ? asString(rRec["id"]) : `R${rxnIndex}`;
     rxnIndex++;
@@ -1526,8 +1625,7 @@ export function serializeCantera(doc: CanteraDocument): string {
   }
 
   if (m.units && Object.keys(m.units).length > 0) {
-    const pairs = Object.entries(m.units).map(([k, v]) => `${k}: ${v}`);
-    lines.push(`units: {${pairs.join(", ")}}`);
+    lines.push(`units: {length: m, time: s, quantity: mol, activation-energy: J/mol}`);
     lines.push(``);
   }
 

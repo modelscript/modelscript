@@ -420,9 +420,9 @@ export function extractPowerFlowNetlist(c: PsseCase, options: ExtractNetlistOpti
     if (sw.stat !== 1) continue;
     const bIdx = busIndices.get(sw.i);
     if (bIdx !== undefined) {
-      const bPu = (sw.binit + sw.n1 * sw.b1) / sbaseMva;
+      const bPu = sw.binit / sbaseMva;
       addY(bIdx, bIdx, 0.0, bPu);
-      totalShuntMvar += sw.binit + sw.n1 * sw.b1;
+      totalShuntMvar += sw.binit;
     }
   }
 

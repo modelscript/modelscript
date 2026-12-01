@@ -7,6 +7,8 @@ import {
   ScalarColorbarLegend,
   type CaeSimulationRunEntry,
 } from "@modelscript/cad-viewer";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CodeIcon, EyeIcon, VersionsIcon, WorkflowIcon, ZapIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
@@ -18,9 +20,7 @@ import styled from "styled-components";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import { highlightPolyglotLine, InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 import { registerArtifactRotundaGeometry } from "./RotundaGeometryBridge";

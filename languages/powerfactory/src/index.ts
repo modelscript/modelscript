@@ -16,6 +16,7 @@ export * from "./iec61850/index.js";
 export { default, powerFactoryLanguage } from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp.js";
+export * from "./ml/powerfactory-rlvr-benchmark.js";
 export * from "./parser/powerfactory-parser.js";
 export * from "./powerfactory-shim.js";
 export * from "./projections/powerfactory-to-modelica.js";

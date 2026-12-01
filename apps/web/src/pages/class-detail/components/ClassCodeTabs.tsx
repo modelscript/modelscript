@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, CodeIcon, CopyIcon, FileCodeIcon, PlayIcon, WorkflowIcon } from "@primer/octicons-react";
 import { Button, Label, Text } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import Box from "../../../components/Box";
 import { CodeBlockHeader, CodeBlockPre, CodeBlockWrap, GlassCard, JavadocSection, SectionTitle } from "../styles";
 
 const MODELICA_KEYWORDS = new Set([

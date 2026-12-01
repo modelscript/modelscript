@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Argv, CommandModule } from "yargs";
-import { clearHostAuth, clearToken, getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
+import { apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { clearHostAuth, clearToken, getToken } from "../util/auth.js";
 
 interface LogoutArgs {
   apiUrl?: string | undefined;
@@ -52,16 +53,12 @@ export const Logout: CommandModule<{}, LogoutArgs> = {
       return;
     }
 
-    const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
     // Optionally notify server to invalidate session cookie/token if reachable
     try {
-      await fetch(`${apiUrl}/api/v1/auth/logout`, {
-        method: "POST",
-        headers: {
-          ...getAuthHeaders(),
-          "Content-Type": "application/json",
-        },
+      await apiRequest(apiUrl, "post", "/api/v1/auth/logout", {
+        headers: { "Content-Type": "application/json" },
       }).catch(() => {});
     } catch {
       // Ignore network errors on logout

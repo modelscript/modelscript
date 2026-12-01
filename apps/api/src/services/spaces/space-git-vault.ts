@@ -16,7 +16,7 @@ export interface SpaceGitVaultInitOptions {
   defaultBranch?: string | undefined;
 }
 
-export function getGitReposBaseDir(dbDir?: string): string {
+function getGitReposBaseDir(dbDir?: string): string {
   return (
     process.env["GIT_REPOS_DIR"] ||
     path.join(process.env["DATA_DIR"] || dbDir || path.join(process.cwd(), "data"), "git-repos")
@@ -355,7 +355,7 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
   }
 }
 
-export function inferLanguageFromFilename(filename: string): string {
+function inferLanguageFromFilename(filename: string): string {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".mo")) return "modelica";
   if (lower.endsWith(".md")) return "markdown";
@@ -428,24 +428,6 @@ export function createSpaceGitBranch(opts: { repoPath: string; branchName: strin
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     return { success: false, error: msg };
-  }
-}
-
-/**
- * Deletes a branch in a Space's bare Git vault.
- */
-export function deleteSpaceGitBranch(opts: { repoPath: string; branchName: string }): boolean {
-  if (!opts.repoPath || !fs.existsSync(opts.repoPath)) return false;
-  const cleanBranch = opts.branchName.trim().replace(/^refs\/heads\//, "");
-  if (!cleanBranch || cleanBranch === "main" || cleanBranch === "master") return false;
-  try {
-    execFileSync("git", ["-C", opts.repoPath, "branch", "-D", cleanBranch], {
-      env: gitSubprocessEnv(),
-      stdio: "ignore",
-    });
-    return true;
-  } catch {
-    return false;
   }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 export interface UserWalletInfo {
   userId: number;
@@ -114,8 +115,7 @@ export interface UserBillingSummary {
 }
 
 export const getUserWallet = async (): Promise<UserWalletInfo> => {
-  const { data } = await api.get<UserWalletInfo>("/billing/wallet");
-  return data;
+  return typedApiRequest("get", "/api/v1/billing/wallet");
 };
 
 export const getUserTransactions = async (
@@ -123,34 +123,30 @@ export const getUserTransactions = async (
   offset = 0,
   signal?: AbortSignal,
 ): Promise<{ transactions: CreditTransaction[]; count: number; total: number; limit: number; offset: number }> => {
-  const { data } = await api.get<{
+  const data = await typedApiRequest("get", "/api/v1/billing/transactions", {
+    query: { limit, offset },
+    ...(signal ? { signal } : {}),
+  });
+  return data as {
     transactions: CreditTransaction[];
     count: number;
     total: number;
     limit: number;
     offset: number;
-  }>("/billing/transactions", {
-    params: { limit, offset },
-    ...(signal ? { signal } : {}),
-  });
-  return data;
+  };
 };
 
 export const getUserBillingSummary = async (signal?: AbortSignal): Promise<UserBillingSummary> => {
-  const { data } = await api.get<UserBillingSummary>("/billing/summary", {
-    ...(signal ? { signal } : {}),
-  });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/billing/summary", signal ? { signal } : undefined);
+  return data as UserBillingSummary;
 };
 
 export const createPaymentIntent = async (amount: number, idempotencyKey?: string): Promise<PaymentIntentResult> => {
   const key = idempotencyKey || generateIdempotencyKey();
-  const { data } = await api.post<PaymentIntentResult>(
-    "/billing/payment-intent",
-    { amount },
-    { headers: { "Idempotency-Key": key } },
-  );
-  return data;
+  return typedApiRequest("post", "/api/v1/billing/payment-intent", {
+    body: { amount },
+    headers: { "Idempotency-Key": key },
+  });
 };
 
 export const topUpCredits = async (
@@ -158,12 +154,13 @@ export const topUpCredits = async (
   paymentMethod = "sandbox_card",
   paymentIntentId?: string,
 ): Promise<{ success: boolean; amountAdded: number; newBalance: number }> => {
-  const { data } = await api.post("/billing/topup", {
-    amount,
-    paymentMethod,
-    ...(paymentIntentId ? { paymentIntentId } : {}),
+  return typedApiRequest("post", "/api/v1/billing/topup", {
+    body: {
+      amount,
+      paymentMethod,
+      ...(paymentIntentId ? { paymentIntentId } : {}),
+    },
   });
-  return data;
 };
 
 export const createCheckoutSession = async (
@@ -179,17 +176,15 @@ export const createCheckoutSession = async (
   automaticTax: boolean;
 }> => {
   const key = options?.idempotencyKey || generateIdempotencyKey();
-  const { data } = await api.post(
-    "/billing/checkout-session",
-    {
+  return typedApiRequest("post", "/api/v1/billing/checkout-session", {
+    body: {
       amount,
       ...(orgId ? { orgId } : {}),
       ...(options?.successUrl ? { successUrl: options.successUrl } : {}),
       ...(options?.cancelUrl ? { cancelUrl: options.cancelUrl } : {}),
     },
-    { headers: { "Idempotency-Key": key } },
-  );
-  return data;
+    headers: { "Idempotency-Key": key },
+  });
 };
 
 export const createSubscriptionCheckoutSession = async (
@@ -199,18 +194,16 @@ export const createSubscriptionCheckoutSession = async (
   options?: CreateCheckoutSessionOptions,
 ): Promise<SubscriptionCheckoutSessionResponse> => {
   const key = options?.idempotencyKey || generateIdempotencyKey();
-  const { data } = await api.post<SubscriptionCheckoutSessionResponse>(
-    "/billing/subscriptions/checkout",
-    {
+  return typedApiRequest("post", "/api/v1/billing/subscriptions/checkout", {
+    body: {
       tier,
       billingCycle,
       ...(orgId ? { orgId } : {}),
       ...(options?.successUrl ? { successUrl: options.successUrl } : {}),
       ...(options?.cancelUrl ? { cancelUrl: options.cancelUrl } : {}),
     },
-    { headers: { "Idempotency-Key": key } },
-  );
-  return data;
+    headers: { "Idempotency-Key": key },
+  });
 };
 
 export const getInvoiceDownloadUrl = (txId: number | string): string => {
@@ -240,7 +233,7 @@ export const getOrgWallet = async (
   orgId: number;
   name: string;
   slug: string;
-  balance: number;
+  creditBalance: number;
   totalSpent: number;
   transactions: CreditTransaction[];
   activeTier?: BillingTier | undefined;
@@ -248,10 +241,22 @@ export const getOrgWallet = async (
   billingCycle?: BillingCycle | null | undefined;
   profiles?: ComputeProfileInfo[] | undefined;
 }> => {
-  const { data } = await api.get(`/billing/orgs/${orgId}/summary`, {
+  const data = await typedApiRequest("get", "/api/v1/billing/orgs/{orgId}/summary", {
+    params: { orgId: String(orgId) },
     ...(signal ? { signal } : {}),
   });
-  return data;
+  return data as {
+    orgId: number;
+    name: string;
+    slug: string;
+    creditBalance: number;
+    totalSpent: number;
+    transactions: CreditTransaction[];
+    activeTier?: BillingTier | undefined;
+    subscriptionStatus?: string | undefined;
+    billingCycle?: BillingCycle | null | undefined;
+    profiles?: ComputeProfileInfo[] | undefined;
+  };
 };
 
 export const topUpOrgCredits = async (
@@ -259,9 +264,12 @@ export const topUpOrgCredits = async (
   amount: number,
   paymentIntentId?: string,
 ): Promise<{ success: boolean; orgId: number; amountAdded: number; newBalance: number }> => {
-  const { data } = await api.post(`/billing/orgs/${orgId}/topup`, {
-    amount,
-    ...(paymentIntentId ? { paymentIntentId } : {}),
+  const data = await typedApiRequest("post", "/api/v1/billing/orgs/{orgId}/topup", {
+    params: { orgId: String(orgId) },
+    body: {
+      amount,
+      ...(paymentIntentId ? { paymentIntentId } : {}),
+    },
   });
-  return data;
+  return data as unknown as { success: boolean; orgId: number; amountAdded: number; newBalance: number };
 };

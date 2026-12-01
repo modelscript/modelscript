@@ -641,7 +641,4 @@ export const TutorialGuideDockPane: React.FC<TutorialGuideDockPaneProps> = ({
   );
 };
 
-export const ArticleGuideDockPane = TutorialGuideDockPane;
-export type ArticleGuideDockPaneProps = TutorialGuideDockPaneProps;
-
 export default TutorialGuideDockPane;

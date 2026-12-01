@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { DeviceCameraIcon, LinkIcon, TrashIcon, UploadIcon } from "@primer/octicons-react";
 import { Button, Flash, TextInput, Textarea } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getUserProfile, updateUserProfile } from "../api";
+import { getUserProfile, updateUserProfile, type SocialUserRecord } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PageHeader from "../components/PageHeader";
-import Spinner from "../components/Spinner";
 import { usePageTitle } from "../util/title";
 import { safeCssImageUrl } from "../util/url";
 
@@ -91,7 +91,7 @@ const EditProfilePage: React.FC = () => {
     async function loadCurrentProfile() {
       try {
         const data = await getUserProfile(username);
-        const p = data.profile;
+        const p = data.profile as SocialUserRecord | undefined;
         if (p) {
           setDisplayName(p.display_name || "");
           setBio(p.bio || "");

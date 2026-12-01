@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { AnimationController } from "@modelscript/cad-viewer/animation-controller.js";
+import { parseCadAnnotationString } from "@modelscript/cad-viewer/parse-cad-annotations.js";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import * as vscode from "vscode";
 import { CadViewerPanel } from "../src/cad-viewer-panel.js";
 import { MultiBodyAnimationPanel } from "../src/multibody-animation-panel.js";
-import { AnimationController } from "../src/webview/cad-viewer/animation-controller.js";
-import { parseCadAnnotationString } from "../src/webview/cad-viewer/parse-cad-annotations.js";
 
 describe("Medical Device & 4D Deformable Organ UX Studio", () => {
   describe("Workstream 1: 3D Soft-Tissue Mesh Morphing & Clearance Vectors", () => {

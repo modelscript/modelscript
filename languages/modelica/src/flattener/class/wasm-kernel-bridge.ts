@@ -82,7 +82,6 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
         // Explicit `backend: "wasm"` runs WASM under `omcCompatibility` (via `flattener_setOmcCompatibility`),
         // whereas `hybrid` stays on TS for OMC-exact formatting parity until WASM passes the full OMC testsuite.
         !ctx.options.omcCompatibility &&
-        Boolean(ctx.options.useWasmKernel) &&
         !ctx.useLocalDirection &&
         !ctx.classHasUnsupportedWasmFeatures(rootClassId)));
 
@@ -615,7 +614,6 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
               | {
                   conditionExprId: number;
                   bodyEquations: InlineEqRecord[];
-                  equations: { kind: EqKind; lhs: number; rhs: number }[];
                 }[]
               | undefined;
             elseEquations?: InlineEqRecord[] | undefined;
@@ -627,7 +625,6 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
             elseIfClauses: {
               conditionExprId: number;
               bodyEquations: InlineEqRecord[];
-              equations: { kind: EqKind; lhs: number; rhs: number }[];
             }[];
             elseEquations: InlineEqRecord[];
           }
@@ -667,25 +664,20 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
               const elseIfClauses: {
                 conditionExprId: number;
                 bodyEquations: InlineEqRecord[];
-                equations: { kind: EqKind; lhs: number; rhs: number }[];
               }[] = [];
               for (let b = 0; b < elseIfBranchCount; b++) {
                 const elseCondId = exIf.flattener_getIfRecordData(wasmFlattener, offset++);
                 const bEqCount = exIf.flattener_getIfRecordData(wasmFlattener, offset++);
                 const bBodyEquations: InlineEqRecord[] = [];
-                const bEquations: { kind: EqKind; lhs: number; rhs: number }[] = [];
                 for (let k = 0; k < bEqCount; k++) {
                   const kind = exIf.flattener_getIfRecordData(wasmFlattener, offset++) as EqKind;
                   const lhs = exIf.flattener_getIfRecordData(wasmFlattener, offset++);
                   const rhs = exIf.flattener_getIfRecordData(wasmFlattener, offset++);
-                  const eqObj = materializeInlineEq(kind, lhs, rhs);
-                  bBodyEquations.push(eqObj);
-                  bEquations.push({ kind, lhs, rhs: eqObj.rhsExprId });
+                  bBodyEquations.push(materializeInlineEq(kind, lhs, rhs));
                 }
                 elseIfClauses.push({
                   conditionExprId: elseCondId,
                   bodyEquations: bBodyEquations,
-                  equations: bEquations,
                 });
               }
               const elseEqCount = exIf.flattener_getIfRecordData(wasmFlattener, offset++);
@@ -725,44 +717,35 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
               const condExprId = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
               const mainEqCount = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
               const bodyEquations: InlineEqRecord[] = [];
-              const equations: { kind: EqKind; lhs: number; rhs: number }[] = [];
               for (let k = 0; k < mainEqCount; k++) {
                 const kind = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++) as EqKind;
                 const lhs = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
                 const rhs = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
-                const eqObj = materializeInlineEq(kind, lhs, rhs);
-                bodyEquations.push(eqObj);
-                equations.push({ kind, lhs, rhs: eqObj.rhsExprId });
+                bodyEquations.push(materializeInlineEq(kind, lhs, rhs));
               }
               const elseWhenBranchCount = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
               const elseWhenClauses: {
                 conditionExprId: number;
                 bodyEquations: InlineEqRecord[];
-                equations: { kind: EqKind; lhs: number; rhs: number }[];
               }[] = [];
               for (let b = 0; b < elseWhenBranchCount; b++) {
                 const elseCondId = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
                 const bEqCount = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
                 const bBodyEquations: InlineEqRecord[] = [];
-                const bEquations: { kind: EqKind; lhs: number; rhs: number }[] = [];
                 for (let k = 0; k < bEqCount; k++) {
                   const kind = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++) as EqKind;
                   const lhs = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
                   const rhs = exWhen.flattener_getWhenRecordData(wasmFlattener, offset++);
-                  const eqObj = materializeInlineEq(kind, lhs, rhs);
-                  bBodyEquations.push(eqObj);
-                  bEquations.push({ kind, lhs, rhs: eqObj.rhsExprId });
+                  bBodyEquations.push(materializeInlineEq(kind, lhs, rhs));
                 }
                 elseWhenClauses.push({
                   conditionExprId: elseCondId,
                   bodyEquations: bBodyEquations,
-                  equations: bEquations,
                 });
               }
               dae.setWhenEquationMeta(whenEqIdx, {
                 conditionExprId: condExprId,
                 bodyEquations,
-                equations,
                 elseWhenClauses,
                 elseEquations: [],
               });

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CodeIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
-import Spinner from "../../../components/Spinner";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { IframeWrapper, LoadingOverlay } from "../styles";
 

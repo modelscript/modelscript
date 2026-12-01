@@ -34,6 +34,7 @@ export interface StudioTapeoutWorkerOptions {
   placerMode?: "auto" | "force" | "electrostatic" | undefined;
   utilization?: number | undefined;
   aspectRatio?: number | undefined;
+  techProfile?: "modern" | "classic" | "vintage-nmos" | undefined;
   clockPeriodNs?: number | undefined;
   verifyLec?: boolean | undefined;
   dieStyle?: GdsiiDieStyle | undefined;
@@ -332,6 +333,7 @@ class EdaTapeoutWorkerClient {
               placerMode: opts.placerMode,
               utilization: opts.utilization,
               aspectRatio: opts.aspectRatio,
+              techProfile: opts.techProfile,
               clockPeriodNs: opts.clockPeriodNs,
               verifyLec: opts.verifyLec,
               dieStyle: opts.dieStyle,
@@ -385,6 +387,7 @@ class EdaTapeoutWorkerClient {
       placerMode: opts.placerMode,
       utilization: opts.utilization,
       aspectRatio: opts.aspectRatio,
+      techProfile: opts.techProfile,
       clockPeriodNs: opts.clockPeriodNs ?? 2.5,
       verifyLec: opts.verifyLec ?? true,
       dieStyle,
@@ -426,6 +429,9 @@ class EdaTapeoutWorkerClient {
     let provider: PdkProvider;
     if (opts.localProvider) {
       provider = opts.localProvider;
+    } else if (pdkId === "sky130A" && !opts.customManifest) {
+      const { createBundledSky130PdkProvider } = await import("@modelscript/pdk-sky130");
+      provider = createBundledSky130PdkProvider();
     } else {
       const manifest = opts.customManifest ?? pdkMod.BUILTIN_PDK_MANIFESTS[pdkId];
       if (!manifest) {
@@ -493,6 +499,11 @@ class EdaTapeoutWorkerClient {
       const usedFoundryCells = new Set<string>([fillerName, ioPadName]);
       for (const c of pass1Res.tapeout.placement.cells) {
         usedFoundryCells.add(c.macro.name);
+      }
+      if (pass1Res.tapeout.placement.tapCells) {
+        for (const t of pass1Res.tapeout.placement.tapCells) {
+          usedFoundryCells.add(t.name);
+        }
       }
       const queryList = [...usedFoundryCells];
 

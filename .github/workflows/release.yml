@@ -25,6 +25,7 @@ jobs:
   verify-and-version:
     name: Verify, Version & Tag Release
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: v${{ steps.version.outputs.version }}
@@ -84,6 +85,7 @@ jobs:
       - name: Lint & Manifest Verification
         run: |
           npm run lint:manifests
+          npm run audit:export-compliance
           pnpm --filter @modelscript/docs run check
           npm run lint:all
 
@@ -116,8 +118,13 @@ jobs:
   # --- Publish to npm (Isolated Job, OIDC Provenance) ---
   publish-npm:
     name: Publish to npm
+    environment: production
     needs: [verify-and-version]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: release-npm-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -147,8 +154,13 @@ jobs:
   # --- Publish EE & CE Docker images to GHCR (Isolated Job) ---
   publish-docker:
     name: Publish Docker Images (GHCR)
+    environment: production
     needs: [verify-and-version]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: release-docker-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -175,6 +187,7 @@ jobs:
         run: |
           for required in \
             apps/api/dist/main.js \
+            apps/api/dist/services/hpc/sidecar-server.js \
             ee/dist/index.js \
             apps/web/dist/index.html \
             apps/docs/docs/.vitepress/dist/index.html \
@@ -198,7 +211,7 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
-          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance
+          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance,sim-runner
           push: true
           set: |
             *.cache-from=type=gha
@@ -219,6 +232,8 @@ jobs:
             cli-ce.tags=ghcr.io/modelscript/cli-ce:${{ needs.verify-and-version.outputs.version }}
             appliance.tags=ghcr.io/modelscript/appliance:latest
             appliance.tags=ghcr.io/modelscript/appliance:${{ needs.verify-and-version.outputs.version }}
+            sim-runner.tags=ghcr.io/modelscript/sim-runner:latest
+            sim-runner.tags=ghcr.io/modelscript/sim-runner:${{ needs.verify-and-version.outputs.version }}
 
   # --- Roll Out Tagged Release to modelscript.org & modelscript.net via Docker ---
   deploy-production:
@@ -241,9 +256,15 @@ jobs:
       PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
       PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
       PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
+      PROD_ENV_FILE: ${{ secrets.PROD_ENV_FILE }}
+      PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+      DOCS_DOMAIN: ${{ vars.DOCS_DOMAIN }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      DEPLOYMENT_PRESET: ${{ vars.DEPLOYMENT_PRESET }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       TOTP_ENCRYPTION_KEY: ${{ secrets.TOTP_ENCRYPTION_KEY }}
       BOT_SECRET_ENCRYPTION_KEY: ${{ secrets.BOT_SECRET_ENCRYPTION_KEY }}
+      AUDIT_HMAC_SECRET: ${{ secrets.AUDIT_HMAC_SECRET }}
       MSX_LICENSE_KEY: ${{ secrets.MSX_LICENSE_KEY }}
       CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -290,6 +311,10 @@ jobs:
     environment: production
     needs: [verify-and-version, build-native-artifacts]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: release-native-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -309,7 +334,7 @@ jobs:
         working-directory: release-artifacts
         run: |
           ls -lh
-          sha256sum *.vsix *.tar.gz > SHA256SUMS.txt
+          sha256sum *-full.vsix *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attach Full Offline VSIXs & HPC Binaries to GitHub Release
@@ -362,6 +387,9 @@ jobs:
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
           RELEASE_BUMP: ${{ github.event.inputs.version }}
+
+      - name: Set up QEMU for multi-arch CAE images
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx for HPC & CAE images
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

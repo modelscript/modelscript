@@ -119,9 +119,13 @@ const svg = renderNasaCdfStripChartSvg(doc);
 # Validate and lint NASA CDF files
 msx lint sample.skt
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/nasa-cdf test
+# Inspect parsed symbols and model summary
+msx inspect sample.skt
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="nasa-cdf" />
 
 ---
 

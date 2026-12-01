@@ -41,9 +41,9 @@ if (typeof window !== "undefined") {
   });
 }
 
-function lazyWithRetry<T extends React.ComponentType<never>>(
-  importer: () => Promise<{ default: T }>,
-): React.LazyExoticComponent<T> {
+type LazyComponent = Parameters<typeof React.lazy>[0] extends () => Promise<{ default: infer T }> ? T : never;
+
+function lazyWithRetry<T extends LazyComponent>(importer: () => Promise<{ default: T }>): React.LazyExoticComponent<T> {
   return React.lazy(async () => {
     try {
       const mod = await importer();
@@ -102,6 +102,7 @@ const NotFoundPage = lazyWithRetry(() => import("./pages/NotFoundPage"));
 const NotificationsPage = lazyWithRetry(() => import("./pages/NotificationsPage"));
 const OAuthCallbackPage = lazyWithRetry(() => import("./pages/OAuthCallbackPage"));
 const PackageDetailPage = lazyWithRetry(() => import("./pages/PackageDetailPage"));
+const PolyglotSweepsPage = lazyWithRetry(() => import("./pages/PolyglotSweepsPage"));
 const ModelScriptEditorPage = lazyWithRetry(() => import("./pages/ModelScriptEditorPage"));
 const PostActivityPage = lazyWithRetry(() => import("./pages/PostActivityPage"));
 const PostDetailPage = lazyWithRetry(() => import("./pages/PostDetailPage"));
@@ -175,8 +176,8 @@ function GlobalModals() {
   const navigate = useNavigate();
   const location = useLocation();
   const hasCae = useFeatureFlag("cae_cloud_solver");
-  const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasFeeds = useFeatureFlag("feeds_page");
+  const hasRepos = useFeatureFlag("git_repositories");
 
   React.useEffect(() => {
     let pendingG = false;
@@ -566,12 +567,12 @@ function App() {
   const { user, isLoading, setSession, justLoggedOut } = useAuth();
   const hasIde = useFeatureFlag("heavy_vscode_ide");
   const hasCae = useFeatureFlag("cae_cloud_solver");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
-  const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
-  const hasSpaces = useFeatureFlag(["spaces_hub", "spaces"]);
-  const hasSpaceChat = useFeatureFlag(["space_chat", "chat"]);
-  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
+  const hasRepos = useFeatureFlag("git_repositories");
+  const hasReferences = useFeatureFlag("references");
+  const hasFeeds = useFeatureFlag("feeds_page");
+  const hasSpaces = useFeatureFlag("spaces_hub");
+  const hasSpaceChat = useFeatureFlag("space_chat");
+  const hasMlArena = useFeatureFlag("ml_arena");
 
   return (
     <ThemeProvider colorMode={theme === "dark" ? "night" : "day"}>
@@ -800,6 +801,10 @@ function App() {
                       <Route
                         path="/jobs/:id"
                         element={hasCae ? <ScriptDetailPage /> : <Navigate to="/packages" replace />}
+                      />
+                      <Route
+                        path="/hpc/sweeps"
+                        element={hasCae ? <PolyglotSweepsPage /> : <Navigate to="/packages" replace />}
                       />
 
                       {/* Instance Administration */}

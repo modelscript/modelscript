@@ -16,7 +16,14 @@
  *    step, exposing DC IR drop and inductive rail droop.
  */
 
-import { extractBoardParasitics, type BoardParasiticsReport, type NetParasiticSummary } from "../parasitics.js";
+import {
+  extractAdjacentTraceCoupling,
+  extractBoardParasitics,
+  isGroundNet,
+  stripKiCadNetDecorators as stripNetDecorators,
+  type BoardParasiticsReport,
+  type NetParasiticSummary,
+} from "../parasitics.js";
 import type { KiCadBoard } from "../types.js";
 import { parseEngineeringValue } from "./dae-lower.js";
 
@@ -39,15 +46,29 @@ export interface KiCadBoardSiPiOptions {
   loadResistanceOhm?: number | undefined;
   /** Power rail load step current in Amps (default: 0.5). */
   powerLoadCurrentA?: number | undefined;
+  /** Decoupling capacitor ESR in Ohms (default: 0.02). */
+  decapEsrOhm?: number | undefined;
+  /** Decoupling capacitor ESL in Henries (default: 0.5e-9). */
+  decapEslH?: number | undefined;
+  /** Whether to emit a synthetic 50 Ohm reference trace when no non-ground nets exist (default: true). */
+  allowSyntheticFallback?: boolean | undefined;
   /** Override stop time in seconds. */
   stopTime?: number | undefined;
   /** Override timestep in seconds. */
   tstep?: number | undefined;
+  /** Whether to emit mutual-inductance (`K_xtalk_`) and inter-trace mutual-capacitance (`C_xtalk_`) crosstalk cards between adjacent signal nets. */
+  includeCrosstalk?: boolean | undefined;
+  /** Maximum edge-to-edge trace spacing in mm for crosstalk extraction (default: 2.0). */
+  maxCrosstalkSpacingMm?: number | undefined;
 }
 
 export interface KiCadThermalIrOptions {
   /** Assumed DC load current per net in Amps (default: 0.5). */
   loadCurrentA?: number | undefined;
+  /** Per-net DC current overrides keyed by net name in Amps. */
+  netCurrentsA?: Record<string, number> | undefined;
+  /** Fallback DC current for non-power, non-ground signal nets in Amps. */
+  signalCurrentA?: number | undefined;
   /** Ambient PCB temperature in °C (default: 25). */
   ambientTempC?: number | undefined;
 }
@@ -75,6 +96,10 @@ export interface KiCadBoardAcOptions {
   loadCapacitanceF?: number | undefined;
   /** Signal receiver load resistance in Ohms (default: 1e6 = 1 MOhm). */
   loadResistanceOhm?: number | undefined;
+  /** Decoupling capacitor ESR in Ohms (default: 0.02). */
+  decapEsrOhm?: number | undefined;
+  /** Decoupling capacitor ESL in Henries (default: 0.5e-9). */
+  decapEslH?: number | undefined;
   /** Sweep start frequency in Hz (default: 1e6 = 1 MHz). */
   startFreqHz?: number | undefined;
   /** Sweep stop frequency in Hz (default: 1e9 = 1 GHz). */
@@ -118,15 +143,6 @@ export interface KiCadBoardSiPiResult {
   parasitics: BoardParasiticsReport;
 }
 
-const GROUND_NET_NAMES = new Set(["GND", "0", "VSS", "AGND", "DGND", "GNDD", "GNDA", "PGND", "SGND", "EARTH"]);
-
-function stripNetDecorators(name: string): string {
-  return name
-    .replace(/^\/+/, "")
-    .replace(/~\{([^}]+)\}/g, "$1")
-    .trim();
-}
-
 function sanitizeSpiceIdent(raw: string): string {
   const cleaned = stripNetDecorators(raw)
     .replace(/[^A-Za-z0-9_]/g, "_")
@@ -134,13 +150,6 @@ function sanitizeSpiceIdent(raw: string): string {
     .replace(/^_+|_+$/g, "");
   if (!cleaned) return "NET";
   return /^[0-9]/.test(cleaned) ? `N_${cleaned}` : cleaned;
-}
-
-function isGroundNet(name: string): boolean {
-  const upper = stripNetDecorators(name).toUpperCase();
-  if (GROUND_NET_NAMES.has(upper)) return true;
-  if (upper.endsWith("_GND") || upper.startsWith("GND_") || upper.includes("/GND")) return true;
-  return false;
 }
 
 function inferPowerRailVoltage(name: string): number | null {
@@ -159,7 +168,10 @@ function inferPowerRailVoltage(name: string): number | null {
     if (Number.isFinite(parsed) && parsed > 0 && parsed <= 60) return parsed;
   }
 
-  if (/\b(VCC|VDD|VBUS|VBAT|PWR|AVCC|DVCC|AVDD|DVDD|VREG|VIN)\b/.test(upper)) {
+  if (/\bVBUS\b/.test(upper)) {
+    return 5.0;
+  }
+  if (/\b(VCC|VDD|VBAT|PWR|AVCC|DVCC|AVDD|DVDD|VREG|VIN)\b/.test(upper)) {
     return 3.3;
   }
   if (upper.startsWith("+") && upper.includes("V")) {
@@ -178,8 +190,38 @@ function signalPriorityScore(name: string, summary: NetParasiticSummary): number
   return bonus + summary.totalLengthMm;
 }
 
+function manhattanMstLengthMm(pts: readonly { x: number; y: number }[]): number {
+  const n = pts.length;
+  if (n < 2) return 0;
+  const visited = new Uint8Array(n);
+  const minDist = new Float64Array(n).fill(Infinity);
+  minDist[0] = 0;
+  let total = 0;
+  for (let step = 0; step < n; step++) {
+    let u = -1;
+    let best = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (!visited[i] && minDist[i]! < best) {
+        best = minDist[i]!;
+        u = i;
+      }
+    }
+    if (u < 0) break;
+    visited[u] = 1;
+    total += best;
+    const pu = pts[u]!;
+    for (let v = 0; v < n; v++) {
+      if (visited[v]) continue;
+      const pv = pts[v]!;
+      const d = Math.abs(pu.x - pv.x) + Math.abs(pu.y - pv.y);
+      if (d < minDist[v]!) minDist[v] = d;
+    }
+  }
+  return total;
+}
+
 /**
- * Estimates per-net parasitics from pad Manhattan spans if a board has footprints
+ * Estimates per-net parasitics from pad Manhattan MST spans if a board has footprints
  * and nets but no routed copper segments yet.
  */
 function buildFallbackNetSummaries(board: KiCadBoard): Record<string, NetParasiticSummary> {
@@ -201,10 +243,7 @@ function buildFallbackNetSummaries(board: KiCadBoard): Record<string, NetParasit
   const out: Record<string, NetParasiticSummary> = {};
   for (const [net, pts] of padCoordsByNet) {
     if (pts.length < 2) continue;
-    let totalLenMm = 0;
-    for (let i = 1; i < pts.length; i++) {
-      totalLenMm += Math.abs(pts[i]!.x - pts[i - 1]!.x) + Math.abs(pts[i]!.y - pts[i - 1]!.y);
-    }
+    const totalLenMm = manhattanMstLengthMm(pts);
     const lenMm = Math.max(totalLenMm, 5);
     // Typical 0.25 mm FR4 microstrip (~75 Ohm, ~0.7 nH/mm, ~0.08 pF/mm, ~0.002 Ohm/mm)
     out[net] = {
@@ -230,7 +269,7 @@ function findBoardDecouplingCapF(board: KiCadBoard, powerNet: string): number {
   let totalCapF = 0;
   for (const fp of board.footprints) {
     const ref = fp.refDes.toUpperCase();
-    if (!ref.startsWith("C") || fp.pads.length !== 2) continue;
+    if (!/^C\d/.test(ref) || fp.pads.length !== 2) continue;
     const n1 = fp.pads[0]!.netName ?? "";
     const n2 = fp.pads[1]!.netName ?? "";
     const touchesPower = n1 === powerNet || n2 === powerNet;
@@ -448,9 +487,19 @@ export function computeKiCadThermalIrOverlay(
 
     const rOhm = Math.max(0, summary.totalResistanceOhm);
     const maxCurrentA = Math.max(summary.minMaxCurrentA, 1e-3);
-    const irDropMv = loadCurrentA * rOhm * 1000;
-    const powerMw = loadCurrentA * loadCurrentA * rOhm * 1000;
-    const rawTempRiseC = 10 * (loadCurrentA / maxCurrentA) ** 2;
+    const explicitCurrent = options?.netCurrentsA?.[netName];
+    const isSignal = inferPowerRailVoltage(netName) === null && !isGroundNet(netName);
+    const effectiveCurrentA = Math.max(
+      0,
+      explicitCurrent !== undefined
+        ? explicitCurrent
+        : options?.signalCurrentA !== undefined && isSignal
+          ? options.signalCurrentA
+          : loadCurrentA,
+    );
+    const irDropMv = effectiveCurrentA * rOhm * 1000;
+    const powerMw = effectiveCurrentA * effectiveCurrentA * rOhm * 1000;
+    const rawTempRiseC = 10 * Math.pow(effectiveCurrentA / maxCurrentA, 1 / 0.44);
     const tempRiseC = Math.min(maxAllowedRiseC, Math.max(0, rawTempRiseC));
 
     if (tempRiseC > maxTempRise) {
@@ -523,6 +572,8 @@ export function buildKiCadBoardAcSweep(board: KiCadBoard, options?: KiCadBoardAc
   const sourceResistanceOhm = options?.sourceResistanceOhm ?? 25;
   const loadCapacitanceF = options?.loadCapacitanceF ?? 5e-12;
   const loadResistanceOhm = options?.loadResistanceOhm ?? 1e6;
+  const decapEsrOhm = Math.max(0, options?.decapEsrOhm ?? 0.02);
+  const decapEslH = Math.max(0, options?.decapEslH ?? 0.5e-9);
 
   const startFreqHz = Math.max(1, options?.startFreqHz ?? 1e6);
   const stopFreqHz = Math.max(startFreqHz * 1.01, options?.stopFreqHz ?? 1e9);
@@ -607,13 +658,14 @@ export function buildKiCadBoardAcSweep(board: KiCadBoard, options?: KiCadBoardAc
     const rTotal = Math.max(sum.totalResistanceOhm, 5e-3);
     const lTotal = Math.max(sum.totalInductanceNH * 1e-9, 1e-10);
     const boardDecapF = findBoardDecouplingCapF(board, item.net);
-    const cDecap = boardDecapF > 0 ? Math.min(boardDecapF, 100e-9) : Math.max(sum.totalCapacitancePF * 1e-12, 10e-9);
+    const cDecap = boardDecapF > 0 ? boardDecapF : Math.max(sum.totalCapacitancePF * 1e-12, 10e-9);
 
     const zPdnOhm: number[] = new Array<number>(points);
     for (let i = 0; i < points; i++) {
       const omega = 2 * Math.PI * frequenciesHz[i]!;
       const zSeries: Complex = [rTotal, omega * lTotal];
-      const yCap: Complex = [0, omega * cDecap];
+      const zCap: Complex = [decapEsrOhm, omega * decapEslH - 1 / Math.max(omega * cDecap, 1e-18)];
+      const yCap = cDiv([1, 0], zCap);
       const prod = cMul(zSeries, yCap);
       const denom: Complex = [1 + prod[0], prod[1]];
       const zPdn = cDiv(zSeries, denom);
@@ -624,7 +676,7 @@ export function buildKiCadBoardAcSweep(board: KiCadBoard, options?: KiCadBoardAc
     series[key] = zPdnOhm;
     variableMetadata[key] = {
       unit: "Ohm",
-      description: `PDN impedance |Z_PDN(f)| for power rail '${item.net}' (R=${rTotal.toFixed(3)} Ω, L=${sum.totalInductanceNH.toFixed(1)} nH, C_decap=${(cDecap * 1e9).toFixed(1)} nF)`,
+      description: `PDN impedance |Z_PDN(f)| for power rail '${item.net}' (R=${rTotal.toFixed(3)} Ω, L=${sum.totalInductanceNH.toFixed(1)} nH, C_decap=${(cDecap * 1e9).toFixed(1)} nF, ESR=${decapEsrOhm.toFixed(3)} Ω, ESL=${(decapEslH * 1e9).toFixed(2)} nH)`,
     };
     selectedNets.push({
       net: item.net,
@@ -659,6 +711,8 @@ export function buildKiCadBoardSiPiSpice(board: KiCadBoard, options?: KiCadBoard
   const sourceResistanceOhm = options?.sourceResistanceOhm ?? 25;
   const loadCapacitanceF = options?.loadCapacitanceF ?? 5e-12;
   const loadResistanceOhm = options?.loadResistanceOhm ?? 1e6;
+  const decapEsrOhm = Math.max(0, options?.decapEsrOhm ?? 0.02);
+  const decapEslH = Math.max(0, options?.decapEslH ?? 0.5e-9);
   const powerLoadCurrentA = options?.powerLoadCurrentA ?? 0.5;
 
   // If a tiny board only has a power net (e.g. VCC + GND), still simulate it cleanly.
@@ -758,6 +812,68 @@ export function buildKiCadBoardSiPiSpice(board: KiCadBoard, options?: KiCadBoard
     };
   }
 
+  // 1b. Optional Adjacent-Trace Crosstalk Coupling (Mutual Inductance K + Mutual Capacitance C)
+  if (options?.includeCrosstalk) {
+    const signalSummaries = selectedNets.filter((n) => n.role === "signal");
+    if (signalSummaries.length >= 2) {
+      const sigByNet = new Map<string, KiCadSimNetSummary>();
+      for (const s of signalSummaries) sigByNet.set(s.net, s);
+
+      const couplings = extractAdjacentTraceCoupling(board, {
+        ...(options.maxCrosstalkSpacingMm !== undefined ? { maxSpacingMm: options.maxCrosstalkSpacingMm } : {}),
+      });
+
+      interface PairCouplingAgg {
+        sigA: KiCadSimNetSummary;
+        sigB: KiCadSimNetSummary;
+        mutualInductanceNH: number;
+        mutualCapacitancePF: number;
+      }
+      const pairAgg = new Map<string, PairCouplingAgg>();
+      for (const c of couplings) {
+        const sA = sigByNet.get(c.netA);
+        const sB = sigByNet.get(c.netB);
+        if (!sA || !sB || sA.sanitizedId === sB.sanitizedId) continue;
+        const [sigA, sigB] = sA.sanitizedId <= sB.sanitizedId ? [sA, sB] : [sB, sA];
+        const key = `${sigA.sanitizedId}\0${sigB.sanitizedId}`;
+        let agg = pairAgg.get(key);
+        if (!agg) {
+          agg = { sigA, sigB, mutualInductanceNH: 0, mutualCapacitancePF: 0 };
+          pairAgg.set(key, agg);
+        }
+        agg.mutualInductanceNH += c.mutualInductanceNH;
+        agg.mutualCapacitancePF += c.mutualCapacitancePF;
+      }
+
+      for (const { sigA, sigB, mutualInductanceNH, mutualCapacitancePF } of pairAgg.values()) {
+        const idA = sigA.sanitizedId;
+        const idB = sigB.sanitizedId;
+        const lTotalA = Math.max(sigA.totalInductanceNH * 1e-9, 1e-11);
+        const lTotalB = Math.max(sigB.totalInductanceNH * 1e-9, 1e-11);
+        const mTotalH = mutualInductanceNH * 1e-9;
+        const kRaw = mTotalH / Math.sqrt(lTotalA * lTotalB);
+        const kClamped = Math.min(0.95, kRaw);
+        const cmSec = (mutualCapacitancePF * 1e-12) / piSections;
+
+        if (kClamped > 0 || cmSec > 0) {
+          lines.push(
+            `* Crosstalk Coupling "${sigA.net}" <-> "${sigB.net}" (M=${mutualInductanceNH.toFixed(3)} nH, Cm=${mutualCapacitancePF.toFixed(3)} pF, k=${kClamped.toFixed(4)})`,
+          );
+        }
+        for (let k = 1; k <= piSections; k++) {
+          if (kClamped > 0) {
+            lines.push(`K_xtalk_${idA}_${idB}_${k} L_tr_${idA}_${k} L_tr_${idB}_${k} ${fmtEng(kClamped)}`);
+          }
+          if (cmSec > 0) {
+            const nodeA = k === piSections ? `${idA}_far` : `${idA}_p${k}`;
+            const nodeB = k === piSections ? `${idB}_far` : `${idB}_p${k}`;
+            lines.push(`C_xtalk_${idA}_${idB}_${k} ${nodeA} ${nodeB} ${fmtEng(cmSec)}`);
+          }
+        }
+      }
+    }
+  }
+
   // 2. Power Integrity (PI / PDN) — Trace R/L + decoupling cap + transient load step
   for (const item of chosenPowers) {
     const id = allocId(item.net);
@@ -767,12 +883,14 @@ export function buildKiCadBoardSiPiSpice(board: KiCadBoard, options?: KiCadBoard
     const lTotal = Math.max(sum.totalInductanceNH * 1e-9, 1e-10);
     const boardDecapF = findBoardDecouplingCapF(board, item.net);
     // Keep effective decap in a range where fast PDN droop is observable within the SI/PI window
-    const cDecap = boardDecapF > 0 ? Math.min(boardDecapF, 100e-9) : Math.max(sum.totalCapacitancePF * 1e-12, 10e-9);
+    const cDecap = boardDecapF > 0 ? boardDecapF : Math.max(sum.totalCapacitancePF * 1e-12, 10e-9);
     const iStep = Math.min(powerLoadCurrentA, Math.max(0.1, sum.minMaxCurrentA * 0.8));
 
     const vrmNode = `${id}_vrm`;
     const midNode = `${id}_mid`;
     const railNode = `${id}_rail`;
+    const esrNode = `${id}_esr`;
+    const eslNode = `${id}_esl`;
 
     lines.push(
       `* Power Rail "${item.net}" (${item.voltage}V, ${sum.totalLengthMm.toFixed(1)} mm, R=${rTotal.toFixed(3)} Ω, L=${sum.totalInductanceNH.toFixed(1)} nH, I_max=${sum.minMaxCurrentA.toFixed(2)} A)`,
@@ -780,7 +898,9 @@ export function buildKiCadBoardSiPiSpice(board: KiCadBoard, options?: KiCadBoard
     lines.push(`V_pwr_${id} ${vrmNode} 0 DC ${fmtEng(item.voltage)}`);
     lines.push(`R_pwr_${id} ${vrmNode} ${midNode} ${fmtEng(rTotal)}`);
     lines.push(`L_pwr_${id} ${midNode} ${railNode} ${fmtEng(lTotal)}`);
-    lines.push(`C_decap_${id} ${railNode} 0 ${fmtEng(cDecap)}`);
+    lines.push(`R_esr_${id} ${railNode} ${esrNode} ${fmtEng(decapEsrOhm)}`);
+    lines.push(`L_esl_${id} ${esrNode} ${eslNode} ${fmtEng(decapEslH)}`);
+    lines.push(`C_decap_${id} ${eslNode} 0 ${fmtEng(cDecap)}`);
     lines.push(
       `I_load_${id} ${railNode} 0 PULSE(${fmtEng(iStep * 0.1)} ${fmtEng(iStep)} ${fmtEng(tDelay)} ${fmtEng(tRise * 2)} ${fmtEng(tRise * 2)} ${fmtEng(tPulse)} ${fmtEng(tPeriod)})`,
     );
@@ -811,7 +931,7 @@ export function buildKiCadBoardSiPiSpice(board: KiCadBoard, options?: KiCadBoard
   }
 
   // Fallback if board had zero non-ground nets at all
-  if (selectedNets.length === 0) {
+  if (selectedNets.length === 0 && options?.allowSyntheticFallback !== false) {
     lines.push(`* Fallback reference 50 Ohm microstrip trace (no non-ground nets found)`);
     lines.push(`V_drv_REF ref_src 0 PULSE(0 3.3 1e-9 1e-9 1e-9 12e-9 50e-9)`);
     lines.push(`R_src_REF ref_src ref_near 25`);

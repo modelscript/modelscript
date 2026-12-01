@@ -39,7 +39,7 @@ const props = withDefaults(
     defaultPlan: "early-access",
     heading: "Request early access or share feedback",
     description:
-      "Leave your work or academic email and what you are modeling. Your message is emailed directly to the ModelScript team — we don't store form submissions in a database.",
+      "Leave your work or academic email and a non-confidential summary of what you are modeling. Do not submit confidential, proprietary, or sensitive information — submissions carry no expectation of privacy to the fullest extent permitted by applicable law.",
     submitLabel: "Join Early Access",
   },
 );
@@ -406,7 +406,7 @@ async function handleSubmit(): Promise<void> {
             {{ submitting ? "Sending…" : submitLabel }}
           </button>
           <span class="ms-hint">
-            Emailed directly (not stored in a DB). Prefer email? <a :href="mailtoFallback">sales@modelscript.org</a>
+            No expectation of privacy (<a href="/privacy">Privacy Policy</a>); do not send confidential info. Prefer email? <a :href="mailtoFallback">sales@modelscript.org</a>
           </span>
         </div>
       </form>

@@ -558,8 +558,7 @@ function computeTetrahedronVolumeAndGradients(
   det6: number;
   volume: number;
   grads:
-    | [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]
-    | null;
+    [[number, number, number], [number, number, number], [number, number, number], [number, number, number]] | null;
 } {
   const j00 = p1.x - p0.x,
     j01 = p1.y - p0.y,
@@ -977,11 +976,11 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
     D: Float64Array;
     weight: number;
   }
-  interface Tet10GaussPt {
+  interface GaussSolidPt {
     elemId: number;
-    nodeIndices: number[]; // length 10
+    nodeIndices: number[]; // length N (10 for C3D10, 8 for C3D8)
     volume: number;
-    B: Float64Array; // 6 x 30
+    B: Float64Array; // 6 x (3 * N)
     D: Float64Array; // 6 x 6
     weight: number;
   }
@@ -1011,7 +1010,7 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
   }
 
   const subTets: SubTet[] = [];
-  const tet10Pts: Tet10GaussPt[] = [];
+  const gaussSolidPts: GaussSolidPt[] = [];
   const subTris: SubTri[] = [];
   const barEdges: BarEdge[] = [];
   let totalVolumeM3 = 0.0;
@@ -1210,7 +1209,7 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
         B[5 * 30 + c2] = gx;
       }
 
-      tet10Pts.push({ elemId, nodeIndices: localIndices, volume: vol, B, D, weight: wq });
+      gaussSolidPts.push({ elemId, nodeIndices: localIndices, volume: vol, B, D, weight: wq });
 
       if (sparseRows) {
         const DB = new Float64Array(6 * 30);
@@ -1461,6 +1460,173 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
     }
   };
 
+  /**
+   * Assembles an 8-node trilinear isoparametric hexahedron (C3D8 / CHEXA) with 2x2x2 Gauss-Legendre quadrature.
+   * Returns false if any node is missing or any Gauss point has degenerate Jacobian determinant so caller can fall back.
+   */
+  const assembleHex8 = (elemId: number, ns: number[], elemMat: { E: number; nu: number; rho: number }): boolean => {
+    const pts = ns.slice(0, 8).map((nid) => modelData.nodes.get(nid));
+    if (pts.length < 8 || pts.some((p) => !p)) return false;
+    const localIndices = ns.slice(0, 8).map((nid) => nodeIndex.get(nid)!);
+    if (localIndices.some((idx) => idx === undefined)) return false;
+
+    // Abaqus/CalculiX C3D8 natural corner coordinates
+    const corners: readonly [number, number, number][] = [
+      [-1, -1, -1],
+      [1, -1, -1],
+      [1, 1, -1],
+      [-1, 1, -1],
+      [-1, -1, 1],
+      [1, -1, 1],
+      [1, 1, 1],
+      [-1, 1, 1],
+    ];
+    const gp = 1.0 / Math.sqrt(3.0);
+    const gps = [-gp, gp];
+
+    const gpData: { B: Float64Array; absDetJ: number }[] = [];
+    let elemVol = 0.0;
+
+    for (const xi of gps) {
+      for (const eta of gps) {
+        for (const zeta of gps) {
+          // Shape derivatives wrt natural coords (xi, eta, zeta)
+          const dNdXi = new Float64Array(8);
+          const dNdEta = new Float64Array(8);
+          const dNdZeta = new Float64Array(8);
+
+          let j00 = 0,
+            j01 = 0,
+            j02 = 0;
+          let j10 = 0,
+            j11 = 0,
+            j12 = 0;
+          let j20 = 0,
+            j21 = 0,
+            j22 = 0;
+
+          for (let a = 0; a < 8; a++) {
+            const [sx, sy, sz] = corners[a]!;
+            const px = 1.0 + sx * xi;
+            const py = 1.0 + sy * eta;
+            const pz = 1.0 + sz * zeta;
+            const dxi = 0.125 * sx * py * pz;
+            const deta = 0.125 * px * sy * pz;
+            const dzeta = 0.125 * px * py * sz;
+            dNdXi[a] = dxi;
+            dNdEta[a] = deta;
+            dNdZeta[a] = dzeta;
+
+            const pt = pts[a]!;
+            j00 += dxi * pt.x;
+            j01 += dxi * pt.y;
+            j02 += dxi * pt.z;
+            j10 += deta * pt.x;
+            j11 += deta * pt.y;
+            j12 += deta * pt.z;
+            j20 += dzeta * pt.x;
+            j21 += dzeta * pt.y;
+            j22 += dzeta * pt.z;
+          }
+
+          const c00 = j11 * j22 - j12 * j21;
+          const c01 = j12 * j20 - j10 * j22;
+          const c02 = j10 * j21 - j11 * j20;
+          const detJ = j00 * c00 + j01 * c01 + j02 * c02;
+          const absDetJ = Math.abs(detJ);
+          if (!Number.isFinite(absDetJ) || absDetJ <= 1e-18) {
+            return false;
+          }
+
+          const invDet = 1.0 / detJ;
+          const invJ = [
+            c00 * invDet,
+            (j02 * j21 - j01 * j22) * invDet,
+            (j01 * j12 - j02 * j11) * invDet,
+            c01 * invDet,
+            (j00 * j22 - j02 * j20) * invDet,
+            (j02 * j10 - j00 * j12) * invDet,
+            c02 * invDet,
+            (j01 * j20 - j00 * j21) * invDet,
+            (j00 * j11 - j01 * j10) * invDet,
+          ];
+
+          const B = new Float64Array(6 * 24);
+          for (let a = 0; a < 8; a++) {
+            const dxi = dNdXi[a]!;
+            const deta = dNdEta[a]!;
+            const dzeta = dNdZeta[a]!;
+            const gx = invJ[0]! * dxi + invJ[1]! * deta + invJ[2]! * dzeta;
+            const gy = invJ[3]! * dxi + invJ[4]! * deta + invJ[5]! * dzeta;
+            const gz = invJ[6]! * dxi + invJ[7]! * deta + invJ[8]! * dzeta;
+
+            const c0 = 3 * a;
+            const c1 = c0 + 1;
+            const c2 = c0 + 2;
+            B[0 * 24 + c0] = gx;
+            B[1 * 24 + c1] = gy;
+            B[2 * 24 + c2] = gz;
+            B[3 * 24 + c0] = gy;
+            B[3 * 24 + c1] = gx;
+            B[4 * 24 + c1] = gz;
+            B[4 * 24 + c2] = gy;
+            B[5 * 24 + c0] = gz;
+            B[5 * 24 + c2] = gx;
+          }
+
+          elemVol += absDetJ;
+          gpData.push({ B, absDetJ });
+        }
+      }
+    }
+
+    const elemMass = elemVol * elemMat.rho;
+    totalVolumeM3 += elemVol;
+    totalMassKg += elemMass;
+    const eighthMass = 0.125 * elemMass;
+    for (let a = 0; a < 8; a++) {
+      const idx = localIndices[a]!;
+      nodalMass[idx] = nodalMass[idx]! + eighthMass;
+    }
+
+    const D = buildIsotropicConstitutiveMatrix(elemMat.E, elemMat.nu);
+    for (const pt of gpData) {
+      gaussSolidPts.push({ elemId, nodeIndices: localIndices, volume: pt.absDetJ, B: pt.B, D, weight: 1.0 });
+      if (sparseRows) {
+        const DB = new Float64Array(6 * 24);
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 24; c++) {
+            let sum = 0.0;
+            for (let k = 0; k < 6; k++) {
+              sum += D[r * 6 + k]! * pt.B[k * 24 + c]!;
+            }
+            DB[r * 24 + c] = sum;
+          }
+        }
+        for (let a = 0; a < 8; a++) {
+          const ga = localIndices[a]!;
+          for (let da = 0; da < 3; da++) {
+            const rowLocal = 3 * a + da;
+            const rowGlobal = 3 * ga + da;
+            for (let b = 0; b < 8; b++) {
+              const gb = localIndices[b]!;
+              for (let db = 0; db < 3; db++) {
+                const colLocal = 3 * b + db;
+                const colGlobal = 3 * gb + db;
+                let kab = 0.0;
+                for (let s = 0; s < 6; s++) {
+                  kab += pt.B[s * 24 + rowLocal]! * DB[s * 24 + colLocal]!;
+                }
+                addK(rowGlobal, colGlobal, pt.absDetJ * kab);
+              }
+            }
+          }
+        }
+      }
+    }
+    return true;
+  };
+
   for (const elem of modelData.elements.values()) {
     const ns = elem.nodes;
     const elemMat = resolveElementMaterial(elem.elset);
@@ -1476,26 +1642,29 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
     } else if ((ns.length === 4 && !isShellType) || (isTetType && ns.length >= 4)) {
       assembleTet(elem.id, ns[0]!, ns[1]!, ns[2]!, ns[3]!, elemMat, 1.0, true);
     } else if (ns.length >= 8 && !isTetType) {
-      // 8-node or 20-node hexahedron (C3D8 / C3D8R / C3D20 / CHEXA): symmetrized 2x5 tetrahedral decomposition
-      const decompA: [number, number, number, number][] = [
-        [0, 1, 3, 4],
-        [1, 2, 3, 6],
-        [1, 4, 5, 6],
-        [3, 4, 6, 7],
-        [1, 3, 4, 6],
-      ];
-      const decompB: [number, number, number, number][] = [
-        [0, 1, 2, 5],
-        [0, 2, 3, 7],
-        [0, 4, 5, 7],
-        [2, 5, 6, 7],
-        [0, 2, 5, 7],
-      ];
-      for (const [a, b, c, d] of decompA) {
-        assembleTet(elem.id, ns[a]!, ns[b]!, ns[c]!, ns[d]!, elemMat, 0.5, true);
-      }
-      for (const [a, b, c, d] of decompB) {
-        assembleTet(elem.id, ns[a]!, ns[b]!, ns[c]!, ns[d]!, elemMat, 0.5, true);
+      // 8-node or 20-node hexahedron (C3D8 / C3D8R / C3D20 / CHEXA): 2x2x2 isoparametric quadrature,
+      // falling back to symmetrized 2x5 tetrahedral decomposition on degenerate geometry.
+      if (!assembleHex8(elem.id, ns, elemMat)) {
+        const decompA: [number, number, number, number][] = [
+          [0, 1, 3, 4],
+          [1, 2, 3, 6],
+          [1, 4, 5, 6],
+          [3, 4, 6, 7],
+          [1, 3, 4, 6],
+        ];
+        const decompB: [number, number, number, number][] = [
+          [0, 1, 2, 5],
+          [0, 2, 3, 7],
+          [0, 4, 5, 7],
+          [2, 5, 6, 7],
+          [0, 2, 5, 7],
+        ];
+        for (const [a, b, c, d] of decompA) {
+          assembleTet(elem.id, ns[a]!, ns[b]!, ns[c]!, ns[d]!, elemMat, 0.5, true);
+        }
+        for (const [a, b, c, d] of decompB) {
+          assembleTet(elem.id, ns[a]!, ns[b]!, ns[c]!, ns[d]!, elemMat, 0.5, true);
+        }
       }
     } else if (ns.length === 6 && !isShellType) {
       // 6-node wedge (C3D6 / CPENTA): 3 positive-Jacobian tetrahedra partitioning the prism
@@ -1948,10 +2117,12 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
       accumElemStress(tet.elemId, tet.volume * tet.weight, vm, [sxx, syy, szz, txy, tyz, tzx]);
     }
 
-    for (const pt10 of tet10Pts) {
-      const ue = new Float64Array(30);
-      for (let a = 0; a < 10; a++) {
-        const ni = pt10.nodeIndices[a]!;
+    for (const pt of gaussSolidPts) {
+      const nNodes = pt.nodeIndices.length;
+      const nDofs = 3 * nNodes;
+      const ue = new Float64Array(nDofs);
+      for (let a = 0; a < nNodes; a++) {
+        const ni = pt.nodeIndices[a]!;
         ue[3 * a + 0] = u[3 * ni + 0]!;
         ue[3 * a + 1] = u[3 * ni + 1]!;
         ue[3 * a + 2] = u[3 * ni + 2]!;
@@ -1959,8 +2130,8 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
       const strain = new Float64Array(6);
       for (let r = 0; r < 6; r++) {
         let s = 0.0;
-        for (let c = 0; c < 30; c++) {
-          s += pt10.B[r * 30 + c]! * ue[c]!;
+        for (let c = 0; c < nDofs; c++) {
+          s += pt.B[r * nDofs + c]! * ue[c]!;
         }
         strain[r] = s;
       }
@@ -1968,7 +2139,7 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
       for (let r = 0; r < 6; r++) {
         let s = 0.0;
         for (let c = 0; c < 6; c++) {
-          s += pt10.D[r * 6 + c]! * strain[c]!;
+          s += pt.D[r * 6 + c]! * strain[c]!;
         }
         sig[r] = s;
       }
@@ -1981,7 +2152,7 @@ export function extractFeaSlicingProperties(deckText: string): FeaSlicingPropert
       const vm = Math.sqrt(
         0.5 * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2) + 3.0 * (txy ** 2 + tyz ** 2 + tzx ** 2),
       );
-      accumElemStress(pt10.elemId, pt10.volume * pt10.weight, vm, [sxx, syy, szz, txy, tyz, tzx]);
+      accumElemStress(pt.elemId, pt.volume * pt.weight, vm, [sxx, syy, szz, txy, tyz, tzx]);
     }
 
     for (const tri of subTris) {

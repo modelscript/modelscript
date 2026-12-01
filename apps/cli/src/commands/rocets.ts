@@ -26,6 +26,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const RocetsCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "rocets <action> [files...]",
@@ -112,11 +113,13 @@ export const RocetsCommand: CommandModule<Record<string, unknown>, Record<string
             process.stdout.write(`Found ${diags.length} diagnostic(s) in '${model.name}':\n`);
             for (const d of diags) {
               const loc = d.line ? `:${d.line}:${d.column ?? 1}` : "";
-              process.stdout.write(`  [${d.severity.toUpperCase()}] [${d.id}] ${filePath}${loc} - ${d.message}\n`);
+              process.stdout.write(
+                `  ${formatLintSeverity(d.severity, "bracket")} [${d.id}] ${filePath}${loc} - ${d.message}\n`,
+              );
             }
           }
         }
-        if (diags.some((d) => d.severity === "error")) {
+        if (hasErrorDiagnostics(diags)) {
           process.exitCode = 1;
         }
         break;
@@ -216,23 +219,17 @@ export const RocetsCommand: CommandModule<Record<string, unknown>, Record<string
 
       case "to-modelica": {
         const code = rocetsToModelica(model);
-        if (outPath) {
-          fs.writeFileSync(path.resolve(process.cwd(), outPath), code, "utf-8");
-          process.stdout.write(`Wrote Modelica 3.x projection to: ${outPath}\n`);
-        } else {
-          process.stdout.write(code + "\n");
-        }
+        writeOrPreviewTextOutput(code, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `Wrote Modelica 3.x projection to: ${rawOut}`,
+        });
         break;
       }
 
       case "to-ssp": {
         const xml = rocetsToSsp(model);
-        if (outPath) {
-          fs.writeFileSync(path.resolve(process.cwd(), outPath), xml, "utf-8");
-          process.stdout.write(`Wrote FMI SSP SystemStructure.ssd to: ${outPath}\n`);
-        } else {
-          process.stdout.write(xml + "\n");
-        }
+        writeOrPreviewTextOutput(xml, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `Wrote FMI SSP SystemStructure.ssd to: ${rawOut}`,
+        });
         break;
       }
 
@@ -243,24 +240,18 @@ export const RocetsCommand: CommandModule<Record<string, unknown>, Record<string
         process.stdout.write(`  Variables : ${dae.varCount}\n`);
         process.stdout.write(`  Equations : ${dae.eqCount}\n`);
         if (outPath) {
-          fs.writeFileSync(
-            path.resolve(process.cwd(), outPath),
-            JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2),
-            "utf-8",
-          );
-          process.stdout.write(`✔ DAE metadata written to: ${outPath}\n`);
+          writeOrPreviewTextOutput(JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✔ DAE metadata written to: ${rawOut}`,
+          });
         }
         break;
       }
 
       case "diagram": {
         const svg = renderRocetsPidSvg(model);
-        if (outPath) {
-          fs.writeFileSync(path.resolve(process.cwd(), outPath), svg, "utf-8");
-          process.stdout.write(`Wrote SVG P&ID diagram to: ${outPath}\n`);
-        } else {
-          process.stdout.write(svg + "\n");
-        }
+        writeOrPreviewTextOutput(svg, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `Wrote SVG P&ID diagram to: ${rawOut}`,
+        });
         break;
       }
 

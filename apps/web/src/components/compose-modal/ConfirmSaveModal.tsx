@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import React, { useRef } from "react";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import Box from "../Box";
 import { ConfirmModalPanel, NestedOverlay } from "./styles";
 
 interface ConfirmSaveModalProps {

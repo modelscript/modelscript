@@ -14,6 +14,7 @@ import { bindCHeaderToModelica, compileCStep, lintC, lowerCToDae, scrapeCHeader 
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const CCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "c <action> [files...]",
@@ -88,7 +89,7 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
             const loc = d.line ? `:${d.line}` : "";
             console.log(`  [M${d.code}/${d.rule}] ${d.severity.toUpperCase()}${loc}: ${d.message}`);
           }
-          if (diags.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diags)) {
             process.exitCode = 1;
           }
           break;
@@ -97,14 +98,9 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
         case "to-modelica": {
           const inc = includeDirective ?? (baseName.endsWith(".h") ? baseName : `${path.basename(baseName, ".c")}.h`);
           const moCode = bindCHeaderToModelica(content, inc);
-          if (out) {
-            const resolvedOut = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
-            fs.writeFileSync(resolvedOut, moCode, "utf-8");
-            console.log(`[c] Exported Modelica external C bindings to ${resolvedOut}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (resolvedOut) => `[c] Exported Modelica external C bindings to ${resolvedOut}`,
+          });
           break;
         }
 
@@ -117,14 +113,13 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
             `[c] Lowered to DAE Arena: ${res.equationCount} equations, ${res.stateVarIndices.length} state variables.`,
           );
           if (out) {
-            const resolvedOut = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
-            fs.writeFileSync(
-              resolvedOut,
+            writeOrPreviewTextOutput(
               JSON.stringify({ equations: res.equationCount, states: res.stateVarIndices }, null, 2),
-              "utf-8",
+              out,
+              {
+                writtenMessage: (resolvedOut) => `[c] Saved DAE metadata to ${resolvedOut}`,
+              },
             );
-            console.log(`[c] Saved DAE metadata to ${resolvedOut}`);
           }
           break;
         }

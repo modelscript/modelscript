@@ -21,6 +21,78 @@ function getHecHmsWasmParser() {
   return getOrLoadLanguageWasmParser("hec-hms", import.meta.url, createWasmParserSync);
 }
 
+function getFirstProp(props: Map<string, string>, ...keys: string[]): string | undefined {
+  for (const key of keys) {
+    const val = props.get(key);
+    if (val !== undefined) return val;
+  }
+  return undefined;
+}
+
+function parseOptionalFloat(props: Map<string, string>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const raw = props.get(key);
+    if (raw !== undefined) {
+      const parsed = Number.parseFloat(raw);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function parseOptionalInt(props: Map<string, string>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    const raw = props.get(key);
+    if (raw !== undefined) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function applySubbasinLossProps(target: HmsSubbasin, props: Map<string, string>): void {
+  const lossMethod = getFirstProp(props, "Loss", "LossRate");
+  if (lossMethod !== undefined) target.lossMethod = lossMethod;
+
+  const curveNumber = parseOptionalFloat(props, "Curve Number");
+  if (curveNumber !== undefined) target.curveNumber = curveNumber;
+
+  const initialAbstraction = parseOptionalFloat(props, "Initial Abstraction");
+  if (initialAbstraction !== undefined) target.initialAbstraction = initialAbstraction;
+
+  const imperviousPercent = parseOptionalFloat(props, "Percent Impervious Area", "Impervious");
+  if (imperviousPercent !== undefined) target.imperviousPercent = imperviousPercent;
+}
+
+function applySubbasinTransformProps(target: HmsSubbasin, props: Map<string, string>): void {
+  const transformMethod = getFirstProp(props, "Transform");
+  if (transformMethod !== undefined) target.transformMethod = transformMethod;
+
+  const lagMinutes = parseOptionalFloat(props, "Lag", "Lag Time");
+  if (lagMinutes !== undefined) target.lagMinutes = lagMinutes;
+
+  const tcHours = parseOptionalFloat(props, "Time of Concentration");
+  if (tcHours !== undefined) target.timeOfConcentrationHours = tcHours;
+
+  const storageCoeffHours = parseOptionalFloat(props, "Storage Coefficient");
+  if (storageCoeffHours !== undefined) target.storageCoefficientHours = storageCoeffHours;
+}
+
+function applyReachRouteProps(target: HmsReach, props: Map<string, string>): void {
+  const routingMethod = getFirstProp(props, "Route");
+  if (routingMethod !== undefined) target.routingMethod = routingMethod;
+
+  const muskingumK = parseOptionalFloat(props, "Muskingum K");
+  if (muskingumK !== undefined) target.muskingumK = muskingumK;
+
+  const muskingumX = parseOptionalFloat(props, "Muskingum X");
+  if (muskingumX !== undefined) target.muskingumX = muskingumX;
+
+  const subreaches = parseOptionalInt(props, "Subreaches");
+  if (subreaches !== undefined) target.subreaches = subreaches;
+}
+
 /**
  * Parses a HEC-HMS .basin model file.
  */
@@ -43,98 +115,72 @@ export function parseHmsBasin(content: string): HmsBasinModel {
   let currentProps = new Map<string, string>();
 
   function flushBlock(): void {
-    if (!currentBlockType || !currentBlockName) return;
+    const type = currentBlockType?.trim() ?? "";
+    const name = currentBlockName?.trim() ?? "";
 
-    const type = currentBlockType.trim();
-    const name = currentBlockName.trim();
-
-    if (type === "Basin") {
-      basinName = name;
-      const units = currentProps.get("Unit System");
-      if (units && units.toLowerCase().includes("customary")) {
-        unitSystem = "U.S. Customary";
-      } else {
-        unitSystem = "Metric";
+    if (type && name) {
+      if (type === "Basin") {
+        basinName = name;
+        const units = currentProps.get("Unit System");
+        if (units && units.toLowerCase().includes("customary")) {
+          unitSystem = "U.S. Customary";
+        } else {
+          unitSystem = "Metric";
+        }
+      } else if (type === "Subbasin") {
+        const existing = subbasins.get(name) ?? {
+          name,
+          area: 0,
+          downstream: "",
+        };
+        const area = parseOptionalFloat(currentProps, "Area");
+        if (area !== undefined) existing.area = area;
+        if (currentProps.has("Downstream")) {
+          existing.downstream = currentProps.get("Downstream")!;
+        }
+        if (currentProps.has("Baseflow")) {
+          existing.baseflowMethod = currentProps.get("Baseflow")!;
+        }
+        applySubbasinLossProps(existing, currentProps);
+        applySubbasinTransformProps(existing, currentProps);
+        subbasins.set(name, existing);
+      } else if (type === "Subbasin-Loss") {
+        const existing = subbasins.get(name) ?? { name, area: 0, downstream: "" };
+        applySubbasinLossProps(existing, currentProps);
+        subbasins.set(name, existing);
+      } else if (type === "Subbasin-Transform") {
+        const existing = subbasins.get(name) ?? { name, area: 0, downstream: "" };
+        applySubbasinTransformProps(existing, currentProps);
+        subbasins.set(name, existing);
+      } else if (type === "Reach") {
+        const existing = reaches.get(name) ?? {
+          name,
+          downstream: "",
+        };
+        if (currentProps.has("Downstream")) {
+          existing.downstream = currentProps.get("Downstream")!;
+        }
+        applyReachRouteProps(existing, currentProps);
+        reaches.set(name, existing);
+      } else if (type === "Reach-Route") {
+        const existing = reaches.get(name) ?? { name, downstream: "" };
+        applyReachRouteProps(existing, currentProps);
+        reaches.set(name, existing);
+      } else if (type === "Junction") {
+        junctions.set(name, {
+          name,
+          downstream: currentProps.get("Downstream") ?? "",
+        });
+      } else if (type === "Reservoir") {
+        reservoirs.set(name, {
+          name,
+          downstream: currentProps.get("Downstream") ?? "",
+        });
+      } else if (type === "Sink") {
+        sinks.set(name, {
+          name,
+        });
       }
-    } else if (type === "Subbasin") {
-      const existing = subbasins.get(name) ?? {
-        name,
-        area: 0,
-        downstream: "",
-      };
-      if (currentProps.has("Area")) {
-        existing.area = Number.parseFloat(currentProps.get("Area")!) || 0;
-      }
-      if (currentProps.has("Downstream")) {
-        existing.downstream = currentProps.get("Downstream")!;
-      }
-      if (currentProps.has("Loss")) {
-        existing.lossMethod = currentProps.get("Loss")!;
-      }
-      if (currentProps.has("Transform")) {
-        existing.transformMethod = currentProps.get("Transform")!;
-      }
-      if (currentProps.has("Baseflow")) {
-        existing.baseflowMethod = currentProps.get("Baseflow")!;
-      }
-      subbasins.set(name, existing);
-    } else if (type === "Subbasin-Loss") {
-      const existing = subbasins.get(name) ?? { name, area: 0, downstream: "" };
-      if (currentProps.has("Curve Number")) {
-        existing.curveNumber = Number.parseFloat(currentProps.get("Curve Number")!);
-      }
-      if (currentProps.has("Initial Abstraction")) {
-        existing.initialAbstraction = Number.parseFloat(currentProps.get("Initial Abstraction")!);
-      }
-      if (currentProps.has("Impervious")) {
-        existing.imperviousPercent = Number.parseFloat(currentProps.get("Impervious")!);
-      }
-      subbasins.set(name, existing);
-    } else if (type === "Subbasin-Transform") {
-      const existing = subbasins.get(name) ?? { name, area: 0, downstream: "" };
-      if (currentProps.has("Lag")) {
-        existing.lagMinutes = Number.parseFloat(currentProps.get("Lag")!);
-      }
-      if (currentProps.has("Time of Concentration")) {
-        existing.timeOfConcentrationHours = Number.parseFloat(currentProps.get("Time of Concentration")!);
-      }
-      if (currentProps.has("Storage Coefficient")) {
-        existing.storageCoefficientHours = Number.parseFloat(currentProps.get("Storage Coefficient")!);
-      }
-      subbasins.set(name, existing);
-    } else if (type === "Reach") {
-      const existing = reaches.get(name) ?? {
-        name,
-        downstream: currentProps.get("Downstream") ?? "",
-        routingMethod: currentProps.get("Route"),
-      };
-      reaches.set(name, existing);
-    } else if (type === "Reach-Route") {
-      const existing = reaches.get(name) ?? { name, downstream: "" };
-      if (currentProps.has("Muskingum K")) {
-        existing.muskingumK = Number.parseFloat(currentProps.get("Muskingum K")!);
-      }
-      if (currentProps.has("Muskingum X")) {
-        existing.muskingumX = Number.parseFloat(currentProps.get("Muskingum X")!);
-      }
-      if (currentProps.has("Subreaches")) {
-        existing.subreaches = Number.parseInt(currentProps.get("Subreaches")!, 10);
-      }
-      reaches.set(name, existing);
-    } else if (type === "Junction") {
-      junctions.set(name, {
-        name,
-        downstream: currentProps.get("Downstream") ?? "",
-      });
-    } else if (type === "Reservoir") {
-      reservoirs.set(name, {
-        name,
-        downstream: currentProps.get("Downstream") ?? "",
-      });
-    } else if (type === "Sink") {
-      sinks.set(name, {
-        name,
-      });
     }
 
     currentBlockType = null;

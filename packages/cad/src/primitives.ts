@@ -108,8 +108,8 @@ export function sphere(opts: SphereOptions): SphereSolid {
     kind: SolidKind.Sphere,
     name: opts.name ?? autoName("Sphere"),
     radius: opts.radius,
-    widthSegments: opts.widthSegments ?? 16,
-    heightSegments: opts.heightSegments ?? 12,
+    widthSegments: opts.widthSegments ?? 48,
+    heightSegments: opts.heightSegments ?? 24,
     sourceMetadata: opts.sourceMetadata,
   });
 }

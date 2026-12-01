@@ -18,8 +18,11 @@ import { applySspParameters, importSsp, wireSspCouplings } from "@modelscript/ex
 import express from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import { calculateCostCredits, getComputeProfile } from "../services/hpc/compute-profiles.js";
 import { checkComputeQuota } from "../services/hpc/quota-guard.js";
+import { publicErrorMessage } from "../util/http-error.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const sessionManager = new SessionManager();
 const fmuStorage = new FmuStorage();
@@ -279,11 +282,36 @@ export function cosimRouter(
   });
 
   // GET /api/v1/cosim/sessions — List all sessions
-  router.get("/sessions", (_req, res) => {
-    pruneExpiredCosimSessions();
-    const sessions = sessionManager.listSessions().map((s: { toJSON(): unknown }) => s.toJSON());
-    res.json({ sessions });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/cosim",
+      path: "/sessions",
+      summary: "List active co-simulation sessions",
+      tags: ["cosim"],
+      responses: {
+        200: {
+          description: "Active co-simulation sessions",
+          schema: {
+            type: "object",
+            properties: {
+              sessions: {
+                type: "array",
+                required: true,
+                items: { type: "object", properties: {}, additionalProperties: true },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ send }) => {
+      pruneExpiredCosimSessions();
+      const sessions = sessionManager.listSessions().map((s) => s.toJSON());
+      send(200, { sessions });
+    },
+  );
 
   // GET /api/v1/cosim/sessions/:id — Get session status
   router.get("/sessions/:id", (req, res) => {
@@ -425,7 +453,7 @@ export function cosimRouter(
         return res.status(402).json({
           error: "Payment Required",
           message: quota.reason,
-          balance: quota.userBalance,
+          creditBalance: quota.userBalance,
           required: quota.estimatedCost,
         });
       }
@@ -450,7 +478,7 @@ export function cosimRouter(
         return res.status(402).json({
           error: "Payment Required",
           message: holdRes.reason,
-          balance: holdRes.newBalance,
+          creditBalance: holdRes.newBalance,
           required: quota.estimatedCost,
         });
       }
@@ -592,119 +620,173 @@ export function cosimRouter(
   });
 
   // POST /api/v1/cosim/eval — Evaluate parameter vector against an active session or FMU/PSCAD/PSS/E model
-  router.post("/eval", optionalAuth, requireCosimAuthInProd, async (req, res) => {
-    try {
-      pruneExpiredCosimSessions();
-      const {
-        sessionId,
-        fmuId,
-        parameters,
-        objective,
-        stopTime = 1.0,
-        stepSize = 0.01,
-      } = (req.body ?? {}) as {
-        sessionId?: string | undefined;
-        fmuId?: string | undefined;
-        parameters?: Record<string, number> | undefined;
-        objective?: string | undefined;
-        stopTime?: number | undefined;
-        stepSize?: number | undefined;
-      };
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/cosim",
+      path: "/eval",
+      summary: "Evaluate parameter vector against a co-simulation session or FMU",
+      tags: ["cosim"],
+      security: AUTH_SECURITY,
+      middleware: [optionalAuth, requireCosimAuthInProd],
+      body: {
+        type: "object",
+        properties: {
+          sessionId: { type: "string" },
+          fmuId: { type: "string" },
+          parameters: {
+            type: "object",
+            properties: {},
+            additionalProperties: { type: "number" },
+          },
+          objective: { type: "string" },
+          stopTime: { type: "number" },
+          stepSize: { type: "number" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Co-simulation objective evaluation result",
+          schema: {
+            type: "object",
+            properties: {
+              ok: { type: "boolean", required: true },
+              score: { type: "number", required: true },
+              loss: { type: "number", required: true },
+              objective: { type: "string" },
+              value: { type: "number", required: true },
+              outputs: {
+                type: "object",
+                required: true,
+                properties: {},
+                additionalProperties: { type: "number" },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, res, body, send }) => {
+      try {
+        pruneExpiredCosimSessions();
+        const {
+          sessionId,
+          fmuId,
+          parameters,
+          objective,
+          stopTime = 1.0,
+          stepSize = 0.01,
+        } = (body ?? {}) as {
+          sessionId?: string | undefined;
+          fmuId?: string | undefined;
+          parameters?: Record<string, number> | undefined;
+          objective?: string | undefined;
+          stopTime?: number | undefined;
+          stepSize?: number | undefined;
+        };
 
-      if (!parameters || typeof parameters !== "object") {
-        return res.status(400).json({ error: "Missing 'parameters' object in request body" });
-      }
-      if (
-        !Number.isFinite(stopTime) ||
-        !Number.isFinite(stepSize) ||
-        stepSize <= 0 ||
-        stopTime <= 0 ||
-        stopTime / stepSize > 50_000
-      ) {
-        return res.status(400).json({ error: "Invalid simulation bounds for /api/v1/cosim/eval (max 50,000 steps)" });
-      }
+        if (!parameters || typeof parameters !== "object") {
+          res.status(400).json({ error: "Missing 'parameters' object in request body" });
+          return;
+        }
+        if (
+          !Number.isFinite(stopTime) ||
+          !Number.isFinite(stepSize) ||
+          stepSize <= 0 ||
+          stopTime <= 0 ||
+          stopTime / stepSize > 50_000
+        ) {
+          res.status(400).json({ error: "Invalid simulation bounds for /api/v1/cosim/eval (max 50,000 steps)" });
+          return;
+        }
 
-      if (sessionId) {
-        if (!checkSessionOwnership(req, res, sessionId)) return;
-        const session = sessionManager.getSession(sessionId);
-        if (!session) {
-          return res.status(404).json({ error: "Co-simulation session not found" });
-        }
-        touchCosimSession(sessionId);
-        const paramMap = new Map<string, number>();
-        for (const [k, v] of Object.entries(parameters)) {
-          if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
-        }
-        for (const part of session.participants.values()) {
-          if (typeof part.setInputs === "function") {
-            await part.setInputs(paramMap);
+        if (sessionId) {
+          if (!checkSessionOwnership(req, res, sessionId)) return;
+          const session = sessionManager.getSession(sessionId);
+          if (!session) {
+            res.status(404).json({ error: "Co-simulation session not found" });
+            return;
           }
-        }
-        let targetVal: number | undefined;
-        const outputs: Record<string, number> = {};
-        for (const part of session.participants.values()) {
-          await part.initialize(0, stopTime, stepSize);
-          await part.doStep(0, stopTime);
-          const out = await part.getOutputs();
-          for (const [k, v] of out) {
-            if (typeof v === "number" && Number.isFinite(v)) {
-              outputs[k] = v;
-              if (objective && (k === objective || k.endsWith(`.${objective}`))) {
-                targetVal = v;
+          touchCosimSession(sessionId);
+          const paramMap = new Map<string, number>();
+          for (const [k, v] of Object.entries(parameters)) {
+            if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
+          }
+          for (const part of session.participants.values()) {
+            if (typeof part.setInputs === "function") {
+              await part.setInputs(paramMap);
+            }
+          }
+          let targetVal: number | undefined;
+          const outputs: Record<string, number> = {};
+          for (const part of session.participants.values()) {
+            await part.initialize(0, stopTime, stepSize);
+            await part.doStep(0, stopTime);
+            const out = await part.getOutputs();
+            for (const [k, v] of out) {
+              if (typeof v === "number" && Number.isFinite(v)) {
+                outputs[k] = v;
+                if (objective && (k === objective || k.endsWith(`.${objective}`))) {
+                  targetVal = v;
+                }
               }
             }
           }
-        }
-        if (targetVal === undefined) {
-          const firstVal = Object.values(outputs)[0];
-          if (firstVal === undefined) {
-            return res
-              .status(422)
-              .json({ error: `Objective '${objective ?? ""}' produced no numeric outputs from session.` });
+          if (targetVal === undefined) {
+            const firstVal = Object.values(outputs)[0];
+            if (firstVal === undefined) {
+              res
+                .status(422)
+                .json({ error: `Objective '${objective ?? ""}' produced no numeric outputs from session.` });
+              return;
+            }
+            targetVal = firstVal;
           }
-          targetVal = firstVal;
+          const score = Math.abs(targetVal);
+          send(200, { ok: true, score, loss: score, objective, value: targetVal, outputs });
+          return;
         }
-        const score = Math.abs(targetVal);
-        return res.json({ ok: true, score, loss: score, objective, value: targetVal, outputs });
-      }
 
-      if (fmuId) {
-        const stored = storage.get(fmuId);
-        if (!stored) {
-          return res.status(404).json({ error: `FMU '${fmuId}' not found in storage` });
+        if (fmuId) {
+          const stored = storage.get(fmuId);
+          if (!stored) {
+            res.status(404).json({ error: `FMU '${fmuId}' not found in storage` });
+            return;
+          }
+          const part = new FmuJsParticipant({ id: "eval", fmuId, storage });
+          const paramMap = new Map<string, number>();
+          for (const [k, v] of Object.entries(parameters)) {
+            if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
+          }
+          await part.initialize(0, stopTime, stepSize);
+          await part.setInputs(paramMap);
+          const nSteps = Math.max(1, Math.round(stopTime / stepSize));
+          for (let s = 0; s < nSteps; s++) {
+            await part.doStep(s * stepSize, stepSize);
+          }
+          const out = await part.getOutputs();
+          const outputs: Record<string, number> = {};
+          for (const [k, v] of out) {
+            if (typeof v === "number" && Number.isFinite(v)) outputs[k] = v;
+          }
+          const val = objective && outputs[objective] !== undefined ? outputs[objective]! : Object.values(outputs)[0];
+          if (val === undefined) {
+            res.status(422).json({ error: `Objective '${objective ?? ""}' produced no numeric FMU outputs.` });
+            return;
+          }
+          const score = Math.abs(val);
+          send(200, { ok: true, score, loss: score, objective, value: val, outputs });
+          return;
         }
-        const part = new FmuJsParticipant({ id: "eval", fmuId, storage });
-        const paramMap = new Map<string, number>();
-        for (const [k, v] of Object.entries(parameters)) {
-          if (typeof v === "number" && Number.isFinite(v)) paramMap.set(k, v);
-        }
-        await part.initialize(0, stopTime, stepSize);
-        await part.setInputs(paramMap);
-        const nSteps = Math.max(1, Math.round(stopTime / stepSize));
-        for (let s = 0; s < nSteps; s++) {
-          await part.doStep(s * stepSize, stepSize);
-        }
-        const out = await part.getOutputs();
-        const outputs: Record<string, number> = {};
-        for (const [k, v] of out) {
-          if (typeof v === "number" && Number.isFinite(v)) outputs[k] = v;
-        }
-        const val = objective && outputs[objective] !== undefined ? outputs[objective]! : Object.values(outputs)[0];
-        if (val === undefined) {
-          return res.status(422).json({ error: `Objective '${objective ?? ""}' produced no numeric FMU outputs.` });
-        }
-        const score = Math.abs(val);
-        return res.json({ ok: true, score, loss: score, objective, value: val, outputs });
-      }
 
-      return res
-        .status(400)
-        .json({ error: "Provide either 'sessionId' or 'fmuId' to evaluate co-simulation objective." });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      return res.status(500).json({ error: message });
-    }
-  });
+        res.status(400).json({ error: "Provide either 'sessionId' or 'fmuId' to evaluate co-simulation objective." });
+      } catch (err: unknown) {
+        console.error("[CosimRouter] Objective evaluation error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to evaluate co-simulation objective") });
+      }
+    },
+  );
 
   return router;
 }
@@ -717,18 +799,54 @@ export function mqttParticipantsRouter(mqttClient: CosimMqttClient | null): expr
   const router = express.Router();
 
   // GET /api/v1/mqtt/participants — List all active MQTT participants
-  router.get("/", (_req, res) => {
-    if (!mqttClient) {
-      return res.json({ participants: [], connected: false });
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/mqtt/participants",
+      path: "/",
+      summary: "List active MQTT co-simulation participants",
+      tags: ["cosim", "mqtt"],
+      responses: {
+        200: {
+          description: "Active MQTT participants and connection state",
+          schema: {
+            type: "object",
+            properties: {
+              participants: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    participantId: { type: "string", required: true },
+                    modelName: { type: "string", required: true },
+                    type: { type: "string", required: true },
+                    classKind: { type: "string", required: true },
+                    description: { type: "string" },
+                  },
+                  additionalProperties: true,
+                },
+              },
+              connected: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ send }) => {
+      if (!mqttClient) {
+        send(200, { participants: [], connected: false });
+        return;
+      }
 
-    const participants = Array.from(mqttClient.participants.values());
-    res.json({
-      participants,
-      connected: mqttClient.connected,
-    });
-    return;
-  });
+      const participants = Array.from(mqttClient.participants.values());
+      send(200, {
+        participants,
+        connected: mqttClient.connected,
+      });
+    },
+  );
 
   // GET /api/v1/mqtt/participants/:id — Get participant metadata
   router.get("/:id", (req, res) => {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { reconstructSurrogate } from "@modelscript/cad-viewer/SurrogateLiveExplorer.js";
 import {
   CaeParametricSampler,
   CaeSnapshotExtractor,
@@ -8,7 +9,6 @@ import {
 } from "@modelscript/simulate";
 import assert from "node:assert";
 import { describe, it } from "node:test";
-import { reconstructSurrogate } from "../src/webview/cad-viewer/surrogate-live-explorer.js";
 
 describe("Interactive ROM Surrogate Generation & Modelica .mo Export Pipeline", () => {
   const cantileverDeck = `

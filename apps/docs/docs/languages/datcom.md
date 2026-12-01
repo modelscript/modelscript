@@ -7,7 +7,7 @@ description: "Semi-empirical aircraft stability & control derivatives"
 
 **Package:** `@modelscript/datcom` · **Maturity:** `Alpha` · **Extensions:** `.dcm`
 
-USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Beta** tier).
+USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Alpha** tier).
 
 ## Capabilities
 
@@ -27,9 +27,13 @@ USAF Stability and Control Digital DATCOM (1970s) language package for ModelScri
 # Validate and lint USAF Digital DATCOM models
 msx lint model.dcm
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/datcom test
+# Inspect parsed symbols and model summary
+msx inspect model.dcm
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="datcom" />
 
 ---
 

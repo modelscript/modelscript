@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./ai/index.js";
 export * from "./backends/index.js";
 export * from "./cosim/index.js";
 export * from "./diagrams/index.js";

@@ -8,12 +8,12 @@
  * a timeline scrubber, playback controls, and a color legend.
  */
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import SafeOrbitControls from "./SafeOrbitControls";
 import { XrSceneBridge, XrViewportOverlay } from "./XrViewportOverlay";

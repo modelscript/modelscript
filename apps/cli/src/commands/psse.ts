@@ -43,6 +43,12 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
 import { requireCliEnterpriseModule } from "../ee-loader.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 import { buildGatekeeperPackageFromInput } from "./gatekeeper-package.js";
 
 export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
@@ -365,16 +371,12 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const rawText = writeRaw(result.equivalentPsseCase);
 
       if (out) {
-        const outPath = path.resolve(process.cwd(), out);
-        if (outPath.endsWith(".md")) {
-          fs.writeFileSync(outPath, result.calculationReport, "utf-8");
-          console.log(`  ✔ Exported derivation report to ${outPath}`);
-        } else {
-          fs.writeFileSync(outPath, rawText, "utf-8");
-          console.log(
-            `  ✔ Exported equivalent PSS/E RAW case to ${outPath} (${result.equivalentPsseCase.buses.size} buses)`,
-          );
-        }
+        writeOrPreviewTextOutput(out.endsWith(".md") ? result.calculationReport : rawText, out, {
+          writtenMessage: (outPath) =>
+            outPath.endsWith(".md")
+              ? `  ✔ Exported derivation report to ${outPath}`
+              : `  ✔ Exported equivalent PSS/E RAW case to ${outPath} (${result.equivalentPsseCase.buses.size} buses)`,
+        });
       } else {
         console.log(rawText);
       }
@@ -602,9 +604,9 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       console.log(report.markdownReport);
 
       if (out) {
-        const outPath = path.resolve(process.cwd(), out);
-        fs.writeFileSync(outPath, report.markdownReport, "utf-8");
-        console.log(`  ✔ Exported protection audit report to ${outPath}`);
+        writeOrPreviewTextOutput(report.markdownReport, out, {
+          writtenMessage: (outPath) => `  ✔ Exported protection audit report to ${outPath}`,
+        });
       }
       if (report.overallStatus === "NON-COMPLIANT") {
         process.exitCode = 1;
@@ -727,39 +729,29 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       const { parseCgmesFiles, cgmesToPsse } = await import("@modelscript/cgmes");
       const { writeRaw } = await import("@modelscript/psse");
 
-      const sources = files.map((f) => {
-        const p = path.resolve(process.cwd(), f);
-        if (!fs.existsSync(p)) {
-          console.error(`[psse] File not found: ${p}`);
-          process.exit(1);
-        }
-        return fs.readFileSync(p, "utf-8");
+      const cgmesInputs = resolveCliInputFiles(files, {
+        emptyErrorMessage: "[psse] No PSS/E or CGMES files specified.",
+        notFoundErrorMessage: (absPath) => `[psse] File not found: ${absPath}`,
       });
+      const sources = cgmesInputs.map((i) => i.content);
 
       const cgmesModel = parseCgmesFiles(sources);
       const { psseCase } = cgmesToPsse(cgmesModel);
       const rawOutput = writeRaw(psseCase);
 
-      if (out) {
-        const outPath = path.resolve(process.cwd(), out);
-        fs.writeFileSync(outPath, rawOutput, "utf-8");
-        console.log(
+      writeOrPreviewTextOutput(rawOutput, out, {
+        writtenMessage: (outPath) =>
           `  ✔ Exported PSS/E RAW base case to ${outPath} (${psseCase.buses.size} buses, ${psseCase.branches.length} branches, ${psseCase.generators.length} gens)`,
-        );
-      } else {
-        console.log(rawOutput);
-      }
+      });
       return;
     }
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[psse] File not found: ${absPath}`);
-        process.exit(1);
-      }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[psse] No PSS/E or CGMES files specified.",
+      notFoundErrorMessage: (absPath) => `[psse] File not found: ${absPath}`,
+    });
 
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, content: text } of inputs) {
       const parsed =
         action === "sld" || action === "idv" ? (null as unknown as ReturnType<typeof parseRaw>) : parseRaw(text);
 
@@ -794,11 +786,10 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✔ No electrical or parameter diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
+              const tag = formatLintSeverity(d.severity, "icon");
               console.log(`  ${tag} [${d.code}] Line ${d.line ?? "?"}: ${d.message}`);
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -835,35 +826,27 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           console.log(`  Variables : ${dae.varCount}`);
           console.log(`  Equations : ${dae.eqCount}`);
           if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(
-              outPath,
-              JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2),
-              "utf-8",
-            );
-            console.log(`✔ DAE metadata written to: ${outPath}`);
+            writeOrPreviewTextOutput(JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), out, {
+              writtenMessage: (outPath) => `✔ DAE metadata written to: ${outPath}`,
+            });
           }
           break;
         }
 
         case "to-modelica": {
           const mo = psseToModelica(parsed);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, mo, "utf-8");
-            console.log(`✔ Modelica projection written to: ${outPath}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, out, {
+            writtenMessage: (outPath) => `✔ Modelica projection written to: ${outPath}`,
+          });
           break;
         }
 
         case "diagram": {
           const svg = renderPsseSvg(parsed);
           if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, svg, "utf-8");
-            console.log(`[psse] Single-Line Diagram SVG exported to: ${outPath}`);
+            writeOrPreviewTextOutput(svg, out, {
+              writtenMessage: (outPath) => `[psse] Single-Line Diagram SVG exported to: ${outPath}`,
+            });
           } else {
             process.stdout.write(svg);
           }
@@ -1100,8 +1083,9 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
 
           const svg = renderSldSvg(drawing, rawCase);
           const outPath = out || `${path.basename(file, path.extname(file))}.svg`;
-          fs.writeFileSync(path.resolve(process.cwd(), outPath), svg, "utf-8");
-          console.log(`  ✔ Rendered standalone SVG diagram to ${outPath}`);
+          writeOrPreviewTextOutput(svg, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `  ✔ Rendered standalone SVG diagram to ${rawOut}`,
+          });
           break;
         }
 
@@ -1152,8 +1136,9 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
           });
           console.log(report.markdownReport);
           if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), report.markdownReport, "utf-8");
-            console.log(`  ✔ Exported compliance report to ${out}`);
+            writeOrPreviewTextOutput(report.markdownReport, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `  ✔ Exported compliance report to ${rawOut}`,
+            });
           }
           if (report.overallStatus === "NON-COMPLIANT") {
             process.exitCode = 1;

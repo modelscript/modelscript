@@ -199,4 +199,151 @@ describe("EnergyPlus Zero-Regex Parser (.idf and .epJSON)", () => {
     const docJson = parseEnergyPlus(SAMPLE_EPJSON);
     assert.strictEqual(docJson.zones.length, 1);
   });
+
+  it("parses EnergyPlus v9.6–v24+ BuildingSurface:Detailed with empty or named Space Name field", () => {
+    const v24Idf = `
+      Zone,
+        ZONE ONE,                !- Name
+        0, 0, 0, 0, 1, 1, autocalculate, autocalculate;
+
+      BuildingSurface:Detailed,
+        Zn001:Wall001,           !- Name
+        Wall,                    !- Surface Type
+        R13WALL,                 !- Construction Name
+        ZONE ONE,                !- Zone Name
+        ,                        !- Space Name
+        Outdoors,                !- Outside Boundary Condition
+        ,                        !- Outside Boundary Condition Object
+        SunExposed,              !- Sun Exposure
+        WindExposed,             !- Wind Exposure
+        0.5000000,               !- View Factor to Ground
+        4,                       !- Number of Vertices
+        0,0,4.572000,
+        0,0,0,
+        15.24000,0,0,
+        15.24000,0,4.572000;
+
+      BuildingSurface:Detailed,
+        Zn001:Flr001,            !- Name
+        Floor,                   !- Surface Type
+        FLOOR,                   !- Construction Name
+        ZONE ONE,                !- Zone Name
+        CoreSpace,               !- Space Name
+        Adiabatic,               !- Outside Boundary Condition
+        ,                        !- Outside Boundary Condition Object
+        NoSun,                   !- Sun Exposure
+        NoWind,                  !- Wind Exposure
+        1.000000,                !- View Factor to Ground
+        4,                       !- Number of Vertices
+        15.24000,0.0,0.0,
+        0.0,0.0,0.0,
+        0.0,15.24000,0.0,
+        15.24000,15.24000,0.0;
+
+      BuildingSurface:Detailed,
+        Zn001:Part001,           !- Name
+        Wall,                    !- Surface Type
+        PARTWALL,                !- Construction Name
+        ZONE ONE,                !- Zone Name
+        Zone,                    !- Space Name colliding with OBC keyword
+        Surface,                 !- Outside Boundary Condition
+        Zn002:Part001,           !- Outside Boundary Condition Object
+        NoSun,                   !- Sun Exposure
+        NoWind,                  !- Wind Exposure
+        0.0,                     !- View Factor to Ground
+        4,                       !- Number of Vertices
+        0,0,3, 0,0,0, 4,0,0, 4,0,3;
+
+      BuildingSurface:Detailed,
+        Zn001:FndFloor,          !- Name
+        Floor,                   !- Surface Type
+        SLAB,                    !- Construction Name
+        ZONE ONE,                !- Zone Name
+        PerimeterSpace,          !- Space Name
+        Foundation,              !- Outside Boundary Condition
+        SlabFoundation,          !- Outside Boundary Condition Object
+        NoSun,                   !- Sun Exposure
+        NoWind,                  !- Wind Exposure
+        0.0,                     !- View Factor to Ground
+        4,                       !- Number of Vertices
+        0,0,0, 0,5,0, 5,5,0, 5,0,0;
+    `;
+
+    const doc = parseIdf(v24Idf, "v24.idf");
+    assert.strictEqual(doc.surfaces.length, 4);
+
+    const wall = doc.surfaces[0]!;
+    assert.strictEqual(wall.name, "Zn001:Wall001");
+    assert.strictEqual(wall.surfaceType, "Wall");
+    assert.strictEqual(wall.zoneName, "ZONE ONE");
+    assert.strictEqual(wall.boundaryCondition, "Outdoors");
+    assert.strictEqual(wall.outsideBoundaryConditionObject, undefined);
+    assert.strictEqual(wall.sunExposure, "SunExposed");
+    assert.strictEqual(wall.windExposure, "WindExposed");
+    assert.strictEqual(wall.viewFactorToGround, 0.5);
+    assert.strictEqual(wall.vertices.length, 4);
+    assert.deepStrictEqual(wall.vertices[0], { x: 0, y: 0, z: 4.572 });
+    assert.deepStrictEqual(wall.vertices[3], { x: 15.24, y: 0, z: 4.572 });
+    assert(Math.abs((wall.grossArea ?? 0) - 15.24 * 4.572) < 1e-6);
+
+    const floor = doc.surfaces[1]!;
+    assert.strictEqual(floor.surfaceType, "Floor");
+    assert.strictEqual(floor.boundaryCondition, "Adiabatic");
+    assert.strictEqual(floor.sunExposure, "NoSun");
+    assert.strictEqual(floor.windExposure, "NoWind");
+    assert.strictEqual(floor.viewFactorToGround, 1.0);
+    assert.strictEqual(floor.vertices.length, 4);
+    assert(Math.abs((floor.grossArea ?? 0) - 15.24 * 15.24) < 1e-6);
+
+    const part = doc.surfaces[2]!;
+    assert.strictEqual(part.boundaryCondition, "Surface");
+    assert.strictEqual(part.outsideBoundaryConditionObject, "Zn002:Part001");
+    assert.strictEqual(part.sunExposure, "NoSun");
+    assert.strictEqual(part.windExposure, "NoWind");
+    assert.strictEqual(part.vertices.length, 4);
+
+    const fnd = doc.surfaces[3]!;
+    assert.strictEqual(fnd.boundaryCondition, "Foundation");
+    assert.strictEqual(fnd.outsideBoundaryConditionObject, "SlabFoundation");
+    assert.strictEqual(fnd.vertices.length, 4);
+    assert(Math.abs((fnd.grossArea ?? 0) - 25.0) < 1e-6);
+  });
+
+  it("parses both pre-v9.0 and v9.0+ FenestrationSurface:Detailed and Wall:Detailed layouts", () => {
+    const mixedIdf = `
+      Wall:Detailed,
+        LegacyWall, BrickWall, Zone1, Outdoors, , SunExposed, WindExposed, 0.5, 4,
+        0,0,3, 0,0,0, 5,0,0, 5,0,3;
+
+      Floor:Detailed,
+        ModernFloor, FLOOR, Zone1, Space1, GroundFCfactorMethod, , NoSun, NoWind, 0.0, 4,
+        0,0,0, 0,4,0, 5,4,0, 5,0,0;
+
+      FenestrationSurface:Detailed,
+        ModernWin, Window, WinConst, LegacyWall, , 0.5, , 1, 4,
+        1,0,2.5, 1,0,0.5, 4,0,0.5, 4,0,2.5;
+
+      FenestrationSurface:Detailed,
+        PreV9Win, Window, WinConst, LegacyWall, , 0.5, ShadeCtrl, FrameDiv, 1, 4,
+        1,0,2.0, 1,0,1.0, 3,0,1.0, 3,0,2.0;
+    `;
+
+    const doc = parseIdf(mixedIdf);
+    assert.strictEqual(doc.surfaces.length, 2);
+    assert.strictEqual(doc.surfaces[0]?.surfaceType, "Wall");
+    assert.strictEqual(doc.surfaces[0]?.constructionName, "BrickWall");
+    assert.strictEqual(doc.surfaces[0]?.boundaryCondition, "Outdoors");
+    assert.strictEqual(doc.surfaces[0]?.vertices.length, 4);
+
+    assert.strictEqual(doc.surfaces[1]?.surfaceType, "Floor");
+    assert.strictEqual(doc.surfaces[1]?.constructionName, "FLOOR");
+    assert.strictEqual(doc.surfaces[1]?.boundaryCondition, "GroundFCfactorMethod");
+    assert.strictEqual(doc.surfaces[1]?.vertices.length, 4);
+
+    assert.strictEqual(doc.fenestrations.length, 2);
+    assert.strictEqual(doc.fenestrations[0]?.vertices.length, 4);
+    assert.deepStrictEqual(doc.fenestrations[0]?.vertices[0], { x: 1, y: 0, z: 2.5 });
+    assert.strictEqual(doc.fenestrations[1]?.vertices.length, 4);
+    assert.deepStrictEqual(doc.fenestrations[1]?.vertices[0], { x: 1, y: 0, z: 2.0 });
+  });
 });

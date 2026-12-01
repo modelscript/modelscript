@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { LockIcon, ShieldCheckIcon, XIcon } from "@primer/octicons-react";
 import type React from "react";
 import type { SpaceEcoProposalRecord } from "../../../api";
-import Spinner from "../../../components/Spinner";
 import { SIGNING_DECISION_OPTIONS, SIGNING_INTENT_OPTIONS } from "./badges";
 import type { SigningDecision } from "./types";
 

@@ -4,7 +4,6 @@ import {
   ensureSharedLocalAiEngine,
   getLastLocalAiError,
   isSharedLocalWebLLMLoaded,
-  isWebGpuAvailable,
 } from "../../internal/local-ai-runtime";
 import {
   EDITOR_CORE_TOOLS,
@@ -192,10 +191,6 @@ export async function fetchEditorProvidersInfo(signal?: AbortSignal): Promise<Ed
   } catch {
     return null;
   }
-}
-
-export function isEditorLocalWebGpuAvailable(): boolean {
-  return isWebGpuAvailable();
 }
 
 function stripThinkBlocks(text: string): string {

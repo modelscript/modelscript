@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { resolveIbisModel } from "../parser/ibis-parser.js";
 import type { IbisDeck, IbisModel } from "../types.js";
 import { calculateOutputResistance } from "./buffer-solver.js";
 
@@ -62,7 +63,7 @@ export function simulateIbisChannel(
   const model: IbisModel | undefined =
     "models" in deckOrModel
       ? options.modelName
-        ? deckOrModel.models.get(options.modelName)
+        ? resolveIbisModel(deckOrModel, options.modelName)
         : deckOrModel.models.values().next().value
       : deckOrModel;
 

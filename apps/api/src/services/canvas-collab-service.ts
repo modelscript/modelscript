@@ -34,6 +34,7 @@ const PERSIST_DEBOUNCE_MS = 250;
 
 interface CanvasRoom {
   boardId: string;
+  ownerId?: number | undefined;
   store: CanvasCrdtStore;
   sockets: Map<string, WsWebSocket>;
   lastAccessedAt: number;
@@ -251,7 +252,16 @@ export class CanvasRoomManager {
     return room.store.toDocument();
   }
 
-  public createBoard(params: { id: string; name: string; template?: "empty" | "demo" | undefined }): CanvasDocument {
+  public getBoardOwner(boardId: string): number | undefined {
+    return this.rooms.get(boardId)?.ownerId;
+  }
+
+  public createBoard(params: {
+    id: string;
+    name: string;
+    template?: "empty" | "demo" | undefined;
+    ownerId?: number | undefined;
+  }): CanvasDocument {
     const doc =
       params.template === "demo"
         ? { ...createCanonicalPolyglotDemoBoard(), id: params.id, name: params.name }
@@ -261,6 +271,7 @@ export class CanvasRoomManager {
     }
     this.rooms.set(params.id, {
       boardId: params.id,
+      ownerId: params.ownerId,
       store: new CanvasCrdtStore("server", doc),
       sockets: new Map(),
       lastAccessedAt: Date.now(),
@@ -358,9 +369,15 @@ export class CanvasRoomManager {
           }
 
           case "peer_leave": {
-            room.sockets.delete(msg.peerId);
-            room.store.removePeer(msg.peerId);
-            this.broadcast(room, msg, msg.peerId);
+            if (!joinedPeerId || !joinedBoardId || msg.boardId !== joinedBoardId) {
+              break;
+            }
+            if (typeof msg.peerId === "string" && msg.peerId !== joinedPeerId) {
+              break;
+            }
+            room.sockets.delete(joinedPeerId);
+            room.store.removePeer(joinedPeerId);
+            this.broadcast(room, { type: "peer_leave", boardId: joinedBoardId, peerId: joinedPeerId }, joinedPeerId);
             break;
           }
 
@@ -477,7 +494,9 @@ export function attachCanvasWebSocket(
           if (authHeader?.startsWith("Bearer ")) {
             token = authHeader.slice(7).trim();
           }
-          if (!token && req.url) {
+          const allowQueryStringToken =
+            process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
+          if (!token && allowQueryStringToken && req.url) {
             try {
               const parsedReqUrl = new URL(req.url, "http://localhost");
               token = parsedReqUrl.searchParams.get("token") || "";

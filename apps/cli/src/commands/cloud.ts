@@ -3,7 +3,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken } from "../util/auth.js";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
+
+const VALID_CLOUD_DOMAINS = ["modelica", "cfd", "fea", "monte-carlo"] as const;
+type CloudDomain = NonNullable<ApiPaths["/api/v1/cloud/dispatch"]["post"]["body"]["domain"]>;
+type CloudDispatchBody = ApiPaths["/api/v1/cloud/dispatch"]["post"]["body"];
 
 interface CloudArgs {
   action?: string | undefined;
@@ -32,36 +38,6 @@ interface CloudStreamEvent {
   logs?: string[] | undefined;
   status?: string | undefined;
   data?: { status?: string | undefined; error?: string | undefined } | string | undefined;
-}
-
-interface CloudComputeProfile {
-  id: string;
-  name: string;
-  cpus: number;
-  memoryMb: number;
-  gpus?: number | undefined;
-  gpuType?: string | undefined;
-  costCreditsPerHour: number;
-}
-
-interface CloudWalletBalance {
-  userId?: string | undefined;
-  balance?: number | undefined;
-  totalSpent?: number | undefined;
-  totalJobs?: number | undefined;
-}
-
-interface CloudJobSummary {
-  jobId: string;
-  name: string;
-  domain?: string | undefined;
-  profile?: string | undefined;
-  status: string;
-  costCredits?: number | undefined;
-  elapsedSeconds?: number | undefined;
-  usage?: { costCredits?: number | undefined } | undefined;
-  hasResult?: boolean | undefined;
-  error?: string | undefined;
 }
 
 async function streamJobEvents(apiUrl: string, jobId: string, headers: Record<string, string>): Promise<void> {
@@ -155,25 +131,17 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
   },
   handler: async (args: ArgumentsCamelCase<CloudArgs>) => {
     const action = args.action?.toLowerCase();
-    const apiUrl = (args.apiUrl ?? getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = normalizeApiUrl(args.apiUrl);
     const token = getToken();
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+    const reqToken = token ?? "";
+    const headers = buildApiHeaders({ token: reqToken, contentType: "application/json" });
 
     switch (action) {
       case "profiles": {
         try {
-          const res = await fetch(`${apiUrl}/api/v1/cloud/profiles`, { headers });
-          if (!res.ok) {
-            console.error(`Error: Failed to fetch profiles (${res.status} ${res.statusText})`);
-            process.exit(1);
-          }
-          const data = (await res.json()) as { profiles: CloudComputeProfile[] };
+          const data = await apiRequest(apiUrl, "get", "/api/v1/cloud/profiles", {
+            token: reqToken,
+          });
           console.log(`\n${c.bold(`ModelScript Cloud Compute Profiles (${apiUrl})`)}\n`);
           console.log(
             `${"PROFILE ID".padEnd(16)} ${"NAME".padEnd(28)} ${"VCPUS".padEnd(8)} ${"RAM".padEnd(10)} ${"GPUS".padEnd(10)} ${"COST (CR/HR)"}`,
@@ -188,6 +156,10 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           }
           console.log("");
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            console.error(`Error: Failed to fetch profiles (${err.status} ${err.message})`);
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -197,19 +169,12 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
       case "balance":
       case "wallet": {
         try {
-          const res = await fetch(`${apiUrl}/api/v1/cloud/balance`, { headers });
-          if (!res.ok) {
-            if (res.status === 401) {
-              console.error("Error: Authentication required. Please run 'msx login' or set MODELSCRIPT_API_TOKEN.");
-            } else {
-              console.error(`Error: Failed to fetch balance (${res.status} ${res.statusText})`);
-            }
-            process.exit(1);
-          }
-          const data = (await res.json()) as CloudWalletBalance;
+          const data = await apiRequest(apiUrl, "get", "/api/v1/cloud/balance", {
+            token: reqToken,
+          });
           console.log(`\n${c.bold("ModelScript Cloud Credit Wallet")}`);
           console.log(`  User ID:        ${data.userId ?? "Default"}`);
-          console.log(`  Current Balance: ${c.green(`${Number(data.balance ?? 0).toFixed(2)} Credits`)}`);
+          console.log(`  Current Balance: ${c.green(`${Number(data.creditBalance ?? 0).toFixed(2)} Credits`)}`);
           if (data.totalSpent !== undefined) {
             console.log(`  Lifetime Spent:  ${Number(data.totalSpent).toFixed(2)} Credits`);
           }
@@ -218,6 +183,14 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           }
           console.log("");
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            if (err.status === 401) {
+              console.error("Error: Authentication required. Please run 'msx login' or set MODELSCRIPT_API_TOKEN.");
+            } else {
+              console.error(`Error: Failed to fetch balance (${err.status} ${err.message})`);
+            }
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -227,12 +200,9 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
       case "jobs":
       case "list": {
         try {
-          const res = await fetch(`${apiUrl}/api/v1/cloud/jobs`, { headers });
-          if (!res.ok) {
-            console.error(`Error: Failed to list jobs (${res.status} ${res.statusText})`);
-            process.exit(1);
-          }
-          const data = (await res.json()) as { jobs: CloudJobSummary[] };
+          const data = await apiRequest(apiUrl, "get", "/api/v1/cloud/jobs", {
+            token: reqToken,
+          });
           console.log(`\n${c.bold(`ModelScript Cloud Jobs (${apiUrl})`)}\n`);
           if (data.jobs.length === 0) {
             console.log("  No active or historical jobs found.\n");
@@ -259,6 +229,10 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           }
           console.log("");
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            console.error(`Error: Failed to list jobs (${err.status} ${err.message})`);
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -272,12 +246,10 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           process.exit(1);
         }
         try {
-          const res = await fetch(`${apiUrl}/api/v1/cloud/jobs/${jobId}`, { headers });
-          if (!res.ok) {
-            console.error(`Error: Failed to fetch status for job '${jobId}' (${res.status} ${res.statusText})`);
-            process.exit(1);
-          }
-          const data = (await res.json()) as CloudJobSummary;
+          const data = await apiRequest(apiUrl, "get", "/api/v1/cloud/jobs/{id}", {
+            token: reqToken,
+            params: { id: jobId },
+          });
           console.log(`\n${c.bold(`Job Status: ${data.jobId}`)}`);
           console.log(`  Name:           ${data.name}`);
           console.log(`  Domain:         ${data.domain}`);
@@ -295,6 +267,10 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           }
           console.log("");
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            console.error(`Error: Failed to fetch status for job '${jobId}' (${err.status} ${err.message})`);
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -312,18 +288,20 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
             await streamJobEvents(apiUrl, jobId, headers);
             break;
           }
-          const res = await fetch(`${apiUrl}/api/v1/cloud/jobs/${jobId}/logs`, { headers });
-          if (!res.ok) {
-            console.error(`Error: Failed to fetch logs (${res.status} ${res.statusText})`);
-            process.exit(1);
-          }
-          const data = (await res.json()) as { logs: string[] };
+          const data = await apiRequest(apiUrl, "get", "/api/v1/cloud/jobs/{id}/logs", {
+            token: reqToken,
+            params: { id: jobId },
+          });
           console.log(`\n${c.bold(`--- Logs for ${jobId} ---`)}`);
           for (const l of data.logs) {
             console.log(l);
           }
           console.log("");
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            console.error(`Error: Failed to fetch logs (${err.status} ${err.message})`);
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -337,16 +315,16 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           process.exit(1);
         }
         try {
-          const res = await fetch(`${apiUrl}/api/v1/cloud/jobs/${jobId}/cancel`, {
-            method: "POST",
-            headers,
+          await apiRequest(apiUrl, "post", "/api/v1/cloud/jobs/{id}/cancel", {
+            token: reqToken,
+            params: { id: jobId },
           });
-          if (!res.ok) {
-            console.error(`Error: Failed to cancel job (${res.status} ${res.statusText})`);
-            process.exit(1);
-          }
           console.log(c.green(`✔ Job ${jobId} cancelled successfully.`));
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            console.error(`Error: Failed to cancel job (${err.status} ${err.message})`);
+            process.exit(1);
+          }
           console.error(`Failed to connect to ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }
@@ -392,9 +370,12 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
           process.exit(1);
         }
         const ext = path.extname(filePath).toLowerCase();
-        let domain = args.domain || "modelica";
-        if (ext === ".cfg") domain = "cfd";
-        else if (ext === ".inp") domain = "fea";
+        const rawDomain = ext === ".cfg" ? "cfd" : ext === ".inp" ? "fea" : args.domain || "modelica";
+        if (!(VALID_CLOUD_DOMAINS as readonly string[]).includes(rawDomain)) {
+          console.error(`Error: Invalid domain '${rawDomain}'. Expected one of: ${VALID_CLOUD_DOMAINS.join(", ")}.`);
+          process.exit(1);
+        }
+        const domain = rawDomain as CloudDomain;
 
         const content = fs.readFileSync(filePath, "utf-8");
         const fileName = path.basename(filePath);
@@ -404,42 +385,21 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
         console.log(`[Cloud] Dispatching ${domain.toUpperCase()} model '${modelName}' using profile '${profile}'...`);
 
         try {
-          const payload: {
-            domain: string;
-            name: string;
-            profile: string;
-            deck?: { content: string; format: string } | undefined;
-            sourceContent?: string | undefined;
-          } = {
+          const payload: CloudDispatchBody = {
             domain,
             name: modelName,
             profile,
           };
           if (domain === "cfd" || domain === "fea") {
-            payload.deck = { content, format: ext.replace(".", "") };
+            payload.deck = { content, format: ext === ".inp" || domain === "fea" ? "inp" : "cfg" };
           } else {
             payload.sourceContent = content;
           }
 
-          const res = await fetch(`${apiUrl}/api/v1/cloud/dispatch`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify(payload),
+          const data = await apiRequest(apiUrl, "post", "/api/v1/cloud/dispatch", {
+            token: reqToken,
+            body: payload,
           });
-
-          if (res.status === 402) {
-            const errData = (await res.json().catch(() => ({}))) as { message?: string | undefined };
-            console.error(c.red(`Payment Required (402) - Insufficient Compute Credits`));
-            if (errData.message) console.error(`  ${errData.message}`);
-            process.exit(1);
-          }
-
-          if (!res.ok) {
-            console.error(`Dispatch failed (${res.status} ${res.statusText}): ${await res.text()}`);
-            process.exit(1);
-          }
-
-          const data = (await res.json()) as { jobId: string };
           console.log(c.green(`✔ Job dispatched successfully!`));
           console.log(`  Job ID: ${data.jobId}`);
           if (args.follow) {
@@ -449,6 +409,18 @@ export const Cloud: CommandModule<Record<string, unknown>, CloudArgs> = {
             console.log(`  View logs:    msx cloud logs ${data.jobId}`);
           }
         } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            if (err.status === 402) {
+              const errData = err.body && typeof err.body === "object" ? (err.body as { message?: unknown }) : {};
+              console.error(c.red(`Payment Required (402) - Insufficient Compute Credits`));
+              if (typeof errData.message === "string" && errData.message) {
+                console.error(`  ${errData.message}`);
+              }
+              process.exit(1);
+            }
+            console.error(`Dispatch failed (${err.status}): ${err.message}`);
+            process.exit(1);
+          }
           console.error(`Dispatch failed: ${err instanceof Error ? err.message : String(err)}`);
           process.exit(1);
         }

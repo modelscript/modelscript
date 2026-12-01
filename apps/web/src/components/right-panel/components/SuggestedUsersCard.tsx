@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Text } from "@primer/react";
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import type { SocialUserRecord } from "../../../api/social";
-import Box from "../../Box";
 import FollowButton from "../../FollowButton";
 import ProfileHoverCard from "../../ProfileHoverCard";
 import { Avatar, Card, CardHeader, CardTitle, PanelList, ProfileNameLink, TrendingItem } from "../styles";

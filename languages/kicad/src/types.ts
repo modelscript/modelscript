@@ -58,8 +58,16 @@ export interface KiCadPad {
   /** Global board position after footprint translation + rotation (mm). */
   boardPos: [number, number];
   rotation: number;
+  hasExplicitRotation?: boolean;
   size: [number, number];
   drill: number;
+  drillSize?: [number, number];
+  roundrectRratio?: number;
+  chamferRatio?: number;
+  zoneConnect?: number;
+  thermalBridgeWidth?: number;
+  solderMaskMargin?: number;
+  solderPasteMargin?: number;
   layers: string[];
   netId: number;
   netName: string;
@@ -83,6 +91,7 @@ export interface KiCadFootprint {
   rotation: number;
   pads: KiCadPad[];
   bodySizeMm?: [number, number];
+  courtyardBbox?: [number, number, number, number];
   fabPolygon?: [number, number][];
   models3d?: KiCadModel3d[];
   span?: SourceSpan;
@@ -129,6 +138,18 @@ export interface KiCadZone {
   span?: SourceSpan;
 }
 
+export interface KiCadKeepoutZone {
+  layer: string;
+  layers: string[];
+  vertices: [number, number][];
+  noTracks: boolean;
+  noVias: boolean;
+  noPads: boolean;
+  noCopperPour: boolean;
+  noFootprints: boolean;
+  span?: SourceSpan;
+}
+
 export interface KiCadGraphicLine {
   start: [number, number];
   end: [number, number];
@@ -165,6 +186,7 @@ export interface KiCadBoard {
   arcs: KiCadArc[];
   vias: KiCadVia[];
   zones: KiCadZone[];
+  keepoutZones?: KiCadKeepoutZone[];
   outline: [number, number][];
   outlineHoles?: [number, number][][];
   graphicLines?: KiCadGraphicLine[];
@@ -194,11 +216,14 @@ export interface KiCadLibPin {
   /** Pin tip position in symbol-library coordinates (Y-up, mm). */
   at: [number, number];
   rotation: number;
+  unit?: number;
+  convert?: number;
 }
 
 export interface KiCadLibSymbol {
   libId: string;
   isPower: boolean;
+  extends?: string;
   pins: KiCadLibPin[];
 }
 
@@ -210,6 +235,13 @@ export interface KiCadSymbolPinInstance {
   sheetPos: [number, number];
 }
 
+export interface KiCadSymbolInstanceEntry {
+  project: string;
+  path: string;
+  reference: string;
+  unit?: number;
+}
+
 export interface KiCadSymbolInstance {
   libId: string;
   refDes: string;
@@ -217,6 +249,16 @@ export interface KiCadSymbolInstance {
   footprint?: string;
   simDevice?: string;
   simParams?: string;
+  simPins?: string;
+  simLibrary?: string;
+  simName?: string;
+  simType?: string;
+  unit?: number;
+  convert?: number;
+  dnp?: boolean;
+  inBom?: boolean;
+  onBoard?: boolean;
+  instances?: KiCadSymbolInstanceEntry[];
   at: [number, number];
   rotation: number;
   mirror?: "x" | "y";
@@ -243,6 +285,21 @@ export interface KiCadLabel {
   at: [number, number];
 }
 
+export interface KiCadBus {
+  start: [number, number];
+  end: [number, number];
+}
+
+export interface KiCadBusEntry {
+  at: [number, number];
+  size: [number, number];
+}
+
+export interface KiCadBusAlias {
+  name: string;
+  members: string[];
+}
+
 export interface KiCadSchematic {
   kind: "kicad_sch";
   version: string;
@@ -253,6 +310,26 @@ export interface KiCadSchematic {
   junctions: KiCadJunction[];
   noConnects: KiCadNoConnect[];
   labels: KiCadLabel[];
+  buses?: KiCadBus[];
+  busEntries?: KiCadBusEntry[];
+  busAliases?: KiCadBusAlias[];
+  ercExclusions?: string[];
+  diagnostics: KiCadDiagnostic[];
+}
+
+export interface KiCadSymbolLib {
+  kind: "kicad_symbol_lib";
+  version: string;
+  generator: string;
+  symbols: Record<string, KiCadLibSymbol>;
+  diagnostics: KiCadDiagnostic[];
+}
+
+export interface KiCadFootprintDoc {
+  kind: "footprint";
+  version: string;
+  generator: string;
+  footprint: KiCadFootprint;
   diagnostics: KiCadDiagnostic[];
 }
 
@@ -266,4 +343,6 @@ export interface KiCadDiagnostic {
 export type KiCadDocument =
   | KiCadBoard
   | KiCadSchematic
-  | { kind: "kicad_symbol_lib" | "footprint" | "unknown"; root: SExprList | null; diagnostics: KiCadDiagnostic[] };
+  | KiCadSymbolLib
+  | KiCadFootprintDoc
+  | { kind: "unknown"; root: SExprList | null; diagnostics: KiCadDiagnostic[] };

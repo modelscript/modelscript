@@ -110,7 +110,6 @@ export function emitFunctionCallEquation(
   whenIdx = -1,
   elseWhenClause?: {
     bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[];
-    equations: { kind: EqKind; lhs: number; rhs: number }[];
   } | null,
 ): void {
   if (!node) return;
@@ -403,7 +402,6 @@ export function emitFunctionCallEquation(
               const el1 = i === 0 ? dae.getExprLeft(arg1) : dae.getExprLeft(arg1 + i);
               const scalarCall = dae.addCallExpr("reinit", [el0, el1]);
               if (elseWhenClause) {
-                elseWhenClause.equations.push({ kind: EqKind.FunctionCall, lhs: scalarCall, rhs: -1 });
                 elseWhenClause.bodyEquations.push({ kind: EqKind.FunctionCall, lhsExprId: scalarCall, rhsExprId: -1 });
               } else if (whenIdx >= 0) {
                 dae.addWhenBodyEquation(whenIdx, EqKind.FunctionCall, scalarCall, -1);
@@ -420,7 +418,6 @@ export function emitFunctionCallEquation(
   }
 
   if (elseWhenClause) {
-    elseWhenClause.equations.push({ kind: EqKind.FunctionCall, lhs: callId, rhs: -1 });
     elseWhenClause.bodyEquations.push({ kind: EqKind.FunctionCall, lhsExprId: callId, rhsExprId: -1 });
   } else if (whenIdx >= 0) {
     dae.addWhenBodyEquation(whenIdx, EqKind.FunctionCall, callId, -1);

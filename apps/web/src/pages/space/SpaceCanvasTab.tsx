@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { SharedScissor3DHost } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import {
   CanvasCrdtStore,
   CanvasIndexedDbCache,
@@ -22,7 +23,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom";
 import { useFeatureFlag } from "../../FeatureFlagContext";
 import { renderLiveWebTileContent } from "../../components/canvas/LivePolyglotTileRenderer";
-import { SharedScissor3DHost } from "../../components/canvas/SharedScissor3DHost";
 import { SpatialVrSurface } from "../../components/canvas/SpatialVrSurface";
 
 export interface SpaceCanvasTabProps {
@@ -95,7 +95,7 @@ export function SpaceCanvasTab({ spaceSlug, spaceName }: SpaceCanvasTabProps): R
   const [connected, setConnected] = useState(false);
   const [canUndo, setCanUndo] = useState<boolean>(() => store.canUndo());
   const [canRedo, setCanRedo] = useState<boolean>(() => store.canRedo());
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const [surfaceMode, setSurfaceMode] = useState<SurfacePresentationMode>("desktop-2d");
 
   useEffect(() => {

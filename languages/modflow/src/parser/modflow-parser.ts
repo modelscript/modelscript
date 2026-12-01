@@ -5,61 +5,271 @@ import { createWasmParserSync } from "@modelscript/modflow/wasm-parser";
 import { cstLineText, groupAllCstTokensByLine } from "@modelscript/runtime";
 import type { ChdData, DiscretizationData, ModflowModel, NpfData, RiverData, WellData } from "../types.js";
 
+export type ModflowPackageKind = "DIS" | "NPF" | "IC" | "WEL" | "RIV" | "CHD";
+
+export interface ModflowPackageInputs {
+  dis?: string | undefined;
+  npf?: string | undefined;
+  ic?: string | undefined;
+  wel?: string | undefined;
+  riv?: string | undefined;
+  chd?: string | undefined;
+}
+
 function getModflowWasmParser() {
   return getOrLoadLanguageWasmParser("modflow", import.meta.url, createWasmParserSync);
 }
 
 /**
- * Parses a MODFLOW 6 or classic simulation file/deck.
+ * Parses numeric tokens including Fortran double-precision exponents (e.g., `1D1` -> `10`).
  */
-export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): ModflowModel {
+export function parseModflowNumber(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  const normalized = trimmed.replace(/[dD](?=[+-]?\d)/, "e");
+  return Number(normalized);
+}
+
+interface ActiveGridField {
+  name: string;
+  layered: boolean;
+  factor: number;
+  readingInternal: boolean;
+  values: number[];
+  layerIdx: number;
+}
+
+interface ParserState {
+  nlay: number;
+  nrow: number;
+  ncol: number;
+  delr: number[];
+  delc: number[];
+  top: number;
+  botm: number[];
+  k: number;
+  k33: number;
+  ss: number;
+  sy: number;
+  icelltype: number | undefined;
+  kLayers: number[];
+  k33Layers: number[];
+  icelltypeLayers: number[];
+  wells: WellData[];
+  rivers: RiverData[];
+  chds: ChdData[];
+  initialHeads: number[][][] | undefined;
+}
+
+function createInitialState(): ParserState {
+  return {
+    nlay: 1,
+    nrow: 1,
+    ncol: 1,
+    delr: [100.0],
+    delc: [100.0],
+    top: 100.0,
+    botm: [0.0],
+    k: 10.0,
+    k33: 1.0,
+    ss: 1.0e-5,
+    sy: 0.15,
+    icelltype: undefined,
+    kLayers: [],
+    k33Layers: [],
+    icelltypeLayers: [],
+    wells: [],
+    rivers: [],
+    chds: [],
+    initialHeads: undefined,
+  };
+}
+
+const GRIDDATA_KEYWORDS = new Set([
+  "DELR",
+  "DELC",
+  "TOP",
+  "BOTM",
+  "ICELLTYPE",
+  "K",
+  "K22",
+  "K33",
+  "SS",
+  "SY",
+  "STRT",
+  "IDOMAIN",
+  "WETDRY",
+  "ANGLE1",
+  "ANGLE2",
+  "ANGLE3",
+]);
+
+function detectPackageKind(token: string): ModflowPackageKind | null {
+  const upper = token.toUpperCase();
+  if (upper.startsWith("DIS")) return "DIS";
+  if (upper.startsWith("NPF")) return "NPF";
+  if (upper === "IC" || upper === "IC6" || upper === "IC8") return "IC";
+  if (upper.startsWith("WEL")) return "WEL";
+  if (upper.startsWith("RIV")) return "RIV";
+  if (upper.startsWith("CHD")) return "CHD";
+  return null;
+}
+
+function ensureInitialHeads(state: ParserState): number[][][] {
+  if (!state.initialHeads) {
+    state.initialHeads = Array.from({ length: state.nlay }, () =>
+      Array.from({ length: state.nrow }, () => Array.from({ length: state.ncol }, () => state.top)),
+    );
+  }
+  while (state.initialHeads.length < state.nlay) {
+    state.initialHeads.push(
+      Array.from({ length: state.nrow }, () => Array.from({ length: state.ncol }, () => state.top)),
+    );
+  }
+  return state.initialHeads;
+}
+
+function applyLayerValues(state: ParserState, field: ActiveGridField, values: number[]): void {
+  if (values.length === 0) return;
+  const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
+  switch (field.name) {
+    case "DELR":
+      state.delr = values;
+      break;
+    case "DELC":
+      state.delc = values;
+      break;
+    case "TOP":
+      state.top = mean;
+      break;
+    case "BOTM":
+      if (field.layerIdx === 0) state.botm = [];
+      state.botm.push(mean);
+      field.layerIdx++;
+      break;
+    case "K":
+      if (field.layerIdx === 0) state.kLayers = [];
+      state.kLayers.push(mean);
+      state.k = state.kLayers[0]!;
+      field.layerIdx++;
+      break;
+    case "K33":
+      if (field.layerIdx === 0) state.k33Layers = [];
+      state.k33Layers.push(mean);
+      state.k33 = state.k33Layers[0]!;
+      field.layerIdx++;
+      break;
+    case "ICELLTYPE": {
+      const itype = Math.trunc(values[0]!);
+      if (field.layerIdx === 0) state.icelltypeLayers = [];
+      state.icelltypeLayers.push(itype);
+      state.icelltype = state.icelltypeLayers[0]!;
+      field.layerIdx++;
+      break;
+    }
+    case "SS":
+      state.ss = mean;
+      break;
+    case "SY":
+      state.sy = mean;
+      break;
+    case "STRT": {
+      const heads = ensureInitialHeads(state);
+      const layer = Math.min(field.layerIdx, state.nlay - 1);
+      for (let r = 0; r < state.nrow; r++) {
+        for (let c = 0; c < state.ncol; c++) {
+          const idx = r * state.ncol + c;
+          heads[layer]![r]![c] = values[idx] ?? values[values.length - 1]!;
+        }
+      }
+      field.layerIdx++;
+      break;
+    }
+  }
+}
+
+function expectedArrayCount(state: ParserState, fieldName: string): number {
+  if (fieldName === "DELR") return Math.max(1, state.ncol);
+  if (fieldName === "DELC") return Math.max(1, state.nrow);
+  return Math.max(1, state.nrow * state.ncol);
+}
+
+function parseModflowIntoState(content: string, state: ParserState, packageHint?: ModflowPackageKind): void {
   const cstTree = getModflowWasmParser().parse(content);
   const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
 
-  let nlay = 1;
-  let nrow = 1;
-  let ncol = 1;
-  let delr: number[] = [100.0];
-  let delc: number[] = [100.0];
-  let top = 100.0;
-  let botm: number[] = [0.0];
-
-  let k = 10.0;
-  let k33 = 1.0;
-  let ss = 1.0e-5;
-  let sy = 0.15;
-  let icelltype: number | undefined = undefined;
-
-  const wells: WellData[] = [];
-  const rivers: RiverData[] = [];
-  const chds: ChdData[] = [];
-
+  let activePackage: ModflowPackageKind | null = packageHint ?? null;
   let currentBlock: string | null = null;
+  let activeGridField: ActiveGridField | null = null;
+
+  function flushGridField() {
+    if (activeGridField && activeGridField.readingInternal && activeGridField.values.length > 0) {
+      applyLayerValues(state, activeGridField, activeGridField.values);
+    }
+    activeGridField = null;
+  }
 
   for (const { row: i, tokens: cstTokens } of cstLines) {
     const rawLine = cstLineText(content, cstTokens);
-    // Strip comments (#, !, //)
     const lineWithoutComment = rawLine.replace(/(#|!|\/\/).*$/, "").trim();
     if (!lineWithoutComment) continue;
 
-    const tokens = lineWithoutComment.split(/\s+/);
+    const tokens = lineWithoutComment.split(/[\s,]+/).filter(Boolean);
+    if (tokens.length === 0) continue;
     const upper0 = tokens[0]!.toUpperCase();
 
     if (upper0 === "BEGIN") {
-      currentBlock = tokens[1]?.toUpperCase() ?? "UNKNOWN";
+      flushGridField();
+      const rawBlock = tokens[1]?.toUpperCase() ?? "UNKNOWN";
+      if (rawBlock === "PACKAGE" && tokens[2]) {
+        const pkg = detectPackageKind(tokens[2]);
+        if (pkg) activePackage = pkg;
+        currentBlock = tokens[2].toUpperCase();
+      } else {
+        const pkg = detectPackageKind(rawBlock);
+        if (pkg) activePackage = pkg;
+        currentBlock = rawBlock;
+      }
       continue;
     } else if (upper0 === "END") {
+      flushGridField();
       currentBlock = null;
       continue;
     }
 
-    // Process tokens depending on block or free keywords
     const block = currentBlock ?? "";
+
+    if (block === "OPTIONS") {
+      continue;
+    }
+
+    if (block === "DIMENSIONS") {
+      handleDisLine(tokens);
+      continue;
+    }
+
+    if (block === "GRIDDATA") {
+      handleGridDataLine(tokens);
+      continue;
+    }
+
+    if (block === "PERIOD") {
+      if (activePackage === "WEL") {
+        handleWelLine(tokens, i + 1);
+      } else if (activePackage === "RIV") {
+        handleRivLine(tokens, i + 1);
+      } else if (activePackage === "CHD") {
+        handleChdLine(tokens, i + 1);
+      }
+      continue;
+    }
 
     if (block.includes("DIS") || upper0 === "DIS" || upper0 === "DIS6") {
       handleDisLine(tokens);
     } else if (block.includes("NPF") || upper0 === "NPF" || upper0 === "NPF6") {
       handleNpfLine(tokens);
+    } else if (block.includes("IC")) {
+      handleGridDataLine(tokens);
     } else if (block.includes("WEL") || upper0 === "WEL" || upper0 === "WELL") {
       handleWelLine(tokens, i + 1);
     } else if (block.includes("RIV") || upper0 === "RIV" || upper0 === "RIVER") {
@@ -67,70 +277,230 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
     } else if (block.includes("CHD") || upper0 === "CHD") {
       handleChdLine(tokens, i + 1);
     } else {
-      // Free-format global statements
-      if (upper0 === "NLAY" && tokens[1]) {
-        nlay = parseInt(tokens[1], 10);
-      } else if (upper0 === "NROW" && tokens[1]) {
-        nrow = parseInt(tokens[1], 10);
-      } else if (upper0 === "NCOL" && tokens[1]) {
-        ncol = parseInt(tokens[1], 10);
-      } else if (upper0 === "DELR" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) delr = [val];
-      } else if (upper0 === "DELC" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) delc = [val];
-      } else if (upper0 === "TOP" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) top = val;
-      } else if (upper0 === "BOTM") {
-        const nums = tokens
-          .slice(1)
-          .map(Number)
-          .filter((n) => !isNaN(n));
-        if (nums.length > 0) botm = nums;
-      } else if (upper0 === "K" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) k = val;
-      } else if (upper0 === "K33" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) k33 = val;
-      } else if (upper0 === "SS" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) ss = val;
-      } else if (upper0 === "SY" && tokens[1]) {
-        const val = parseFloat(tokens[tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1]!);
-        if (!isNaN(val)) sy = val;
+      handleGlobalFreeFormat(tokens);
+    }
+  }
+
+  flushGridField();
+
+  function handleGridDataLine(tokens: string[]) {
+    const upper0 = tokens[0]!.toUpperCase();
+    if (GRIDDATA_KEYWORDS.has(upper0)) {
+      flushGridField();
+      const hasLayered = tokens.slice(1).some((t) => t.toUpperCase() === "LAYERED");
+      const nonKeyword = tokens.slice(1).filter((t) => t.toUpperCase() !== "LAYERED");
+
+      if (nonKeyword.length > 0 && !hasLayered) {
+        if (handleInlineGridKeyword(upper0, nonKeyword)) {
+          return;
+        }
       }
+
+      activeGridField = {
+        name: upper0,
+        layered: hasLayered,
+        factor: 1.0,
+        readingInternal: false,
+        values: [],
+        layerIdx: 0,
+      };
+      return;
+    }
+
+    if (!activeGridField) {
+      // Fallback for inline statements without prior keyword
+      handleDisLine(tokens);
+      handleNpfLine(tokens);
+      return;
+    }
+
+    if (upper0 === "CONSTANT" && tokens[1]) {
+      const val = parseModflowNumber(tokens[1]);
+      if (!Number.isNaN(val)) {
+        if (activeGridField.name === "DELR") {
+          state.delr = [val];
+        } else if (activeGridField.name === "DELC") {
+          state.delc = [val];
+        } else if (activeGridField.name === "TOP") {
+          state.top = val;
+        } else if (activeGridField.name === "BOTM") {
+          if (activeGridField.layerIdx === 0) state.botm = [];
+          state.botm.push(val);
+          activeGridField.layerIdx++;
+        } else if (activeGridField.name === "K") {
+          if (activeGridField.layerIdx === 0) state.kLayers = [];
+          state.kLayers.push(val);
+          state.k = state.kLayers[0]!;
+          activeGridField.layerIdx++;
+        } else if (activeGridField.name === "K33") {
+          if (activeGridField.layerIdx === 0) state.k33Layers = [];
+          state.k33Layers.push(val);
+          state.k33 = state.k33Layers[0]!;
+          activeGridField.layerIdx++;
+        } else if (activeGridField.name === "ICELLTYPE") {
+          const itype = Math.trunc(val);
+          if (activeGridField.layerIdx === 0) state.icelltypeLayers = [];
+          state.icelltypeLayers.push(itype);
+          state.icelltype = state.icelltypeLayers[0]!;
+          activeGridField.layerIdx++;
+        } else if (activeGridField.name === "SS") {
+          state.ss = val;
+        } else if (activeGridField.name === "SY") {
+          state.sy = val;
+        } else if (activeGridField.name === "STRT") {
+          const heads = ensureInitialHeads(state);
+          if (activeGridField.layered) {
+            const layer = Math.min(activeGridField.layerIdx, state.nlay - 1);
+            for (let r = 0; r < state.nrow; r++) {
+              for (let c = 0; c < state.ncol; c++) {
+                heads[layer]![r]![c] = val;
+              }
+            }
+            activeGridField.layerIdx++;
+          } else {
+            for (let l = 0; l < state.nlay; l++) {
+              for (let r = 0; r < state.nrow; r++) {
+                for (let c = 0; c < state.ncol; c++) {
+                  heads[l]![r]![c] = val;
+                }
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (upper0 === "INTERNAL") {
+      let factor = 1.0;
+      for (let idx = 1; idx < tokens.length - 1; idx++) {
+        if (tokens[idx]!.toUpperCase() === "FACTOR") {
+          const f = parseModflowNumber(tokens[idx + 1]!);
+          if (!Number.isNaN(f)) factor = f;
+        }
+      }
+      activeGridField.factor = factor;
+      activeGridField.readingInternal = true;
+      activeGridField.values = [];
+      return;
+    }
+
+    if (upper0 === "OPEN/CLOSE") {
+      return;
+    }
+
+    if (activeGridField.readingInternal) {
+      const nums = tokens.map(parseModflowNumber).filter((n) => !Number.isNaN(n));
+      for (const n of nums) {
+        activeGridField.values.push(n * activeGridField.factor);
+      }
+      const need = expectedArrayCount(state, activeGridField.name);
+      if (activeGridField.values.length >= need) {
+        applyLayerValues(state, activeGridField, activeGridField.values.slice(0, need));
+        activeGridField.values = activeGridField.values.slice(need);
+        activeGridField.readingInternal = false;
+      }
+    }
+  }
+
+  function handleInlineGridKeyword(key: string, args: string[]): boolean {
+    if (key === "DELR") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.delr = [val];
+      return !Number.isNaN(val);
+    }
+    if (key === "DELC") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.delc = [val];
+      return !Number.isNaN(val);
+    }
+    if (key === "TOP") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.top = val;
+      return !Number.isNaN(val);
+    }
+    if (key === "BOTM") {
+      if (args[0]!.toUpperCase() === "CONSTANT" && args[1]) {
+        const val = parseModflowNumber(args[1]);
+        if (!Number.isNaN(val)) {
+          state.botm = [val];
+          return true;
+        }
+      } else {
+        const nums = args.map(parseModflowNumber).filter((n) => !Number.isNaN(n));
+        if (nums.length > 0) {
+          state.botm = nums;
+          return true;
+        }
+      }
+    }
+    if (key === "K") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.k = val;
+      return !Number.isNaN(val);
+    }
+    if (key === "K33") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.k33 = val;
+      return !Number.isNaN(val);
+    }
+    if (key === "SS") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.ss = val;
+      return !Number.isNaN(val);
+    }
+    if (key === "SY") {
+      const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
+      if (!Number.isNaN(val)) state.sy = val;
+      return !Number.isNaN(val);
+    }
+    if (key === "ICELLTYPE") {
+      const val = parseInt(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "", 10);
+      if (!Number.isNaN(val)) state.icelltype = val;
+      return !Number.isNaN(val);
+    }
+    return false;
+  }
+
+  function handleGlobalFreeFormat(tokens: string[]) {
+    const upper0 = tokens[0]!.toUpperCase();
+    if (upper0 === "NLAY" && tokens[1]) {
+      state.nlay = parseInt(tokens[1], 10);
+    } else if (upper0 === "NROW" && tokens[1]) {
+      state.nrow = parseInt(tokens[1], 10);
+    } else if (upper0 === "NCOL" && tokens[1]) {
+      state.ncol = parseInt(tokens[1], 10);
+    } else if (GRIDDATA_KEYWORDS.has(upper0) && tokens.length > 1) {
+      handleInlineGridKeyword(upper0, tokens.slice(1));
     }
   }
 
   function handleDisLine(tokens: string[]) {
     const key = tokens[0]!.toUpperCase();
     if (key === "NLAY" && tokens[1]) {
-      nlay = parseInt(tokens[1], 10);
+      state.nlay = parseInt(tokens[1], 10);
     } else if (key === "NROW" && tokens[1]) {
-      nrow = parseInt(tokens[1], 10);
+      state.nrow = parseInt(tokens[1], 10);
     } else if (key === "NCOL" && tokens[1]) {
-      ncol = parseInt(tokens[1], 10);
+      state.ncol = parseInt(tokens[1], 10);
     } else if (key === "DELR" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) delr = [val];
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.delr = [val];
     } else if (key === "DELC" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) delc = [val];
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.delc = [val];
     } else if (key === "TOP" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) top = val;
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.top = val;
     } else if (key === "BOTM") {
       const nums = tokens
         .slice(1)
-        .map(Number)
-        .filter((n) => !isNaN(n));
-      if (nums.length > 0) botm = nums;
+        .map(parseModflowNumber)
+        .filter((n) => !Number.isNaN(n));
+      if (nums.length > 0) state.botm = nums;
     }
   }
 
@@ -138,29 +508,28 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
     const key = tokens[0]!.toUpperCase();
     if (key === "K" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) k = val;
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.k = val;
     } else if (key === "K33" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) k33 = val;
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.k33 = val;
     } else if (key === "SS" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) ss = val;
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.ss = val;
     } else if (key === "SY" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
-      const val = parseFloat(tokens[idx]!);
-      if (!isNaN(val)) sy = val;
+      const val = parseModflowNumber(tokens[idx] ?? "");
+      if (!Number.isNaN(val)) state.sy = val;
     } else if (key === "ICELLTYPE" && tokens[1]) {
-      const val = parseInt(tokens[1], 10);
-      if (!isNaN(val)) icelltype = val;
+      const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
+      const val = parseInt(tokens[idx] ?? "", 10);
+      if (!Number.isNaN(val)) state.icelltype = val;
     }
   }
 
   function handleWelLine(tokens: string[], lineNum: number) {
-    // Expect: [layer, row, col, q, (optional name)]
-    // Or if first token is "WELL", skip it
     let offset = 0;
     if (tokens[0]!.toUpperCase() === "WELL" || tokens[0]!.toUpperCase() === "WEL") {
       offset = 1;
@@ -169,10 +538,10 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
       const l = parseInt(tokens[offset]!, 10);
       const r = parseInt(tokens[offset + 1]!, 10);
       const c = parseInt(tokens[offset + 2]!, 10);
-      const q = parseFloat(tokens[offset + 3]!);
+      const q = parseModflowNumber(tokens[offset + 3]!);
       const name = tokens[offset + 4] ?? undefined;
-      if (!isNaN(l) && !isNaN(r) && !isNaN(c) && !isNaN(q)) {
-        wells.push({
+      if (!Number.isNaN(l) && !Number.isNaN(r) && !Number.isNaN(c) && !Number.isNaN(q)) {
+        state.wells.push({
           cell: { layer: l, row: r, col: c },
           q,
           name,
@@ -183,7 +552,6 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
   }
 
   function handleRivLine(tokens: string[], lineNum: number) {
-    // Expect: [layer, row, col, stage, cond, rbot]
     let offset = 0;
     if (tokens[0]!.toUpperCase() === "RIV" || tokens[0]!.toUpperCase() === "RIVER") {
       offset = 1;
@@ -192,11 +560,18 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
       const l = parseInt(tokens[offset]!, 10);
       const r = parseInt(tokens[offset + 1]!, 10);
       const c = parseInt(tokens[offset + 2]!, 10);
-      const stage = parseFloat(tokens[offset + 3]!);
-      const cond = parseFloat(tokens[offset + 4]!);
-      const rbot = parseFloat(tokens[offset + 5]!);
-      if (!isNaN(l) && !isNaN(r) && !isNaN(c) && !isNaN(stage) && !isNaN(cond) && !isNaN(rbot)) {
-        rivers.push({
+      const stage = parseModflowNumber(tokens[offset + 3]!);
+      const cond = parseModflowNumber(tokens[offset + 4]!);
+      const rbot = parseModflowNumber(tokens[offset + 5]!);
+      if (
+        !Number.isNaN(l) &&
+        !Number.isNaN(r) &&
+        !Number.isNaN(c) &&
+        !Number.isNaN(stage) &&
+        !Number.isNaN(cond) &&
+        !Number.isNaN(rbot)
+      ) {
+        state.rivers.push({
           cell: { layer: l, row: r, col: c },
           stage,
           cond,
@@ -208,7 +583,6 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
   }
 
   function handleChdLine(tokens: string[], lineNum: number) {
-    // Expect: [layer, row, col, head]
     let offset = 0;
     if (tokens[0]!.toUpperCase() === "CHD") {
       offset = 1;
@@ -217,9 +591,9 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
       const l = parseInt(tokens[offset]!, 10);
       const r = parseInt(tokens[offset + 1]!, 10);
       const c = parseInt(tokens[offset + 2]!, 10);
-      const head = parseFloat(tokens[offset + 3]!);
-      if (!isNaN(l) && !isNaN(r) && !isNaN(c) && !isNaN(head)) {
-        chds.push({
+      const head = parseModflowNumber(tokens[offset + 3]!);
+      if (!Number.isNaN(l) && !Number.isNaN(r) && !Number.isNaN(c) && !Number.isNaN(head)) {
+        state.chds.push({
           cell: { layer: l, row: r, col: c },
           head,
           line: lineNum,
@@ -227,40 +601,73 @@ export function parseModflow(content: string, modelName = "MODFLOW_Aquifer"): Mo
       }
     }
   }
+}
 
-  // Ensure botm length matches nlay
-  if (botm.length < nlay) {
-    const layerThickness = (top - botm[botm.length - 1]!) / nlay || 10.0;
-    while (botm.length < nlay) {
-      const prev = botm[botm.length - 1] ?? top;
-      botm.push(prev - layerThickness);
+function finalizeState(state: ParserState, modelName: string): ModflowModel {
+  if (state.botm.length < state.nlay) {
+    const layerThickness = (state.top - (state.botm[state.botm.length - 1] ?? state.top)) / state.nlay || 10.0;
+    while (state.botm.length < state.nlay) {
+      const prev = state.botm[state.botm.length - 1] ?? state.top;
+      state.botm.push(prev - layerThickness);
     }
   }
 
   const dis: DiscretizationData = {
-    nlay,
-    nrow,
-    ncol,
-    delr,
-    delc,
-    top,
-    botm,
+    nlay: state.nlay,
+    nrow: state.nrow,
+    ncol: state.ncol,
+    delr: state.delr,
+    delc: state.delc,
+    top: state.top,
+    botm: state.botm,
   };
 
   const npf: NpfData = {
-    k,
-    k33,
-    ss,
-    sy,
-    icelltype,
+    k: state.k,
+    k33: state.k33,
+    ss: state.ss,
+    sy: state.sy,
+    icelltype: state.icelltype,
+    ...(state.kLayers.length > 0 ? { kLayers: state.kLayers } : {}),
+    ...(state.k33Layers.length > 0 ? { k33Layers: state.k33Layers } : {}),
+    ...(state.icelltypeLayers.length > 0 ? { icelltypeLayers: state.icelltypeLayers } : {}),
   };
 
   return {
     name: modelName,
     dis,
     npf,
-    wells,
-    rivers,
-    chds,
+    wells: state.wells,
+    rivers: state.rivers,
+    chds: state.chds,
+    ...(state.initialHeads ? { initialHeads: state.initialHeads } : {}),
   };
+}
+
+/**
+ * Parses a MODFLOW 6 or classic simulation file/deck.
+ */
+export function parseModflow(
+  content: string,
+  modelName = "MODFLOW_Aquifer",
+  packageHint?: ModflowPackageKind,
+): ModflowModel {
+  const state = createInitialState();
+  parseModflowIntoState(content, state, packageHint);
+  return finalizeState(state, modelName);
+}
+
+/**
+ * Parses separate official MODFLOW 6 package files (DIS, NPF, IC, WEL, RIV, CHD)
+ * into a unified ModflowModel.
+ */
+export function parseModflowPackages(packages: ModflowPackageInputs, modelName = "MODFLOW_Aquifer"): ModflowModel {
+  const state = createInitialState();
+  if (packages.dis) parseModflowIntoState(packages.dis, state, "DIS");
+  if (packages.npf) parseModflowIntoState(packages.npf, state, "NPF");
+  if (packages.ic) parseModflowIntoState(packages.ic, state, "IC");
+  if (packages.wel) parseModflowIntoState(packages.wel, state, "WEL");
+  if (packages.riv) parseModflowIntoState(packages.riv, state, "RIV");
+  if (packages.chd) parseModflowIntoState(packages.chd, state, "CHD");
+  return finalizeState(state, modelName);
 }

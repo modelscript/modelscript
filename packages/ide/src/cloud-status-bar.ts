@@ -75,14 +75,14 @@ export class CloudStatusBar implements vscode.Disposable {
       const { baseUrl, headers } = this.getConfig();
       const res = await fetch(`${baseUrl}/cloud/balance`, { headers });
       if (res.ok) {
-        const data = (await res.json()) as { balance: number };
+        const data = (await res.json()) as { creditBalance: number };
         const jobsRes = await fetch(`${baseUrl}/cloud/jobs`, { headers });
         let activeCount = 0;
         if (jobsRes.ok) {
           const jobsData = (await jobsRes.json()) as { jobs: { status: string }[] };
           activeCount = jobsData.jobs.filter((j) => j.status === "running" || j.status === "queued").length;
         }
-        this.updateStatus(data.balance, activeCount);
+        this.updateStatus(data.creditBalance, activeCount);
       } else {
         this.updateStatus(null);
       }

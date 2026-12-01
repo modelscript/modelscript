@@ -133,8 +133,13 @@ export class CloudJobPanel {
       // Fetch profiles & balance
       const [profiles, balanceData] = await Promise.all([
         cloudClient.getComputeProfiles().catch(() => []),
-        cloudClient.getBalance().catch(() => ({ balance: 0 })),
+        cloudClient.getBalance().catch(() => ({ creditBalance: 0 })),
       ]);
+
+      const creditBalance =
+        (balanceData as { creditBalance?: number | undefined; balance?: number | undefined }).creditBalance ??
+        (balanceData as { balance?: number | undefined }).balance ??
+        0;
 
       this._panel.webview.postMessage({
         type: "initData",
@@ -143,7 +148,7 @@ export class CloudJobPanel {
           domain,
           targetUri: this._targetUri,
           profiles,
-          balance: balanceData.balance,
+          creditBalance,
           activeJobId: this._activeJobId,
         },
       });
@@ -208,10 +213,10 @@ export class CloudJobPanel {
       if (res.status === 402) {
         const errData = (await res.json().catch(() => ({}))) as {
           required?: number | string | undefined;
-          balance?: number | string | undefined;
+          creditBalance?: number | string | undefined;
         };
         vscode.window.showErrorMessage(
-          `Payment Required: Insufficient Compute Credits. Required: ${errData.required ?? "?"} cr, Balance: ${errData.balance ?? "?"} cr`,
+          `Payment Required: Insufficient Compute Credits. Required: ${errData.required ?? "?"} cr, Balance: ${errData.creditBalance ?? "?"} cr`,
         );
         this._panel.webview.postMessage({ type: "dispatchFailed", error: "Insufficient credits" });
         return;
@@ -582,9 +587,9 @@ export class CloudJobPanel {
     window.addEventListener("message", (event) => {
       const msg = event.data;
       if (msg.type === "initData") {
-        const { fileName, balance, profiles } = msg.data;
+        const { fileName, creditBalance, profiles } = msg.data;
         document.getElementById("modelTitle").textContent = "Cloud HPC: " + (fileName || "Model");
-        document.getElementById("walletBadge").textContent = (balance || 0).toFixed(0) + " Credits";
+        document.getElementById("walletBadge").textContent = (creditBalance || 0).toFixed(0) + " Credits";
         profilesList = profiles || [];
         renderProfiles();
       } else if (msg.type === "dispatchStarted") {

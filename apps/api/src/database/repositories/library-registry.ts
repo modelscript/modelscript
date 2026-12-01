@@ -1983,4 +1983,111 @@ export class LibraryRegistryRepository extends BaseRepository {
       }
     })();
   }
+
+  // ── Local Git Merge Requests ────────────────────────────────────
+
+  #localMergeRequestsTableReady = false;
+
+  /**
+   * Ensures the `git_local_merge_requests` fallback table exists.
+   */
+  ensureLocalMergeRequestsTable(): void {
+    if (this.#localMergeRequestsTableReady) return;
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS git_local_merge_requests (
+        id INTEGER PRIMARY KEY,
+        iid INTEGER NOT NULL,
+        project_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'opened',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        source_branch TEXT NOT NULL,
+        target_branch TEXT NOT NULL,
+        web_url TEXT NOT NULL,
+        sha TEXT,
+        target_sha TEXT,
+        commits_ahead INTEGER,
+        author_name TEXT NOT NULL DEFAULT 'Anonymous',
+        UNIQUE(project_id, iid)
+      );
+    `);
+    this.#localMergeRequestsTableReady = true;
+  }
+
+  /**
+   * Lists locally persisted merge requests for a project ordered by IID descending.
+   */
+  listLocalMergeRequests(projectId: string): Array<{
+    id: number;
+    iid: number;
+    project_id: string;
+    title: string;
+    description: string;
+    state: string;
+    created_at: string;
+    updated_at: string;
+    source_branch: string;
+    target_branch: string;
+    web_url: string;
+    sha: string | null;
+    target_sha: string | null;
+    commits_ahead: number | null;
+    author_name: string;
+  }> {
+    this.ensureLocalMergeRequestsTable();
+    return this.all(
+      `SELECT id, iid, project_id, title, description, state, created_at, updated_at,
+              source_branch, target_branch, web_url, sha, target_sha, commits_ahead, author_name
+       FROM git_local_merge_requests
+       WHERE project_id = ?
+       ORDER BY iid DESC`,
+      projectId,
+    );
+  }
+
+  /**
+   * Inserts or replaces a locally persisted merge request record.
+   */
+  upsertLocalMergeRequest(input: {
+    id: number;
+    iid: number;
+    projectId: string;
+    title: string;
+    description: string;
+    state: string;
+    createdAt: string;
+    updatedAt: string;
+    sourceBranch: string;
+    targetBranch: string;
+    webUrl: string;
+    sha?: string | null | undefined;
+    targetSha?: string | null | undefined;
+    commitsAhead?: number | null | undefined;
+    authorName: string;
+  }): void {
+    this.ensureLocalMergeRequestsTable();
+    this.run(
+      `INSERT OR REPLACE INTO git_local_merge_requests (
+        id, iid, project_id, title, description, state, created_at, updated_at,
+        source_branch, target_branch, web_url, sha, target_sha, commits_ahead, author_name
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      input.id,
+      input.iid,
+      input.projectId,
+      input.title,
+      input.description,
+      input.state,
+      input.createdAt,
+      input.updatedAt,
+      input.sourceBranch,
+      input.targetBranch,
+      input.webUrl,
+      input.sha ?? null,
+      input.targetSha ?? null,
+      input.commitsAhead ?? null,
+      input.authorName,
+    );
+  }
 }

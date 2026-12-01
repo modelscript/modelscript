@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
+import type { Request, Response } from "express";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { verifyAdminOrAuditorUser } from "../src/license/middleware.js";
 import {
   ALL_ENTERPRISE_FEATURES,
   generateLicenseKeyPair,
@@ -180,5 +182,48 @@ describe("Enterprise Ed25519 Offline License Verifier", () => {
       if (prevPubKey === undefined) delete process.env["MSX_LICENSE_PUBLIC_KEY"];
       else process.env["MSX_LICENSE_PUBLIC_KEY"] = prevPubKey;
     }
+  });
+
+  it("verifyAdminOrAuditorUser enforces PAT tokenScopes ('*' or 'admin')", () => {
+    const makeRes = () => {
+      const result = { statusCode: 200, body: null as unknown };
+      const res = {
+        status(code: number) {
+          result.statusCode = code;
+          return res;
+        },
+        json(payload: unknown) {
+          result.body = payload;
+          return res;
+        },
+      } as unknown as Response;
+      return { res, result };
+    };
+
+    const makeReq = (user: Record<string, unknown>, tokenScopes?: string[]) =>
+      ({ user, tokenScopes }) as unknown as Request;
+
+    // 1. Admin JWT (no tokenScopes) -> allowed
+    const r1 = makeRes();
+    assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }), r1.res), true);
+
+    // 2. Admin with limited PAT scopes -> rejected 403
+    const r2 = makeRes();
+    assert.equal(
+      verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }, ["packages:read", "spaces:read"]), r2.res),
+      false,
+    );
+    assert.equal(r2.result.statusCode, 403);
+
+    // 3. Auditor with empty PAT scopes -> rejected 403
+    const r3 = makeRes();
+    assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 2, accountType: "auditor" }, []), r3.res), false);
+    assert.equal(r3.result.statusCode, 403);
+
+    // 4. Admin with 'admin' or '*' PAT scope -> allowed
+    const r4 = makeRes();
+    assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }, ["admin"]), r4.res), true);
+    const r5 = makeRes();
+    assert.equal(verifyAdminOrAuditorUser(makeReq({ id: 1, role: "admin" }, ["*"]), r5.res), true);
   });
 });

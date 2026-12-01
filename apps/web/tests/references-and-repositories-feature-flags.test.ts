@@ -10,15 +10,9 @@ import { DEFAULT_FRONTEND_FLAGS } from "../src/FeatureFlagContext.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("References and Repositories Feature Flags Gating", () => {
-  it("verifies git_repositories, repositories, references, and scientific_references are disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
+  it("verifies git_repositories and references are disabled by default in DEFAULT_FRONTEND_FLAGS", () => {
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.git_repositories, false, "git_repositories must be false by default");
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.repositories, false, "repositories alias must be false by default");
     assert.strictEqual(DEFAULT_FRONTEND_FLAGS.references, false, "references must be false by default");
-    assert.strictEqual(
-      DEFAULT_FRONTEND_FLAGS.scientific_references,
-      false,
-      "scientific_references alias must be false by default",
-    );
   });
 
   it("verifies Sidebar.tsx conditionally renders Repositories and References links based on feature flags", () => {
@@ -26,11 +20,11 @@ describe("References and Repositories Feature Flags Gating", () => {
     const content = fs.readFileSync(sidebarPath, "utf-8");
 
     assert.ok(
-      content.includes('useFeatureFlag("git_repositories")') || content.includes('useFeatureFlag(["git_repositories"'),
+      content.includes('useFeatureFlag("git_repositories")'),
       "Sidebar.tsx must check hasRepos using git_repositories flag",
     );
     assert.ok(
-      content.includes('useFeatureFlag("references")') || content.includes('useFeatureFlag(["references"'),
+      content.includes('useFeatureFlag("references")'),
       "Sidebar.tsx must check hasReferences using references flag",
     );
     assert.ok(
@@ -49,16 +43,8 @@ describe("References and Repositories Feature Flags Gating", () => {
     const appShellPath = path.resolve(__dirname, "../src/components/AppShell.tsx");
     const content = fs.readFileSync(appShellPath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        content.includes('useFeatureFlag("git_repositories")'),
-      "AppShell.tsx must evaluate hasRepos flag",
-    );
-    assert.ok(
-      content.includes('useFeatureFlag(["references", "scientific_references"])') ||
-        content.includes('useFeatureFlag("references")'),
-      "AppShell.tsx must evaluate hasReferences flag",
-    );
+    assert.ok(content.includes('useFeatureFlag("git_repositories")'), "AppShell.tsx must evaluate hasRepos flag");
+    assert.ok(content.includes('useFeatureFlag("references")'), "AppShell.tsx must evaluate hasReferences flag");
     assert.ok(
       content.includes('{hasRepos && (\n                    <Link to="/repos"'),
       "AppShell.tsx must gate /repos link in MoreSheet behind hasRepos",
@@ -73,16 +59,8 @@ describe("References and Repositories Feature Flags Gating", () => {
     const appPath = path.resolve(__dirname, "../src/App.tsx");
     const content = fs.readFileSync(appPath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        content.includes('useFeatureFlag("git_repositories")'),
-      "App.tsx must evaluate hasRepos flag",
-    );
-    assert.ok(
-      content.includes('useFeatureFlag(["references", "scientific_references"])') ||
-        content.includes('useFeatureFlag("references")'),
-      "App.tsx must evaluate hasReferences flag",
-    );
+    assert.ok(content.includes('useFeatureFlag("git_repositories")'), "App.tsx must evaluate hasRepos flag");
+    assert.ok(content.includes('useFeatureFlag("references")'), "App.tsx must evaluate hasReferences flag");
     assert.ok(
       content.includes('path="/repos"') && content.includes("hasRepos ? <RepositoryListPage /> : <Navigate to="),
       "App.tsx must redirect /repos when hasRepos is false",
@@ -109,8 +87,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const content = fs.readFileSync(modalPath, "utf-8");
 
     assert.ok(
-      content.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        content.includes('useFeatureFlag("git_repositories")'),
+      content.includes('useFeatureFlag("git_repositories")'),
       "KeyboardShortcutsModal.tsx must evaluate hasRepos",
     );
     assert.ok(
@@ -123,11 +100,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const rightPanelPath = path.resolve(__dirname, "../src/components/RightPanel.tsx");
     const content = fs.readFileSync(rightPanelPath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        content.includes('useFeatureFlag("git_repositories")'),
-      "RightPanel.tsx must evaluate hasRepos",
-    );
+    assert.ok(content.includes('useFeatureFlag("git_repositories")'), "RightPanel.tsx must evaluate hasRepos");
     assert.ok(
       content.includes("if (!hasRepos) return;"),
       "RightPanel.tsx must return early in fetchPopularRepos when hasRepos is false",
@@ -139,8 +112,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const content = fs.readFileSync(pickerPath, "utf-8");
 
     assert.ok(
-      content.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        content.includes('useFeatureFlag("git_repositories")'),
+      content.includes('useFeatureFlag("git_repositories")'),
       "PackageRepoPickerModal.tsx must evaluate hasRepos",
     );
     assert.ok(
@@ -157,11 +129,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const composeBoxPath = path.resolve(__dirname, "../src/components/ComposeBox.tsx");
     const composeBoxContent = fs.readFileSync(composeBoxPath, "utf-8");
 
-    assert.ok(
-      composeBoxContent.includes('useFeatureFlag(["references", "scientific_references"])') ||
-        composeBoxContent.includes('useFeatureFlag("references")'),
-      "ComposeBox.tsx must evaluate hasReferences",
-    );
+    assert.ok(composeBoxContent.includes('useFeatureFlag("references")'), "ComposeBox.tsx must evaluate hasReferences");
     assert.ok(
       composeBoxContent.includes(
         '{hasReferences && (\n            <NotionGhostButton\n              type="button"\n              onClick={() => setShowCitationPicker(true)}',
@@ -173,8 +141,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const composeToolbarContent = fs.readFileSync(composeToolbarPath, "utf-8");
 
     assert.ok(
-      composeToolbarContent.includes('useFeatureFlag(["references", "scientific_references"])') ||
-        composeToolbarContent.includes('useFeatureFlag("references")'),
+      composeToolbarContent.includes('useFeatureFlag("references")'),
       "ComposeToolbar.tsx must evaluate hasReferences",
     );
     assert.ok(
@@ -190,8 +157,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const repoListContent = fs.readFileSync(repoListPath, "utf-8");
 
     assert.ok(
-      repoListContent.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        repoListContent.includes('useFeatureFlag("git_repositories")'),
+      repoListContent.includes('useFeatureFlag("git_repositories")'),
       "RepositoryListPage.tsx must evaluate hasRepos",
     );
     assert.ok(
@@ -203,8 +169,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const referencesPageContent = fs.readFileSync(referencesPagePath, "utf-8");
 
     assert.ok(
-      referencesPageContent.includes('useFeatureFlag(["references", "scientific_references"])') ||
-        referencesPageContent.includes('useFeatureFlag("references")'),
+      referencesPageContent.includes('useFeatureFlag("references")'),
       "ReferencesPage.tsx must evaluate hasReferences",
     );
     assert.ok(
@@ -217,14 +182,8 @@ describe("References and Repositories Feature Flags Gating", () => {
     const cmdPalettePath = path.resolve(__dirname, "../src/components/CommandPalette.tsx");
     const content = fs.readFileSync(cmdPalettePath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag("git_repositories")') || content.includes('useFeatureFlag(["git_repositories"'),
-      "CommandPalette.tsx must evaluate hasRepos",
-    );
-    assert.ok(
-      content.includes('useFeatureFlag("references")') || content.includes('useFeatureFlag(["references"'),
-      "CommandPalette.tsx must evaluate hasReferences",
-    );
+    assert.ok(content.includes('useFeatureFlag("git_repositories")'), "CommandPalette.tsx must evaluate hasRepos");
+    assert.ok(content.includes('useFeatureFlag("references")'), "CommandPalette.tsx must evaluate hasReferences");
     assert.ok(
       content.includes('hasRepos\n        ? [\n            {\n              id: "nav-repos"'),
       "CommandPalette.tsx must gate nav-repos behind hasRepos",
@@ -243,10 +202,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const logoutPath = path.resolve(__dirname, "../src/pages/LogoutPage.tsx");
     const content = fs.readFileSync(logoutPath, "utf-8");
 
-    assert.ok(
-      content.includes('useFeatureFlag("git_repositories")') || content.includes('useFeatureFlag(["git_repositories"'),
-      "LogoutPage.tsx must evaluate hasRepos",
-    );
+    assert.ok(content.includes('useFeatureFlag("git_repositories")'), "LogoutPage.tsx must evaluate hasRepos");
     assert.ok(
       content.includes('{hasRepos && (\n          <>\n            <span>·</span>\n            <Link to="/repos"'),
       "LogoutPage.tsx must gate /repos footer link behind hasRepos",
@@ -257,11 +213,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const idePath = path.resolve(__dirname, "../src/pages/IdeWorkspacePage.tsx");
     const ideContent = fs.readFileSync(idePath, "utf-8");
 
-    assert.ok(
-      ideContent.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        ideContent.includes('useFeatureFlag("git_repositories")'),
-      "IdeWorkspacePage.tsx must evaluate hasRepos",
-    );
+    assert.ok(ideContent.includes('useFeatureFlag("git_repositories")'), "IdeWorkspacePage.tsx must evaluate hasRepos");
     assert.ok(
       ideContent.includes(
         '{hasRepos && (\n        <>\n          <Box\n            px={3}\n            pt={3}\n            pb={2}\n            borderTop="1px solid var(--color-border)"',
@@ -272,11 +224,7 @@ describe("References and Repositories Feature Flags Gating", () => {
     const profilePath = path.resolve(__dirname, "../src/pages/ProfilePage.tsx");
     const profileContent = fs.readFileSync(profilePath, "utf-8");
 
-    assert.ok(
-      profileContent.includes('useFeatureFlag(["git_repositories", "repositories"])') ||
-        profileContent.includes('useFeatureFlag("git_repositories")'),
-      "ProfilePage.tsx must evaluate hasRepos",
-    );
+    assert.ok(profileContent.includes('useFeatureFlag("git_repositories")'), "ProfilePage.tsx must evaluate hasRepos");
     assert.ok(
       profileContent.includes('...(hasRepos ? ["Repos"] : [])'),
       "ProfilePage.tsx must gate Repos tab behind hasRepos",
@@ -287,13 +235,11 @@ describe("References and Repositories Feature Flags Gating", () => {
     );
   });
 
-  it("verifies DevFlagsModal.tsx registers metadata for git_repositories, repositories, references, and scientific_references", () => {
+  it("verifies DevFlagsModal.tsx registers metadata for git_repositories and references", () => {
     const devFlagsPath = path.resolve(__dirname, "../src/components/DevFlagsModal.tsx");
     const content = fs.readFileSync(devFlagsPath, "utf-8");
 
     assert.ok(content.includes("git_repositories: {"), "DevFlagsModal must define git_repositories metadata");
-    assert.ok(content.includes("repositories: {"), "DevFlagsModal must define repositories metadata");
     assert.ok(content.includes("references: {"), "DevFlagsModal must define references metadata");
-    assert.ok(content.includes("scientific_references: {"), "DevFlagsModal must define scientific_references metadata");
   });
 });

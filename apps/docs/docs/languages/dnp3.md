@@ -76,6 +76,10 @@ msx dnp3 to-dae rtu_substation_profile.xml
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="dnp3" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="dnp3" />

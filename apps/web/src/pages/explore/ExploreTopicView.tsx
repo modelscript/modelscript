@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckIcon, InfoIcon, PlusIcon, ShareIcon, TagIcon } from "@primer/octicons-react";
 import { Heading, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getRelatedTopics } from "../../api";
-import Box from "../../components/Box";
 import { scrollToTop } from "../../components/ScrollToTop";
-import Spinner from "../../components/Spinner";
 import VirtualPostList from "../../components/VirtualPostList";
 import type { PostData, TopicData } from "./constants";
 import { TOPIC_TABS } from "./constants";

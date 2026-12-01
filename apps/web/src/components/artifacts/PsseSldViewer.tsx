@@ -12,9 +12,11 @@ import {
   type PsseTransformerLike,
   renderPsseSldSvg,
 } from "@modelscript/diagram";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import {
-  type PowerFlowResult,
+  type PowerFlowSolution,
   type PsseCase,
   ensurePsseWasmParser,
   isPsseWasmParserReady,
@@ -28,9 +30,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { highlightPolyglotLine, InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
 const SimulationResults = React.lazy(() =>
@@ -552,7 +552,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
     }
   }, [loading, rawText]);
 
-  const [asyncPowerflow, setAsyncPowerflow] = useState<PowerFlowResult | null>(null);
+  const [asyncPowerflow, setAsyncPowerflow] = useState<PowerFlowSolution | null>(null);
   const [psseParserReady, setPsseParserReady] = useState<boolean>(() => isPsseWasmParserReady());
 
   useEffect(() => {
@@ -572,7 +572,7 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
 
   const parsedData = useMemo(() => {
     let parsedCase: PsseCase | null = null;
-    let syncPowerflow: PowerFlowResult | null = null;
+    let syncPowerflow: PowerFlowSolution | null = null;
     const parsedClient = rawText ? parsePsseRawClient(rawText) : undefined;
 
     if (rawText.trim() && psseParserReady) {
@@ -692,7 +692,6 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
                   converged: powerflow.converged,
                   iterations: powerflow.iterations,
                   totalLossMw: powerflow.totalLossMw,
-                  totalLossMvar: powerflow.totalLossMvar,
                   buses: powerflow.buses,
                   branches: [],
                 }

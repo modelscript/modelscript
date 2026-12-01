@@ -7,6 +7,7 @@
 import { solveAptToClData } from "../cad/geometry-solver.js";
 import { AptErrorCode, type AptDiagnostic } from "../errors.js";
 import { parseAptProgram } from "../parser/apt-parser.js";
+import { evalScalarExpr, extractScalarIdentifiers } from "../parser/scalar-expr.js";
 import type { AptProgram } from "../types.js";
 
 const RESERVED_APT_TOKENS = new Set<string>([
@@ -55,6 +56,33 @@ const RESERVED_APT_TOKENS = new Set<string>([
   "CIRCLE",
   "PLANE",
   "PATERN",
+  "MATRIX",
+  "XYROT",
+  "YZROT",
+  "ZXROT",
+  "TRANSL",
+  "SCALE",
+  "MIRROR",
+  "XYPLAN",
+  "YZPLAN",
+  "ZXPLAN",
+  "NOMORE",
+  "NOW",
+  "TLLFT",
+  "TLRGT",
+  "TLON",
+  "AUTOPS",
+  "NOPS",
+  "SAME",
+  "MODIFY",
+  "CLPRNT",
+  "PRINT",
+  "TRACUT",
+  "INDEX",
+  "CLRSRF",
+  "COPY",
+  "RAPID",
+  "ON",
   "RPM",
   "SFM",
   "IPM",
@@ -70,25 +98,52 @@ function isIdentifierToken(tok: string): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(tok.trim());
 }
 
+function splitParenArgs(argStr: string): string[] {
+  const args: string[] = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < argStr.length; i++) {
+    const ch = argStr[i]!;
+    if (ch === "(") {
+      depth++;
+      cur += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (ch === "," && depth === 0) {
+      const t = cur.trim();
+      if (t) args.push(t);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  const tail = cur.trim();
+  if (tail) args.push(tail);
+  return args;
+}
+
 function extractRefIdentifiers(arg: string): string[] {
   const trimmed = arg.trim();
   if (!trimmed) return [];
-  // Handle nested parenthesized expressions like (POINT / 1, 2, 0) or (LINE / P1, P2)
+  // Handle nested parenthesized geometry expressions like (POINT / 1, 2, 0) or (PLANE / 0, 0, 1, .1)
   if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
     const inner = trimmed.slice(1, -1).trim();
-    const slashIdx = inner.indexOf("/");
-    const argPart = slashIdx >= 0 ? inner.slice(slashIdx + 1) : inner;
-    const refs: string[] = [];
-    for (const part of argPart.split(",")) {
-      refs.push(...extractRefIdentifiers(part));
+    const geomMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\/\s*(.*)$/.exec(inner);
+    if (geomMatch && RESERVED_APT_TOKENS.has(geomMatch[1]!.toUpperCase())) {
+      const refs: string[] = [];
+      for (const part of splitParenArgs(geomMatch[2]!)) {
+        refs.push(...extractRefIdentifiers(part));
+      }
+      return refs;
     }
-    return refs;
   }
   if (isNumericToken(trimmed)) return [];
   const upper = trimmed.toUpperCase();
   if (RESERVED_APT_TOKENS.has(upper)) return [];
   if (isIdentifierToken(trimmed)) return [upper];
-  return [];
+  // Arithmetic expression such as `(d4-d3/2)` or `d2/2-d3/2`
+  return extractScalarIdentifiers(trimmed).filter((id) => !RESERVED_APT_TOKENS.has(id));
 }
 
 /**
@@ -118,12 +173,40 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
 
   // 2. Duplicate geometry labels (APT2001) + track defined labels in declaration order
   const definedLabels = new Set<string>();
-  const allDefinedLabels = new Set<string>(program.geometries.keys());
+  const allDefinedLabels = new Set<string>([...program.geometries.keys(), ...program.scalars.keys()]);
+  const scalarValues = new Map<string, number>();
 
   let seenFrom = false;
   let seenCutter = false;
 
   for (const stmt of program.statements) {
+    if (stmt.stmtKind === "scalar") {
+      for (const ref of extractScalarIdentifiers(stmt.expr)) {
+        if (!allDefinedLabels.has(ref)) {
+          const def = AptErrorCode.UNDEFINED_GEOMETRY_REF;
+          diags.push({
+            code: def.code,
+            id: def.id,
+            rule: def.rule,
+            severity: def.severity,
+            message: def.message(ref, `scalar assignment '${stmt.label}'`),
+            line: stmt.line,
+            column: stmt.column,
+            endLine: stmt.endLine,
+            endColumn: stmt.endColumn,
+            startOffset: stmt.startOffset,
+            endOffset: stmt.endOffset,
+            symbol: ref,
+          });
+        }
+      }
+      const val = evalScalarExpr(stmt.expr, scalarValues);
+      if (val !== null) {
+        scalarValues.set(stmt.label, val);
+      }
+      continue;
+    }
+
     if (stmt.stmtKind === "geometry") {
       if (definedLabels.has(stmt.label)) {
         const def = AptErrorCode.DUPLICATE_GEOMETRY_LABEL;
@@ -173,7 +256,7 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
     if (stmt.stmtKind === "postprocessor") {
       if (stmt.keyword === "CUTTER") {
         seenCutter = true;
-        const diam = Number(stmt.args[0]);
+        const diam = evalScalarExpr(stmt.args[0], scalarValues) ?? NaN;
         if (!Number.isFinite(diam) || diam <= 0) {
           const def = AptErrorCode.INVALID_CUTTER_DIAMETER;
           diags.push({
@@ -191,7 +274,7 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
           });
         }
       } else if (stmt.keyword === "FEDRAT") {
-        const feed = Number(stmt.args[0]);
+        const feed = evalScalarExpr(stmt.args[0], scalarValues) ?? NaN;
         if (!Number.isFinite(feed) || feed <= 0) {
           const def = AptErrorCode.INVALID_FEED_RATE;
           diags.push({
@@ -211,7 +294,7 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
       } else if (stmt.keyword === "SPINDL") {
         const firstUpper = (stmt.args[0] ?? "").toUpperCase();
         if (firstUpper !== "OFF" && firstUpper !== "ON") {
-          const rpm = Number(stmt.args[0]);
+          const rpm = evalScalarExpr(stmt.args[0], scalarValues) ?? NaN;
           if (!Number.isFinite(rpm) || rpm <= 0 || rpm > 100000) {
             const def = AptErrorCode.INVALID_SPINDLE_RPM;
             diags.push({
@@ -230,7 +313,7 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
           }
         }
       } else if (stmt.keyword === "INTOL" || stmt.keyword === "OUTTOL") {
-        const tol = Number(stmt.args[0]);
+        const tol = evalScalarExpr(stmt.args[0], scalarValues) ?? NaN;
         if (!Number.isFinite(tol) || tol <= 0) {
           const def = AptErrorCode.NON_POSITIVE_TOLERANCE;
           diags.push({
@@ -246,6 +329,28 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
             startOffset: stmt.startOffset,
             endOffset: stmt.endOffset,
           });
+        }
+      } else if (stmt.keyword === "TRACUT" || stmt.keyword === "CLRSRF" || stmt.keyword === "COPY") {
+        for (const arg of stmt.args) {
+          for (const ref of extractRefIdentifiers(arg)) {
+            if (!allDefinedLabels.has(ref)) {
+              const def = AptErrorCode.UNDEFINED_GEOMETRY_REF;
+              diags.push({
+                code: def.code,
+                id: def.id,
+                rule: def.rule,
+                severity: def.severity,
+                message: def.message(ref, `${stmt.keyword} statement`),
+                line: stmt.line,
+                column: stmt.column,
+                endLine: stmt.endLine,
+                endColumn: stmt.endColumn,
+                startOffset: stmt.startOffset,
+                endOffset: stmt.endOffset,
+                symbol: ref,
+              });
+            }
+          }
         }
       }
       continue;

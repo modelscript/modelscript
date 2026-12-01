@@ -9,7 +9,7 @@ import {
   isTabularDataArtifact,
   loadTabularDatasetFromArtifactView,
   type ParsedTabularDataset,
-} from "../../../../util/tabular-data-parser";
+} from "@modelscript/editor/internal/tabular-data-parser";
 import {
   buildVegaLiteSpec,
   inferInitialWizardConfig,

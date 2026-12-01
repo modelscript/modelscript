@@ -11,10 +11,6 @@ export function setActiveBrandName(name: string): void {
   }
 }
 
-export function getActiveBrandName(): string {
-  return activeBrandName;
-}
-
 export function formatPageTitle(title?: string): string {
   return title ? `${title} | ${activeBrandName}` : activeBrandName;
 }
@@ -87,39 +83,4 @@ export function useOembedDiscovery(targetUrl?: string, title?: string) {
       }
     };
   }, [targetUrl, title]);
-}
-
-/**
- * Comprehensive page metadata hook updating title, description, OpenGraph, Twitter cards, and oEmbed.
- */
-export function usePageMeta(options: { title: string; description?: string; image?: string; url?: string }) {
-  usePageTitle(options.title);
-  useOembedDiscovery(options.url, options.title);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-
-    if (options.description) {
-      const desc = document.querySelector('meta[name="description"]') as HTMLMetaElement | null;
-      if (desc) desc.content = options.description;
-      const ogDesc = document.querySelector('meta[property="og:description"]') as HTMLMetaElement | null;
-      if (ogDesc) ogDesc.content = options.description;
-      const twDesc = document.querySelector('meta[name="twitter:description"]') as HTMLMetaElement | null;
-      if (twDesc) twDesc.content = options.description;
-    }
-
-    if (options.title) {
-      const ogTitle = document.querySelector('meta[property="og:title"]') as HTMLMetaElement | null;
-      if (ogTitle) ogTitle.content = formatPageTitle(options.title);
-      const twTitle = document.querySelector('meta[name="twitter:title"]') as HTMLMetaElement | null;
-      if (twTitle) twTitle.content = formatPageTitle(options.title);
-    }
-
-    if (options.image) {
-      const ogImg = document.querySelector('meta[property="og:image"]') as HTMLMetaElement | null;
-      if (ogImg) ogImg.content = options.image;
-      const twImg = document.querySelector('meta[name="twitter:image"]') as HTMLMetaElement | null;
-      if (twImg) twImg.content = options.image;
-    }
-  }, [options.title, options.description, options.image]);
 }

@@ -52,3 +52,90 @@ test("SBOL Linter: detects circular component hierarchy (M9508)", () => {
   const diags = lintSbol(parseSbol(xml));
   assert.ok(diags.some((d) => d.code === SbolErrorCode.CIRCULAR_COMPONENT_HIERARCHY.code));
 });
+
+test("SBOL Linter: scopes M9509 duplicate-display-id check to parent Component for component-owned interactions", () => {
+  const validScopedXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:sbol="http://sbols.org/v3#" xml:base="https://sbolstandard.org/examples/">
+    <sbol:Component rdf:about="pA">
+      <sbol:displayId>pA</sbol:displayId>
+      <sbol:role rdf:resource="https://identifiers.org/SO:0000316"/>
+    </sbol:Component>
+    <sbol:Component rdf:about="pB">
+      <sbol:displayId>pB</sbol:displayId>
+      <sbol:role rdf:resource="https://identifiers.org/SO:0000316"/>
+    </sbol:Component>
+    <sbol:Component rdf:about="CompA">
+      <sbol:displayId>CompA</sbol:displayId>
+      <sbol:hasFeature>
+        <sbol:SubComponent rdf:about="CompA/Sub1">
+          <sbol:displayId>Sub1</sbol:displayId>
+          <sbol:instanceOf><sbol:Component rdf:about="pA"/></sbol:instanceOf>
+        </sbol:SubComponent>
+      </sbol:hasFeature>
+      <sbol:hasInteraction>
+        <sbol:Interaction rdf:about="CompA/Interaction1">
+          <sbol:displayId>Interaction1</sbol:displayId>
+          <sbol:type rdf:resource="https://identifiers.org/SBO:0000589"/>
+          <sbol:hasParticipation>
+            <sbol:Participation rdf:about="CompA/Interaction1/P1">
+              <sbol:displayId>P1</sbol:displayId>
+              <sbol:role rdf:resource="https://identifiers.org/SBO:0000011"/>
+              <sbol:participant rdf:resource="CompA/Sub1"/>
+            </sbol:Participation>
+          </sbol:hasParticipation>
+        </sbol:Interaction>
+      </sbol:hasInteraction>
+    </sbol:Component>
+    <sbol:Component rdf:about="CompB">
+      <sbol:displayId>CompB</sbol:displayId>
+      <sbol:hasFeature>
+        <sbol:SubComponent rdf:about="CompB/Sub1">
+          <sbol:displayId>Sub1</sbol:displayId>
+          <sbol:instanceOf><sbol:Component rdf:about="pB"/></sbol:instanceOf>
+        </sbol:SubComponent>
+      </sbol:hasFeature>
+      <sbol:hasInteraction>
+        <sbol:Interaction rdf:about="CompB/Interaction1">
+          <sbol:displayId>Interaction1</sbol:displayId>
+          <sbol:type rdf:resource="https://identifiers.org/SBO:0000589"/>
+          <sbol:hasParticipation>
+            <sbol:Participation rdf:about="CompB/Interaction1/P1">
+              <sbol:displayId>P1</sbol:displayId>
+              <sbol:role rdf:resource="https://identifiers.org/SBO:0000011"/>
+              <sbol:participant rdf:resource="CompB/Sub1"/>
+            </sbol:Participation>
+          </sbol:hasParticipation>
+        </sbol:Interaction>
+      </sbol:hasInteraction>
+    </sbol:Component>
+  </rdf:RDF>`;
+
+  const validDiags = lintSbol(parseSbol(validScopedXml));
+  assert.equal(validDiags.filter((d) => d.severity === "error").length, 0, JSON.stringify(validDiags));
+
+  // Duplicate displayId within the SAME component scope must still trigger M9509
+  const duplicateWithinCompXml = `<?xml version="1.0" encoding="UTF-8"?>
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:sbol="http://sbols.org/v3#" xml:base="https://sbolstandard.org/examples/">
+    <sbol:Component rdf:about="CompA">
+      <sbol:displayId>CompA</sbol:displayId>
+      <sbol:hasInteraction>
+        <sbol:Interaction rdf:about="CompA/Interaction1">
+          <sbol:displayId>Interaction1</sbol:displayId>
+          <sbol:type rdf:resource="https://identifiers.org/SBO:0000589"/>
+        </sbol:Interaction>
+      </sbol:hasInteraction>
+      <sbol:hasInteraction>
+        <sbol:Interaction rdf:about="CompA/Interaction1_dup">
+          <sbol:displayId>Interaction1</sbol:displayId>
+          <sbol:type rdf:resource="https://identifiers.org/SBO:0000169"/>
+        </sbol:Interaction>
+      </sbol:hasInteraction>
+    </sbol:Component>
+  </rdf:RDF>`;
+
+  const dupDiags = lintSbol(parseSbol(duplicateWithinCompXml));
+  const m9509 = dupDiags.find((d) => d.code === SbolErrorCode.DUPLICATE_DISPLAY_ID.code);
+  assert.ok(m9509);
+  assert.ok(m9509.message.includes("'Interaction1'"));
+  assert.ok(m9509.message.includes("CompA"));
+});

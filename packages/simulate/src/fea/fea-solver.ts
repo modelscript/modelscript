@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getDefaultWasmExports } from "@modelscript/runtime";
+import { dotFloat64, getDefaultWasmExports } from "@modelscript/runtime";
 import { Tet10Element } from "./tet10-stiffness.js";
 import { Tet4Element } from "./tet4-stiffness.js";
 import type { FeaBoundaryConditions, FeaStepResult, MaterialProperties, Tet4Mesh } from "./tet4-types.js";
@@ -1190,7 +1190,7 @@ export class FeaSolver {
       p[i] = z[i]!;
     }
 
-    let rzOld = this.dot(r, z);
+    let rzOld = dotFloat64(r, z);
     const initialResidual = Math.sqrt(Math.max(0, rzOld));
     const refNorm = Math.max(initialResidual, 1e-30);
 
@@ -1203,7 +1203,7 @@ export class FeaSolver {
 
     for (let iter = 0; iter < maxIters; iter++) {
       this.spmv(p, Ap);
-      const pAp = this.dot(p, Ap);
+      const pAp = dotFloat64(p, Ap);
       if (Math.abs(pAp) < 1e-24) break;
 
       const alpha = rzOld / pAp;
@@ -1213,7 +1213,7 @@ export class FeaSolver {
         z[i] = r[i]! * this.diagInv[i]!;
       }
 
-      const rzNew = this.dot(r, z);
+      const rzNew = dotFloat64(r, z);
       const relRes = Math.sqrt(Math.max(0, rzNew)) / refNorm;
       if (relRes < tol) {
         onIteration?.(iter + 1, Math.max(1e-12, relRes));
@@ -1245,15 +1245,6 @@ export class FeaSolver {
       }
       y[i] = sum;
     }
-  }
-
-  private dot(a: Float64Array, b: Float64Array): number {
-    let sum = 0.0;
-    const len = a.length;
-    for (let i = 0; i < len; i++) {
-      sum += a[i]! * b[i]!;
-    }
-    return sum;
   }
 
   /**

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckIcon, GitPullRequestIcon, HistoryIcon, SyncIcon, VerifiedIcon, XIcon } from "@primer/octicons-react";
 import { Button, Dialog, Label, SegmentedControl, Text } from "@primer/react";
 import React from "react";
 import type { ThreadAuditLogDto, ThreadProposalDto } from "../../../api";
-import Box from "../../Box";
-import Spinner from "../../Spinner";
 
 export interface ThreadGovernanceModalProps {
   isOpen: boolean;

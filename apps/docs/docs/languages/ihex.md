@@ -98,9 +98,13 @@ npm test            # Run full test suite
 # Validate and lint Intel HEX files
 msx lint sample.hex
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/ihex test
+# Inspect parsed symbols and model summary
+msx inspect sample.hex
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="ihex" />
 
 ---
 

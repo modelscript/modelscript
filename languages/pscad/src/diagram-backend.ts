@@ -25,14 +25,6 @@ interface RawPscadDiagramLike {
   metadata?: unknown;
 }
 
-function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
-  return (
-    backends.getUnifiedIndex?.() ??
-    backends.generic?.deps?.getUnifiedIndex?.() ??
-    backends.modelica?.deps?.getUnifiedIndex?.()
-  );
-}
-
 let cachedCleanroomIcons: Map<string, string> | null = null;
 
 async function getCleanroomIcons(): Promise<Map<string, string>> {
@@ -392,7 +384,7 @@ export function createPscadDiagramBackend(backends: DiagramBackendHost): Diagram
         if (text === null || text === undefined) return { seq: params.seq, edits: [], renderHint: "none" };
         const { getMasterComponentSchema, planDiagramActions } = await import("@modelscript/pscad");
         const { parseXmlSync } = await import("@modelscript/dsl/xml");
-        const unifiedIndex = getUnifiedIndexFromDeps(backends);
+        const unifiedIndex = backends.getUnifiedIndex?.();
         const dropBatchState = createDropBatchState();
 
         const hasSchematicElement = (el: { name: string; children?: unknown[] } | null): boolean => {

@@ -18,6 +18,8 @@ export interface JedecColumnPair {
   signalName: string;
 }
 
+export type Gal16V8OperatingMode = "simple" | "complex" | "registered";
+
 export interface JedecMacrocellSpec {
   outputIndex: number;
   pin: number;
@@ -28,6 +30,8 @@ export interface JedecMacrocellSpec {
   rowCount: number;
   /** True if `startRow` is the tristate output-enable product term. */
   hasOeRow: boolean;
+  /** True when the macrocell is configured as a dedicated input (output buffer disabled). */
+  outputDisabled?: boolean | undefined;
   /** Default polarity: true for active-low (`!SOP`), false for active-high (`SOP`). */
   defaultActiveLow: boolean;
   /** Optional XOR polarity fuse address (GAL16V8: 0 = active-low, 1 = active-high). */
@@ -36,6 +40,8 @@ export interface JedecMacrocellSpec {
 
 export interface JedecDeviceProfile {
   deviceName: JedecDeviceName;
+  /** Decoded GAL16V8 operating mode (when `deviceName === "GAL16V8"`). */
+  operatingMode?: Gal16V8OperatingMode | undefined;
   pinCount: number;
   fuseCount: number;
   matrixRows: number;
@@ -151,8 +157,161 @@ export const PAL16R8_PROFILE: JedecDeviceProfile = {
   powerPins: [10, 20],
 };
 
+const GAL16V8_OUTPUT_PINS = [19, 18, 17, 16, 15, 14, 13, 12] as const;
+const GAL16V8_SYN_FUSE = 2192;
+const GAL16V8_AC0_FUSE = 2193;
+const GAL16V8_AC1_BASE = 2120;
+const GAL16V8_XOR_BASE = 2048;
+
+const GAL16V8_SIMPLE_COLUMN_PINS: ReadonlyArray<{ pin: number; olmcIndex?: number }> = [
+  { pin: 2 },
+  { pin: 1 },
+  { pin: 3 },
+  { pin: 19, olmcIndex: 0 },
+  { pin: 4 },
+  { pin: 18, olmcIndex: 1 },
+  { pin: 5 },
+  { pin: 17, olmcIndex: 2 },
+  { pin: 6 },
+  { pin: 14, olmcIndex: 5 },
+  { pin: 7 },
+  { pin: 13, olmcIndex: 6 },
+  { pin: 8 },
+  { pin: 12, olmcIndex: 7 },
+  { pin: 9 },
+  { pin: 11 },
+];
+
+const GAL16V8_REGISTERED_COLUMN_PINS: ReadonlyArray<{ pin: number; isIo: boolean }> = [
+  { pin: 2, isIo: false },
+  { pin: 19, isIo: true },
+  { pin: 3, isIo: false },
+  { pin: 18, isIo: true },
+  { pin: 4, isIo: false },
+  { pin: 17, isIo: true },
+  { pin: 5, isIo: false },
+  { pin: 16, isIo: true },
+  { pin: 6, isIo: false },
+  { pin: 15, isIo: true },
+  { pin: 7, isIo: false },
+  { pin: 14, isIo: true },
+  { pin: 8, isIo: false },
+  { pin: 13, isIo: true },
+  { pin: 9, isIo: false },
+  { pin: 12, isIo: true },
+];
+
+/**
+ * Decodes the GAL16V8 operating mode from architecture fuses `SYN` (2192) and `AC0` (2193).
+ * Falls back to `"complex"` if architecture fuses are absent.
+ */
+export function decodeGal16V8Mode(doc: JedecDocument): Gal16V8OperatingMode {
+  if (doc.fuses.length < 2194) {
+    return "complex";
+  }
+  const syn = doc.fuses[GAL16V8_SYN_FUSE] ?? 1;
+  const ac0 = doc.fuses[GAL16V8_AC0_FUSE] ?? 1;
+  if (syn === 1 && ac0 === 0) return "simple";
+  if (syn === 0) return "registered";
+  return "complex";
+}
+
+function buildGal16V8Profile(doc: JedecDocument): JedecDeviceProfile {
+  const mode = decodeGal16V8Mode(doc);
+  if (mode === "complex") {
+    return GAL16V8_PROFILE;
+  }
+
+  const ac1 = GAL16V8_OUTPUT_PINS.map((_, idx) =>
+    GAL16V8_AC1_BASE + idx < doc.fuses.length ? (doc.fuses[GAL16V8_AC1_BASE + idx] ?? 0) : 0,
+  );
+
+  if (mode === "simple") {
+    const columnPairs: JedecColumnPair[] = GAL16V8_SIMPLE_COLUMN_PINS.map((entry, idx) => {
+      const isDedicatedInput = entry.olmcIndex === undefined || ac1[entry.olmcIndex] === 1;
+      return {
+        trueCol: idx * 2,
+        compCol: idx * 2 + 1,
+        pin: entry.pin,
+        signalName: isDedicatedInput ? `I${entry.pin}` : `IO${entry.pin}`,
+      };
+    });
+
+    const inputPins = new Set<number>([1, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
+    const macrocells: JedecMacrocellSpec[] = GAL16V8_OUTPUT_PINS.map((pin, idx) => {
+      // In Simple Mode, pins 16 (idx 3) and 15 (idx 4) are always combinational outputs.
+      // All 8 OLMCs use all 8 rows as active SOP terms without a programmable OE row.
+      const isFixedOutput = idx === 3 || idx === 4;
+      const isInputOnly = !isFixedOutput && ac1[idx] === 1;
+      if (isInputOnly) {
+        inputPins.add(pin);
+      }
+      return {
+        outputIndex: idx,
+        pin,
+        signalName: `O${pin}`,
+        startRow: idx * 8,
+        rowCount: 8,
+        hasOeRow: false,
+        outputDisabled: isInputOnly,
+        defaultActiveLow: true,
+        xorFuseAddress: GAL16V8_XOR_BASE + idx,
+      };
+    });
+
+    return {
+      deviceName: "GAL16V8",
+      operatingMode: "simple",
+      pinCount: 20,
+      fuseCount: 2194,
+      matrixRows: 64,
+      matrixCols: 32,
+      columnPairs,
+      macrocells,
+      dedicatedInputPins: Array.from(inputPins).sort((a, b) => a - b),
+      outputPins: [...GAL16V8_OUTPUT_PINS],
+      powerPins: [10, 20],
+    };
+  }
+
+  // Registered mode (SYN=0): AC1=0 selects registered OLMC (8 SOP rows, global /OE on pin 11);
+  // AC1=1 selects combinational I/O OLMC (row 0 = OE, rows 1..7 = SOP terms).
+  const columnPairs: JedecColumnPair[] = GAL16V8_REGISTERED_COLUMN_PINS.map((entry, idx) => ({
+    trueCol: idx * 2,
+    compCol: idx * 2 + 1,
+    pin: entry.pin,
+    signalName: entry.isIo ? `IO${entry.pin}` : `I${entry.pin}`,
+  }));
+
+  const macrocells: JedecMacrocellSpec[] = GAL16V8_OUTPUT_PINS.map((pin, idx) => ({
+    outputIndex: idx,
+    pin,
+    signalName: `O${pin}`,
+    startRow: idx * 8,
+    rowCount: 8,
+    hasOeRow: ac1[idx] === 1,
+    defaultActiveLow: true,
+    xorFuseAddress: GAL16V8_XOR_BASE + idx,
+  }));
+
+  return {
+    deviceName: "GAL16V8",
+    operatingMode: "registered",
+    pinCount: 20,
+    fuseCount: 2194,
+    matrixRows: 64,
+    matrixCols: 32,
+    columnPairs,
+    macrocells,
+    dedicatedInputPins: [1, 2, 3, 4, 5, 6, 7, 8, 9, 11],
+    outputPins: [...GAL16V8_OUTPUT_PINS],
+    powerPins: [10, 20],
+  };
+}
+
 export const GAL16V8_PROFILE: JedecDeviceProfile = {
   deviceName: "GAL16V8",
+  operatingMode: "complex",
   pinCount: 20,
   fuseCount: 2194,
   matrixRows: 64,
@@ -187,7 +346,7 @@ export function getJedecDeviceProfile(doc: JedecDocument): JedecDeviceProfile {
     case "PAL16R8":
       return PAL16R8_PROFILE;
     case "GAL16V8":
-      return GAL16V8_PROFILE;
+      return buildGal16V8Profile(doc);
     case "GAL22V10":
       return GAL22V10_PROFILE;
     default: {

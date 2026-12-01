@@ -20,9 +20,13 @@ import {
   touchstoneToModelica,
   verifyPassivity,
 } from "@modelscript/touchstone";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const TouchstoneCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "touchstone <action> [files...]",
@@ -57,19 +61,12 @@ export const TouchstoneCommand: CommandModule<Record<string, unknown>, Record<st
     const out = argv["out"] as string | undefined;
     const order = (argv["order"] as number) ?? 2;
 
-    if (files.length === 0) {
-      console.error("[touchstone] No Touchstone file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[touchstone] No Touchstone file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[touchstone] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[touchstone] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, content } of inputs) {
       const deck = parseTouchstone(content, path.basename(absPath));
 
       switch (action) {
@@ -97,7 +94,7 @@ export const TouchstoneCommand: CommandModule<Record<string, unknown>, Record<st
             console.log("✓ No issues detected (0 diagnostics).");
           } else {
             for (const d of diags) {
-              const prefix = d.severity === "error" ? "ERROR" : "WARNING";
+              const prefix = formatLintSeverity(d.severity, "plain");
               console.log(`[${prefix}] [M${d.code}] Line ${d.range.startLine}: ${d.message}`);
             }
           }
@@ -136,14 +133,9 @@ export const TouchstoneCommand: CommandModule<Record<string, unknown>, Record<st
 
         case "to-modelica": {
           const moCode = touchstoneToModelica(deck);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(outPath), { recursive: true });
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[touchstone] Exported Modelica model to ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (outPath) => `[touchstone] Exported Modelica model to ${outPath}`,
+          });
           break;
         }
 

@@ -19,6 +19,7 @@ import {
   type DAEBuilder,
   Causality,
   EqKind,
+  escapeXml,
   ExprKind,
   foldArenaConstants,
   scalarizeArena,
@@ -31,13 +32,7 @@ import { extractEventIndicatorsFromDae } from "./fmi.js";
 
 /** FMI 3.0 variable causality. */
 export type Fmi3Causality =
-  | "input"
-  | "output"
-  | "parameter"
-  | "structuralParameter"
-  | "calculatedParameter"
-  | "local"
-  | "independent";
+  "input" | "output" | "parameter" | "structuralParameter" | "calculatedParameter" | "local" | "independent";
 
 /** FMI 3.0 variable variability. */
 export type Fmi3Variability = "constant" | "fixed" | "tunable" | "discrete" | "continuous";
@@ -1277,9 +1272,4 @@ function generateGuid(): string {
         .toLowerCase(),
     ).join("");
   return `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
-}
-
-/** Escapes special XML characters (`&`, `<`, `>`, `"`) for attribute serialization. */
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

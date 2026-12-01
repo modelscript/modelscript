@@ -14,6 +14,10 @@ export interface PlaProductTerm {
 export interface PlaTruthTable {
   inputWidth: number;
   outputCount: number;
+  /** Number of distinct clock-enable pins (`1` -> `EN`, `>1` -> `EN[0..enableCount-1]`). */
+  enableCount?: number | undefined;
+  /** Per-output-bit index into `enableExprs` / `EN[*]`. */
+  outEnableIdx?: number[] | undefined;
   defaultBits: Array<0 | 1>;
   terms: PlaProductTerm[];
 }
@@ -25,8 +29,10 @@ export interface InferredPlaSpec {
   inputWidth: number;
   clockNet: string;
   enableExpr: VerilogExpr | null;
-  /** Output signals driven by this PLA (with their bit widths). */
-  outputSignals: Array<{ name: string; width: number }>;
+  /** Distinct enable guard expressions when multiple decode blocks share one AND-plane. */
+  enableExprs: Array<VerilogExpr | null>;
+  /** Output signals driven by this PLA (with their bit widths and enable-group indices). */
+  outputSignals: Array<{ name: string; width: number; enableIdx: number }>;
   totalOutputBits: number;
   table: PlaTruthTable;
   sourceItems: Set<VerilogModuleItem>;
@@ -342,10 +348,12 @@ export function detectBehavioralPlas(
     });
   }
 
-  // Group candidates by (clockNet, enableKey, selectorSig)
+  // Group candidates by (clockNet, selectorSig) so multiple decode blocks with different
+  // enable guards (e.g. `state == DECODE && RDY` vs `(state == DECODE || state == BRK0) && RDY`)
+  // share a single unified top-of-die AND-plane with per-output enable gating.
   const groups = new Map<string, CandidateDecodeBlock[]>();
   for (const c of candidates) {
-    const key = `${c.clockNet}::${c.enableKey}::${c.selectorSig}`;
+    const key = `${c.clockNet}::${c.selectorSig}`;
     let list = groups.get(key);
     if (!list) {
       list = [];
@@ -363,17 +371,27 @@ export function detectBehavioralPlas(
 
     const first = group[0]!;
     const inputWidth = signalWidth.get(first.selectorSig) ?? 8;
-    const outputSignals: Array<{ name: string; width: number }> = [];
+    const outputSignals: Array<{ name: string; width: number; enableIdx: number }> = [];
     const defaultBits: Array<0 | 1> = [];
+    const outEnableIdx: number[] = [];
+    const enableKeyToIdx = new Map<string, number>();
+    const enableExprs: Array<VerilogExpr | null> = [];
     const sigOutOffset = new Map<string, number>();
 
     for (const blk of group) {
+      let enIdx = enableKeyToIdx.get(blk.enableKey);
+      if (enIdx === undefined) {
+        enIdx = enableExprs.length;
+        enableKeyToIdx.set(blk.enableKey, enIdx);
+        enableExprs.push(blk.enableExpr);
+      }
       const w = signalWidth.get(blk.targetSig) ?? 1;
       sigOutOffset.set(blk.targetSig, defaultBits.length);
-      outputSignals.push({ name: blk.targetSig, width: w });
+      outputSignals.push({ name: blk.targetSig, width: w, enableIdx: enIdx });
       const def = blk.defaultVal ?? 0;
       for (let b = 0; b < w; b++) {
         defaultBits.push(((def >>> b) & 1) !== 0 ? 1 : 0);
+        outEnableIdx.push(enIdx);
       }
     }
 
@@ -415,12 +433,15 @@ export function detectBehavioralPlas(
       selectorSig: first.selectorSig,
       inputWidth,
       clockNet: first.clockNet,
-      enableExpr: first.enableExpr,
+      enableExpr: enableExprs[0] ?? null,
+      enableExprs,
       outputSignals,
       totalOutputBits,
       table: {
         inputWidth,
         outputCount: totalOutputBits,
+        enableCount: enableExprs.length,
+        outEnableIdx,
         defaultBits,
         terms,
       },

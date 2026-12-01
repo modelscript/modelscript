@@ -6,7 +6,7 @@ import { describe, it } from "node:test";
 import { modelicaToSysML2 } from "../../modelica/transformers/sysml2-transformer.js";
 import { getSysmlParser } from "../src/cst-utils.js";
 import { evaluateSysML2Constraint, evaluateSysML2Expression, parseSysML2Expression } from "../src/evaluator.js";
-import { lowerSysmlExpr, SysML2CstFlattener, tokenizeSysml } from "../src/flattener/cst-lowerer.js";
+import { SysML2CstFlattener, tokenizeSysml } from "../src/flattener/cst-lowerer.js";
 import { SysML2FumlBridge } from "../src/fuml-bridge.js";
 import { lintSysmlModelicaBridge, parseUnitTo7DVector } from "../src/sysml-modelica-bridge-linter.js";
 import { SysML2DaeLowerer } from "../src/sysml2-dae-lowerer.js";
@@ -44,7 +44,7 @@ describe("Track 4: SysML v2 DAE Lowering, State Machines & Modelica Bridges Hard
     assert.ok(Math.abs(res.y[0]![idx]! - 30.0) < 1e-6, `Expected totalOmega=30, got ${res.y[0]![idx]}`);
 
     const arena = await SysML2DaeLowerer.lowerSystem(source);
-    const exprId = lowerSysmlExpr("wheels[1].omega", arena);
+    const exprId = SysML2DaeLowerer.lowerExpression("wheels[1].omega", arena);
     assert.ok(exprId >= 0);
     assert.ok(arena.exprReferencesName(exprId, "wheels[1].omega"));
   });

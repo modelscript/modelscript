@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 import { getUserFollowers } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import FederatedDomainPill from "../components/FederatedDomainPill";
 import FollowButton from "../components/FollowButton";
 import PageHeader from "../components/PageHeader";
-import Spinner from "../components/Spinner";
 import { parseFederatedHandle } from "../util/federation";
 import { usePageTitle } from "../util/title";
 import { safeCssImageUrl } from "../util/url";
 
-const Avatar = styled.div<{ $url?: string | undefined; $letter?: string | undefined }>`
+const Avatar = styled.div<{ $url?: string | null | undefined; $letter?: string | undefined }>`
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -101,9 +101,9 @@ const TabButton = styled(Link)<{ $active?: boolean | undefined }>`
 export interface FollowUser {
   id: string | number;
   username: string;
-  display_name?: string | undefined;
-  avatar_url?: string | undefined;
-  bio?: string | undefined;
+  display_name?: string | null | undefined;
+  avatar_url?: string | null | undefined;
+  bio?: string | null | undefined;
   is_following?: boolean | undefined;
 }
 

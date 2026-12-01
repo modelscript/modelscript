@@ -12,6 +12,7 @@
  */
 
 import { BinOp, Causality, DAEBuilder, EqKind, Variability, VarType } from "@modelscript/runtime";
+import { extractAeroParameters } from "../solvers/flight-solver.js";
 import type { JsbsimDocument } from "../types.js";
 
 export interface JsbsimDaeOptions {
@@ -31,15 +32,7 @@ export function lowerJsbsimToDae(doc: JsbsimDocument, options?: JsbsimDaeOptions
   const iyy = Math.max(10.0, model.massBalance.iyy);
   const rho5k = 0.002048; // slugs/ft^3 at 5000 ft
 
-  let clAlpha = 4.8;
-  let cd0 = 0.027;
-  const cdInduced = 0.045;
-  let cmAlpha = -0.75;
-  for (const c of model.aeroCoefficients) {
-    if (c.axis === "LIFT" && Math.abs(c.baseValue) > 0) clAlpha = c.baseValue;
-    if (c.axis === "DRAG" && Math.abs(c.baseValue) > 0) cd0 = c.baseValue;
-    if (c.axis === "PITCH" && c.baseValue !== 0) cmAlpha = c.baseValue;
-  }
+  const { clAlpha, cd0, cdInduced, cmAlpha } = extractAeroParameters(model);
 
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0);
   const nominalThrust = maxThrust > 0 ? 0.7 * maxThrust : 300.0;

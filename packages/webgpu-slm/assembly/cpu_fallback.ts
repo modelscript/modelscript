@@ -354,7 +354,7 @@ function rmsnormBackward(
   }
 }
 
-// Y[T, outDim] = X[T, inDim] @ W[outDim, inDim]^T
+// Y[T, outDim] = X[T, inDim] @ W[outDim, inDim]^T (WASM SIMD128 f32x4 vectorized)
 function matmulForward(
   xPtr: usize,
   wPtr: usize,
@@ -363,14 +363,26 @@ function matmulForward(
   inDim: i32,
   outDim: i32
 ): void {
+  const vecEnd: i32 = inDim & ~3;
   for (let t: i32 = 0; t < T; t++) {
     const xRow: usize = xPtr + (((t * inDim) as usize) << 2);
     const yRow: usize = yPtr + (((t * outDim) as usize) << 2);
     for (let r: i32 = 0; r < outDim; r++) {
       const wRow: usize = wPtr + (((r * inDim) as usize) << 2);
-      let acc: f32 = 0.0;
-      for (let c: i32 = 0; c < inDim; c++) {
-        acc += load<f32>(xRow + ((c as usize) << 2)) * load<f32>(wRow + ((c as usize) << 2));
+      let vAcc: v128 = f32x4.splat(0.0);
+      let c: i32 = 0;
+      for (; c < vecEnd; c += 4) {
+        const off: usize = (c as usize) << 2;
+        vAcc = f32x4.add(vAcc, f32x4.mul(v128.load(xRow + off), v128.load(wRow + off)));
+      }
+      let acc: f32 =
+        f32x4.extract_lane(vAcc, 0) +
+        f32x4.extract_lane(vAcc, 1) +
+        f32x4.extract_lane(vAcc, 2) +
+        f32x4.extract_lane(vAcc, 3);
+      for (; c < inDim; c++) {
+        const off: usize = (c as usize) << 2;
+        acc += load<f32>(xRow + off) * load<f32>(wRow + off);
       }
       store<f32>(yRow + ((r as usize) << 2), acc);
     }
@@ -379,6 +391,7 @@ function matmulForward(
 
 // dX[T, inDim] += dY[T, outDim] @ W[outDim, inDim]
 // dW[outDim, inDim] += dY[T, outDim]^T @ X[T, inDim]
+// Vectorized with WASM SIMD128 f32x4
 function matmulBackward(
   dYPtr: usize,
   xPtr: usize,
@@ -389,6 +402,7 @@ function matmulBackward(
   inDim: i32,
   outDim: i32
 ): void {
+  const vecEnd: i32 = inDim & ~3;
   for (let t: i32 = 0; t < T; t++) {
     const xRow: usize = xPtr + (((t * inDim) as usize) << 2);
     const dYRow: usize = dYPtr + (((t * outDim) as usize) << 2);
@@ -396,9 +410,21 @@ function matmulBackward(
     for (let r: i32 = 0; r < outDim; r++) {
       const dy: f32 = load<f32>(dYRow + ((r as usize) << 2));
       if (dy == 0.0) continue;
+      const vDy: v128 = f32x4.splat(dy);
       const wRow: usize = wPtr + (((r * inDim) as usize) << 2);
       const dWRow: usize = dWPtr + (((r * inDim) as usize) << 2);
-      for (let c: i32 = 0; c < inDim; c++) {
+      let c: i32 = 0;
+      for (; c < vecEnd; c += 4) {
+        const cOff: usize = (c as usize) << 2;
+        const vDx: v128 = v128.load(dXRow + cOff);
+        const vW: v128 = v128.load(wRow + cOff);
+        v128.store(dXRow + cOff, f32x4.add(vDx, f32x4.mul(vDy, vW)));
+
+        const vDw: v128 = v128.load(dWRow + cOff);
+        const vX: v128 = v128.load(xRow + cOff);
+        v128.store(dWRow + cOff, f32x4.add(vDw, f32x4.mul(vDy, vX)));
+      }
+      for (; c < inDim; c++) {
         const cOff: usize = (c as usize) << 2;
         store<f32>(dXRow + cOff, load<f32>(dXRow + cOff) + dy * load<f32>(wRow + cOff));
         store<f32>(dWRow + cOff, load<f32>(dWRow + cOff) + dy * load<f32>(xRow + cOff));
@@ -647,13 +673,12 @@ export function nano_forward_loss(
   return totalLoss * invActive;
 }
 
-export function nano_backward_adamw(
-  lr: f32,
-  beta1: f32,
-  beta2: f32,
-  eps: f32,
-  weightDecay: f32
-): void {
+export function nano_zero_grads(): void {
+  if (!g_initialized) return;
+  memory.fill(g_gradsPtr, 0, (g_totalParams as usize) << 2);
+}
+
+export function nano_backward_accumulate(): void {
   if (!g_initialized || g_lastLen <= 0 || g_activeCount <= 0) return;
 
   const T: i32 = g_lastLen;
@@ -663,9 +688,6 @@ export function nano_backward_adamw(
   const headDim: i32 = g_headDim;
   const ffnDim: i32 = g_ffnDim;
   const attnScale: f32 = (1.0 as f32) / Mathf.sqrt(headDim as f32);
-
-  // Zero all gradients
-  memory.fill(g_gradsPtr, 0, (g_totalParams as usize) << 2);
 
   // 1. Output Head backward
   const outNormIdx: i32 = 1 + g_nLayers * 9;
@@ -832,6 +854,16 @@ export function nano_backward_adamw(
       store<f32>(dERow + off, load<f32>(dERow + off) + load<f32>(dXRow + off));
     }
   }
+}
+
+export function nano_apply_adamw(
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  weightDecay: f32
+): void {
+  if (!g_initialized || g_totalParams <= 0) return;
 
   // 5. AdamW parameter update
   g_adamStep++;
@@ -857,6 +889,19 @@ export function nano_backward_adamw(
     const stepUpdate: f32 = mHat / (Mathf.sqrt(vHat) + eps) + weightDecay * w;
     store<f32>(g_weightsPtr + off, w - lr * stepUpdate);
   }
+}
+
+export function nano_backward_adamw(
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  weightDecay: f32
+): void {
+  if (!g_initialized || g_lastLen <= 0 || g_activeCount <= 0) return;
+  nano_zero_grads();
+  nano_backward_accumulate();
+  nano_apply_adamw(lr, beta1, beta2, eps, weightDecay);
 }
 
 export function nano_policy_logprobs(
@@ -977,6 +1022,18 @@ export function nano_rlvr_step(
 
 export function nano_get_tensor_count(): i32 {
   return g_initialized ? g_totalTensors : 0;
+}
+
+export function nano_get_weights_ptr(): usize {
+  return g_initialized ? g_weightsPtr : 0;
+}
+
+export function nano_get_grads_ptr(): usize {
+  return g_initialized ? g_gradsPtr : 0;
+}
+
+export function nano_get_param_count(): i32 {
+  return g_initialized ? g_totalParams : 0;
 }
 
 export function nano_get_tensor_info(idx: i32, outInfoPtr: usize): i32 {

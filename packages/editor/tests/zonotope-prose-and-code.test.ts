@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ZonotopePendingOverride } from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -7,7 +8,6 @@ import {
   segmentProseForZonotope,
   splitIntoSentences,
 } from "../src/workbench/util/zonotope-prose-helpers.js";
-import type { ZonotopePendingOverride } from "../src/workbench/util/zonotope-workbench-state.js";
 
 describe("zonotope-prose-helpers", () => {
   describe("SAFETY_CRITICAL_REGEX", () => {

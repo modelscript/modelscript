@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Heading, Text } from "@primer/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { getUserPosts } from "../api";
-import Box from "./Box";
-import Spinner from "./Spinner";
 
 type ViewMode = "list" | "archive" | "topics";
 type SortKey = "newest" | "oldest" | "title" | "liked" | "longest";

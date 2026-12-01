@@ -9,9 +9,13 @@ import {
   parseAutomationML,
   runAmlVirtualCommissioning,
 } from "@modelscript/automationml";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const AutomationMLCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "aml <action> [files...]",
@@ -50,19 +54,11 @@ export const AutomationMLCommand: CommandModule<Record<string, unknown>, Record<
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const doc = parseAutomationML(content, file);
 
       switch (action) {
@@ -85,9 +81,8 @@ export const AutomationMLCommand: CommandModule<Record<string, unknown>, Record<
           } else {
             console.log(`Found ${diagnostics.length} diagnostic(s) in ${file}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : "WARNING";
               console.log(
-                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${prefix} [${d.code}]: ${d.message}`,
+                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${formatLintSeverity(d.severity, "plain")} [${d.code}]: ${d.message}`,
               );
             }
           }
@@ -109,36 +104,27 @@ export const AutomationMLCommand: CommandModule<Record<string, unknown>, Record<
         case "to-ssp": {
           const ssd = amlToSsp(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), ssd, "utf-8");
-            console.log(`Saved SSP (.ssd) to: ${outPath}`);
-          } else {
-            console.log(ssd);
-          }
+          writeOrPreviewTextOutput(ssd, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SSP (.ssd) to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml": {
           const sysml = amlToSysML2(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), sysml, "utf-8");
-            console.log(`Saved SysML v2 to: ${outPath}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SysML v2 to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-modelica": {
           const mo = amlToModelica(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), mo, "utf-8");
-            console.log(`Saved Modelica 3.x to: ${outPath}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica 3.x to: ${rawOut}`,
+          });
           break;
         }
 

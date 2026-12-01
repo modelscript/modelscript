@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, XIcon } from "@primer/octicons-react";
 import { Button, IconButton, Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import { DeprecationBanner } from "../styles";
 
 export interface IdeDeprecationBannerProps {

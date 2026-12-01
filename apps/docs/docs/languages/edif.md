@@ -11,7 +11,7 @@ description: "Electronic Design Interchange Format hierarchical netlists"
 
 ## Maturity Tier
 
-**Beta** (`modelscript.tier = "beta"`).
+**Alpha** (`modelscript.tier = "alpha"`).
 
 ## Capabilities
 
@@ -54,9 +54,13 @@ const modelica = edifToModelica(doc);
 # Validate and lint EDIF 2.0.0 models
 msx lint model.edf
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/edif test
+# Inspect parsed symbols and model summary
+msx inspect model.edf
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="edif" />
 
 ---
 

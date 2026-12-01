@@ -7,7 +7,7 @@ description: "Multi-block structured CFD grid & conservative solution format"
 
 **Package:** `@modelscript/plot3d` · **Maturity:** `Alpha` · **Extensions:** `.xyz`
 
-NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Beta** tier).
+NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Alpha** tier).
 
 ## Capabilities
 
@@ -27,9 +27,13 @@ NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) la
 # Validate and lint NASA PLOT3D models
 msx lint model.xyz
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/plot3d test
+# Inspect parsed symbols and model summary
+msx inspect model.xyz
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="plot3d" />
 
 ---
 

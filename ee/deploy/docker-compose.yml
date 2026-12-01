@@ -11,6 +11,7 @@ services:
       target: appliance
     container_name: modelscript-intranet-appliance
     restart: unless-stopped
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -31,6 +32,7 @@ services:
       - appliance-uploads:/app/apps/api/uploads
       - appliance-thumbnails:/app/apps/api/public/thumbnails
       - appliance-storage:/app/apps/api/storage
+      - offline-bundle:/var/lib/modelscript/offline-bundle:ro
     environment:
       - NODE_ENV=production
       - PORT=8080
@@ -39,6 +41,7 @@ services:
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:?Set MSX_LICENSE_KEY to your signed Enterprise Appliance license token}
       - ENTERPRISE_APPLIANCE=true
       - AIRGAP_ENFORCED=true
+      - MSX_AIRGAP_OFFLINE_BUNDLE_DIR=/var/lib/modelscript/offline-bundle
       - DEPLOYMENT_PRESET=enterprise
       - MODELSCRIPT_TIER=enterprise
       - FEDERATION_MODE=disabled
@@ -61,7 +64,7 @@ services:
       # Enterprise IAM: Reverse Proxy / SAML 2.0 Header Authentication
       # Compatible with F5 BIG-IP APM, Keycloak Gatekeeper, OAuth2-Proxy, Envoy, NGINX
       - ENTERPRISE_HEADER_AUTH=true
-      - TRUSTED_PROXY_IPS=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      - TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-127.0.0.1/32,::1/128}
       - ENTERPRISE_ADMIN_GROUPS=AD-Transmission-Planning-Admins,Engineering-Admins,Admins
 
       # Air-Gap Resource Limits (NERC CIP-007 Memory Budgeting)
@@ -76,11 +79,42 @@ services:
       - appliance-net
 
     healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:8080/health || exit 1"]
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:8080/health/ready || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  hpc-worker:
+    image: ghcr.io/modelscript/hpc-worker:0.1.0
+    profiles:
+      - appliance-hpc
+    container_name: modelscript-hpc-worker
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 8g
+    cpus: "4.0"
+    pids_limit: 256
+    depends_on:
+      modelscript-appliance:
+        condition: service_healthy
+    volumes:
+      - offline-bundle:/var/lib/modelscript/offline-bundle:ro
+    environment:
+      - AIRGAP_ENFORCED=true
+      - ENTERPRISE_APPLIANCE=true
+      - MSX_AIRGAP_OFFLINE_BUNDLE_DIR=/var/lib/modelscript/offline-bundle
+      - MSX_CONTROL_PLANE_URL=http://modelscript-appliance:8080
+    networks:
+      - appliance-net
 
 networks:
   # Isolated bridge network (host port bound to 127.0.0.1 by default; for strict
@@ -88,6 +122,7 @@ networks:
   # and remove the host `ports:` mapping).
   appliance-net:
     driver: bridge
+    internal: true
 
 volumes:
   appliance-data:
@@ -97,4 +132,6 @@ volumes:
   appliance-thumbnails:
     driver: local
   appliance-storage:
+    driver: local
+  offline-bundle:
     driver: local

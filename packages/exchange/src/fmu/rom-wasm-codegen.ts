@@ -16,6 +16,7 @@
  * magnitude faster.
  */
 
+import { escapeXml } from "@modelscript/runtime";
 import type { ROMWeights, ScalingParams, TrainedROM } from "@modelscript/simulate";
 
 // ─────────────────────────────────────────────────────────────────────
@@ -475,10 +476,6 @@ function generateMonomials(nInputs: number, degree: number): number[][] {
 // ─────────────────────────────────────────────────────────────────────
 // modelDescription.xml for ROM FMU
 // ─────────────────────────────────────────────────────────────────────
-
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 
 function generateRomModelDescription(rom: TrainedROM, modelIdentifier: string): string {
   const lines: string[] = [];

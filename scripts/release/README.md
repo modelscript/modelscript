@@ -7,7 +7,7 @@ This directory manages ModelScript's fixed-version monorepo release strategy (st
 ```mermaid
 flowchart LR
     REL_WF[".github/workflows/release.yml"] --> CI_VER["ci-release-version.ts\n(pre-bumped or Nx bump)"]
-    CI_VER -->|delegates sync| SYNC["sync-versions.ts\n(all manifests + 6 TS pins + docs)"]
+    CI_VER -->|delegates sync| SYNC["sync-versions.ts\n(all manifests + 5 TS pins + docs)"]
     CI_VER -. NODE_OPTIONS --require .-> SHIM["nx-minimatch-shim.cjs\n(Nx 22 + minimatch v11)"]
     CI_VER --> NOTES[".cache/release-notes.md\n+ git tag vX.Y.Z"]
     REL_WF --> PUB["nx release publish --yes\n(via nx-minimatch-shim.cjs)"]
@@ -34,11 +34,10 @@ flowchart LR
   - Run `npm run version:bump -- patch` (or `minor` / `major` / `X.Y.Z`) or `npm run sync:versions` to propagate a version change everywhere.
 - **Files synchronized:**
   1. Root `package.json` and all workspace `package.json` manifests discovered via `scripts/lib/workspaces.ts` (excluding `packages/examples*` and `apps/ide/github-fs`).
-  2. `apps/desktop/src-tauri/tauri.conf.json` and `Cargo.toml` (when present).
-  3. Built extension manifests (`dist/extension/package.json`, `apps/ide/dist/extension/package.json`) when present (write mode only).
-  4. `package-lock.json` root and workspace entries (when present).
-  5. `apps/docs/docs/.vitepress/theme/data/languages.generated.json`.
-  6. Six embedded TypeScript version pins: `apps/web/src/config.ts` (`MODELSCRIPT_VERSION`), `packages/mcp/src/main.ts` (`SERVER_VERSION`), `packages/dsl/src/codegen/ide/extension-generator.ts` (`workspaceVersion`), `apps/api/src/routes/admin.ts`, `apps/cli/src/main.ts`, and `apps/desktop/src/index.ts`.
+  2. Built extension manifests (`dist/extension/package.json`, `apps/ide/dist/extension/package.json`) when present (write mode only).
+  3. `package-lock.json` root and workspace entries (when present).
+  4. `apps/docs/docs/.vitepress/theme/data/languages.generated.json`.
+  5. Five embedded TypeScript version pins: `apps/web/src/config.ts` (`MODELSCRIPT_VERSION`), `packages/mcp/src/main.ts` (`SERVER_VERSION`), `packages/ide-packager/src/extension-bundler.ts` (`workspaceVersion`), `apps/api/src/routes/admin.ts`, and `apps/cli/src/main.ts`.
 - **CLI flags:** `--check` (exits `1` on mismatch without writing), `--version=<ver>` or positional `<X.Y.Z|patch|minor|major>`.
 - **Callers:** Root `package.json` (`lint:versions`, `sync:versions`, `version:bump`), `ci-release-version.ts`, `scripts/lint/lint-package-manifests.ts`, `scripts/lint/repo-doctor.ts`, and `.github/workflows/release.yml`.
 

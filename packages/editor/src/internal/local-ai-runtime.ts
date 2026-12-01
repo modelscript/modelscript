@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  assertBtxRunnable,
-  BTX_QUANT_PROFILES,
-  type BtxQuantProfile,
-  type MlPackageManifestExtension,
-} from "@modelscript/runtime";
+import { type BtxQuantProfile } from "@modelscript/runtime";
 
 export interface BrowserPromptSession {
   prompt(input: string): Promise<string>;
@@ -46,6 +41,8 @@ export interface BtxLocalModelHandle {
 
 export type BtxLocalModelEngine = { kind: "btx-bmma"; handle: BtxLocalModelHandle };
 
+export type LocalModelStage = "pretrain" | "sft" | "rlvr" | "full";
+
 export interface WllamaLocalModelRecord {
   modelId: string;
   modelName: string;
@@ -54,7 +51,17 @@ export interface WllamaLocalModelRecord {
   ollamaModelfile?: string | undefined;
   createdAtIso: string;
   recipeId?: string | undefined;
+  version?: string | undefined;
+  baseName?: string | undefined;
+  stage?: LocalModelStage | undefined;
+  dialect?: string | undefined;
+  meanReward?: number | undefined;
+  byteLength?: number | undefined;
 }
+
+export type LocalModelIndexEntry = Omit<WllamaLocalModelRecord, "ggufBytes">;
+
+export const LOCAL_MODELS_STORAGE_KEY = "modelscript:local-models:v1";
 
 export type WllamaLocalAiEngine = {
   kind: "wllama-gguf";
@@ -288,36 +295,6 @@ export async function ensureSharedLocalAiEngine(
   return null;
 }
 
-/**
- * Validates and initializes a runnable Hierarchical Multi-Quant BTX model (`btx-model`)
- * for browser execution via WebGPU BMMA/W4A16 or WASM SIMD128 fallback.
- * Strictly refuses `btx-expert` and `btx-composite` modules (`BTX_ERR_UNALIGNED_MODULE`).
- */
-export function ensureSharedBtxModelEngine(
-  packageName: string,
-  manifest: Pick<MlPackageManifestExtension, "kind" | "btx">,
-  origin = typeof window !== "undefined" ? window.location.origin : "",
-): { kind: "btx-bmma"; handle: BtxLocalModelHandle } {
-  assertBtxRunnable(packageName, manifest);
-  const quantProfile = manifest.btx!.quantization.defaultProfile;
-  const quantMeta = BTX_QUANT_PROFILES[quantProfile];
-  if (!quantMeta.browserSupported) {
-    throw new Error(
-      `[BTX_ERR_UNSUPPORTED_QUANT_PROFILE] Profile '${quantProfile}' is HPC-only and cannot run in Browser WebGPU/WASM; materialize a 'bipolar-1bit', 'ternary-1.58bit', or 'int4-g128' derivation.`,
-    );
-  }
-  return {
-    kind: "btx-bmma",
-    handle: {
-      packageName,
-      baseSeedCid: manifest.btx!.baseSeed.baseSeedCid,
-      quantProfile,
-      backend: isWebGpuAvailable() ? "webgpu-bmma" : "wasm-simd",
-      overlayUrl: `${origin}/api/v1/btx/status?packageName=${encodeURIComponent(packageName)}`,
-    },
-  };
-}
-
 const OPFS_GGUF_DIR_NAME = "modelscript-local-gguf";
 
 interface OpfsGgufMetadata {
@@ -327,6 +304,107 @@ interface OpfsGgufMetadata {
   ollamaModelfile?: string | undefined;
   createdAtIso: string;
   recipeId?: string | undefined;
+  version?: string | undefined;
+  baseName?: string | undefined;
+  stage?: LocalModelStage | undefined;
+  dialect?: string | undefined;
+  meanReward?: number | undefined;
+  byteLength?: number | undefined;
+}
+
+function getSafeLocalStorage(): Storage | null {
+  try {
+    if (typeof globalThis === "undefined") return null;
+    const ls = (globalThis as { localStorage?: Storage | undefined }).localStorage;
+    if (!ls || typeof ls.getItem !== "function" || typeof ls.setItem !== "function") return null;
+    return ls;
+  } catch {
+    return null;
+  }
+}
+
+function toIndexEntry(record: WllamaLocalModelRecord | LocalModelIndexEntry): LocalModelIndexEntry {
+  const byteLength =
+    typeof record.byteLength === "number"
+      ? record.byteLength
+      : "ggufBytes" in record && record.ggufBytes instanceof Uint8Array
+        ? record.ggufBytes.byteLength
+        : 0;
+  return {
+    modelId: record.modelId,
+    modelName: record.modelName,
+    quantFormat: record.quantFormat,
+    ...(record.ollamaModelfile !== undefined ? { ollamaModelfile: record.ollamaModelfile } : {}),
+    createdAtIso: record.createdAtIso,
+    ...(record.recipeId !== undefined ? { recipeId: record.recipeId } : {}),
+    ...(record.version !== undefined ? { version: record.version } : {}),
+    ...(record.baseName !== undefined ? { baseName: record.baseName } : {}),
+    ...(record.stage !== undefined ? { stage: record.stage } : {}),
+    ...(record.dialect !== undefined ? { dialect: record.dialect } : {}),
+    ...(record.meanReward !== undefined ? { meanReward: record.meanReward } : {}),
+    byteLength,
+  };
+}
+
+/**
+ * Synchronously reads the versioned local model metadata index from `localStorage`.
+ */
+export function listLocalModelIndexSync(): LocalModelIndexEntry[] {
+  const ls = getSafeLocalStorage();
+  if (!ls) return [];
+  try {
+    const raw = ls.getItem(LOCAL_MODELS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is LocalModelIndexEntry => Boolean(item && typeof item === "object" && "modelId" in item))
+      .sort((a, b) => String(b.createdAtIso ?? "").localeCompare(String(a.createdAtIso ?? "")));
+  } catch {
+    return [];
+  }
+}
+
+function syncLocalModelIndexToStorage(entries: readonly (WllamaLocalModelRecord | LocalModelIndexEntry)[]): void {
+  const ls = getSafeLocalStorage();
+  if (!ls) return;
+  try {
+    const byId = new Map<string, LocalModelIndexEntry>();
+    for (const item of entries) {
+      byId.set(item.modelId, toIndexEntry(item));
+    }
+    const sorted = Array.from(byId.values()).sort((a, b) =>
+      String(b.createdAtIso ?? "").localeCompare(String(a.createdAtIso ?? "")),
+    );
+    ls.setItem(LOCAL_MODELS_STORAGE_KEY, JSON.stringify(sorted));
+  } catch {
+    // Ignore quota or restricted storage errors.
+  }
+}
+
+/**
+ * Computes the next monotonically increasing version tag (`v1`, `v2`, ...) for a model base name
+ * across both the in-memory registry and `localStorage` index.
+ */
+export function nextLocalModelVersion(baseName: string): string {
+  const cleanBase = baseName.trim().toLowerCase();
+  const seen = [...listLocalModelIndexSync(), ...Array.from(localGgufModels.values())];
+  let maxVer = 0;
+  for (const entry of seen) {
+    const entryBase = (entry.baseName ?? "").trim().toLowerCase();
+    const matchesBase =
+      entryBase === cleanBase ||
+      entry.modelId.toLowerCase().startsWith(`local-gguf/${cleanBase}@`) ||
+      entry.modelId.toLowerCase().startsWith(`local-gguf/${cleanBase}:`);
+    if (!matchesBase) continue;
+    const match = /^v(\d+)$/i.exec(entry.version ?? "") ?? /@(v)?(\d+)(?::|$)/i.exec(entry.modelId);
+    const numStr = match ? (match[2] ?? match[1]) : undefined;
+    const num = numStr ? Number.parseInt(numStr, 10) : 1;
+    if (Number.isFinite(num) && num > maxVer) {
+      maxVer = num;
+    }
+  }
+  return `v${maxVer + 1}`;
 }
 
 function encodeModelIdKey(modelId: string): string {
@@ -367,6 +445,12 @@ async function readOpfsGgufRecord(
       ollamaModelfile: meta.ollamaModelfile,
       createdAtIso: meta.createdAtIso,
       recipeId: meta.recipeId,
+      version: meta.version,
+      baseName: meta.baseName,
+      stage: meta.stage,
+      dialect: meta.dialect,
+      meanReward: meta.meanReward,
+      byteLength: meta.byteLength ?? ggufBytes.byteLength,
     };
   } catch {
     return null;
@@ -377,25 +461,35 @@ async function readOpfsGgufRecord(
  * Registers a local GGUF model in the in-memory registry and persists it to OPFS when available.
  */
 export async function registerLocalGgufModel(record: WllamaLocalModelRecord): Promise<WllamaLocalModelRecord> {
-  localGgufModels.set(record.modelId, record);
-  cachedWllamaEngines.delete(record.modelId);
+  const normalized: WllamaLocalModelRecord = {
+    ...record,
+    byteLength: record.byteLength ?? record.ggufBytes.byteLength,
+  };
+  localGgufModels.set(normalized.modelId, normalized);
+  cachedWllamaEngines.delete(normalized.modelId);
 
   const opfsDir = await getOpfsGgufDir();
   if (opfsDir) {
     try {
-      const key = encodeModelIdKey(record.modelId);
+      const key = encodeModelIdKey(normalized.modelId);
       const ggufHandle = await opfsDir.getFileHandle(`${key}.gguf`, { create: true });
       const ggufWritable = await ggufHandle.createWritable();
-      await ggufWritable.write(new Uint8Array(record.ggufBytes));
+      await ggufWritable.write(new Uint8Array(normalized.ggufBytes));
       await ggufWritable.close();
 
       const meta: OpfsGgufMetadata = {
-        modelId: record.modelId,
-        modelName: record.modelName,
-        quantFormat: record.quantFormat,
-        ollamaModelfile: record.ollamaModelfile,
-        createdAtIso: record.createdAtIso,
-        recipeId: record.recipeId,
+        modelId: normalized.modelId,
+        modelName: normalized.modelName,
+        quantFormat: normalized.quantFormat,
+        ollamaModelfile: normalized.ollamaModelfile,
+        createdAtIso: normalized.createdAtIso,
+        recipeId: normalized.recipeId,
+        version: normalized.version,
+        baseName: normalized.baseName,
+        stage: normalized.stage,
+        dialect: normalized.dialect,
+        meanReward: normalized.meanReward,
+        byteLength: normalized.byteLength,
       };
       const metaHandle = await opfsDir.getFileHandle(`${key}.meta.json`, { create: true });
       const metaWritable = await metaHandle.createWritable();
@@ -406,13 +500,17 @@ export async function registerLocalGgufModel(record: WllamaLocalModelRecord): Pr
     }
   }
 
-  return record;
+  const merged = [...listLocalModelIndexSync(), ...Array.from(localGgufModels.values())];
+  syncLocalModelIndexToStorage(merged);
+
+  return normalized;
 }
 
 /**
  * Lists all registered local GGUF models (hydrating any persisted OPFS entries when available).
  */
 export async function listLocalGgufModels(): Promise<WllamaLocalModelRecord[]> {
+  let hydrated = false;
   const opfsDir = await getOpfsGgufDir();
   if (opfsDir) {
     try {
@@ -426,6 +524,7 @@ export async function listLocalGgufModels(): Promise<WllamaLocalModelRecord[]> {
           const record = await readOpfsGgufRecord(opfsDir, key);
           if (record && !localGgufModels.has(record.modelId)) {
             localGgufModels.set(record.modelId, record);
+            hydrated = true;
           }
         }
       }
@@ -433,7 +532,13 @@ export async function listLocalGgufModels(): Promise<WllamaLocalModelRecord[]> {
       // Ignore OPFS iteration errors and fall back to in-memory entries.
     }
   }
-  return Array.from(localGgufModels.values());
+  const values = Array.from(localGgufModels.values()).sort((a, b) =>
+    String(b.createdAtIso ?? "").localeCompare(String(a.createdAtIso ?? "")),
+  );
+  if (hydrated) {
+    syncLocalModelIndexToStorage([...listLocalModelIndexSync(), ...values]);
+  }
+  return values;
 }
 
 /**
@@ -475,7 +580,16 @@ export async function removeLocalGgufModel(modelId: string): Promise<boolean> {
     }
   }
 
-  return hadMemory || hadOpfs;
+  const prevIndex = listLocalModelIndexSync();
+  const nextIndex = prevIndex.filter((entry) => entry.modelId !== modelId);
+  const hadStorage = nextIndex.length !== prevIndex.length;
+  syncLocalModelIndexToStorage(nextIndex);
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("modelscript:local-gguf-updated", { detail: { modelId, removed: true } }));
+  }
+
+  return hadMemory || hadOpfs || hadStorage;
 }
 
 /**

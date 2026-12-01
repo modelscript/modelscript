@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **DYNAMO** (MIT System Dynamics Lang
 # Validate and lint DYNAMO models
 msx lint model.dyn
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/dynamo test
+# Inspect parsed symbols and model summary
+msx inspect model.dyn
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="dynamo" />
 
 ---
 

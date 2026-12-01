@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArrowRightIcon, PlusIcon, ZapIcon } from "@primer/octicons-react";
 import React from "react";
 import { Link } from "react-router-dom";
-import Box from "../../Box";
 import { CardHeader, CardTitle, WalletCard as StyledWalletCard, TopUpButton } from "../styles";
 
 export interface WalletCardProps {

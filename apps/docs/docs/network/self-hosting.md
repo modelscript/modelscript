@@ -21,7 +21,7 @@ ModelScript Network offers targeted deployment profiles to match your infrastruc
 | **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
 | **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                     | 1.5 GB     |
 
-_(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` and set `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto.)_
+_(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` with `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto, or `--profile sim-sandbox` on `docker-compose.yml` for the isolated `sim-runner` simulation sidecar.)_
 
 ---
 
@@ -85,9 +85,11 @@ docker compose -f docker-compose.federated.yml up -d
 
 #### Option B: Federated Node + Telemetry Historian (TimescaleDB & MQTT)
 
-Set `ENABLE_TIMESCALE=true`, `ENABLE_MQTT=true`, and `TIMESCALE_PASSWORD=<strong-password>` in `.env`, then run:
+Set `ENABLE_TIMESCALE=true`, `ENABLE_MQTT=true`, and `TIMESCALE_PASSWORD=<strong-password>` in `.env`, create `./config/mosquitto.passwd` (required bind mount for the `mqtt` container), then run:
 
 ```bash
+# Generate ./config/mosquitto.passwd if not already created
+touch config/mosquitto.passwd
 docker compose -f docker-compose.federated.yml --profile historian up -d
 ```
 

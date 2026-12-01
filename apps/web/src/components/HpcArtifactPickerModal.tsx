@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckCircleIcon, CpuIcon, FlameIcon, SearchIcon, ServerIcon, ZapIcon } from "@primer/octicons-react";
 import { Button, Dialog, TextInput } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -10,7 +11,6 @@ import {
   type ArtifactViewFromJobResult,
   type HpcJobSummary,
 } from "../api";
-import Box from "./Box";
 
 const FilterPills = styled.div`
   display: flex;

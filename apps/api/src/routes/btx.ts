@@ -18,11 +18,16 @@ import { Router as createRouter } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import type { BillingTier } from "../database/repositories/billing.js";
+import type {
+  BtxDerivationRow,
+  BtxDerivationStatus,
+  BtxKind,
+  BtxQuotaUsageRow,
+  BtxTriggerMode,
+} from "../database/repositories/btx.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 
-export type BtxKind = "btx-expert" | "btx-composite" | "btx-model";
-export type BtxDerivationStatus = "queued" | "running" | "ready" | "failed" | "quota_blocked";
-export type BtxTriggerMode = "publish_auto" | "lazy_on_demand" | "manual";
+export type { BtxDerivationRow, BtxDerivationStatus, BtxKind, BtxTriggerMode };
 
 export interface BtxQuotaLimits {
   tier: BillingTier;
@@ -36,30 +41,6 @@ export const PLATFORM_BTX_QUOTA_LIMITS: Record<BillingTier, BtxQuotaLimits> = {
   team: { tier: "team", monthlyPublicExpertBuilds: 100, monthlyPublicModelBuilds: 20 },
   enterprise: { tier: "enterprise", monthlyPublicExpertBuilds: 10_000, monthlyPublicModelBuilds: 2_000 },
 };
-
-export interface BtxDerivationRow {
-  id: number;
-  derivation_key: string;
-  package_name: string;
-  package_version: string;
-  btx_kind: BtxKind;
-  is_runnable: number;
-  base_seed_package: string;
-  base_seed_cid: string;
-  quant_profile: string;
-  status: BtxDerivationStatus;
-  trigger_mode: BtxTriggerMode;
-  training_run_uid: string | null;
-  immutable_payload_sha256: string | null;
-  overlay_sha256: string | null;
-  storage_key: string | null;
-  router_utilization_json: string;
-  metrics_json: string;
-  error_message: string | null;
-  requested_by: number | null;
-  created_at: string;
-  updated_at: string;
-}
 
 export interface BtxQuotaStatus {
   billingMonth: string;
@@ -88,19 +69,9 @@ export function getBtxQuotaStatus(
   const scopeType: "user" | "org" = scope.orgId ? "org" : "user";
   const scopeId = scope.orgId || scope.userId || 0;
 
-  let row: { public_expert_builds: number; public_model_builds: number; private_credit_builds: number } | undefined;
+  let row: BtxQuotaUsageRow | undefined;
   if (scopeId > 0) {
-    try {
-      row = database.db
-        .prepare(
-          `SELECT public_expert_builds, public_model_builds, private_credit_builds
-           FROM btx_quota_usage
-           WHERE scope_type = ? AND scope_id = ? AND billing_month = ?`,
-        )
-        .get(scopeType, scopeId, month) as typeof row;
-    } catch {
-      row = undefined;
-    }
+    row = database.btx.getQuotaUsage(scopeType, scopeId, month);
   }
 
   return {
@@ -152,8 +123,7 @@ export function enqueueBtxDerivation(
   });
 
   const scope = { userId: input.requestedByUserId ?? null, orgId: input.orgId ?? null };
-  const existing = database.db.prepare(`SELECT * FROM btx_derivations WHERE derivation_key = ?`).get(derivationKey) as
-    BtxDerivationRow | undefined;
+  const existing = database.btx.getDerivationByKey(derivationKey);
 
   if (existing) {
     return {
@@ -181,76 +151,54 @@ export function enqueueBtxDerivation(
   const runUid = quotaBlocked ? null : `btx_${crypto.randomBytes(6).toString("hex")}`;
 
   if (!quotaBlocked && runUid) {
-    database.db
-      .prepare(
-        `INSERT INTO training_runs (
-          run_uid, recipe_name, recipe_version, model_name, backend, status, hyperparams_json, shard_ids_json, created_by
-        ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)`,
-      )
-      .run(
-        runUid,
-        input.packageName,
-        input.packageVersion,
-        `${input.packageName}@${input.packageVersion}:${input.quantProfile}`,
-        input.quantProfile === "fp8-e4m3" || input.quantProfile === "bf16" ? "slurm" : "pytorch",
-        JSON.stringify({
-          btxKind: input.btxKind,
-          baseSeedPackage: input.baseSeedPackage,
-          baseSeedCid: input.baseSeedCid,
-          quantProfile: input.quantProfile,
-          immutableExpertWeights: true,
-        }),
-        JSON.stringify(input.datasetShardCids ?? []),
-        input.requestedByUserId ?? null,
-      );
+    database.btx.insertTrainingRun({
+      runUid,
+      recipeName: input.packageName,
+      recipeVersion: input.packageVersion,
+      modelName: `${input.packageName}@${input.packageVersion}:${input.quantProfile}`,
+      backend: input.quantProfile === "fp8-e4m3" || input.quantProfile === "bf16" ? "slurm" : "pytorch",
+      hyperparamsJson: JSON.stringify({
+        btxKind: input.btxKind,
+        baseSeedPackage: input.baseSeedPackage,
+        baseSeedCid: input.baseSeedCid,
+        quantProfile: input.quantProfile,
+        immutableExpertWeights: true,
+      }),
+      shardIdsJson: JSON.stringify(input.datasetShardCids ?? []),
+      createdBy: input.requestedByUserId ?? null,
+    });
 
     // Increment monthly quota usage
     const scopeType: "user" | "org" = scope.orgId ? "org" : "user";
     const scopeId = scope.orgId || scope.userId || 0;
     if (scopeId > 0) {
       const col = !isPublic ? "private_credit_builds" : isModelBuild ? "public_model_builds" : "public_expert_builds";
-      database.db
-        .prepare(
-          `INSERT INTO btx_quota_usage (scope_type, scope_id, billing_month, tier, ${col})
-           VALUES (?, ?, ?, ?, 1)
-           ON CONFLICT(scope_type, scope_id, billing_month) DO UPDATE SET
-             ${col} = btx_quota_usage.${col} + 1,
-             tier = excluded.tier,
-             updated_at = datetime('now')`,
-        )
-        .run(scopeType, scopeId, quota.billingMonth, quota.tier);
+      database.btx.incrementQuotaUsage(scopeType, scopeId, quota.billingMonth, quota.tier, col);
     }
   }
 
-  database.db
-    .prepare(
-      `INSERT INTO btx_derivations (
-        derivation_key, package_name, package_version, btx_kind, is_runnable,
-        base_seed_package, base_seed_cid, quant_profile, status, trigger_mode,
-        training_run_uid, error_message, requested_by
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      derivationKey,
-      input.packageName,
-      input.packageVersion,
-      input.btxKind,
-      input.btxKind === "btx-model" ? 1 : 0,
-      input.baseSeedPackage,
-      input.baseSeedCid,
-      input.quantProfile,
-      status,
-      input.triggerMode ?? "publish_auto",
-      runUid,
-      quotaBlocked
-        ? `Monthly platform BTX quota exceeded for tier '${quota.tier}' (${isModelBuild ? `${quota.publicModelBuildsUsed}/${quota.publicModelBuildsLimit} models` : `${quota.publicExpertBuildsUsed}/${quota.publicExpertBuildsLimit} experts`}).`
-        : null,
-      input.requestedByUserId ?? null,
-    );
+  database.btx.insertDerivation({
+    derivationKey,
+    packageName: input.packageName,
+    packageVersion: input.packageVersion,
+    btxKind: input.btxKind,
+    isRunnable: input.btxKind === "btx-model" ? 1 : 0,
+    baseSeedPackage: input.baseSeedPackage,
+    baseSeedCid: input.baseSeedCid,
+    quantProfile: input.quantProfile,
+    status,
+    triggerMode: input.triggerMode ?? "publish_auto",
+    trainingRunUid: runUid,
+    errorMessage: quotaBlocked
+      ? `Monthly platform BTX quota exceeded for tier '${quota.tier}' (${isModelBuild ? `${quota.publicModelBuildsUsed}/${quota.publicModelBuildsLimit} models` : `${quota.publicExpertBuildsUsed}/${quota.publicExpertBuildsLimit} experts`}).`
+      : null,
+    requestedBy: input.requestedByUserId ?? null,
+  });
 
-  const inserted = database.db
-    .prepare(`SELECT * FROM btx_derivations WHERE derivation_key = ?`)
-    .get(derivationKey) as BtxDerivationRow;
+  const inserted = database.btx.getDerivationByKey(derivationKey);
+  if (!inserted) {
+    throw new Error(`Failed to retrieve inserted BTX derivation '${derivationKey}'.`);
+  }
 
   return {
     derivation: inserted,
@@ -287,23 +235,7 @@ export function btxRouter(database: LibraryDatabase): Router {
       return;
     }
 
-    const rows = (
-      packageVersion
-        ? database.db
-            .prepare(
-              `SELECT * FROM btx_derivations
-               WHERE package_name = ? AND package_version = ?
-               ORDER BY created_at DESC`,
-            )
-            .all(packageName, packageVersion)
-        : database.db
-            .prepare(
-              `SELECT * FROM btx_derivations
-               WHERE package_name = ?
-               ORDER BY created_at DESC`,
-            )
-            .all(packageName)
-    ) as BtxDerivationRow[];
+    const rows = database.btx.listDerivationsByPackage(packageName, packageVersion || undefined);
 
     const primary = rows[0] ?? null;
     res.json({
@@ -400,38 +332,23 @@ export function btxRouter(database: LibraryDatabase): Router {
       return;
     }
 
-    const existing = database.db.prepare(`SELECT * FROM btx_derivations WHERE derivation_key = ?`).get(key) as
-      BtxDerivationRow | undefined;
+    const existing = database.btx.getDerivationByKey(key);
     if (!existing) {
       res.status(404).json({ error: `BTX derivation '${key}' not found.` });
       return;
     }
 
-    database.db
-      .prepare(
-        `UPDATE btx_derivations
-         SET status = ?,
-             immutable_payload_sha256 = COALESCE(?, immutable_payload_sha256),
-             overlay_sha256 = COALESCE(?, overlay_sha256),
-             router_utilization_json = COALESCE(?, router_utilization_json),
-             metrics_json = COALESCE(?, metrics_json),
-             error_message = ?,
-             updated_at = datetime('now')
-         WHERE derivation_key = ?`,
-      )
-      .run(
-        status,
+    database.btx.updateDerivationStatus(key, {
+      status,
+      immutablePayloadSha256:
         typeof body["immutablePayloadSha256"] === "string" ? body["immutablePayloadSha256"] : null,
-        typeof body["overlaySha256"] === "string" ? body["overlaySha256"] : null,
-        body["routerUtilization"] ? JSON.stringify(body["routerUtilization"]) : null,
-        body["metrics"] ? JSON.stringify(body["metrics"]) : null,
-        typeof body["errorMessage"] === "string" ? body["errorMessage"] : null,
-        key,
-      );
+      overlaySha256: typeof body["overlaySha256"] === "string" ? body["overlaySha256"] : null,
+      routerUtilizationJson: body["routerUtilization"] ? JSON.stringify(body["routerUtilization"]) : null,
+      metricsJson: body["metrics"] ? JSON.stringify(body["metrics"]) : null,
+      errorMessage: typeof body["errorMessage"] === "string" ? body["errorMessage"] : null,
+    });
 
-    const updated = database.db
-      .prepare(`SELECT * FROM btx_derivations WHERE derivation_key = ?`)
-      .get(key) as BtxDerivationRow;
+    const updated = database.btx.getDerivationByKey(key);
     res.json({ derivation: updated });
   });
 

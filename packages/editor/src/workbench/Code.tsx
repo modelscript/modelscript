@@ -2,9 +2,15 @@
 
 /**
  * Code editor component that delegates all language intelligence to the
- * LSP server via the Monaco-LSP adapter across all 44 ModelScript languages.
+ * LSP server via the Monaco-LSP adapter across all 170 ModelScript languages.
  */
 
+import {
+  parseLinearConstraintExpression,
+  type LinearConstraintSpec,
+  type ZonotopeBrushMode,
+  type ZonotopePendingOverride,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import { Editor, loader, type Theme } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import { editor, type IDisposable } from "monaco-editor";
@@ -31,12 +37,6 @@ import {
 import { getLsp, startLsp } from "./util/lsp-worker";
 import { registerAllModelscriptLanguages, setupMonacoLspAdapter } from "./util/monaco-lsp-adapter";
 import { buildIsomorphicRenameScramble } from "./util/zonotope-feasibility";
-import {
-  parseLinearConstraintExpression,
-  type LinearConstraintSpec,
-  type ZonotopeBrushMode,
-  type ZonotopePendingOverride,
-} from "./util/zonotope-workbench-state";
 
 const CodeEditorContainer: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ style, ...rest }) => (
   <div

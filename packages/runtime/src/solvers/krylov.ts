@@ -168,17 +168,20 @@ export function ccsMatVec(A: SparseCCSMatrix, v: Float64Array, out: Float64Array
 }
 
 /**
- * Computes dense row-major matrix-vector product `out = A * v`.
+ * Computes dense row-major matrix-vector product `out = A * v` via the WASM kernel.
  */
 export function denseMatVec(A: Float64Array, n: number, v: Float64Array, out: Float64Array): void {
-  for (let i = 0; i < n; i++) {
-    let sum = 0.0;
-    const rowOff = i * n;
-    for (let j = 0; j < n; j++) {
-      sum += A[rowOff + j]! * v[j]!;
-    }
-    out[i] = sum;
+  if (n <= 0) return;
+  const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
+  if (!wasm || typeof wasm.denseMatVecWasm !== "function") {
+    throw new Error("Krylov WASM runtime does not export 'denseMatVecWasm'.");
   }
+  const s = ensureKrylovScratch(wasm, n, 0, n * n);
+  const buf = wasm.memory.buffer;
+  new Float64Array(buf, s.densePtr, n * n).set(A.subarray(0, n * n));
+  new Float64Array(buf, s.bPtr, n).set(v.subarray(0, n));
+  wasm.denseMatVecWasm(n, s.densePtr, s.bPtr, s.xPtr);
+  out.set(new Float64Array(wasm.memory.buffer, s.xPtr, n));
 }
 
 function normalizeOperator(op: MatVecOperator | SparseCCSMatrix): MatVecOperator {
@@ -187,58 +190,53 @@ function normalizeOperator(op: MatVecOperator | SparseCCSMatrix): MatVecOperator
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Preconditioners: Jacobi & Incomplete LU with Zero Fill-In (ILU(0))
+// WASM Linear-Memory Bridge & Finalization Registries
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Builds a diagonal (Jacobi) preconditioner `M^{-1} = diag(A)^{-1}` from a sparse CCS or dense matrix.
- */
-export function jacobiPreconditioner(A: SparseCCSMatrix | Float64Array, nOverride?: number): Preconditioner {
-  if (A instanceof Float64Array) {
-    const n = nOverride ?? Math.round(Math.sqrt(A.length));
-    const invDiag = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const d = A[i * n + i]!;
-      invDiag[i] = Math.abs(d) > 1e-15 ? 1.0 / d : 1.0;
-    }
-    return (r, out) => {
-      for (let i = 0; i < n; i++) out[i] = r[i]! * invDiag[i]!;
-    };
-  }
-
-  const n = A.nRows;
-  const invDiag = new Float64Array(n);
-  invDiag.fill(1.0);
-  for (let col = 0; col < A.nCols; col++) {
-    const start = A.colPtr[col]!;
-    const end = A.colPtr[col + 1]!;
-    for (let p = start; p < end; p++) {
-      if (A.rowIndices[p] === col) {
-        const d = A.values[p]!;
-        invDiag[col] = Math.abs(d) > 1e-15 ? 1.0 / d : 1.0;
-        break;
-      }
-    }
-  }
-  return (r, out) => {
-    for (let i = 0; i < n; i++) out[i] = r[i]! * invDiag[i]!;
-  };
-}
-
-/**
- * Computes the Zero-Fill Incomplete LU (`ILU(0)`) factorization of a sparse CCS matrix `A`.
- *
- * Converts `A` into a sorted Compressed Sparse Row (CSR) structure (guaranteeing a diagonal
- * slot for every row) and executes Saad's IKJ in-place elimination over the sparsity pattern.
- */
 interface KrylovWasmExports {
   memory: WebAssembly.Memory;
-  __new(bytes: number, id: number): number;
-  __pin?(ptr: number): void;
-  ilu0FreeWasm?(iluPtr: number): void;
-  ilu0FactorWasm(n: number, colPtrPtr: number, rowPtr: number, valPtr: number, metaPtr: number): number;
-  ilu0SolveWasm(iluPtr: number, bPtr: number, xPtr: number): void;
-  gmresCcsWasm(
+  alloc?: (size: number) => number;
+  free?: (ptr: number) => void;
+  __new?: (bytes: number, id: number) => number;
+  __pin?: (ptr: number) => void;
+  __unpin?: (ptr: number) => void;
+  denseMatVecWasm?: (n: number, aPtr: number, xPtr: number, yPtr: number) => void;
+  jacobiPrecondSetupWasm?: (
+    n: number,
+    colPtrPtr: number,
+    rowIndPtr: number,
+    valuesPtr: number,
+    outInvDiagPtr: number,
+  ) => void;
+  jacobiDensePrecondSetupWasm?: (n: number, aPtr: number, outInvDiagPtr: number) => void;
+  jacobiPrecondSolveWasm?: (n: number, invDiagPtr: number, rPtr: number, zPtr: number) => void;
+  ilu0FreeWasm?: (iluPtr: number) => void;
+  ilu0FactorWasm?: (n: number, colPtrPtr: number, rowPtr: number, valPtr: number, metaPtr: number) => number;
+  ilu0SolveWasm?: (iluPtr: number, bPtr: number, xPtr: number) => void;
+  ilutFreeWasm?: (handlePtr: number) => void;
+  ilutFactorWasm?: (
+    n: number,
+    colPtrPtr: number,
+    rowIndPtr: number,
+    valuesPtr: number,
+    fillFactor: number,
+    dropTol: number,
+  ) => number;
+  ilutGetMetaWasm?: (handlePtr: number, outMetaPtr: number) => void;
+  ilutSolveWasm?: (handlePtr: number, n: number, rPtr: number, zPtr: number) => void;
+  amgFreeWasm?: (handlePtr: number) => void;
+  amgBuildWasm?: (
+    n: number,
+    colPtrPtr: number,
+    rowIndPtr: number,
+    valuesPtr: number,
+    strengthThreshold: number,
+    smoothingSweeps: number,
+    maxLevels: number,
+    coarseCutoff: number,
+  ) => number;
+  amgSolveWasm?: (handlePtr: number, n: number, rPtr: number, zPtr: number) => void;
+  gmresCcsWasm?: (
     n: number,
     colPtrPtr: number,
     rowPtr: number,
@@ -250,8 +248,8 @@ interface KrylovWasmExports {
     maxIter: number,
     restart: number,
     metaPtr: number,
-  ): number;
-  bicgstabCcsWasm(
+  ) => number;
+  bicgstabCcsWasm?: (
     n: number,
     colPtrPtr: number,
     rowPtr: number,
@@ -262,24 +260,29 @@ interface KrylovWasmExports {
     tol: number,
     maxIter: number,
     metaPtr: number,
-  ): number;
+  ) => number;
 }
 
 interface KrylovWasmScratch {
   wasm: KrylovWasmExports;
+  rawAlloc: boolean;
   capN: number;
   capNnz: number;
+  capDense: number;
   colPtrPtr: number;
   rowPtr: number;
   valPtr: number;
   bPtr: number;
   xPtr: number;
   metaPtr: number;
+  densePtr: number;
 }
 
 let krylovScratch: KrylovWasmScratch | null = null;
 const ilu0WasmHandles = new WeakMap<ILU0Factorization, { wasm: KrylovWasmExports; iluPtr: number }>();
 const precondToIlu0 = new WeakMap<Preconditioner, ILU0Factorization>();
+const ilutWasmHandles = new WeakMap<ILUTFactorization, { wasm: KrylovWasmExports; handlePtr: number }>();
+
 const ilu0Finalizer =
   typeof FinalizationRegistry !== "undefined"
     ? new FinalizationRegistry<{ wasm: KrylovWasmExports; iluPtr: number }>(({ wasm, iluPtr }) => {
@@ -293,198 +296,200 @@ const ilu0Finalizer =
       })
     : null;
 
-function ensureKrylovScratch(wasm: KrylovWasmExports, n: number, nnz: number): KrylovWasmScratch | null {
-  if (!wasm || typeof wasm.__new !== "function") return null;
-  if (krylovScratch && krylovScratch.wasm === wasm && krylovScratch.capN >= n && krylovScratch.capNnz >= nnz) {
+const ilutFinalizer =
+  typeof FinalizationRegistry !== "undefined"
+    ? new FinalizationRegistry<{ wasm: KrylovWasmExports; handlePtr: number }>(({ wasm, handlePtr }) => {
+        if (typeof wasm?.ilutFreeWasm === "function") {
+          try {
+            wasm.ilutFreeWasm(handlePtr);
+          } catch {
+            // ignore
+          }
+        }
+      })
+    : null;
+
+const amgFinalizer =
+  typeof FinalizationRegistry !== "undefined"
+    ? new FinalizationRegistry<{ wasm: KrylovWasmExports; handlePtr: number }>(({ wasm, handlePtr }) => {
+        if (typeof wasm?.amgFreeWasm === "function") {
+          try {
+            wasm.amgFreeWasm(handlePtr);
+          } catch {
+            // ignore
+          }
+        }
+      })
+    : null;
+
+const wasmBufferFinalizer =
+  typeof FinalizationRegistry !== "undefined"
+    ? new FinalizationRegistry<{ wasm: KrylovWasmExports; ptr: number; rawAlloc: boolean }>(
+        ({ wasm, ptr, rawAlloc }) => {
+          try {
+            freeWasmBytes(wasm, ptr, rawAlloc);
+          } catch {
+            // ignore
+          }
+        },
+      )
+    : null;
+
+function allocWasmBytes(wasm: KrylovWasmExports, bytes: number): { ptr: number; rawAlloc: boolean } {
+  const safeBytes = Math.max(4, bytes);
+  if (typeof wasm.alloc === "function") {
+    return { ptr: wasm.alloc(safeBytes), rawAlloc: true };
+  }
+  if (typeof wasm.__new === "function") {
+    const ptr = wasm.__new(safeBytes, 0);
+    if (typeof wasm.__pin === "function") wasm.__pin(ptr);
+    return { ptr, rawAlloc: false };
+  }
+  throw new Error("Krylov WASM runtime does not export an allocator ('alloc' or '__new').");
+}
+
+function freeWasmBytes(wasm: KrylovWasmExports, ptr: number, rawAlloc: boolean): void {
+  if (!ptr) return;
+  if (rawAlloc) {
+    wasm.free?.(ptr);
+  } else {
+    wasm.__unpin?.(ptr);
+  }
+}
+
+function ensureKrylovScratch(wasm: KrylovWasmExports, n: number, nnz: number, denseLen = 0): KrylovWasmScratch {
+  if (
+    krylovScratch &&
+    krylovScratch.wasm === wasm &&
+    krylovScratch.capN >= n &&
+    krylovScratch.capNnz >= nnz &&
+    krylovScratch.capDense >= denseLen
+  ) {
     return krylovScratch;
   }
-  const capN = Math.max(n, 128);
-  const capNnz = Math.max(nnz, 1024);
-  const alloc = (bytes: number): number => {
-    const ptr = wasm.__new(bytes, 0);
-    if (typeof wasm.__pin === "function") wasm.__pin(ptr);
-    return ptr;
-  };
+
+  const prev = krylovScratch && krylovScratch.wasm === wasm ? krylovScratch : null;
+  const capN = Math.max(n, prev?.capN ?? 0, 128);
+  const capNnz = Math.max(nnz, prev?.capNnz ?? 0, 1024);
+  const capDense = Math.max(denseLen, prev?.capDense ?? 0);
+
+  if (prev) {
+    freeWasmBytes(wasm, prev.colPtrPtr, prev.rawAlloc);
+    freeWasmBytes(wasm, prev.rowPtr, prev.rawAlloc);
+    freeWasmBytes(wasm, prev.valPtr, prev.rawAlloc);
+    freeWasmBytes(wasm, prev.bPtr, prev.rawAlloc);
+    freeWasmBytes(wasm, prev.xPtr, prev.rawAlloc);
+    freeWasmBytes(wasm, prev.metaPtr, prev.rawAlloc);
+    if (prev.densePtr) freeWasmBytes(wasm, prev.densePtr, prev.rawAlloc);
+  }
+
+  const useRaw = typeof wasm.alloc === "function";
+  const alloc = (bytes: number): number => allocWasmBytes(wasm, bytes).ptr;
+
   krylovScratch = {
     wasm,
+    rawAlloc: useRaw,
     capN,
     capNnz,
+    capDense,
     colPtrPtr: alloc((capN + 1) * 4),
     rowPtr: alloc(capNnz * 4),
     valPtr: alloc(capNnz * 8),
     bPtr: alloc(capN * 8),
     xPtr: alloc(capN * 8),
     metaPtr: alloc(8 * 4),
+    densePtr: capDense > 0 ? alloc(capDense * 8) : 0,
   };
   return krylovScratch;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Preconditioners: Jacobi & Incomplete LU with Zero Fill-In (ILU(0))
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Builds a diagonal (Jacobi) preconditioner `M^{-1} = diag(A)^{-1}` from a sparse CCS or dense matrix.
+ */
+export function jacobiPreconditioner(A: SparseCCSMatrix | Float64Array, nOverride?: number): Preconditioner {
+  const n = A instanceof Float64Array ? (nOverride ?? Math.round(Math.sqrt(A.length))) : A.nRows;
+  if (n <= 0) {
+    return (_r, _out) => {};
+  }
+
+  const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
+  if (
+    !wasm ||
+    typeof wasm.jacobiPrecondSetupWasm !== "function" ||
+    typeof wasm.jacobiDensePrecondSetupWasm !== "function" ||
+    typeof wasm.jacobiPrecondSolveWasm !== "function"
+  ) {
+    throw new Error("Krylov WASM runtime does not export Jacobi preconditioner kernels.");
+  }
+
+  const invDiagAlloc = allocWasmBytes(wasm, n * 8);
+  if (A instanceof Float64Array) {
+    const s = ensureKrylovScratch(wasm, n, 0, n * n);
+    new Float64Array(wasm.memory.buffer, s.densePtr, n * n).set(A.subarray(0, n * n));
+    wasm.jacobiDensePrecondSetupWasm(n, s.densePtr, invDiagAlloc.ptr);
+  } else {
+    const s = ensureKrylovScratch(wasm, n, A.nnz);
+    const buf = wasm.memory.buffer;
+    new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+    if (A.nnz > 0) {
+      new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
+      new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
+    }
+    wasm.jacobiPrecondSetupWasm(n, s.colPtrPtr, s.rowPtr, s.valPtr, invDiagAlloc.ptr);
+  }
+
+  const fn: Preconditioner = (r, out) => {
+    const s = ensureKrylovScratch(wasm, n, 0);
+    new Float64Array(wasm.memory.buffer, s.bPtr, n).set(r.subarray(0, n));
+    wasm.jacobiPrecondSolveWasm!(n, invDiagAlloc.ptr, s.bPtr, s.xPtr);
+    out.set(new Float64Array(wasm.memory.buffer, s.xPtr, n));
+  };
+  wasmBufferFinalizer?.register(fn, { wasm, ptr: invDiagAlloc.ptr, rawAlloc: invDiagAlloc.rawAlloc });
+  return fn;
+}
+
+/**
+ * Computes the Zero-Fill Incomplete LU (`ILU(0)`) factorization of a sparse CCS matrix `A`
+ * using the AssemblyScript WASM kernel.
+ */
 export function ilu0Factor(A: SparseCCSMatrix): ILU0Factorization {
   const n = A.nRows;
-
-  if (n >= 16) {
-    const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
-    if (wasm && typeof wasm.ilu0FactorWasm === "function") {
-      const nnz = A.nnz;
-      const s = ensureKrylovScratch(wasm, n, nnz);
-      if (s) {
-        const buf = wasm.memory.buffer;
-        new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
-        if (nnz > 0) {
-          new Int32Array(buf, s.rowPtr, nnz).set(A.rowIndices.subarray(0, nnz));
-          new Float64Array(buf, s.valPtr, nnz).set(A.values.subarray(0, nnz));
-        }
-        const iluPtr: number = wasm.ilu0FactorWasm(n, s.colPtrPtr, s.rowPtr, s.valPtr, s.metaPtr);
-        if (iluPtr !== 0) {
-          const outBuf = wasm.memory.buffer;
-          const meta = new Uint32Array(outBuf, s.metaPtr, 5);
-          const totalNnz = meta[0]!;
-          const rowPtr = new Int32Array(n + 1);
-          rowPtr.set(new Int32Array(outBuf, meta[1]!, n + 1));
-          const colIndices = new Int32Array(totalNnz);
-          colIndices.set(new Int32Array(outBuf, meta[2]!, totalNnz));
-          const luValues = new Float64Array(totalNnz);
-          luValues.set(new Float64Array(outBuf, meta[3]!, totalNnz));
-          const diagPtr = new Int32Array(n);
-          diagPtr.set(new Int32Array(outBuf, meta[4]!, n));
-          const iluObj: ILU0Factorization = {
-            n,
-            rowPtr,
-            colIndices,
-            luValues,
-            diagPtr,
-            scratchY: new Float64Array(n),
-          };
-          const handle = { wasm, iluPtr };
-          ilu0WasmHandles.set(iluObj, handle);
-          ilu0Finalizer?.register(iluObj, handle);
-          return iluObj;
-        }
-      }
-    }
+  const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
+  if (!wasm || typeof wasm.ilu0FactorWasm !== "function") {
+    throw new Error("Krylov WASM runtime does not export 'ilu0FactorWasm'.");
   }
 
-  // Step 1: Collect entries per row from CCS, ensuring diagonal entry (i, i) exists
-  const rowCounts = new Int32Array(n);
-  const hasDiag = new Uint8Array(n);
-
-  for (let col = 0; col < A.nCols; col++) {
-    const start = A.colPtr[col]!;
-    const end = A.colPtr[col + 1]!;
-    for (let p = start; p < end; p++) {
-      const row = A.rowIndices[p]!;
-      rowCounts[row] = rowCounts[row]! + 1;
-      if (row === col) hasDiag[row] = 1;
-    }
-  }
-  for (let i = 0; i < n; i++) {
-    if (!hasDiag[i]) rowCounts[i] = rowCounts[i]! + 1;
+  const nnz = A.nnz;
+  const s = ensureKrylovScratch(wasm, n, nnz);
+  const buf = wasm.memory.buffer;
+  new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+  if (nnz > 0) {
+    new Int32Array(buf, s.rowPtr, nnz).set(A.rowIndices.subarray(0, nnz));
+    new Float64Array(buf, s.valPtr, nnz).set(A.values.subarray(0, nnz));
   }
 
+  const iluPtr: number = wasm.ilu0FactorWasm(n, s.colPtrPtr, s.rowPtr, s.valPtr, s.metaPtr);
+  if (iluPtr === 0) {
+    throw new Error("WASM ilu0FactorWasm returned null handle.");
+  }
+
+  const outBuf = wasm.memory.buffer;
+  const meta = new Uint32Array(outBuf, s.metaPtr, 5);
+  const totalNnz = meta[0]!;
   const rowPtr = new Int32Array(n + 1);
-  for (let i = 0; i < n; i++) {
-    rowPtr[i + 1] = rowPtr[i]! + rowCounts[i]!;
-  }
-
-  const totalNnz = rowPtr[n]!;
+  rowPtr.set(new Int32Array(outBuf, meta[1]!, n + 1));
   const colIndices = new Int32Array(totalNnz);
+  if (totalNnz > 0) colIndices.set(new Int32Array(outBuf, meta[2]!, totalNnz));
   const luValues = new Float64Array(totalNnz);
-  const writePos = new Int32Array(rowPtr.subarray(0, n));
-
-  // Since we iterate columns col = 0..n-1 in increasing order, entries appended to each row
-  // are naturally sorted by column index if we insert missing diagonals at the right spot.
-  for (let col = 0; col < A.nCols; col++) {
-    if (!hasDiag[col]) {
-      const pos = writePos[col]!;
-      colIndices[pos] = col;
-      luValues[pos] = 1e-12; // Small non-zero structural diagonal fallback
-      writePos[col] = pos + 1;
-      hasDiag[col] = 1;
-    }
-    const start = A.colPtr[col]!;
-    const end = A.colPtr[col + 1]!;
-    for (let p = start; p < end; p++) {
-      const row = A.rowIndices[p]!;
-      const pos = writePos[row]!;
-      colIndices[pos] = col;
-      luValues[pos] = A.values[p]!;
-      writePos[row] = pos + 1;
-    }
-  }
-
-  // Sort each row by column index (in case missing diagonal was inserted out of order) and record diagPtr
+  if (totalNnz > 0) luValues.set(new Float64Array(outBuf, meta[3]!, totalNnz));
   const diagPtr = new Int32Array(n);
-  for (let i = 0; i < n; i++) {
-    const start = rowPtr[i]!;
-    const end = rowPtr[i + 1]!;
-    // Insertion sort on row i (rows are typically short in sparse matrices)
-    for (let p = start + 1; p < end; p++) {
-      const cVal = colIndices[p]!;
-      const vVal = luValues[p]!;
-      let q = p - 1;
-      while (q >= start && colIndices[q]! > cVal) {
-        colIndices[q + 1] = colIndices[q]!;
-        luValues[q + 1] = luValues[q]!;
-        q--;
-      }
-      colIndices[q + 1] = cVal;
-      luValues[q + 1] = vVal;
-    }
-    for (let p = start; p < end; p++) {
-      if (colIndices[p] === i) {
-        diagPtr[i] = p;
-        break;
-      }
-    }
-  }
+  if (n > 0) diagPtr.set(new Int32Array(outBuf, meta[4]!, n));
 
-  // Step 2: Saad Algorithm 10.4 — General Static Pattern ILU(0)
-  // Work array mapping column index j -> position in current row i (or -1 if not present)
-  const iw = new Int32Array(n);
-  iw.fill(-1);
-
-  for (let i = 0; i < n; i++) {
-    const rowStart = rowPtr[i]!;
-    const rowEnd = rowPtr[i + 1]!;
-    const diagIdx = diagPtr[i]!;
-
-    // Populate column lookup table for row i
-    for (let p = rowStart; p < rowEnd; p++) {
-      iw[colIndices[p]!] = p;
-    }
-
-    // Eliminate lower triangular entries k < i
-    for (let p = rowStart; p < diagIdx; p++) {
-      const k = colIndices[p]!;
-      const ukk = luValues[diagPtr[k]!]!;
-      const pivot = Math.abs(ukk) > 1e-15 ? ukk : ukk >= 0 ? 1e-15 : -1e-15;
-      const lik = luValues[p]! / pivot;
-      luValues[p] = lik;
-
-      // Update row i entries for columns j > k in row k
-      const kDiag = diagPtr[k]!;
-      const kEnd = rowPtr[k + 1]!;
-      for (let kp = kDiag + 1; kp < kEnd; kp++) {
-        const j = colIndices[kp]!;
-        const ijPos = iw[j]!;
-        if (ijPos !== -1) {
-          luValues[ijPos] = luValues[ijPos]! - lik * luValues[kp]!;
-        }
-      }
-    }
-
-    // Guard zero diagonal pivot in U_{ii}
-    if (Math.abs(luValues[diagIdx]!) < 1e-15) {
-      luValues[diagIdx] = luValues[diagIdx]! >= 0 ? 1e-12 : -1e-12;
-    }
-
-    // Reset column lookup table
-    for (let p = rowStart; p < rowEnd; p++) {
-      iw[colIndices[p]!] = -1;
-    }
-  }
-
-  return {
+  const iluObj: ILU0Factorization = {
     n,
     rowPtr,
     colIndices,
@@ -492,47 +497,28 @@ export function ilu0Factor(A: SparseCCSMatrix): ILU0Factorization {
     diagPtr,
     scratchY: new Float64Array(n),
   };
+  const handle = { wasm, iluPtr };
+  ilu0WasmHandles.set(iluObj, handle);
+  ilu0Finalizer?.register(iluObj, handle);
+  return iluObj;
 }
 
 /**
- * Applies an `ILU(0)` factorization to solve `(L * U) out = r` via forward and backward substitution.
+ * Applies an `ILU(0)` factorization to solve `(L * U) out = r` via the WASM kernel.
  */
 export function ilu0Solve(ilu: ILU0Factorization, r: Float64Array, out: Float64Array): void {
-  const { n, rowPtr, colIndices, luValues, diagPtr, scratchY } = ilu;
-
+  const n = ilu.n;
+  if (n <= 0) return;
   const handle = ilu0WasmHandles.get(ilu);
-  if (handle && typeof handle.wasm?.ilu0SolveWasm === "function") {
-    const wasm = handle.wasm;
-    const s = ensureKrylovScratch(wasm, n, 0);
-    if (s) {
-      new Float64Array(wasm.memory.buffer, s.bPtr, n).set(r.subarray(0, n));
-      wasm.ilu0SolveWasm(handle.iluPtr, s.bPtr, s.xPtr);
-      out.set(new Float64Array(wasm.memory.buffer, s.xPtr, n));
-      return;
-    }
+  const wasm = handle?.wasm;
+  const solveFn = wasm?.ilu0SolveWasm;
+  if (!handle || !wasm || typeof solveFn !== "function") {
+    throw new Error("ILU(0) factorization has no active WASM handle.");
   }
-
-  // Forward substitution: L * y = r (L has unit diagonal)
-  for (let i = 0; i < n; i++) {
-    let sum = r[i]!;
-    const start = rowPtr[i]!;
-    const diag = diagPtr[i]!;
-    for (let p = start; p < diag; p++) {
-      sum -= luValues[p]! * scratchY[colIndices[p]!]!;
-    }
-    scratchY[i] = sum;
-  }
-
-  // Backward substitution: U * out = y
-  for (let i = n - 1; i >= 0; i--) {
-    let sum = scratchY[i]!;
-    const diag = diagPtr[i]!;
-    const end = rowPtr[i + 1]!;
-    for (let p = diag + 1; p < end; p++) {
-      sum -= luValues[p]! * out[colIndices[p]!]!;
-    }
-    out[i] = sum / luValues[diag]!;
-  }
+  const s = ensureKrylovScratch(wasm, n, 0);
+  new Float64Array(wasm.memory.buffer, s.bPtr, n).set(r.subarray(0, n));
+  solveFn(handle.iluPtr, s.bPtr, s.xPtr);
+  out.set(new Float64Array(wasm.memory.buffer, s.xPtr, n));
 }
 
 /**
@@ -566,7 +552,7 @@ export function gmres(
   const restart = options.restart ?? 30;
   const precond = options.preconditioner;
 
-  if (typeof matVecOrMatrix !== "function" && n >= 16) {
+  if (typeof matVecOrMatrix !== "function") {
     const ilu = precond ? precondToIlu0.get(precond) : undefined;
     if (!precond || ilu) {
       const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
@@ -575,39 +561,37 @@ export function gmres(
         const iluHandle = ilu ? ilu0WasmHandles.get(ilu) : undefined;
         if (!precond || (iluHandle && iluHandle.wasm === wasm)) {
           const s = ensureKrylovScratch(wasm, n, A.nnz);
-          if (s) {
-            const buf = wasm.memory.buffer;
-            new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
-            if (A.nnz > 0) {
-              new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
-              new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
-            }
-            new Float64Array(buf, s.bPtr, n).set(b.subarray(0, n));
-            const xView = new Float64Array(buf, s.xPtr, n);
-            if (x0) xView.set(x0.subarray(0, n));
-            else xView.fill(0);
-
-            const res: number = wasm.gmresCcsWasm(
-              n,
-              s.colPtrPtr,
-              s.rowPtr,
-              s.valPtr,
-              s.bPtr,
-              s.xPtr,
-              iluHandle ? iluHandle.iluPtr : 0,
-              tol,
-              maxIter,
-              restart,
-              s.metaPtr,
-            );
-            const outBuf = wasm.memory.buffer;
-            const xOut = new Float64Array(n);
-            xOut.set(new Float64Array(outBuf, s.xPtr, n));
-            const residualNorm = new Float64Array(outBuf, s.metaPtr, 1)[0] ?? 0;
-            const converged = res >= 0;
-            const iterations = converged ? res : -res - 1;
-            return { x: xOut, converged, iterations, residualNorm };
+          const buf = wasm.memory.buffer;
+          new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+          if (A.nnz > 0) {
+            new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
+            new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
           }
+          new Float64Array(buf, s.bPtr, n).set(b.subarray(0, n));
+          const xView = new Float64Array(buf, s.xPtr, n);
+          if (x0) xView.set(x0.subarray(0, n));
+          else xView.fill(0);
+
+          const res: number = wasm.gmresCcsWasm(
+            n,
+            s.colPtrPtr,
+            s.rowPtr,
+            s.valPtr,
+            s.bPtr,
+            s.xPtr,
+            iluHandle ? iluHandle.iluPtr : 0,
+            tol,
+            maxIter,
+            restart,
+            s.metaPtr,
+          );
+          const outBuf = wasm.memory.buffer;
+          const xOut = new Float64Array(n);
+          xOut.set(new Float64Array(outBuf, s.xPtr, n));
+          const residualNorm = new Float64Array(outBuf, s.metaPtr, 1)[0] ?? 0;
+          const converged = res >= 0;
+          const iterations = converged ? res : -res - 1;
+          return { x: xOut, converged, iterations, residualNorm };
         }
       }
     }
@@ -789,7 +773,7 @@ export function bicgstab(
   const maxIter = options.maxIter ?? Math.max(200, n * 2);
   const precond = options.preconditioner;
 
-  if (typeof matVecOrMatrix !== "function" && n >= 16) {
+  if (typeof matVecOrMatrix !== "function") {
     const ilu = precond ? precondToIlu0.get(precond) : undefined;
     if (!precond || ilu) {
       const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
@@ -798,38 +782,36 @@ export function bicgstab(
         const iluHandle = ilu ? ilu0WasmHandles.get(ilu) : undefined;
         if (!precond || (iluHandle && iluHandle.wasm === wasm)) {
           const s = ensureKrylovScratch(wasm, n, A.nnz);
-          if (s) {
-            const buf = wasm.memory.buffer;
-            new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
-            if (A.nnz > 0) {
-              new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
-              new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
-            }
-            new Float64Array(buf, s.bPtr, n).set(b.subarray(0, n));
-            const xView = new Float64Array(buf, s.xPtr, n);
-            if (x0) xView.set(x0.subarray(0, n));
-            else xView.fill(0);
-
-            const res: number = wasm.bicgstabCcsWasm(
-              n,
-              s.colPtrPtr,
-              s.rowPtr,
-              s.valPtr,
-              s.bPtr,
-              s.xPtr,
-              iluHandle ? iluHandle.iluPtr : 0,
-              tol,
-              maxIter,
-              s.metaPtr,
-            );
-            const outBuf = wasm.memory.buffer;
-            const xOut = new Float64Array(n);
-            xOut.set(new Float64Array(outBuf, s.xPtr, n));
-            const residualNorm = new Float64Array(outBuf, s.metaPtr, 1)[0] ?? 0;
-            const converged = res >= 0;
-            const iterations = converged ? res : -res - 1;
-            return { x: xOut, converged, iterations, residualNorm };
+          const buf = wasm.memory.buffer;
+          new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+          if (A.nnz > 0) {
+            new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
+            new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
           }
+          new Float64Array(buf, s.bPtr, n).set(b.subarray(0, n));
+          const xView = new Float64Array(buf, s.xPtr, n);
+          if (x0) xView.set(x0.subarray(0, n));
+          else xView.fill(0);
+
+          const res: number = wasm.bicgstabCcsWasm(
+            n,
+            s.colPtrPtr,
+            s.rowPtr,
+            s.valPtr,
+            s.bPtr,
+            s.xPtr,
+            iluHandle ? iluHandle.iluPtr : 0,
+            tol,
+            maxIter,
+            s.metaPtr,
+          );
+          const outBuf = wasm.memory.buffer;
+          const xOut = new Float64Array(n);
+          xOut.set(new Float64Array(outBuf, s.xPtr, n));
+          const residualNorm = new Float64Array(outBuf, s.metaPtr, 1)[0] ?? 0;
+          const converged = res >= 0;
+          const iterations = converged ? res : -res - 1;
+          return { x: xOut, converged, iterations, residualNorm };
         }
       }
     }
@@ -1098,23 +1080,6 @@ export function jfnkSolve(
 // Saad Dual-Threshold ILUT(p, τ) & Unsmoothed-Aggregation AMG Preconditioners
 // ─────────────────────────────────────────────────────────────────────────────
 
-function ccsToRowMaps(A: SparseCCSMatrix): Map<number, number>[] {
-  const n = A.nRows;
-  const rows: Map<number, number>[] = Array.from({ length: n }, () => new Map<number, number>());
-  for (let col = 0; col < A.nCols; col++) {
-    const start = A.colPtr[col]!;
-    const end = A.colPtr[col + 1]!;
-    for (let p = start; p < end; p++) {
-      const r = A.rowIndices[p]!;
-      const v = A.values[p]!;
-      if (v !== 0) {
-        rows[r]!.set(col, (rows[r]!.get(col) ?? 0) + v);
-      }
-    }
-  }
-  return rows;
-}
-
 /**
  * Saad's Dual-Threshold Incomplete LU Factorization (`ILUT(maxFill, dropTol)`).
  *
@@ -1123,141 +1088,59 @@ function ccsToRowMaps(A: SparseCCSMatrix): Map<number, number>[] {
  */
 export function ilutFactor(A: SparseCCSMatrix, options: ILUTOptions = {}): ILUTFactorization {
   const n = A.nRows;
+  if (n <= 0) {
+    return {
+      n: 0,
+      lRowPtr: new Int32Array(1),
+      lColIndices: new Int32Array(0),
+      lValues: new Float64Array(0),
+      uRowPtr: new Int32Array(1),
+      uColIndices: new Int32Array(0),
+      uValues: new Float64Array(0),
+      scratchY: new Float64Array(0),
+    };
+  }
+
+  const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
+  if (!wasm || typeof wasm.ilutFactorWasm !== "function" || typeof wasm.ilutGetMetaWasm !== "function") {
+    throw new Error("Krylov WASM runtime does not export 'ilutFactorWasm' / 'ilutGetMetaWasm'.");
+  }
+
   const maxFill = Math.max(1, options.maxFill ?? 15);
   const dropTol = options.dropTol ?? 1e-4;
-  const srcRows = ccsToRowMaps(A);
-
-  const lColsPerRow: number[][] = Array.from({ length: n }, () => []);
-  const lValsPerRow: number[][] = Array.from({ length: n }, () => []);
-  const uColsPerRow: number[][] = Array.from({ length: n }, () => []);
-  const uValsPerRow: number[][] = Array.from({ length: n }, () => []);
-  const uDiag = new Float64Array(n);
-
-  for (let i = 0; i < n; i++) {
-    const w = new Map<number, number>(srcRows[i]!);
-    let rowNormSq = 0;
-    for (const v of w.values()) rowNormSq += v * v;
-    const thresh = dropTol * Math.sqrt(rowNormSq);
-
-    // Eliminate columns k < i in ascending order
-    const lowerKs = Array.from(w.keys())
-      .filter((k) => k < i)
-      .sort((a, b) => a - b);
-    const lEntries: { col: number; val: number }[] = [];
-    const visited = new Set<number>(lowerKs);
-    const queue = [...lowerKs];
-
-    let qi = 0;
-    while (qi < queue.length) {
-      // Pick smallest unprocessed k < i
-      let minIdx = qi;
-      for (let m = qi + 1; m < queue.length; m++) {
-        if (queue[m]! < queue[minIdx]!) minIdx = m;
-      }
-      const k = queue[minIdx]!;
-      queue[minIdx] = queue[qi]!;
-      qi++;
-
-      const wik = w.get(k) ?? 0;
-      if (Math.abs(wik) <= thresh) {
-        w.delete(k);
-        continue;
-      }
-      const ukk = uDiag[k]!;
-      const lik = Math.abs(ukk) > 1e-15 ? wik / ukk : 0;
-      w.delete(k);
-      if (Math.abs(lik) <= thresh) continue;
-      lEntries.push({ col: k, val: lik });
-
-      // Update w[j] -= lik * U[k, j] for j > k
-      const ukCols = uColsPerRow[k]!;
-      const ukVals = uValsPerRow[k]!;
-      for (let idx = 1; idx < ukCols.length; idx++) {
-        const j = ukCols[idx]!;
-        const nextVal = (w.get(j) ?? 0) - lik * ukVals[idx]!;
-        w.set(j, nextVal);
-        if (j < i && !visited.has(j)) {
-          visited.add(j);
-          queue.push(j);
-        }
-      }
-    }
-
-    // Apply dual-threshold truncation to L row (keep largest maxFill entries)
-    if (lEntries.length > maxFill) {
-      lEntries.sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
-      lEntries.length = maxFill;
-    }
-    lEntries.sort((a, b) => a.col - b.col);
-    for (const e of lEntries) {
-      lColsPerRow[i]!.push(e.col);
-      lValsPerRow[i]!.push(e.val);
-    }
-
-    // Diagonal + U row entries (j > i)
-    let diag = w.get(i) ?? 0;
-    if (Math.abs(diag) < 1e-15) diag = diag >= 0 ? 1e-12 : -1e-12;
-    uDiag[i] = diag;
-
-    const uEntries: { col: number; val: number }[] = [];
-    for (const [j, val] of w.entries()) {
-      if (j > i && Math.abs(val) > thresh) {
-        uEntries.push({ col: j, val });
-      }
-    }
-    if (uEntries.length > maxFill) {
-      uEntries.sort((a, b) => Math.abs(b.val) - Math.abs(a.val));
-      uEntries.length = maxFill;
-    }
-    uEntries.sort((a, b) => a.col - b.col);
-    // Store diagonal first in U row
-    uColsPerRow[i]!.push(i);
-    uValsPerRow[i]!.push(diag);
-    for (const e of uEntries) {
-      uColsPerRow[i]!.push(e.col);
-      uValsPerRow[i]!.push(e.val);
-    }
+  const s = ensureKrylovScratch(wasm, n, A.nnz);
+  const buf = wasm.memory.buffer;
+  new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+  if (A.nnz > 0) {
+    new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
+    new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
   }
 
-  // Flatten into CSR arrays
+  const handlePtr = wasm.ilutFactorWasm(n, s.colPtrPtr, s.rowPtr, s.valPtr, maxFill, dropTol);
+  if (handlePtr === 0) {
+    throw new Error("WASM ilutFactorWasm returned null handle.");
+  }
+
+  wasm.ilutGetMetaWasm(handlePtr, s.metaPtr);
+  const outBuf = wasm.memory.buffer;
+  const meta = new Uint32Array(outBuf, s.metaPtr, 8);
+  const lTotal = meta[0]!;
   const lRowPtr = new Int32Array(n + 1);
-  const uRowPtr = new Int32Array(n + 1);
-  let lTotal = 0;
-  let uTotal = 0;
-  for (let i = 0; i < n; i++) {
-    lRowPtr[i] = lTotal;
-    lTotal += lColsPerRow[i]!.length;
-    uRowPtr[i] = uTotal;
-    uTotal += uColsPerRow[i]!.length;
-  }
-  lRowPtr[n] = lTotal;
-  uRowPtr[n] = uTotal;
-
+  lRowPtr.set(new Int32Array(outBuf, meta[1]!, n + 1));
   const lColIndices = new Int32Array(lTotal);
+  if (lTotal > 0) lColIndices.set(new Int32Array(outBuf, meta[2]!, lTotal));
   const lValues = new Float64Array(lTotal);
+  if (lTotal > 0) lValues.set(new Float64Array(outBuf, meta[3]!, lTotal));
+
+  const uTotal = meta[4]!;
+  const uRowPtr = new Int32Array(n + 1);
+  uRowPtr.set(new Int32Array(outBuf, meta[5]!, n + 1));
   const uColIndices = new Int32Array(uTotal);
+  if (uTotal > 0) uColIndices.set(new Int32Array(outBuf, meta[6]!, uTotal));
   const uValues = new Float64Array(uTotal);
+  if (uTotal > 0) uValues.set(new Float64Array(outBuf, meta[7]!, uTotal));
 
-  let lp = 0;
-  let up = 0;
-  for (let i = 0; i < n; i++) {
-    const lc = lColsPerRow[i]!;
-    const lv = lValsPerRow[i]!;
-    for (let k = 0; k < lc.length; k++) {
-      lColIndices[lp] = lc[k]!;
-      lValues[lp] = lv[k]!;
-      lp++;
-    }
-    const uc = uColsPerRow[i]!;
-    const uv = uValsPerRow[i]!;
-    for (let k = 0; k < uc.length; k++) {
-      uColIndices[up] = uc[k]!;
-      uValues[up] = uv[k]!;
-      up++;
-    }
-  }
-
-  return {
+  const fac: ILUTFactorization = {
     n,
     lRowPtr,
     lColIndices,
@@ -1267,31 +1150,26 @@ export function ilutFactor(A: SparseCCSMatrix, options: ILUTOptions = {}): ILUTF
     uValues,
     scratchY: new Float64Array(n),
   };
+  const handle = { wasm, handlePtr };
+  ilutWasmHandles.set(fac, handle);
+  ilutFinalizer?.register(fac, handle);
+  return fac;
 }
 
-/** Triangular solve `L * U * out = r` using an `ILUTFactorization`. */
+/** Triangular solve `L * U * out = r` using an `ILUTFactorization` via the WASM kernel. */
 export function ilutSolve(fac: ILUTFactorization, r: Float64Array, out: Float64Array): void {
-  const { n, lRowPtr, lColIndices, lValues, uRowPtr, uColIndices, uValues, scratchY } = fac;
-  // Forward solve L y = r (unit diagonal)
-  for (let i = 0; i < n; i++) {
-    let s = r[i]!;
-    const start = lRowPtr[i]!;
-    const end = lRowPtr[i + 1]!;
-    for (let p = start; p < end; p++) {
-      s -= lValues[p]! * scratchY[lColIndices[p]!]!;
-    }
-    scratchY[i] = s;
+  const n = fac.n;
+  if (n <= 0) return;
+  const handle = ilutWasmHandles.get(fac);
+  const wasm = handle?.wasm;
+  const solveFn = wasm?.ilutSolveWasm;
+  if (!handle || !wasm || typeof solveFn !== "function") {
+    throw new Error("ILUT factorization has no active WASM handle.");
   }
-  // Backward solve U out = y (diagonal at uRowPtr[i])
-  for (let i = n - 1; i >= 0; i--) {
-    const start = uRowPtr[i]!;
-    const end = uRowPtr[i + 1]!;
-    let s = scratchY[i]!;
-    for (let p = start + 1; p < end; p++) {
-      s -= uValues[p]! * out[uColIndices[p]!]!;
-    }
-    out[i] = s / uValues[start]!;
-  }
+  const s = ensureKrylovScratch(wasm, n, 0);
+  new Float64Array(wasm.memory.buffer, s.bPtr, n).set(r.subarray(0, n));
+  solveFn(handle.handlePtr, n, s.bPtr, s.xPtr);
+  out.set(new Float64Array(wasm.memory.buffer, s.xPtr, n));
 }
 
 /** Builds a right preconditioner `M^{-1}` from Saad's `ILUT(maxFill, dropTol)`. */
@@ -1300,172 +1178,49 @@ export function ilutPreconditioner(A: SparseCCSMatrix, options: ILUTOptions = {}
   return (r, out) => ilutSolve(fac, r, out);
 }
 
-interface AmgLevel {
-  n: number;
-  rowPtr: Int32Array;
-  colIndices: Int32Array;
-  values: Float64Array;
-  diag: Float64Array;
-  aggOf: Int32Array | null;
-  nCoarse: number;
-}
-
-function buildCsrFromMaps(rows: Map<number, number>[]): Omit<AmgLevel, "aggOf" | "nCoarse"> {
-  const n = rows.length;
-  const rowPtr = new Int32Array(n + 1);
-  let nnz = 0;
-  for (let i = 0; i < n; i++) {
-    rowPtr[i] = nnz;
-    nnz += rows[i]!.size;
-  }
-  rowPtr[n] = nnz;
-  const colIndices = new Int32Array(nnz);
-  const values = new Float64Array(nnz);
-  const diag = new Float64Array(n);
-  let p = 0;
-  for (let i = 0; i < n; i++) {
-    for (const [c, v] of rows[i]!.entries()) {
-      colIndices[p] = c;
-      values[p] = v;
-      if (c === i) diag[i] = v;
-      p++;
-    }
-    if (Math.abs(diag[i]!) < 1e-15) diag[i] = 1.0;
-  }
-  return { n, rowPtr, colIndices, values, diag };
-}
-
-function gaussSeidelSmooth(level: AmgLevel, b: Float64Array, x: Float64Array, sweeps: number, reverse = false): void {
-  const { n, rowPtr, colIndices, values, diag } = level;
-  for (let s = 0; s < sweeps; s++) {
-    if (!reverse) {
-      for (let i = 0; i < n; i++) {
-        let sum = b[i]!;
-        const start = rowPtr[i]!;
-        const end = rowPtr[i + 1]!;
-        for (let p = start; p < end; p++) {
-          const c = colIndices[p]!;
-          if (c !== i) sum -= values[p]! * x[c]!;
-        }
-        x[i] = sum / diag[i]!;
-      }
-    } else {
-      for (let i = n - 1; i >= 0; i--) {
-        let sum = b[i]!;
-        const start = rowPtr[i]!;
-        const end = rowPtr[i + 1]!;
-        for (let p = start; p < end; p++) {
-          const c = colIndices[p]!;
-          if (c !== i) sum -= values[p]! * x[c]!;
-        }
-        x[i] = sum / diag[i]!;
-      }
-    }
-  }
-}
-
 /**
  * Unsmoothed-Aggregation Algebraic Multigrid (AMG) V-Cycle Preconditioner.
  *
  * Constructs a hierarchy of coarse Galerkin operators `A_c = P^T A P` via strength-of-connection
- * aggregation and applies symmetric Gauss-Seidel V-cycles. Well suited for large elliptic/parabolic
- * sparse systems (FEA, diffusion DAEs, power grids).
+ * aggregation and applies symmetric Gauss-Seidel V-cycles in WASM linear memory.
  */
 export function amgPreconditioner(A: SparseCCSMatrix, options: AMGOptions = {}): Preconditioner {
+  const n = A.nRows;
+  if (n <= 0) {
+    return (_r, out) => {
+      out.fill(0);
+    };
+  }
+
+  const wasm = getDefaultWasmExports() as KrylovWasmExports | null;
+  if (!wasm || typeof wasm.amgBuildWasm !== "function" || typeof wasm.amgSolveWasm !== "function") {
+    throw new Error("Krylov WASM runtime does not export 'amgBuildWasm' / 'amgSolveWasm'.");
+  }
+
   const theta = options.strengthThreshold ?? 0.25;
   const sweeps = options.smoothingSweeps ?? 2;
   const maxLevels = options.maxLevels ?? 4;
   const coarseCutoff = options.coarseCutoff ?? 16;
 
-  const levels: AmgLevel[] = [];
-  let curMaps = ccsToRowMaps(A);
-
-  for (let lvl = 0; lvl < maxLevels; lvl++) {
-    const csr = buildCsrFromMaps(curMaps);
-    const n = csr.n;
-    if (lvl === maxLevels - 1 || n <= coarseCutoff) {
-      levels.push({ ...csr, aggOf: null, nCoarse: 0 });
-      break;
-    }
-
-    // Greedy pairwise/neighborhood strength-of-connection aggregation
-    const aggOf = new Int32Array(n).fill(-1);
-    let nCoarse = 0;
-    for (let i = 0; i < n; i++) {
-      if (aggOf[i] !== -1) continue;
-      const row = curMaps[i]!;
-      let maxOff = 0;
-      for (const [j, v] of row.entries()) {
-        if (j !== i) maxOff = Math.max(maxOff, Math.abs(v));
-      }
-      const aggId = nCoarse++;
-      aggOf[i] = aggId;
-      const cutoff = theta * maxOff;
-      for (const [j, v] of row.entries()) {
-        if (j !== i && aggOf[j] === -1 && Math.abs(v) >= cutoff) {
-          aggOf[j] = aggId;
-        }
-      }
-    }
-
-    if (nCoarse >= Math.floor(0.85 * n)) {
-      levels.push({ ...csr, aggOf: null, nCoarse: 0 });
-      break;
-    }
-
-    levels.push({ ...csr, aggOf, nCoarse });
-
-    // Galerkin coarse matrix A_c[I, J] = Σ_{i ∈ I, j ∈ J} A[i, j]
-    const nextMaps: Map<number, number>[] = Array.from({ length: nCoarse }, () => new Map<number, number>());
-    for (let i = 0; i < n; i++) {
-      const I = aggOf[i]!;
-      for (const [j, v] of curMaps[i]!.entries()) {
-        const J = aggOf[j]!;
-        nextMaps[I]!.set(J, (nextMaps[I]!.get(J) ?? 0) + v);
-      }
-    }
-    curMaps = nextMaps;
+  const s = ensureKrylovScratch(wasm, n, A.nnz);
+  const buf = wasm.memory.buffer;
+  new Int32Array(buf, s.colPtrPtr, n + 1).set(A.colPtr.subarray(0, n + 1));
+  if (A.nnz > 0) {
+    new Int32Array(buf, s.rowPtr, A.nnz).set(A.rowIndices.subarray(0, A.nnz));
+    new Float64Array(buf, s.valPtr, A.nnz).set(A.values.subarray(0, A.nnz));
   }
 
-  const vCycle = (lvlIdx: number, b: Float64Array, x: Float64Array): void => {
-    const level = levels[lvlIdx]!;
-    if (lvlIdx === levels.length - 1 || !level.aggOf) {
-      // Coarse solve via symmetric Gauss-Seidel sweeps
-      gaussSeidelSmooth(level, b, x, 12, false);
-      gaussSeidelSmooth(level, b, x, 12, true);
-      return;
-    }
+  const handlePtr = wasm.amgBuildWasm(n, s.colPtrPtr, s.rowPtr, s.valPtr, theta, sweeps, maxLevels, coarseCutoff);
+  if (handlePtr === 0) {
+    throw new Error("WASM amgBuildWasm returned null handle.");
+  }
 
-    // Pre-smoothing
-    gaussSeidelSmooth(level, b, x, sweeps, false);
-
-    // Compute residual r = b - A x and restrict r_c = P^T r
-    const rCoarse = new Float64Array(level.nCoarse);
-    const { n, rowPtr, colIndices, values, aggOf } = level;
-    for (let i = 0; i < n; i++) {
-      let ax = 0;
-      const start = rowPtr[i]!;
-      const end = rowPtr[i + 1]!;
-      for (let p = start; p < end; p++) ax += values[p]! * x[colIndices[p]!]!;
-      const agg = aggOf[i]!;
-      rCoarse[agg] = rCoarse[agg]! + (b[i]! - ax);
-    }
-
-    // Coarse grid correction
-    const eCoarse = new Float64Array(level.nCoarse);
-    vCycle(lvlIdx + 1, rCoarse, eCoarse);
-
-    // Prolongate x += P e_c
-    for (let i = 0; i < n; i++) {
-      x[i] = x[i]! + eCoarse[aggOf[i]!]!;
-    }
-
-    // Post-smoothing
-    gaussSeidelSmooth(level, b, x, sweeps, true);
+  const fn: Preconditioner = (r, out) => {
+    const sc = ensureKrylovScratch(wasm, n, 0);
+    new Float64Array(wasm.memory.buffer, sc.bPtr, n).set(r.subarray(0, n));
+    wasm.amgSolveWasm!(handlePtr, n, sc.bPtr, sc.xPtr);
+    out.set(new Float64Array(wasm.memory.buffer, sc.xPtr, n));
   };
-
-  return (r, out) => {
-    out.fill(0);
-    vCycle(0, r, out);
-  };
+  amgFinalizer?.register(fn, { wasm, handlePtr });
+  return fn;
 }

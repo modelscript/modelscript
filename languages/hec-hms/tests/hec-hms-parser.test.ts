@@ -87,3 +87,108 @@ test("HEC-HMS Parser: parses watershed basin topology correctly", () => {
   assert.equal(reach1.muskingumX, 0.25);
   assert.equal(reach1.subreaches, 3);
 });
+
+const HEC_HMS_4X_INLINE_BASIN = `Basin: Basin 1
+     Version: 4.1
+     Unit System: Metric
+End:
+
+Subbasin: Upper
+     Canvas X: 2557.0
+     Canvas Y: 3371.3
+     Area: 1740
+     Downstream: Hanwella
+
+     Canopy: Simple
+     Plant Uptake Method: Default Tension-Factor
+     Initial Canopy Storage Percent: 0
+     End Canopy:
+
+     Surface: Simple
+     Initial Surface Storage Percent: 0
+     End Surface:
+
+     LossRate: Soil Moisture Account
+     Percent Impervious Area: 40.0
+     Soil Storage Capacity: 125
+
+     Transform: Clark
+     Time of Concentration: 18
+     Storage Coefficient: 65
+     Time Area Method: Default
+
+     Baseflow: Recession
+     Recession Factor: 0.54
+End:
+
+Subbasin: Lower
+     Area: 540
+     Downstream: Sea
+     LossRate: SCS
+     Percent Impervious Area: 12.5
+     Curve Number: 78.5
+     Initial Abstraction: 14.2
+     Transform: SCS
+     Lag: 42.5
+End:
+
+Reach: Hanwella to Sea
+     Downstream: Sea
+     Route: Muskingum
+     Muskingum K: 1.8
+     Muskingum X: 0.22
+     Subreaches: 4
+End:
+
+Basin Schematic Properties:
+     Last View N: 5000.0
+End:
+
+Junction: Hanwella
+     Downstream: Hanwella to Sea
+End:
+
+Sink: Sea
+End:
+`;
+
+test("HEC-HMS Parser: parses HEC-HMS 4.x inline Subbasin and Reach loss/transform/route fields", () => {
+  const basin = parseHmsBasin(HEC_HMS_4X_INLINE_BASIN);
+
+  assert.equal(basin.name, "Basin 1");
+  assert.equal(basin.unitSystem, "Metric");
+  assert.equal(basin.subbasins.size, 2);
+  assert.equal(basin.reaches.size, 1);
+  assert.equal(basin.junctions.size, 1);
+  assert.equal(basin.sinks.size, 1);
+
+  const upper = basin.subbasins.get("Upper");
+  assert.ok(upper);
+  assert.equal(upper.area, 1740);
+  assert.equal(upper.downstream, "Hanwella");
+  assert.equal(upper.lossMethod, "Soil Moisture Account");
+  assert.equal(upper.imperviousPercent, 40);
+  assert.equal(upper.transformMethod, "Clark");
+  assert.equal(upper.timeOfConcentrationHours, 18);
+  assert.equal(upper.storageCoefficientHours, 65);
+  assert.equal(upper.baseflowMethod, "Recession");
+
+  const lower = basin.subbasins.get("Lower");
+  assert.ok(lower);
+  assert.equal(lower.area, 540);
+  assert.equal(lower.downstream, "Sea");
+  assert.equal(lower.lossMethod, "SCS");
+  assert.equal(lower.imperviousPercent, 12.5);
+  assert.equal(lower.curveNumber, 78.5);
+  assert.equal(lower.initialAbstraction, 14.2);
+  assert.equal(lower.transformMethod, "SCS");
+  assert.equal(lower.lagMinutes, 42.5);
+
+  const reach = basin.reaches.get("Hanwella to Sea");
+  assert.ok(reach);
+  assert.equal(reach.downstream, "Sea");
+  assert.equal(reach.routingMethod, "Muskingum");
+  assert.equal(reach.muskingumK, 1.8);
+  assert.equal(reach.muskingumX, 0.22);
+  assert.equal(reach.subreaches, 4);
+});

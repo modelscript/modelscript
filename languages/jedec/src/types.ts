@@ -143,6 +143,8 @@ export interface JedecOutputEquation {
   signalName: string;
   /** Active-low (`!SOP`) vs active-high (`SOP`) polarity. */
   activeLow: boolean;
+  /** True when the OLMC output driver is disabled (e.g., GAL16V8 Simple Mode dedicated input `AC1=1`). */
+  outputDisabled?: boolean | undefined;
   /** Optional output-enable product term. */
   oeTerm?: JedecProductTerm | undefined;
   /** Active (non-constant-false) SOP product terms. */

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Tree as FacadeTree } from "@modelscript/dsl/utils";
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
 import {
   isTypeLikeSymbol,
@@ -22,7 +23,6 @@ import {
   parseXmlFallbackTree,
   type XmlFallbackTree,
 } from "../../utils/ast-utils.js";
-import type { Tree as FacadeTree } from "../../utils/cst-facade.js";
 import type { LspWorkDoneProgressReporter } from "../../utils/progress-reporter.js";
 import {
   computeRequirementsFingerprint,
@@ -851,10 +851,8 @@ export async function runVerificationForUriImpl(
       const finalEntry = db.symbols.get(simTargetId);
       let targetEngine: { toQueryDB?: () => QueryDbLike } | undefined = undefined;
       if (finalEntry && finalEntry.resourceId) {
-        targetEngine = (
-          finalEntry.resourceId.endsWith(".sysml")
-            ? ctx.workspaceManager.globalSysML2QueryEngine
-            : ctx.workspaceManager.globalModelicaQueryEngine
+        targetEngine = ctx.workspaceManager.getQueryEngine(
+          finalEntry.resourceId.endsWith(".sysml") ? "sysml2" : "modelica",
         ) as { toQueryDB?: () => QueryDbLike } | undefined;
         if (!targetEngine && finalEntry.resourceId.endsWith(".mo")) {
           const moFactory =

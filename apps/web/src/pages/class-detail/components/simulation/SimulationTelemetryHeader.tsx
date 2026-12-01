@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckIcon,
   CloudIcon,
@@ -13,7 +14,6 @@ import { Button, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import styledImport from "styled-components";
-import Box from "../../../../components/Box";
 import { SimSpinner } from "./SimSpinner";
 
 const styled: typeof styledImport =

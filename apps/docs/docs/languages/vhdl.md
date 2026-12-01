@@ -7,7 +7,7 @@ description: "IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation"
 
 **Package:** `@modelscript/vhdl` · **Maturity:** `Alpha` · **Extensions:** `.vhd`
 
-VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Beta** tier).
+VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Alpha** tier).
 
 ## Features
 
@@ -36,9 +36,13 @@ npm test            # Run full unit, grammar, lint, DAE, benchmark, stdlib, proj
 # Validate and lint VHDL (IEEE 1076) models
 msx lint model.vhd
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/vhdl test
+# Inspect parsed symbols and model summary
+msx inspect model.vhd
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="vhdl" />
 
 ---
 

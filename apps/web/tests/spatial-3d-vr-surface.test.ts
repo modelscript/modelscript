@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Scissor3DViewport, SharedScissor3DHost } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import { createCanonicalPolyglotDemoBoard, serializeCanvasDocument, type CanvasTile } from "@modelscript/canvas";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
@@ -15,13 +16,12 @@ import {
   LiveUnifiedSchematicTile,
   renderLiveWebTileContent,
 } from "../src/components/canvas/LivePolyglotTileRenderer.js";
-import { Scissor3DViewport, SharedScissor3DHost } from "../src/components/canvas/SharedScissor3DHost.js";
 import { SpatialVrSurface } from "../src/components/canvas/SpatialVrSurface.js";
 import SpatialCanvasPage from "../src/pages/SpatialCanvasPage.js";
 import { SpaceCanvasTab } from "../src/pages/space/SpaceCanvasTab.js";
 
 function withVrFlags(child: React.ReactElement): React.ReactElement {
-  const flags = { ...DEFAULT_FRONTEND_FLAGS, vr_rotunda: true, vr: true, webxr_vr: true };
+  const flags = { ...DEFAULT_FRONTEND_FLAGS, vr_rotunda: true };
   return React.createElement(
     FeatureFlagContext.Provider,
     {

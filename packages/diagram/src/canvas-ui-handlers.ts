@@ -300,7 +300,10 @@ export function attachCanvasUiHandlers(params: {
 
     if (e.key === "Delete" || e.key === "Backspace") {
       if (getActiveGraph() === g || (active && container.contains(active))) {
-        editing.deleteSelectedCells(g);
+        if (!getReadOnlyForGraph(g) && g.getSelectedCells().length > 0) {
+          e.preventDefault();
+          editing.deleteSelectedCells(g);
+        }
       }
       return;
     }

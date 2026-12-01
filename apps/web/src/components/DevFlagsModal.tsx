@@ -47,11 +47,6 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Core",
     description: "Enables credit wallet top-up modals, Stripe checkout sessions, and compute invoices.",
   },
-  billing: {
-    title: "Billing & Compute Credits [Alias]",
-    category: "Core",
-    description: "Alias for billing_stripe_live — enable billing ledger, subscriptions, and compute credits.",
-  },
   digital_twins: {
     title: "Digital Twins & Telemetry",
     category: "Simulation",
@@ -92,22 +87,11 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Core",
     description: "Git repository catalog, GitHub/GitLab integration, and repository workspaces.",
   },
-  repositories: {
-    title: "Repositories [Alias]",
-    category: "Core",
-    description: "Alias for git_repositories — enable repository catalog and workspaces.",
-  },
   references: {
     title: "Scholarly References & Citations",
     category: "Community & Federation",
     description:
       "Scientific literature exploration, OpenAlex indexing, BibTeX/CSL citation manager, and /references library.",
-  },
-  scientific_references: {
-    title: "Scientific References [Alias]",
-    category: "Community & Federation",
-    description:
-      "Alias for references — enable scientific literature explorer, citation manager, and /references library.",
   },
   community_social: {
     title: "Community Social & Feeds",
@@ -124,11 +108,6 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description:
       "Enables the three-dot kebab action menu on trending topics in the right sidebar to hide/dismiss topics.",
-  },
-  trending_topic_dismissal: {
-    title: "Trending Topic Dismissal Menu [Alias]",
-    category: "Community & Federation",
-    description: "Alias for topic_dismissal — enables the three-dot kebab menu on trending topics.",
   },
   sysml2_omg_api: {
     title: "SysML v2 OMG API Endpoints",
@@ -166,35 +145,15 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description: "Automated simulation benchmark runners and verification bot accounts.",
   },
-  ai_bots: {
-    title: "AI Bots & Agents [Alias]",
-    category: "Community & Federation",
-    description: "Alias for bot_accounts — enable autonomous AI bot accounts and agent tokens.",
-  },
-  bots: {
-    title: "Bots [Alias]",
-    category: "Community & Federation",
-    description: "Alias for bot_accounts — enable autonomous bot tokens and agents.",
-  },
   organizations: {
     title: "Organizations & Teams",
     category: "Community & Federation",
     description: "Enables organization workspaces, RBAC member roles, and multi-tenant management.",
   },
-  orgs: {
-    title: "Organizations [Alias]",
-    category: "Community & Federation",
-    description: "Alias for organizations — enable organization workspaces and team management.",
-  },
   invites: {
     title: "Invites & Referrals",
     category: "Community & Federation",
     description: "Enables user invite code generation and Golden Ticket referral sharing.",
-  },
-  user_invites: {
-    title: "User Invites [Alias]",
-    category: "Community & Federation",
-    description: "Alias for invites — enable peer invite codes and referral links.",
   },
   sparql_rdf_endpoints: {
     title: "SPARQL / RDF Semantic Endpoints",
@@ -211,11 +170,6 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description: "Enable AI-powered text polishing, grammar correction, and style presets in the post composer.",
   },
-  ai_polish: {
-    title: "AI Polish [Alias]",
-    category: "Community & Federation",
-    description: "Alias for composer_ai_polish — enable AI text polishing in the composer.",
-  },
   modelscript_ai: {
     title: "ModelScript AI Assistant",
     category: "Advanced",
@@ -228,31 +182,11 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     description:
       "Enable RLHF Arena, Datasets & Recipes, Models Hub, Training Runs, Leaderboards, Vector Memory, and ModelScript AI Studio.",
   },
-  ai_studio: {
-    title: "AI Studio [Alias]",
-    category: "Advanced",
-    description: "Alias for ml_arena — enable AI Training Studio, RLHF Arena, Datasets, Models, and Runs.",
-  },
-  rlhf_arena: {
-    title: "RLHF Arena [Alias]",
-    category: "Advanced",
-    description: "Alias for ml_arena — enable RLHF Arena and ML training workflows.",
-  },
   vr_rotunda: {
     title: "Engineering VR Rotunda & WebXR",
     category: "Simulation",
     description:
       "Enable the 3D Engineering VR Rotunda, WebXR immersive VR/AR sessions, and spatial VR handoff controls.",
-  },
-  vr: {
-    title: "VR & WebXR [Alias]",
-    category: "Simulation",
-    description: "Alias for vr_rotunda — enable Engineering VR Rotunda and WebXR controls.",
-  },
-  webxr_vr: {
-    title: "WebXR VR [Alias]",
-    category: "Simulation",
-    description: "Alias for vr_rotunda — enable WebXR immersive VR/AR mode and Engineering Rotunda.",
   },
   inspector_calibration: {
     title: "Inspector: Parameter Calibration",
@@ -287,17 +221,7 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Community & Federation",
     description: "External RSS/Atom feed subscriptions and reader view (/feeds).",
   },
-  rss_feeds: {
-    title: "RSS Feeds [Alias]",
-    category: "Community & Federation",
-    description: "Alias for feeds_page — enable external RSS feed subscriptions and reader view.",
-  },
   ...LANGUAGE_FLAG_METADATA,
-  lang_modelscript_msx: {
-    title: "Language: ModelScript (.msx) [Alias]",
-    category: "Languages",
-    description: "Alias for lang_modelscript — exposes the experimental native ModelScript (.msx) language.",
-  },
 };
 
 export const DevFlagsModal: React.FC<DevFlagsModalProps> = ({ isOpen, onClose }) => {

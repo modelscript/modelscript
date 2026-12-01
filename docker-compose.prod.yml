@@ -11,7 +11,7 @@
 services:
   caddy:
     environment:
-      - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-modelscript.net}
+      - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-ansatz.social}
       - DOCS_DOMAIN=${DOCS_DOMAIN:-modelscript.org}
     restart: always
 
@@ -33,14 +33,14 @@ services:
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
       - TRUST_PROXY=true
-      - PUBLIC_URL=${PUBLIC_URL:-https://modelscript.net}
-      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://modelscript.net,https://modelscript.org}
+      - PUBLIC_URL=${PUBLIC_URL:-https://ansatz.social}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-https://ansatz.social,https://modelscript.org}
       - FEDERATION_MODE=${FEDERATION_MODE:-open}
-      - DEPLOYMENT_PRESET=${DEPLOYMENT_PRESET:-flagship}
+      - DEPLOYMENT_PRESET=${DEPLOYMENT_PRESET:-tier3_flagship}
       - MSX_REGISTRATION_MODE=${MSX_REGISTRATION_MODE:-invite_only}
       - AUTO_SEED_ADMIN=${AUTO_SEED_ADMIN:-true}
       - ADMIN_INIT_USERNAME=${ADMIN_INIT_USERNAME:-admin}
-      - ADMIN_INIT_EMAIL=${ADMIN_INIT_EMAIL:-admin@modelscript.net}
+      - ADMIN_INIT_EMAIL=${ADMIN_INIT_EMAIL:-admin@ansatz.social}
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - SEED_STDLIB_ON_BOOT=${SEED_STDLIB_ON_BOOT:-true}
       - STDLIB_PACKS=${STDLIB_PACKS:-modelica}
@@ -73,7 +73,7 @@ services:
       - SENDGRID_API_KEY=${SENDGRID_API_KEY:-}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - EMAIL_DRIVER=${EMAIL_DRIVER:-}
-      - EMAIL_FROM=${EMAIL_FROM:-noreply@modelscript.net}
+      - EMAIL_FROM=${EMAIL_FROM:-noreply@ansatz.social}
       - EMAIL_REPLY_TO=${EMAIL_REPLY_TO:-}
       - SMTP_HOST=${SMTP_HOST:-}
       - SMTP_PORT=${SMTP_PORT:-}
@@ -95,6 +95,9 @@ services:
       - CUSTOM_CSP=${CUSTOM_CSP:-}
       - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:-}
       - HPC_BACKEND=${HPC_BACKEND:-${HPC_DRIVER:-local}}
+      - SIM_SIDECAR_URL=${SIM_SIDECAR_URL:-}
+      - SIM_SIDECAR_TOKEN=${SIM_SIDECAR_TOKEN:-}
+      - SIM_SIDECAR_SCRATCH_ROOT=${SIM_SIDECAR_SCRATCH_ROOT:-/tmp/sim-jobs}
       - SLURM_REST_URL=${SLURM_REST_URL:-}
       - SLURM_USER=${SLURM_USER:-}
       - SLURM_JWT_TOKEN=${SLURM_JWT_TOKEN:-}
@@ -127,6 +130,18 @@ services:
       - FEATURE_FLAG_INSPECTOR_REPL=${FEATURE_FLAG_INSPECTOR_REPL:-false}
       - FEATURE_FLAG_INSPECTOR_MODELICA_DIAGRAM=${FEATURE_FLAG_INSPECTOR_MODELICA_DIAGRAM:-false}
     extra_hosts: !reset []
+    restart: always
+
+  sim-runner:
+    image: ghcr.io/modelscript/sim-runner:${IMAGE_TAG:-latest}
+    pull_policy: always
+    profiles: ["sim-sandbox"]
+    environment:
+      - NODE_ENV=production
+      - PORT=3009
+      - SIM_SIDECAR_PORT=3009
+      - SIM_SIDECAR_SCRATCH_ROOT=/tmp/sim-jobs
+      - SIM_SIDECAR_TOKEN=${SIM_SIDECAR_TOKEN:-}
     restart: always
 
   web:

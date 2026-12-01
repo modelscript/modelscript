@@ -38,11 +38,7 @@ export function lintHecRas(geom: HecRasGeometry, flow?: HecRasFlow): HecRasDiagn
     }
 
     // Rule 2: Manning bounds
-    const mannings = [
-      cs.manning.leftOverbank,
-      cs.manning.channel,
-      cs.manning.rightOverbank,
-    ];
+    const mannings = [cs.manning.leftOverbank, cs.manning.channel, cs.manning.rightOverbank];
     for (const n of mannings) {
       if (n < 0.01 || n > 0.2) {
         diags.push({
@@ -74,7 +70,12 @@ export function lintHecRas(geom: HecRasGeometry, flow?: HecRasFlow): HecRasDiagn
           code: HecRasErrorCode.BANK_STATION_OUT_OF_BOUNDS.code,
           rule: HecRasErrorCode.BANK_STATION_OUT_OF_BOUNDS.rule,
           severity: HecRasErrorCode.BANK_STATION_OUT_OF_BOUNDS.severity,
-          message: HecRasErrorCode.BANK_STATION_OUT_OF_BOUNDS.message(cs.station, cs.bankStations.right, minSta, maxSta),
+          message: HecRasErrorCode.BANK_STATION_OUT_OF_BOUNDS.message(
+            cs.station,
+            cs.bankStations.right,
+            minSta,
+            maxSta,
+          ),
           line: cs.line,
         });
       }
@@ -115,13 +116,23 @@ export function lintHecRas(geom: HecRasGeometry, flow?: HecRasFlow): HecRasDiagn
       }
     }
 
-    // Flow downstream boundary condition check
-    if (flow) {
+    // Flow downstream boundary condition check (reaches draining into a junction use internal coupling)
+    const feedsJunction =
+      geom.junctions?.some((j) =>
+        j.upstreamReaches.some(
+          (u) => u.river.toLowerCase() === river.toLowerCase() && u.reach.toLowerCase() === reach.toLowerCase(),
+        ),
+      ) ?? false;
+
+    if (flow && !feedsJunction) {
       const hasDsBc = flow.boundaryConditions.some(
         (bc) =>
           bc.river.toLowerCase() === river.toLowerCase() &&
           bc.reach.toLowerCase() === reach.toLowerCase() &&
-          (bc.type === "Normal Depth" || bc.type === "Known WS" || bc.type === "Rating Curve"),
+          (bc.type === "Normal Depth" ||
+            bc.type === "Known WS" ||
+            bc.type === "Rating Curve" ||
+            bc.type === "Critical Depth"),
       );
       if (!hasDsBc) {
         diags.push({

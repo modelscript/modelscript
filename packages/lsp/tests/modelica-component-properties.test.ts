@@ -49,18 +49,19 @@ end RLC;`;
       },
     };
 
+    const moWs = wm.getWorkspaceIndex("modelica")!;
     const tree = parser.parse(resistorText);
-    wm.globalWorkspaceIndex.indexDocument(
+    moWs.indexDocument!(
       "modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo",
       () => tree.rootNode,
       "Modelica.Electrical.Analog.Basic",
     );
-    wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
+    moWs.ensureIndexed!("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
     wm.unifiedWorkspace.ensureChildrenIndexed("Modelica.Electrical.Analog.Basic");
 
     const rlcTree = parser.parse(rlcText);
-    wm.globalWorkspaceIndex.indexDocument("file:///workspace/RLC.mo", () => rlcTree.rootNode);
-    wm.globalWorkspaceIndex.ensureIndexed("file:///workspace/RLC.mo");
+    moWs.indexDocument!("file:///workspace/RLC.mo", () => rlcTree.rootNode);
+    moWs.ensureIndexed!("file:///workspace/RLC.mo");
 
     const rlcCls = wm.resolveModelicaClassInstance("file:///workspace/RLC.mo", "RLC");
     assert.ok(rlcCls, "RLC class instance must resolve");

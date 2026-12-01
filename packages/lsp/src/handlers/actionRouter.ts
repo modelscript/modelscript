@@ -374,7 +374,7 @@ export function registerActionRouter(context: LspContext): void {
         queryEngine:
           plugin.queryEngine ??
           context.workspaceManager?.getQueryEngine?.(plugin.id) ??
-          context.workspaceManager?.globalModelicaQueryEngine,
+          context.workspaceManager?.getQueryEngine?.("modelica"),
         workspaceManager: context.workspaceManager,
         parserService: context.parserService,
         validationService: context.validationService,

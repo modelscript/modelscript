@@ -113,4 +113,141 @@ describe("HEC-RAS Parser", () => {
     assert.strictEqual(models.geometryFiles.size, 1);
     assert.strictEqual(models.flowFiles.size, 1);
   });
+
+  it("parses standard USACE .g01 geometry keywords including junctions, #Sta/Elev, #Mann, Exp/Cntr, and bridges", () => {
+    const usaceGeom = `
+Geom Title=USACE Channel With Confluence and Bridge
+Program Version=4.00
+Junct Name=MainJunc
+Up River,Reach=Trib Cr.       ,Upper
+Up River,Reach=Main R.        ,Upper
+Dn River,Reach=Main R.        ,Lower
+
+River Reach=Trib Cr.       ,Upper
+Reach XY= 2
+0 100
+100 0
+
+Type RM Length L Ch R = 1 ,0.2     ,500,500,500
+BEGIN DESCRIPTION:
+Upstream Trib Section
+END DESCRIPTION:
+XS GIS Cut Line=2
+0 100 10 100
+#Sta/Elev= 6
+     210      90     220      82     260      80     265      70     270      71
+     310      91
+#Mann= 3 , 0 , 0
+     210     .07       0     260     .04       0     270     .07       0
+Bank Sta=260,270
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 1 ,0.0     ,0,0,0
+#Sta/Elev= 4
+     210      89     260      79     270      79     310      90
+#Mann= 3 , 0 , 0
+     210     .07       0     260     .04       0     270     .07       0
+Bank Sta=260,270
+Exp/Cntr=0.3,0.1
+
+Type RM Length L Ch R = 3 ,0.1     ,50,50,50
+BEGIN DESCRIPTION:
+County Road Bridge
+END DESCRIPTION:
+Bridge/Culvert Data=1
+Deck Dist Width WeirC
+100 20 2.6
+`;
+    const geom = parseGeometry(usaceGeom);
+    assert.strictEqual(geom.title, "USACE Channel With Confluence and Bridge");
+    assert.strictEqual(geom.reaches.length, 1);
+    assert.strictEqual(geom.reaches[0]?.river, "Trib Cr.");
+    assert.strictEqual(geom.reaches[0]?.reach, "Upper");
+    assert.strictEqual(geom.junctions?.length, 1);
+    assert.strictEqual(geom.junctions?.[0]?.upstreamReaches.length, 2);
+
+    // Bridge (type 3) must not be counted as a cross section
+    assert.strictEqual(geom.crossSections.length, 2);
+
+    const xs0 = geom.crossSections[0]!;
+    assert.strictEqual(xs0.station, 0.2);
+    assert.strictEqual(xs0.description, "Upstream Trib Section");
+    assert.strictEqual(xs0.reachLengths.leftOverbank, 500);
+    assert.strictEqual(xs0.reachLengths.channel, 500);
+    assert.strictEqual(xs0.reachLengths.rightOverbank, 500);
+    assert.strictEqual(xs0.stationElevations.length, 6);
+    assert.strictEqual(xs0.stationElevations[3]?.elevation, 70);
+    assert.strictEqual(xs0.manning.leftOverbank, 0.07);
+    assert.strictEqual(xs0.manning.channel, 0.04);
+    assert.strictEqual(xs0.manning.rightOverbank, 0.07);
+    assert.strictEqual(xs0.bankStations.left, 260);
+    assert.strictEqual(xs0.bankStations.right, 270);
+    // USACE Exp/Cntr=0.3,0.1 means expansion=0.3, contraction=0.1
+    assert.strictEqual(xs0.expansionCoefficient, 0.3);
+    assert.strictEqual(xs0.contractionCoefficient, 0.1);
+
+    // Downstream reach lengths of 0,0,0 must be preserved (not defaulted to 100)
+    const xs1 = geom.crossSections[1]!;
+    assert.strictEqual(xs1.station, 0);
+    assert.strictEqual(xs1.reachLengths.channel, 0);
+
+    const mixed = parseHecRas(usaceGeom);
+    assert.ok(mixed.geometry);
+    assert.strictEqual(mixed.geometry.crossSections.length, 2);
+  });
+
+  it("parses standard USACE .f01 steady flow keywords (River Rch & RM=, Boundary for River Rch & Prof#=, Normal S=, Known WS=)", () => {
+    const usaceFlow = `
+Flow Title=10, 2 and 1% chance events
+Number of Profiles= 3
+Profile Names=10 yr       ,50 yr       ,100 yr
+River Rch & RM=Butte Cr.,Tributary   ,0.2
+     100     500    1500
+River Rch & RM=Fall River,Lower Reach ,9.79
+     600    2500    6500
+Boundary for River Rch & Prof#=Butte Cr.,Tributary   , 1
+Up Type= 0
+Dn Type= 0
+Boundary for River Rch & Prof#=Fall River,Lower Reach , 1
+Up Type= 0
+Dn Type= 3
+Dn Slope=0.0004
+Boundary for River Rch & Prof#=Fall River,Lower Reach , 2
+Known WS=75.25
+Boundary for River Rch & Prof#=Fall River,Lower Reach , 3
+Normal S=0.0006
+`;
+    const flow = parseFlow(usaceFlow);
+    assert.strictEqual(flow.title, "10, 2 and 1% chance events");
+    assert.strictEqual(flow.numberOfProfiles, 3);
+    assert.deepStrictEqual(flow.profileNames, ["10 yr", "50 yr", "100 yr"]);
+    // 2 River Rch & RM entries + 3 active Boundary for River Rch & Prof# entries (Up=0/Dn=0 skipped)
+    assert.strictEqual(flow.boundaryConditions.length, 5);
+
+    const q1 = flow.boundaryConditions[0]!;
+    assert.strictEqual(q1.river, "Butte Cr.");
+    assert.strictEqual(q1.reach, "Tributary");
+    assert.strictEqual(q1.station, 0.2);
+    assert.strictEqual(q1.type, "Flow Hydrograph");
+    assert.strictEqual(q1.hydrograph?.[0]?.flowOrStage, 100);
+    assert.strictEqual(q1.hydrograph?.[2]?.flowOrStage, 1500);
+
+    const bcNormal = flow.boundaryConditions[2]!;
+    assert.strictEqual(bcNormal.river, "Fall River");
+    assert.strictEqual(bcNormal.reach, "Lower Reach");
+    assert.strictEqual(bcNormal.type, "Normal Depth");
+    assert.strictEqual(bcNormal.frictionSlope, 0.0004);
+
+    const bcKnownWs = flow.boundaryConditions[3]!;
+    assert.strictEqual(bcKnownWs.type, "Known WS");
+    assert.strictEqual(bcKnownWs.knownStage, 75.25);
+
+    const bcNormalS = flow.boundaryConditions[4]!;
+    assert.strictEqual(bcNormalS.type, "Normal Depth");
+    assert.strictEqual(bcNormalS.frictionSlope, 0.0006);
+
+    const mixed = parseHecRas(usaceFlow);
+    assert.ok(mixed.flow);
+    assert.strictEqual(mixed.flow.boundaryConditions.length, 5);
+  });
 });

@@ -38,6 +38,7 @@ export * from "./interop.js";
 export * from "./language.js";
 export { default, default as sysml2Language } from "./language.js";
 export * from "./loop-invariant-analyzer.js";
+export * from "./ml/sysml2-rlvr-benchmark.js";
 export * from "./multidomain-contract-bridge.js";
 export * from "./nra-solver.js";
 export * from "./physics-safety-bridge.js";

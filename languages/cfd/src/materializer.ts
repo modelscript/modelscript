@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { parseSu2Mesh2D, resolveSu2MeshText, solve2DEulerMesh } from "./euler2d.js";
 import type { BoundaryActionPayload, CaeDiagnostic, MaterializeOptions, ParameterLookup } from "./types.js";
 
 /**
@@ -496,6 +497,7 @@ export function applyBoundaryActionToConfig(
 export interface CfdSlicingProperties {
   cd: number;
   cl?: number | undefined;
+  cmz?: number | undefined;
   refArea: number;
   refLength?: number | undefined;
   density: number;
@@ -759,12 +761,17 @@ export function solveQuasi1DEulerFvm(opts: Quasi1DEulerFvmOptions): Quasi1DEuler
   };
 }
 
+export interface ExtractCfdSlicingOptions {
+  meshText?: string | undefined;
+  baseDir?: string | undefined;
+}
+
 /**
  * Evaluates an SU2/OpenFOAM CFD configuration to derive physical freestream state,
  * Reynolds/Mach numbers, boundary-layer skin friction, compressible Prandtl-Glauert
- * lift coefficient, drag polar parameters, and quasi-1D compressible Euler FVM flowfield.
+ * lift coefficient, drag polar parameters, and 2D/quasi-1D compressible Euler FVM flowfield.
  */
-export function extractCfdSlicingProperties(cfgText: string): CfdSlicingProperties {
+export function extractCfdSlicingProperties(cfgText: string, options?: ExtractCfdSlicingOptions): CfdSlicingProperties {
   // Strip line comments (%, //, #) for active directive extraction
   const activeText = cfgText
     .split(/\r?\n/)
@@ -912,6 +919,14 @@ export function extractCfdSlicingProperties(cfgText: string): CfdSlicingProperti
         : 0.0;
   const aoaRad = (aoaDeg * Math.PI) / 180.0;
 
+  // Detect 2D unit-span airfoil conventions (REF_AREA == REF_LENGTH with no REF_SPAN) and inviscid Euler solver
+  const is2D =
+    refSpanOpt === undefined &&
+    refAreaOpt !== undefined &&
+    refLengthOpt !== undefined &&
+    Math.abs(refArea - refLength) / Math.max(refLength, 1e-6) < 0.05;
+  const isInviscid = /\bSOLVER\s*=\s*EULER\b/i.test(activeText);
+
   // Aspect ratio: handle both chord-based (AR = S / c^2) and span-based (AR = b^2 / S) reference length conventions
   const rawAr =
     refSpanOpt !== undefined && refSpanOpt > 0
@@ -919,9 +934,10 @@ export function extractCfdSlicingProperties(cfgText: string): CfdSlicingProperti
       : Math.max(refArea / Math.max(refLength * refLength, 1e-9), (refLength * refLength) / Math.max(refArea, 1e-6));
   const aspectRatio = Math.min(Math.max(rawAr, 1.0), 25.0);
 
-  // Compressible Prandtl-Glauert 3D finite-wing lift with high-AoA post-stall crossflow attenuation
+  // Compressible Prandtl-Glauert lift (2D infinite-span airfoil vs 3D finite-wing Prandtl lifting-line)
   const pgBeta = Math.sqrt(Math.max(Math.abs(1.0 - machNumber * machNumber), 0.09));
-  const computedCl = (2.0 * Math.PI * Math.sin(aoaRad) * Math.cos(aoaRad)) / (pgBeta + 2.0 / aspectRatio);
+  const liftDenom = is2D ? pgBeta : pgBeta + 2.0 / aspectRatio;
+  const computedCl = (2.0 * Math.PI * Math.sin(aoaRad) * Math.cos(aoaRad)) / liftDenom;
   const cl = clExplicit !== undefined ? clExplicit : parseFloat(computedCl.toFixed(5)) || 0;
 
   // Boundary-layer skin friction coefficient Cf (Blasius laminar / compressible Prandtl-Schlichting turbulent)
@@ -938,15 +954,109 @@ export function extractCfdSlicingProperties(cfgText: string): CfdSlicingProperti
   const cosAoa = Math.cos(aoaRad);
   const sinAoa = Math.sin(aoaRad);
 
-  const cdViscous = (cf * formFactor * wettedAreaRatio + 0.004) * (cosAoa * cosAoa);
+  const cdViscous = isInviscid ? 0.0 : (cf * formFactor * wettedAreaRatio + 0.004) * (cosAoa * cosAoa);
   const cdCrossflow = 0.8 * (sinAoa * sinAoa);
   const oswaldEfficiency = 0.82;
-  const cdi = (cl * cl) / (Math.PI * aspectRatio * oswaldEfficiency);
-  const cdWave = machNumber > 0.72 ? 20.0 * Math.pow(machNumber - 0.72, 4) : 0.0;
-  const computedCd = Math.max(cdViscous + cdCrossflow + cdi + cdWave, 0.005);
+  const cdi = is2D ? 0.0 : (cl * cl) / (Math.PI * aspectRatio * oswaldEfficiency);
+  let cdWave = machNumber > 0.72 ? 20.0 * Math.pow(machNumber - 0.72, 4) : 0.0;
+  if (is2D && isInviscid && machNumber > 0.6) {
+    // Korn drag-divergence & Lock 4th-power transonic wave drag model
+    const mDd = 0.87 - thicknessRatio - Math.abs(computedCl) / 10.0;
+    const mCrit = mDd - Math.cbrt(0.1 / 80.0);
+    cdWave = machNumber > mCrit ? 20.0 * Math.pow(machNumber - mCrit, 4) : 0.0;
+  }
+  const computedCd = Math.max(cdViscous + cdCrossflow + cdi + cdWave, isInviscid ? 0.0 : 0.005);
+
+  const qInf = 0.5 * density * freeStreamVelocity * freeStreamVelocity;
+
+  // Attempt 2D unstructured compressible inviscid Euler FVM solve when a 2D SU2 mesh is available
+  const meshFilenameMatch = activeText.match(/\bMESH_FILENAME\s*=\s*([^\r\n]+)/i);
+  const meshFilename = meshFilenameMatch?.[1]?.replace(/^["']|["']$/g, "").trim();
+  const meshText =
+    isInviscid && clExplicit === undefined && cdExplicit === undefined
+      ? (options?.meshText ?? (meshFilename ? resolveSu2MeshText(meshFilename, options?.baseDir) : null))
+      : null;
+
+  if (meshText) {
+    const mesh2d = parseSu2Mesh2D(meshText);
+    if (mesh2d && mesh2d.markers.size >= 2) {
+      const extractMarkerNames = (pattern: RegExp): string[] => {
+        const names: string[] = [];
+        for (const match of activeText.matchAll(pattern)) {
+          const inner = match[1] ?? "";
+          for (const rawPart of inner.split(",")) {
+            const token = rawPart.trim();
+            if (token && !/^[+-]?\d/.test(token)) names.push(token);
+          }
+        }
+        return names;
+      };
+      const wallMarkers = [
+        ...extractMarkerNames(/\bMARKER_EULER\s*=\s*\(([^)]*)\)/gi),
+        ...extractMarkerNames(/\bMARKER_HEATFLUX\s*=\s*\(([^)]*)\)/gi),
+        ...extractMarkerNames(/\bMARKER_ISOTHERMAL\s*=\s*\(([^)]*)\)/gi),
+      ];
+      const farfieldMarkers = extractMarkerNames(/\bMARKER_FAR(?:FIELD)?\s*=\s*\(([^)]*)\)/gi);
+      const symmetryMarkers = extractMarkerNames(/\bMARKER_SYM\s*=\s*\(([^)]*)\)/gi);
+      const jstMatch = activeText.match(
+        /\bJST_SENSOR_COEFF\s*=\s*\(\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)\s*,\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)\s*\)/i,
+      );
+      const kappa2 = jstMatch?.[1] !== undefined ? parseFloat(jstMatch[1]) : undefined;
+      const kappa4 = jstMatch?.[2] !== undefined ? parseFloat(jstMatch[2]) : undefined;
+      const refOriginMomentX = numOptActive(/\bREF_ORIGIN_MOMENT_X\s*=\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)/i);
+      const refOriginMomentY = numOptActive(/\bREF_ORIGIN_MOMENT_Y\s*=\s*([+-]?[\d.]+(?:[eE][+-]?\d+)?)/i);
+      const iterOpt = numOptActive(/\bITER\s*=\s*(\d+)/i);
+
+      const euler2d = solve2DEulerMesh({
+        mesh: mesh2d,
+        machNumber,
+        aoaDeg,
+        freestreamPressure: pressurePa,
+        freestreamDensity: density,
+        gamma: GAMMA,
+        refArea: refAreaOpt !== undefined && refAreaOpt > 0 ? refAreaOpt : undefined,
+        refOriginMomentX,
+        refOriginMomentY,
+        wallMarkers: wallMarkers.length > 0 ? wallMarkers : undefined,
+        farfieldMarkers: farfieldMarkers.length > 0 ? farfieldMarkers : undefined,
+        symmetryMarkers: symmetryMarkers.length > 0 ? symmetryMarkers : undefined,
+        kappa2: kappa2 !== undefined && Number.isFinite(kappa2) ? kappa2 : undefined,
+        kappa4: kappa4 !== undefined && Number.isFinite(kappa4) ? kappa4 : undefined,
+        maxIterations: iterOpt !== undefined ? Math.min(Math.max(iterOpt, 200), 1200) : 1000,
+      });
+
+      const cl2d = parseFloat(euler2d.cl.toFixed(5)) || 0;
+      const cd2d = parseFloat(euler2d.cd.toFixed(5)) || 0;
+      const cmz2d = parseFloat(euler2d.cmz.toFixed(5)) || 0;
+      const dragForce2d = parseFloat((qInf * refArea * euler2d.cd).toFixed(4)) || 0;
+      const liftForce2d = parseFloat((qInf * refArea * euler2d.cl).toFixed(4)) || 0;
+
+      return {
+        cd: cd2d,
+        cl: cl2d,
+        cmz: cmz2d,
+        refArea,
+        refLength,
+        density,
+        freeStreamVelocity,
+        machNumber: parseFloat(machNumber.toFixed(5)) || 0,
+        maxMachNumber: parseFloat(euler2d.maxMachNumber.toFixed(5)),
+        reynoldsNumber: parseFloat(reynoldsNumber.toFixed(1)) || 0,
+        aoaDeg: parseFloat(aoaDeg.toFixed(3)) || 0,
+        dragForce: dragForce2d,
+        liftForce: liftForce2d,
+        dynamicViscosityPaS: parseFloat(mu.toExponential(6)),
+        pressureDropPa: parseFloat(euler2d.pressureDropPa.toFixed(3)),
+        residualHistory: euler2d.residualHistory,
+        converged: euler2d.converged,
+        iterations: euler2d.iterations,
+        cellMachNumbers: Array.from(euler2d.wallMach, (v) => parseFloat(v.toFixed(5))),
+        cellPressuresPa: Array.from(euler2d.wallPressurePa, (v) => parseFloat(v.toFixed(2))),
+      };
+    }
+  }
 
   const cd = cdExplicit !== undefined ? cdExplicit : parseFloat(computedCd.toFixed(4)) || 0;
-  const qInf = 0.5 * density * freeStreamVelocity * freeStreamVelocity;
   const dragForce = parseFloat((qInf * refArea * cd).toFixed(4)) || 0;
   const liftForce = parseFloat((qInf * refArea * cl).toFixed(4)) || 0;
 

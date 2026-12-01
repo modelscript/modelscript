@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Text } from "@primer/react";
 import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { LibraryListItem } from "../../../api/packages";
 import { PackageIcon } from "../../../pages/libraries/components/PackageIcon";
 import { formatDomainLabel, inferPackageDomains, splitScopedPackageName } from "../../../pages/libraries/constants";
-import Box from "../../Box";
 import { Card, CardHeader, CardTitle, PanelBadge, PanelList, ShowMoreLink, TrendingItem } from "../styles";
 
 export interface PopularPackageItem extends LibraryListItem {

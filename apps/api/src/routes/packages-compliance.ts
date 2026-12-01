@@ -16,6 +16,7 @@ import type { LibraryDatabase } from "../database.js";
 import type { LibraryStorage } from "../storage.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../util/datapackage-indexer.js";
 import { resolveFederatedPackageTarget } from "../util/federated-package.js";
+import { publicErrorMessage } from "../util/http-error.js";
 import {
   formatCycloneDxVulnerabilities,
   formatSpdxSecurityRefs,
@@ -308,7 +309,8 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
         }
         res.json(lockfile);
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        console.error("[PackagesCompliance] Error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to process package compliance data") });
       }
     },
   );
@@ -583,7 +585,8 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
         }
         res.json(cycloneDxDoc);
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        console.error("[PackagesCompliance] Error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to process package compliance data") });
       }
     },
   );
@@ -667,7 +670,8 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
 
         res.json(provenance.statement);
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        console.error("[PackagesCompliance] Error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to process package compliance data") });
       }
     },
   );
@@ -708,7 +712,8 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
           clean: totalVulns === 0,
         });
       } catch (err) {
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        console.error("[PackagesCompliance] OSV audit error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to audit package vulnerabilities") });
       }
     },
   );
@@ -748,7 +753,8 @@ export function packagesComplianceRouter(storage: LibraryStorage, database: Libr
       });
       res.json({ lockfile });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      console.error("[PackagesCompliance] POST /resolve-lockfile error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to resolve package lockfile") });
     }
   });
 

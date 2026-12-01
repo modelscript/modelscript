@@ -89,7 +89,7 @@ body {
 }
 
 .VPNavBar {
-  /* Topbar styles live in ./navbar.css (shared with apps/blog). */
+  /* Topbar styles live in ./navbar.css. */
 }
 
 /* ───────────────────────── Atmospheric CAD Grid & Radial Mesh ───────────────────────── */

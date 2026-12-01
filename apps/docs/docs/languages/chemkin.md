@@ -36,9 +36,13 @@ npm test            # Run full unit & analytical/combustion benchmark suite
 # Validate and lint CHEMKIN models
 msx lint model.ck
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/chemkin test
+# Inspect parsed symbols and model summary
+msx inspect model.ck
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="chemkin" />
 
 ---
 

@@ -20,67 +20,7 @@
  */
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
-
-interface Nsga3WasmExports {
-  memory: WebAssembly.Memory;
-  __new(bytes: number, id: number): number;
-  __pin?(ptr: number): void;
-  nsga3AssociateRefPointsWasm?(
-    n: number,
-    rCount: number,
-    m: number,
-    normObjsPtr: number,
-    refPointsPtr: number,
-    outRefIdxPtr: number,
-    outDistPtr: number,
-  ): void;
-}
-
-interface Nsga3WasmScratch {
-  wasm: Nsga3WasmExports;
-  capN: number;
-  capR: number;
-  capM: number;
-  objsPtr: number;
-  refPtsPtr: number;
-  ranksPtr: number;
-  distPtr: number;
-}
-
-let nsga3Scratch: Nsga3WasmScratch | null = null;
-
-function ensureNsga3Scratch(wasm: Nsga3WasmExports, n: number, rCount: number, m: number): Nsga3WasmScratch | null {
-  if (!wasm || typeof wasm.__new !== "function") return null;
-  if (
-    nsga3Scratch &&
-    nsga3Scratch.wasm === wasm &&
-    nsga3Scratch.capN >= n &&
-    nsga3Scratch.capR >= rCount &&
-    nsga3Scratch.capM >= m
-  ) {
-    return nsga3Scratch;
-  }
-  const capN = Math.max(n, 128);
-  const capR = Math.max(rCount, 128);
-  const capM = Math.max(m, 8);
-  const alloc = (bytes: number): number => {
-    const ptr = wasm.__new(bytes, 0);
-    if (typeof wasm.__pin === "function") wasm.__pin(ptr);
-    return ptr;
-  };
-  nsga3Scratch = {
-    wasm,
-    capN,
-    capR,
-    capM,
-    objsPtr: alloc(capN * capM * 8),
-    refPtsPtr: alloc(capR * capM * 8),
-    ranksPtr: alloc(capN * 4),
-    distPtr: alloc(capN * 8),
-  };
-  return nsga3Scratch;
-}
-
+import { WasmScratchPool, type WasmMemoryHost } from "@modelscript/solve";
 import { solveDcOpf } from "../../solvers/opf/dc-opf.js";
 import type { GenericPowerCase } from "../../solvers/opf/types.js";
 import {
@@ -91,6 +31,129 @@ import {
   type MultiObjectiveProblem,
   type MultiObjectiveResult,
 } from "./blackbox.js";
+
+interface Nsga3WasmExports extends WasmMemoryHost {
+  nsga3CountDasDennisWasm?: (numObjectives: number, divisions: number) => number;
+  nsga3GenerateDasDennisWasm?: (numObjectives: number, divisions: number, outPtr: number) => number;
+  nsga3NormalizeObjectivesWasm?: (
+    n: number,
+    m: number,
+    objsPtr: number,
+    idealPtr: number,
+    outNormPtr: number,
+    outInterceptsPtr: number,
+  ) => void;
+  nsga3AssociateRefPointsWasm?: (
+    n: number,
+    rCount: number,
+    m: number,
+    normObjsPtr: number,
+    refPointsPtr: number,
+    outRefIdxPtr: number,
+    outDistPtr: number,
+  ) => void;
+  nsga3NichePreservationSelectWasm?: (
+    selectedCount: number,
+    selectedRefIdxPtr: number,
+    lastFrontCount: number,
+    lastFrontRefIdxPtr: number,
+    lastFrontDistPtr: number,
+    refCount: number,
+    kToSelect: number,
+    seed: number,
+    outIndicesPtr: number,
+  ) => number;
+  nsga3GenerateOffspringWasm?: (
+    popSize: number,
+    dim: number,
+    popPointsPtr: number,
+    ranksPtr: number,
+    minBoundsPtr: number,
+    maxBoundsPtr: number,
+    pc: number,
+    pm: number,
+    etaC: number,
+    etaM: number,
+    seed: number,
+    outOffspringPtr: number,
+  ) => void;
+}
+
+interface LoadedNsga3WasmExports extends WasmMemoryHost {
+  nsga3CountDasDennisWasm: (numObjectives: number, divisions: number) => number;
+  nsga3GenerateDasDennisWasm: (numObjectives: number, divisions: number, outPtr: number) => number;
+  nsga3NormalizeObjectivesWasm: (
+    n: number,
+    m: number,
+    objsPtr: number,
+    idealPtr: number,
+    outNormPtr: number,
+    outInterceptsPtr: number,
+  ) => void;
+  nsga3AssociateRefPointsWasm: (
+    n: number,
+    rCount: number,
+    m: number,
+    normObjsPtr: number,
+    refPointsPtr: number,
+    outRefIdxPtr: number,
+    outDistPtr: number,
+  ) => void;
+  nsga3NichePreservationSelectWasm: (
+    selectedCount: number,
+    selectedRefIdxPtr: number,
+    lastFrontCount: number,
+    lastFrontRefIdxPtr: number,
+    lastFrontDistPtr: number,
+    refCount: number,
+    kToSelect: number,
+    seed: number,
+    outIndicesPtr: number,
+  ) => number;
+  nsga3GenerateOffspringWasm: (
+    popSize: number,
+    dim: number,
+    popPointsPtr: number,
+    ranksPtr: number,
+    minBoundsPtr: number,
+    maxBoundsPtr: number,
+    pc: number,
+    pm: number,
+    etaC: number,
+    etaM: number,
+    seed: number,
+    outOffspringPtr: number,
+  ) => void;
+}
+
+const _nsga3ScratchPools = new WeakMap<object, WasmScratchPool>();
+
+function getNsga3Pool(wasm: WasmMemoryHost): WasmScratchPool {
+  let pool = _nsga3ScratchPools.get(wasm);
+  if (!pool) {
+    pool = new WasmScratchPool(wasm, 65536);
+    _nsga3ScratchPools.set(wasm, pool);
+  }
+  return pool;
+}
+
+function requireNsga3Wasm(): LoadedNsga3WasmExports {
+  const wasm = getDefaultWasmExports() as Nsga3WasmExports | null;
+  if (
+    !wasm ||
+    typeof wasm.nsga3CountDasDennisWasm !== "function" ||
+    typeof wasm.nsga3GenerateDasDennisWasm !== "function" ||
+    typeof wasm.nsga3NormalizeObjectivesWasm !== "function" ||
+    typeof wasm.nsga3AssociateRefPointsWasm !== "function" ||
+    typeof wasm.nsga3NichePreservationSelectWasm !== "function" ||
+    typeof wasm.nsga3GenerateOffspringWasm !== "function"
+  ) {
+    throw new Error(
+      "NSGA-III WebAssembly kernels are unavailable. Ensure @modelscript/runtime release.wasm is built and loaded.",
+    );
+  }
+  return wasm as LoadedNsga3WasmExports;
+}
 
 export interface Nsga3Options extends MultiObjectiveOptions {
   /** Number of reference point divisions per objective (default: 4 for M<=3, 3 for M>3). */
@@ -115,23 +178,24 @@ interface InternalIndividual {
  * Each point satisfies sum(w_m) = 1, w_m in {0, 1/p, 2/p, ..., 1}.
  */
 export function generateDasDennisReferencePoints(M: number, p: number): Float64Array[] {
-  const points: Float64Array[] = [];
-  const current = new Float64Array(M);
+  if (M <= 0 || p <= 0) return [];
+  const wasm = requireNsga3Wasm();
+  const count = wasm.nsga3CountDasDennisWasm(M, p);
+  if (count <= 0) return [];
 
-  function recurse(dim: number, left: number): void {
-    if (dim === M - 1) {
-      current[dim] = left / p;
-      points.push(new Float64Array(current));
-      return;
+  const scope = getNsga3Pool(wasm).scope();
+  try {
+    const outSlice = scope.allocF64(count * M);
+    const generated = wasm.nsga3GenerateDasDennisWasm(M, p, outSlice.ptr);
+    const view = outSlice.view();
+    const points: Float64Array[] = new Array(generated);
+    for (let i = 0; i < generated; i++) {
+      points[i] = new Float64Array(view.subarray(i * M, (i + 1) * M));
     }
-    for (let i = 0; i <= left; i++) {
-      current[dim] = i / p;
-      recurse(dim + 1, left - i);
-    }
+    return points;
+  } finally {
+    scope.dispose();
   }
-
-  recurse(0, p);
-  return points;
 }
 
 /** Checks whether individual A dominates individual B (Pareto minimization). */
@@ -196,287 +260,204 @@ function fastNonDominatedSort(pop: InternalIndividual[]): InternalIndividual[][]
 }
 
 /**
- * Normalizes objective values using ideal point and extreme point intercepts.
+ * Normalizes objective values using ideal point and extreme point intercepts via WASM.
  */
 function normalizeObjectives(pop: InternalIndividual[], M: number, idealPoint: Float64Array): Float64Array {
-  // Update ideal point
-  for (let m = 0; m < M; m++) {
-    let minVal = idealPoint[m]!;
-    for (const ind of pop) {
-      if (ind.objectives[m]! < minVal) {
-        minVal = ind.objectives[m]!;
-      }
-    }
-    idealPoint[m] = minVal;
-  }
+  const n = pop.length;
+  if (n === 0 || M <= 0) return new Float64Array(M);
 
-  // Intercepts calculation (approximate with max values for robustness)
-  const intercepts = new Float64Array(M);
-  for (let m = 0; m < M; m++) {
-    let maxVal = -Infinity;
-    for (const ind of pop) {
-      const diff = ind.objectives[m]! - idealPoint[m]!;
-      if (diff > maxVal) maxVal = diff;
-    }
-    intercepts[m] = maxVal > 1e-6 ? maxVal : 1.0;
-  }
+  const wasm = requireNsga3Wasm();
+  const scope = getNsga3Pool(wasm).scope();
+  try {
+    const objsSlice = scope.allocF64(n * M);
+    const idealSlice = scope.allocF64(M);
+    const normSlice = scope.allocF64(n * M);
+    const interceptsSlice = scope.allocF64(M);
 
-  // Normalize each individual
-  for (const ind of pop) {
-    for (let m = 0; m < M; m++) {
-      ind.normalizedObjectives[m] = (ind.objectives[m]! - idealPoint[m]!) / intercepts[m]!;
+    const objsView = objsSlice.view();
+    for (let i = 0; i < n; i++) {
+      objsView.set(pop[i]!.objectives.subarray(0, M), i * M);
     }
-  }
+    idealSlice.view().set(idealPoint.subarray(0, M));
 
-  return intercepts;
+    wasm.nsga3NormalizeObjectivesWasm(n, M, objsSlice.ptr, idealSlice.ptr, normSlice.ptr, interceptsSlice.ptr);
+
+    idealPoint.set(idealSlice.view());
+    const normView = normSlice.view();
+    for (let i = 0; i < n; i++) {
+      pop[i]!.normalizedObjectives.set(normView.subarray(i * M, (i + 1) * M));
+    }
+    return new Float64Array(interceptsSlice.view());
+  } finally {
+    scope.dispose();
+  }
 }
 
 /**
- * Computes perpendicular distance from a point to a reference line.
- */
-function perpendicularDistance(point: Float64Array, refLine: Float64Array): number {
-  let dotProduct = 0.0;
-  let refNormSq = 0.0;
-  const M = point.length;
-
-  for (let m = 0; m < M; m++) {
-    dotProduct += point[m]! * refLine[m]!;
-    refNormSq += refLine[m]! * refLine[m]!;
-  }
-
-  if (refNormSq < 1e-12) return 0.0;
-
-  const projectionScale = dotProduct / refNormSq;
-  let distSq = 0.0;
-
-  for (let m = 0; m < M; m++) {
-    const diff = point[m]! - projectionScale * refLine[m]!;
-    distSq += diff * diff;
-  }
-
-  return Math.sqrt(Math.max(0.0, distSq));
-}
-
-/**
- * Associates each population member with its nearest reference point.
+ * Associates each population member with its nearest reference point via WASM.
  */
 function associateWithReferencePoints(pop: InternalIndividual[], refPoints: Float64Array[]): void {
   const n = pop.length;
   const rCount = refPoints.length;
-  if (n >= 16 && rCount > 0) {
-    const m = pop[0]?.normalizedObjectives.length ?? 0;
-    if (m > 0) {
-      const wasm = getDefaultWasmExports() as Nsga3WasmExports | null;
-      if (wasm && typeof wasm.nsga3AssociateRefPointsWasm === "function") {
-        const s = ensureNsga3Scratch(wasm, n, rCount, m);
-        if (s) {
-          const buf = wasm.memory.buffer;
-          const objsView = new Float64Array(buf, s.objsPtr, n * m);
-          for (let i = 0; i < n; i++) {
-            objsView.set(pop[i]!.normalizedObjectives.subarray(0, m), i * m);
-          }
-          const refView = new Float64Array(buf, s.refPtsPtr, rCount * m);
-          for (let r = 0; r < rCount; r++) {
-            refView.set(refPoints[r]!.subarray(0, m), r * m);
-          }
-          wasm.nsga3AssociateRefPointsWasm(n, rCount, m, s.objsPtr, s.refPtsPtr, s.ranksPtr, s.distPtr);
-          const outBuf = wasm.memory.buffer;
-          const idxView = new Int32Array(outBuf, s.ranksPtr, n);
-          const distView = new Float64Array(outBuf, s.distPtr, n);
-          for (let i = 0; i < n; i++) {
-            const ind = pop[i]!;
-            ind.associatedRefPoint = idxView[i]!;
-            ind.perpendicularDistance = distView[i]!;
-          }
-          return;
-        }
-      }
+  if (n === 0 || rCount === 0) return;
+  const m = pop[0]?.normalizedObjectives.length ?? 0;
+  if (m <= 0) return;
+
+  const wasm = requireNsga3Wasm();
+  const scope = getNsga3Pool(wasm).scope();
+  try {
+    const objsSlice = scope.allocF64(n * m);
+    const refSlice = scope.allocF64(rCount * m);
+    const idxSlice = scope.allocI32(n);
+    const distSlice = scope.allocF64(n);
+
+    const objsView = objsSlice.view();
+    for (let i = 0; i < n; i++) {
+      objsView.set(pop[i]!.normalizedObjectives.subarray(0, m), i * m);
     }
-  }
-
-  for (const ind of pop) {
-    let bestRef = 0;
-    let minDistance = Infinity;
-
-    for (let r = 0; r < refPoints.length; r++) {
-      const d = perpendicularDistance(ind.normalizedObjectives, refPoints[r]!);
-      if (d < minDistance) {
-        minDistance = d;
-        bestRef = r;
-      }
+    const refView = refSlice.view();
+    for (let r = 0; r < rCount; r++) {
+      refView.set(refPoints[r]!.subarray(0, m), r * m);
     }
 
-    ind.associatedRefPoint = bestRef;
-    ind.perpendicularDistance = minDistance;
+    wasm.nsga3AssociateRefPointsWasm(n, rCount, m, objsSlice.ptr, refSlice.ptr, idxSlice.ptr, distSlice.ptr);
+
+    const idxView = idxSlice.view();
+    const distView = distSlice.view();
+    for (let i = 0; i < n; i++) {
+      const ind = pop[i]!;
+      ind.associatedRefPoint = idxView[i]!;
+      ind.perpendicularDistance = distView[i]!;
+    }
+  } finally {
+    scope.dispose();
   }
 }
 
 /**
- * Niche-preservation selection for filling remaining slots in P_{t+1}.
+ * Niche-preservation selection for filling remaining slots in P_{t+1} via WASM.
  */
 function nichePreservationSelection(
   selected: InternalIndividual[],
   lastFront: InternalIndividual[],
   targetSize: number,
-  refPoints: Float64Array[],
+  refCount: number,
   rng: () => number,
 ): void {
-  const K = targetSize - selected.length;
-  if (K <= 0) return;
+  const kToSelect = targetSize - selected.length;
+  if (kToSelect <= 0 || lastFront.length === 0 || refCount <= 0) return;
 
-  // Compute niche counts rho_j from already selected individuals
-  const rho = new Int32Array(refPoints.length);
-  for (const ind of selected) {
-    rho[ind.associatedRefPoint] = (rho[ind.associatedRefPoint] ?? 0) + 1;
-  }
+  const wasm = requireNsga3Wasm();
+  const scope = getNsga3Pool(wasm).scope();
+  try {
+    const selectedCount = selected.length;
+    const lastFrontCount = lastFront.length;
+    const selectedRefSlice = selectedCount > 0 ? scope.allocI32(selectedCount) : null;
+    const lastRefSlice = scope.allocI32(lastFrontCount);
+    const lastDistSlice = scope.allocF64(lastFrontCount);
+    const outIdxSlice = scope.allocI32(kToSelect);
 
-  // Group candidate individuals from lastFront by associated reference point
-  const candidatesByRef: InternalIndividual[][] = Array.from({ length: refPoints.length }, () => []);
-  for (const ind of lastFront) {
-    candidatesByRef[ind.associatedRefPoint]!.push(ind);
-  }
-
-  const activeRefs = new Set<number>();
-  for (let r = 0; r < refPoints.length; r++) {
-    if (candidatesByRef[r]!.length > 0) activeRefs.add(r);
-  }
-
-  for (let k = 0; k < K; k++) {
-    if (activeRefs.size === 0) {
-      // If no associations left, pick arbitrary from remaining in lastFront
-      for (const ind of lastFront) {
-        if (!selected.includes(ind)) {
-          selected.push(ind);
-          if (selected.length === targetSize) return;
-        }
+    if (selectedRefSlice) {
+      const selView = selectedRefSlice.view();
+      for (let i = 0; i < selectedCount; i++) {
+        selView[i] = selected[i]!.associatedRefPoint;
       }
-      return;
+    }
+    const lastRefView = lastRefSlice.view();
+    const lastDistView = lastDistSlice.view();
+    for (let i = 0; i < lastFrontCount; i++) {
+      const ind = lastFront[i]!;
+      lastRefView[i] = ind.associatedRefPoint;
+      lastDistView[i] = ind.perpendicularDistance;
     }
 
-    // Find reference points with minimum niche count rho
-    let minRho = Infinity;
-    for (const r of activeRefs) {
-      if (rho[r]! < minRho) minRho = rho[r]!;
+    const seed = (rng() * 4294967296) >>> 0;
+    const written = wasm.nsga3NichePreservationSelectWasm(
+      selectedCount,
+      selectedRefSlice ? selectedRefSlice.ptr : 0,
+      lastFrontCount,
+      lastRefSlice.ptr,
+      lastDistSlice.ptr,
+      refCount,
+      kToSelect,
+      seed,
+      outIdxSlice.ptr,
+    );
+
+    const outView = outIdxSlice.view();
+    for (let i = 0; i < written; i++) {
+      const idx = outView[i]!;
+      if (idx >= 0 && idx < lastFrontCount) {
+        selected.push(lastFront[idx]!);
+      }
     }
-
-    const minRefCandidates: number[] = [];
-    for (const r of activeRefs) {
-      if ((rho[r] ?? Infinity) === minRho) minRefCandidates.push(r);
-    }
-
-    const chosenRef = minRefCandidates[Math.floor(rng() * minRefCandidates.length)]!;
-    const candidates = candidatesByRef[chosenRef]!;
-
-    let chosenInd: InternalIndividual;
-    if ((rho[chosenRef] ?? 0) === 0) {
-      // Pick individual with smallest perpendicular distance
-      candidates.sort((a, b) => a.perpendicularDistance - b.perpendicularDistance);
-      chosenInd = candidates.shift()!;
-    } else {
-      // Pick randomly or minimum distance
-      chosenInd = candidates.shift()!;
-    }
-
-    selected.push(chosenInd);
-    rho[chosenRef] = (rho[chosenRef] ?? 0) + 1;
-
-    if (candidates.length === 0) {
-      activeRefs.delete(chosenRef);
-    }
+  } finally {
+    scope.dispose();
   }
 }
 
-/** Simulated Binary Crossover (SBX). */
-function sbx(
-  p1: Float64Array,
-  p2: Float64Array,
-  min: Float64Array,
-  max: Float64Array,
-  eta: number,
+/**
+ * Generates offspring points via WASM tournament selection, SBX crossover,
+ * and polynomial mutation.
+ */
+function generateOffspringWasm(
+  population: InternalIndividual[],
+  dim: number,
+  minBounds: Float64Array,
+  maxBounds: Float64Array,
+  pc: number,
+  pm: number,
+  etaC: number,
+  etaM: number,
   rng: () => number,
-): [Float64Array, Float64Array] {
-  const d = p1.length;
-  const c1 = new Float64Array(d);
-  const c2 = new Float64Array(d);
+): Float64Array[] {
+  const popSize = population.length;
+  if (popSize === 0 || dim <= 0) return [];
 
-  for (let i = 0; i < d; i++) {
-    if (rng() <= 0.5) {
-      if (Math.abs(p1[i]! - p2[i]!) > 1e-14) {
-        const y1 = Math.min(p1[i]!, p2[i]!);
-        const y2 = Math.max(p1[i]!, p2[i]!);
-        const lb = min[i]!;
-        const ub = max[i]!;
-        const u = rng();
+  const wasm = requireNsga3Wasm();
+  const scope = getNsga3Pool(wasm).scope();
+  try {
+    const popPtsSlice = scope.allocF64(popSize * dim);
+    const ranksSlice = scope.allocI32(popSize);
+    const minSlice = scope.allocF64(dim);
+    const maxSlice = scope.allocF64(dim);
+    const outSlice = scope.allocF64(popSize * dim);
 
-        let beta = 1.0 + (2.0 * (y1 - lb)) / (y2 - y1);
-        let alpha = 2.0 - Math.pow(beta, -(eta + 1.0));
-        let betaq =
-          u <= 1.0 / alpha
-            ? Math.pow(u * alpha, 1.0 / (eta + 1.0))
-            : Math.pow(1.0 / (2.0 - u * alpha), 1.0 / (eta + 1.0));
-        let ch1 = 0.5 * (y1 + y2 - betaq * (y2 - y1));
-
-        beta = 1.0 + (2.0 * (ub - y2)) / (y2 - y1);
-        alpha = 2.0 - Math.pow(beta, -(eta + 1.0));
-        betaq =
-          u <= 1.0 / alpha
-            ? Math.pow(u * alpha, 1.0 / (eta + 1.0))
-            : Math.pow(1.0 / (2.0 - u * alpha), 1.0 / (eta + 1.0));
-        let ch2 = 0.5 * (y1 + y2 + betaq * (y2 - y1));
-
-        c1[i] = Math.max(lb, Math.min(ub, ch1));
-        c2[i] = Math.max(lb, Math.min(ub, ch2));
-      } else {
-        c1[i] = p1[i]!;
-        c2[i] = p2[i]!;
-      }
-    } else {
-      c1[i] = p1[i]!;
-      c2[i] = p2[i]!;
+    const popView = popPtsSlice.view();
+    const ranksView = ranksSlice.view();
+    for (let i = 0; i < popSize; i++) {
+      const ind = population[i]!;
+      popView.set(ind.point.subarray(0, dim), i * dim);
+      ranksView[i] = ind.rank;
     }
-  }
+    minSlice.view().set(minBounds.subarray(0, dim));
+    maxSlice.view().set(maxBounds.subarray(0, dim));
 
-  return [c1, c2];
-}
+    const seed = (rng() * 4294967296) >>> 0;
+    wasm.nsga3GenerateOffspringWasm(
+      popSize,
+      dim,
+      popPtsSlice.ptr,
+      ranksSlice.ptr,
+      minSlice.ptr,
+      maxSlice.ptr,
+      pc,
+      pm,
+      etaC,
+      etaM,
+      seed,
+      outSlice.ptr,
+    );
 
-/** Polynomial Mutation. */
-function polynomialMutation(
-  point: Float64Array,
-  min: Float64Array,
-  max: Float64Array,
-  prob: number,
-  eta: number,
-  rng: () => number,
-): Float64Array {
-  const mutated = new Float64Array(point);
-  const d = point.length;
-
-  for (let i = 0; i < d; i++) {
-    if (rng() < prob) {
-      const y = mutated[i]!;
-      const lb = min[i]!;
-      const ub = max[i]!;
-      const delta1 = (y - lb) / (ub - lb);
-      const delta2 = (ub - y) / (ub - lb);
-      const u = rng();
-      const mutPow = 1.0 / (eta + 1.0);
-
-      let deltaq: number;
-      if (u <= 0.5) {
-        const xy = 1.0 - delta1;
-        const val = 2.0 * u + (1.0 - 2.0 * u) * Math.pow(xy, eta + 1.0);
-        deltaq = Math.pow(val, mutPow) - 1.0;
-      } else {
-        const xy = 1.0 - delta2;
-        const val = 2.0 * (1.0 - u) + 2.0 * (u - 0.5) * Math.pow(xy, eta + 1.0);
-        deltaq = 1.0 - Math.pow(val, mutPow);
-      }
-
-      mutated[i] = Math.max(lb, Math.min(ub, y + deltaq * (ub - lb)));
+    const outView = outSlice.view();
+    const offspring: Float64Array[] = new Array(popSize);
+    for (let i = 0; i < popSize; i++) {
+      offspring[i] = new Float64Array(outView.subarray(i * dim, (i + 1) * dim));
     }
+    return offspring;
+  } finally {
+    scope.dispose();
   }
-
-  return mutated;
 }
 
 /**
@@ -533,25 +514,18 @@ export async function solveNsga3(
 
   // Main generational loop
   for (let gen = 0; gen < maxGen; gen++) {
-    // Generate offspring via SBX and polynomial mutation
-    const offspringPoints: Float64Array[] = [];
-    while (offspringPoints.length < N) {
-      const idx1 = Math.floor(rng() * N);
-      const idx2 = Math.floor(rng() * N);
-      const p1 = population[idx1]!.point;
-      const p2 = population[idx2]!.point;
-
-      let [c1, c2] =
-        rng() < pc
-          ? sbx(p1, p2, problem.bounds.min, problem.bounds.max, etaC, rng)
-          : [new Float64Array(p1), new Float64Array(p2)];
-
-      c1 = polynomialMutation(c1, problem.bounds.min, problem.bounds.max, pm, etaM, rng);
-      c2 = polynomialMutation(c2, problem.bounds.min, problem.bounds.max, pm, etaM, rng);
-
-      offspringPoints.push(c1);
-      if (offspringPoints.length < N) offspringPoints.push(c2);
-    }
+    // Generate offspring via WASM tournament selection, SBX, and polynomial mutation
+    const offspringPoints = generateOffspringWasm(
+      population,
+      D,
+      problem.bounds.min,
+      problem.bounds.max,
+      pc,
+      pm,
+      etaC,
+      etaM,
+      rng,
+    );
 
     const offspringObjs = await evaluateMultiObjectiveBatchOrSingle(problem, offspringPoints);
     evaluations += offspringPoints.length;
@@ -593,7 +567,7 @@ export async function solveNsga3(
 
     // Fill remaining slots from the last front using niche-preservation selection
     if (selected.length < N && fronts[lastFrontIdx]) {
-      nichePreservationSelection(selected, fronts[lastFrontIdx]!, N, refPoints, rng);
+      nichePreservationSelection(selected, fronts[lastFrontIdx]!, N, refPoints.length, rng);
     }
 
     population = selected.slice(0, N);

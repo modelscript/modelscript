@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { getUnitToMeters, lookupCaseInsensitive } from "../parser/opendss-parser.js";
 import type { DssDeck, DssLineGeometry, DssLineSpacing, DssWireData } from "../types.js";
 
 export interface ComplexMatrix {
@@ -22,6 +23,7 @@ export function computeCarsonImpedance(
   wires: DssWireData[],
   f = 60,
   rho = 100,
+  condUnits?: (string | undefined)[],
 ): ComplexMatrix {
   const n = Math.min(spacing.nconds, wires.length);
   const r: number[][] = Array.from({ length: n }, () => new Float64Array(n) as unknown as number[]);
@@ -36,10 +38,14 @@ export function computeCarsonImpedance(
 
   for (let i = 0; i < n; i++) {
     const wireI = wires[i];
-    const xi = spacing.x[i] ?? 0;
-    const yi = spacing.y[i] ?? 10;
-    const gmrI = Math.max(1e-4, wireI?.gmrac ?? 0.005);
-    const rAcI = wireI?.rdac ?? 0.1;
+    const coordScaleI = (condUnits?.[i] ?? spacing.units) ? getUnitToMeters(condUnits?.[i] ?? spacing.units) : 1.0;
+    const xi = (spacing.x[i] ?? 0) * coordScaleI;
+    const yi = (spacing.y[i] ?? 10) * coordScaleI;
+    const gmrUnitI = wireI?.gmrUnits ?? wireI?.units;
+    const gmrScaleI = gmrUnitI ? getUnitToMeters(gmrUnitI) : 1.0;
+    const gmrI = Math.max(1e-6, (wireI?.gmrac ?? 0.005) * gmrScaleI);
+    const rRawI = wireI?.rdac ?? 0.1;
+    const rAcI = wireI?.rUnits ? rRawI * (1000.0 / getUnitToMeters(wireI.rUnits)) : rRawI;
 
     // Self-impedance
     const rRowI = r[i];
@@ -51,11 +57,12 @@ export function computeCarsonImpedance(
 
     // Mutual impedance
     for (let j = 0; j < i; j++) {
-      const xj = spacing.x[j] ?? 0;
-      const yj = spacing.y[j] ?? 10;
+      const coordScaleJ = (condUnits?.[j] ?? spacing.units) ? getUnitToMeters(condUnits?.[j] ?? spacing.units) : 1.0;
+      const xj = (spacing.x[j] ?? 0) * coordScaleJ;
+      const yj = (spacing.y[j] ?? 10) * coordScaleJ;
       const dx = xi - xj;
       const dy = yi - yj;
-      const dist = Math.max(0.01, Math.sqrt(dx * dx + dy * dy));
+      const dist = Math.max(1e-4, Math.sqrt(dx * dx + dy * dy));
 
       const rMut = deltaR;
       const xMut = omegaMu * Math.log(Math.max(10.0, dEarth) / dist);
@@ -136,7 +143,19 @@ export function synthesizeLineGeometry(
   geom: DssLineGeometry,
   deck: DssDeck,
 ): { rmatrix: number[][]; xmatrix: number[][] } {
-  const spacing = deck.lineSpacings?.get(geom.spacing);
+  const spacing = geom.spacing ? lookupCaseInsensitive(deck.lineSpacings, geom.spacing) : undefined;
+  const inlineSpacing: DssLineSpacing | undefined =
+    !spacing && geom.x && geom.y && geom.x.length > 0
+      ? {
+          name: geom.name,
+          nconds: geom.nconds,
+          nphases: geom.nphases,
+          x: geom.x,
+          y: geom.y,
+          units: geom.units,
+          range: geom.range,
+        }
+      : undefined;
   const defaultSpacing: DssLineSpacing = {
     name: geom.spacing,
     nconds: geom.nconds,
@@ -145,11 +164,11 @@ export function synthesizeLineGeometry(
     y: [10, 10, 10, 8.5],
     range: geom.range,
   };
-  const actualSpacing = spacing ?? defaultSpacing;
+  const actualSpacing = spacing ?? inlineSpacing ?? defaultSpacing;
 
   const wireList: DssWireData[] = [];
   for (const wireName of geom.wires) {
-    const wire = deck.wireData?.get(wireName) ?? {
+    const wire = lookupCaseInsensitive(deck.wireData, wireName) ?? {
       name: wireName,
       diam: 0.015,
       rdac: 0.18,
@@ -159,7 +178,8 @@ export function synthesizeLineGeometry(
     wireList.push(wire);
   }
 
-  const prim = computeCarsonImpedance(actualSpacing, wireList);
+  const freq = deck.circuit?.frequency ?? 60;
+  const prim = computeCarsonImpedance(actualSpacing, wireList, freq, 100, geom.condUnits);
   const reduced = geom.reduce ? kronReduce(prim, geom.nphases) : prim;
 
   return {

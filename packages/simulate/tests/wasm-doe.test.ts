@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   generateCentralComposite,
+  generateDoESamplePoints,
   generateFullFactorial,
   generateLatinHypercube,
   generateSobolPoints,
@@ -20,6 +21,9 @@ const __dirname = path.dirname(__filename);
 
 async function main() {
   console.log("=== Testing WASM Design of Experiments (DoE) Framework ===");
+
+  const { initBltWasm } = await import("@modelscript/runtime/wasm_blt.js");
+  await initBltWasm();
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Test 1: Full-Factorial Grid Generation
@@ -114,13 +118,19 @@ async function main() {
   assert.ok(Math.abs((center[1] ?? 0) - 5.5) < 1e-6, `Center pressure mismatch: ${center[1]}`);
   console.log(`  ✓ Generated ${ccdPoints.length} CCD points with correct factorial, axial, and center coordinates`);
 
+  // Test edge cases: levels === 1 midpoint, empty inputs, numeric/bigint seeds, generateDoESamplePoints
+  assert.deepStrictEqual(generateFullFactorial([], ffRanges), [], "Empty inputNames should yield 0 samples");
+  const singleLevel = generateFullFactorial(["p"], new Map([["p", { min: 10.0, max: 20.0, levels: 1 }]]));
+  assert.deepStrictEqual(singleLevel, [[15.0]], "levels=1 should yield midpoint");
+  const lhsNumeric = generateLatinHypercube(lhsNames, lhsRanges, 10, 42);
+  const lhsNumericRepeat = generateLatinHypercube(lhsNames, lhsRanges, 10, 42n);
+  assert.deepStrictEqual(lhsNumeric, lhsNumericRepeat, "Identical numeric and bigint seeds must produce identical LHS");
+  assert.strictEqual(generateDoESamplePoints("sobol", sobolNames, sobolRanges, 16).length, 16);
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Test 5: End-to-End Simulation with runArenaDoE & runArenaDoEAsync
   // ─────────────────────────────────────────────────────────────────────────────
   console.log("Test 5: End-to-end model parameter sweep via runArenaDoE...");
-
-  const { initBltWasm } = await import("@modelscript/runtime/wasm_blt.js");
-  await initBltWasm();
 
   const { DAEBuilder, BinOp, EqKind, UnaryOp, VarType, Variability } = await import("@modelscript/runtime");
 

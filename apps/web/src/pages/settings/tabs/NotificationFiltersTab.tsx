@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, BellIcon, BroadcastIcon, MailIcon, SyncIcon, TrashIcon, UnmuteIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -14,7 +15,6 @@ import {
   type PushSubscriptionRecord,
 } from "../../../api/account";
 import { api } from "../../../api/client";
-import Box from "../../../components/Box";
 import { useToast } from "../../../components/ToastContext";
 import { getApiErrorMessage } from "../../../util/error";
 import type { TabType } from "../../SettingsPage";

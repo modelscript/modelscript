@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ChevronDownIcon, ChevronUpIcon, CpuIcon, PackageIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Label, Text } from "@primer/react";
 import DOMPurify from "dompurify";
@@ -14,7 +15,6 @@ import {
   type ClassSummary,
   type NpmPackument,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { buildClassTree } from "../../../components/classTreeUtils";
 import InvertedSvg from "../../../components/InvertedSvg";
 import { useFeatureFlag } from "../../../FeatureFlagContext";

@@ -11,6 +11,7 @@ import {
   type TabularMutationRequest,
 } from "@modelscript/dsl";
 import type { SymbolEntry, SymbolIndex } from "@modelscript/runtime";
+import { computeLineStarts, offsetToPosition } from "../bridge/position-index.js";
 import { countChar, isIdentContCode, leadingWhitespace, skipWs, splitLines } from "../utils/lexical-utils.js";
 
 export interface TableColumnDefinition {
@@ -119,20 +120,11 @@ export class ElementTableEngine {
     const res = applyTabularMutation(config, documentText, mutation);
     if (!res.success || res.edits.length === 0) return [];
 
-    const offsetToPosition = (offset: number): { line: number; character: number } => {
-      const clamped = Math.max(0, Math.min(offset, documentText.length));
-      const slice = documentText.slice(0, clamped);
-      const lines = slice.split("\n");
-      return {
-        line: Math.max(0, lines.length - 1),
-        character: (lines[lines.length - 1] ?? "").length,
-      };
-    };
-
+    const lineStarts = computeLineStarts(documentText);
     return res.edits.map((edit) => ({
       range: {
-        start: offsetToPosition(edit.startOffset),
-        end: offsetToPosition(edit.endOffset),
+        start: offsetToPosition(documentText, edit.startOffset, lineStarts),
+        end: offsetToPosition(documentText, edit.endOffset, lineStarts),
       },
       newText: edit.newText,
     }));

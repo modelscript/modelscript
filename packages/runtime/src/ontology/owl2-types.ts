@@ -475,22 +475,8 @@ export interface SHACLSparqlRule {
   readonly wherePatterns: readonly TriplePattern[];
 }
 
-/**
- * @deprecated Legacy rule representation. Use `SHACLTripleRule` or `SHACLSparqlRule` instead.
- */
-export interface SHACLLegacyRule {
-  readonly targetClass: string;
-  readonly propertyIri: string;
-  readonly fillerClassIri?: string | undefined;
-  readonly minCount?: number | undefined;
-  readonly maxCount?: number | undefined;
-  readonly derivedClassIri?: string | undefined;
-  readonly derivedPropertyIri?: string | undefined;
-  readonly derivedValueIri?: string | undefined;
-}
-
 /** Union of supported SHACL-AF derivation rules. */
-export type SHACLRule = SHACLTripleRule | SHACLSparqlRule | SHACLLegacyRule;
+export type SHACLRule = SHACLTripleRule | SHACLSparqlRule;
 
 /** SHACL node shape specification (`sh:NodeShape`) targeting a class and its instances. */
 export interface SHACLNodeShape {

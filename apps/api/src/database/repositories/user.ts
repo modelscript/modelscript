@@ -47,6 +47,41 @@ export class UserRepository extends BaseRepository {
     );
   }
 
+  /**
+   * Resolves a remote user's numeric ID by case-insensitive username and remote domain.
+   */
+  findRemoteUserId(username: string, remoteDomain: string): number | undefined {
+    const row = this.get<{ id: number }>(
+      `SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND LOWER(remote_domain) = LOWER(?) LIMIT 1`,
+      username,
+      remoteDomain,
+    );
+    return row?.id;
+  }
+
+  /**
+   * Reclaims an unverified signing key for a user who proved possession and marks the user signing-verified.
+   */
+  reclaimUnverifiedSigningKey(params: {
+    keyId: number;
+    userId: number;
+    label: string | null;
+    trustLevel: string;
+  }): void {
+    this.transaction(() => {
+      this.run(
+        `UPDATE account_signing_keys
+         SET user_id = ?, label = ?, trust_level = ?, prev_key_id = NULL, rotation_proof = NULL, revoked_at = NULL, revoked_reason = NULL
+         WHERE id = ?`,
+        params.userId,
+        params.label,
+        params.trustLevel,
+        params.keyId,
+      );
+      this.run(`UPDATE users SET signing_verified = 1 WHERE id = ?`, params.userId);
+    });
+  }
+
   setUserAccountType(userId: number, accountType: string): void {
     if (accountType === "user") {
       this.run(

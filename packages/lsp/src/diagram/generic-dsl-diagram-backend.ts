@@ -2,11 +2,6 @@
 
 import { buildDiagramFromDSL, buildPolyglotDiagram } from "@modelscript/diagram/builder";
 import { parseLayout, SidecarLayoutStorage } from "@modelscript/diagram/layout-storage";
-import { compileDiagramConfigToPolyglot, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
-import { buildFortranDiagramFromCst, maskFortranFixedCommentsAndPreprocessor } from "@modelscript/fortran";
-import { buildScadDiagramFromCst } from "@modelscript/scad";
-import type { TextEdit } from "vscode-languageserver";
-import { resolveGenericComponentDrop } from "../cross-language-drop.js";
 import type {
   ComponentPropertyData,
   DiagramApplyEditsParams,
@@ -21,9 +16,14 @@ import type {
   DiagramPalette,
   PlacementItem,
   PropertyFieldConfig,
-} from "../diagramProtocol.js";
+} from "@modelscript/diagram/protocol";
+import { compileDiagramConfigToPolyglot, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
+import { buildFortranDiagramFromCst, maskFortranFixedCommentsAndPreprocessor } from "@modelscript/fortran";
+import { buildScadDiagramFromCst } from "@modelscript/scad";
+import type { TextEdit } from "vscode-languageserver";
+import { resolveGenericComponentDrop } from "../cross-language-drop.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import type { GenericDSLBackendDeps } from "./diagram-api-types.js";
+import type { DiagramSymbolIndexLike, GenericDiagramConfigLike, GenericDSLBackendDeps } from "./diagram-api-types.js";
 import {
   collectIdentifierNodesInCstScope,
   emitInlinePlacementEdit,
@@ -57,6 +57,18 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
       new SidecarLayoutStorage({
         fsBridge: deps.fsBridge,
       });
+  }
+
+  getDocumentText(uri: string): string | undefined {
+    return this.deps.getDocumentText(uri);
+  }
+
+  getDiagramConfig(uri: string): GenericDiagramConfigLike | undefined {
+    return this.deps.getDiagramConfig?.(uri);
+  }
+
+  getUnifiedIndex(): DiagramSymbolIndexLike | null | undefined {
+    return this.deps.getUnifiedIndex?.();
   }
 
   getLayoutStorage(uri: string): SidecarLayoutStorage {

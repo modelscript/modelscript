@@ -129,6 +129,7 @@ if [ "$MODE_LINT" = true ]; then
   log_info "Running repository hygiene doctor (lockfile, cycles, headers, filenames, manifests, types-ratchet)..."
   npm run lint:repo
   npm run lint:scripts
+  npm run check:api-types
   npm run check --workspace=@modelscript/docs
   npx tsc --noEmit
   run_task "lint" "ESLint checking"

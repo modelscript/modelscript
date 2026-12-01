@@ -9,30 +9,49 @@
  */
 
 import { extractSchematicNetlist } from "./schematic-netlist.js";
-import type { KiCadBoard, KiCadDiagnostic, KiCadFootprint, KiCadSchematic } from "./types.js";
+import type { KiCadBoard, KiCadDiagnostic, KiCadFootprint, KiCadSchematic, KiCadSymbolInstance } from "./types.js";
+
+function normalizeNetName(name: string): string {
+  const stripped = name.replace(/^\/+/, "").trim();
+  return stripped.replace(/^(Net-\(.+-)Pad([^)]+\))$/, "$1$2");
+}
 
 export function verifySchematicPcbConsistency(sch: KiCadSchematic, board: KiCadBoard): KiCadDiagnostic[] {
   const diags: KiCadDiagnostic[] = [];
   const schNet = extractSchematicNetlist(sch);
+  const netPinCount = new Map<string, number>();
+  for (const n of schNet.netlist.nets) {
+    netPinCount.set(n.id, n.pins.length);
+  }
 
   const fpByRef = new Map<string, KiCadFootprint>();
   for (const fp of board.footprints) {
     if (fp.refDes) fpByRef.set(fp.refDes, fp);
   }
 
-  const schRefs = new Set<string>();
-
+  // Group schematic symbols by refDes so multi-unit symbols are checked once per component
+  const schByRef = new Map<string, KiCadSymbolInstance[]>();
   for (const sym of sch.symbols) {
     const isPower = sym.refDes.startsWith("#PWR") || sym.refDes.startsWith("#FLG") || sym.libId.startsWith("power:");
-    if (isPower || !sym.refDes) continue;
-    schRefs.add(sym.refDes);
+    if (isPower || !sym.refDes || sym.onBoard === false) continue;
+    let group = schByRef.get(sym.refDes);
+    if (!group) {
+      group = [];
+      schByRef.set(sym.refDes, group);
+    }
+    group.push(sym);
+  }
 
-    const fp = fpByRef.get(sym.refDes);
+  const schRefs = new Set<string>(schByRef.keys());
+
+  for (const [refDes, units] of schByRef) {
+    const sym = units[0]!;
+    const fp = fpByRef.get(refDes);
     if (!fp) {
       const d: KiCadDiagnostic = {
         code: "K2010",
         severity: "error",
-        message: `Component '${sym.refDes}' is present in schematic but missing from PCB.`,
+        message: `Component '${refDes}' is present in schematic but missing from PCB.`,
       };
       if (sym.span) d.span = sym.span;
       diags.push(d);
@@ -44,7 +63,7 @@ export function verifySchematicPcbConsistency(sch: KiCadSchematic, board: KiCadB
       const d: KiCadDiagnostic = {
         code: "K2012",
         severity: "warning",
-        message: `Component '${sym.refDes}' value mismatch: schematic has '${sym.value}', PCB has '${fp.value}'.`,
+        message: `Component '${refDes}' value mismatch: schematic has '${sym.value}', PCB has '${fp.value}'.`,
       };
       if (fp.span) d.span = fp.span;
       diags.push(d);
@@ -55,20 +74,32 @@ export function verifySchematicPcbConsistency(sch: KiCadSchematic, board: KiCadB
       const d: KiCadDiagnostic = {
         code: "K2013",
         severity: "warning",
-        message: `Component '${sym.refDes}' footprint mismatch: schematic specifies '${sym.footprint}', PCB places '${fp.libId}'.`,
+        message: `Component '${refDes}' footprint mismatch: schematic specifies '${sym.footprint}', PCB places '${fp.libId}'.`,
       };
       if (fp.span) d.span = fp.span;
       diags.push(d);
     }
 
-    // Pin-to-net connectivity check
+    // Pin-to-net connectivity check (catches both mismatched nets and unconnected PCB pads)
     for (const pad of fp.pads) {
-      const schNetName = schNet.pinNetMap.get(`${sym.refDes}.${pad.number}`);
-      if (schNetName && pad.netName && schNetName !== pad.netName) {
+      const schNetName = schNet.pinNetMap.get(`${refDes}.${pad.number}`);
+      if (!schNetName) continue;
+      const isConnectedInSch = (netPinCount.get(schNetName) ?? 0) >= 2 || !schNetName.startsWith("Net-(");
+      if (!pad.netName) {
+        if (isConnectedInSch) {
+          const d: KiCadDiagnostic = {
+            code: "K2014",
+            severity: "error",
+            message: `Net mismatch on '${refDes}.${pad.number}': schematic connects to '${schNetName}', PCB pad is unconnected.`,
+          };
+          if (fp.span) d.span = fp.span;
+          diags.push(d);
+        }
+      } else if (normalizeNetName(schNetName) !== normalizeNetName(pad.netName)) {
         const d: KiCadDiagnostic = {
           code: "K2014",
           severity: "error",
-          message: `Net mismatch on '${sym.refDes}.${pad.number}': schematic connects to '${schNetName}', PCB connects to '${pad.netName}'.`,
+          message: `Net mismatch on '${refDes}.${pad.number}': schematic connects to '${schNetName}', PCB connects to '${pad.netName}'.`,
         };
         if (fp.span) d.span = fp.span;
         diags.push(d);

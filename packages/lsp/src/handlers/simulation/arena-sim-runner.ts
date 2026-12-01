@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type { Orchestrator } from "@modelscript/exchange/cosim";
+import { isSecondaryOutputName } from "@modelscript/modelica/factory";
+import type { DAEBuilder } from "@modelscript/runtime";
+import { simulateArenaAsync } from "@modelscript/simulate";
+import type { TextDocument } from "vscode-languageserver-textdocument";
+import type { LspContext } from "../../lsp-context.js";
+import { dispatchPolyglotSimulation, type PolyglotSimResult } from "../../services/polyglot-sim-dispatcher.js";
+import { getArenaOutputStringIds, getArenaParameterInfo, getArenaVariableMetadata } from "../../utils/arena-utils.js";
+import { tryRunStandaloneDomainSimulation } from "./domain-simulators.js";
+import { runProcessCosimulation } from "./process-cosim.js";
+import { flattenTargetClass } from "./target-resolution.js";
+import type { SimSolverOption, SimulateExperimentMeta, SimulateRequestParams, SimulateResponse } from "./types.js";
+
+function buildPolyglotArenaFallback(
+  polyglotLoweredArena: DAEBuilder,
+  startTime: number,
+  stopTime: number,
+  effectiveExp: SimulateExperimentMeta,
+  t0: number,
+): SimulateResponse | null {
+  const varCount = polyglotLoweredArena.getVarCount();
+  const fallbackStates: string[] = [];
+  const fallbackVals: number[] = [];
+  for (let vi = 0; vi < varCount; vi++) {
+    const name = polyglotLoweredArena.getVarName(vi);
+    const val = polyglotLoweredArena.getVarStartValue(vi);
+    if (name && Number.isFinite(val)) {
+      fallbackStates.push(name);
+      fallbackVals.push(val);
+    }
+  }
+  if (fallbackStates.length === 0) return null;
+  const tEnd = stopTime > startTime ? stopTime : startTime + 1;
+  return {
+    t: [startTime, tEnd],
+    y: [fallbackVals, fallbackVals],
+    states: fallbackStates,
+    parameters: getArenaParameterInfo(polyglotLoweredArena),
+    variableMetadata: getArenaVariableMetadata(polyglotLoweredArena, fallbackStates),
+    experiment: effectiveExp,
+    telemetry: { executionTimeMs: Date.now() - t0, stepCount: 2 },
+  };
+}
+
+/**
+ * Executes a `modelscript/simulate` request after parser initialization and validation.
+ */
+export async function executeSimulateRequest(
+  context: LspContext,
+  params: SimulateRequestParams,
+  doc: TextDocument | undefined,
+  activeCosimSessions: Map<string, Orchestrator>,
+): Promise<SimulateResponse> {
+  try {
+    const activeText = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+
+    const standaloneResult = await tryRunStandaloneDomainSimulation(context, params, doc, activeText);
+    if (standaloneResult) {
+      return standaloneResult;
+    }
+
+    let flat: ReturnType<typeof flattenTargetClass>;
+    let polyglotFallbackResult: PolyglotSimResult | undefined;
+    let polyglotLoweredArena: DAEBuilder | undefined;
+    if (/\.(ssd)($|\?|#)/i.test(params.uri) || doc?.languageId === "ssp") {
+      const text = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+      if (!text) {
+        return { t: [], y: [], states: [], error: `Could not read SSP source for ${params.uri}` };
+      }
+      const { parseSsd, lowerSspToDae } = await import("@modelscript/ssp");
+      const sys = parseSsd(text);
+      const arena = lowerSspToDae(sys);
+      flat = { arena, target: { symbolId: 0, className: sys.name || "SspSystem", classKind: "system" } };
+    } else {
+      const polyglotOutcome = await dispatchPolyglotSimulation(context, params, doc, activeText);
+      if (polyglotOutcome.handled) {
+        if ("result" in polyglotOutcome) {
+          return polyglotOutcome.result;
+        }
+        polyglotLoweredArena = polyglotOutcome.arena;
+        polyglotFallbackResult = polyglotOutcome.fallbackResult;
+        flat = {
+          arena: polyglotOutcome.arena,
+          target: { symbolId: 0, className: polyglotOutcome.modelName, classKind: "model" },
+        };
+      } else {
+        flat = flattenTargetClass(context, params.uri, params.className);
+      }
+    }
+    if ("error" in flat) {
+      return { t: [], y: [], states: [], error: flat.error };
+    }
+    const { arena, target } = flat;
+
+    const explicitPhysics =
+      params.physicsType === "FEA" || params.domain === "fea"
+        ? "FEA"
+        : params.physicsType === "CFD" || params.physicsType === "LBM" || params.domain === "cfd"
+          ? "CFD"
+          : null;
+
+    if (target.classKind === "process" || explicitPhysics !== null) {
+      return await runProcessCosimulation(context, params, doc, arena, target, explicitPhysics, activeCosimSessions);
+    }
+
+    context.connection.console.info(
+      `[simulate] Arena active variables: ${(arena as { activeVarCount?: number }).activeVarCount ?? arena.varCount}`,
+    );
+    context.connection.console.info(`[simulate] Arena equations: ${arena.eqCount}`);
+
+    const exp = arena.experiment;
+    if (exp.stopTime === undefined && params.stopTime === undefined) {
+      let maxFreq = 0;
+      for (let i = 0; i < arena.varCount; i++) {
+        if (arena.isVarRemoved(i)) continue;
+        const name = arena.getVarName(i);
+        if (name === "f" || name === "freqHz" || name.endsWith(".f") || name.endsWith(".freqHz")) {
+          const val = arena.getVarStartValue(i);
+          if (Number.isFinite(val) && val > maxFreq) maxFreq = val;
+        }
+      }
+      // Per Modelica Spec Section 18.4 & OMEdit, default StopTime is 1.0 s (500 intervals -> dt=0.002s).
+      // Only shorten StopTime automatically when frequency >= 100 Hz where dt=0.002s would alias.
+      exp.stopTime = maxFreq >= 100 ? Number((10 / maxFreq).toPrecision(4)) : 1.0;
+      if (exp.interval === undefined) {
+        exp.interval = Number(((exp.stopTime - (exp.startTime ?? 0)) / 500).toPrecision(4));
+      }
+    }
+    const startTime = params.startTime ?? exp.startTime ?? 0;
+    const stopTime = params.stopTime ?? exp.stopTime ?? 1;
+    const step = params.interval ?? exp.interval ?? (stopTime - startTime) / 500;
+    const effectiveSolver = (params.solver ??
+      (exp as { solver?: string }).solver ??
+      exp.algorithm ??
+      "dopri5") as SimSolverOption;
+    const effectiveExp: SimulateExperimentMeta = {
+      ...exp,
+      startTime,
+      stopTime,
+      interval: step,
+      tolerance: exp.tolerance ?? 1e-4,
+      solver: effectiveSolver,
+    };
+
+    context.connection.console.info(`[simulate] startTime=${startTime}, stopTime=${stopTime}, step=${step}`);
+
+    const outputStringIds = getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName });
+    const t0 = Date.now();
+    if (params.sweepConfig) {
+      const { parameterName, start, end, steps } = params.sweepConfig;
+      const sweepResults: { value: number; y: number[][] }[] = [];
+      let baseT: number[] = [];
+      let baseStates: string[] = [];
+
+      for (let i = 0; i < steps; i++) {
+        const val = steps > 1 ? start + i * ((end - start) / (steps - 1)) : start;
+        const overrides = params.parameterOverrides ? { ...params.parameterOverrides } : {};
+        overrides[parameterName] = val;
+
+        const arenaResult = await simulateArenaAsync(arena, {
+          startTime,
+          stopTime,
+          step,
+          numberOfIntervals: params.numberOfIntervals,
+          solver: effectiveSolver,
+          rtol: params.rtol,
+          atol: params.atol,
+          steadyStateOnly: params.steadyStateOnly,
+          outputStringIds,
+          parameterOverrides: new Map(Object.entries(overrides)),
+        });
+
+        if (i === 0) {
+          baseT = arenaResult.t;
+          baseStates = arenaResult.states;
+        }
+        sweepResults.push({ value: val, y: arenaResult.y });
+      }
+
+      const executionTimeMs = Date.now() - t0;
+      return {
+        t: baseT,
+        y: sweepResults[0]?.y ?? [],
+        states: baseStates,
+        parameters: getArenaParameterInfo(arena),
+        variableMetadata: getArenaVariableMetadata(arena, baseStates),
+        experiment: effectiveExp,
+        sweepResults,
+        telemetry: { executionTimeMs, stepCount: baseT.length },
+      };
+    }
+
+    let result: Awaited<ReturnType<typeof simulateArenaAsync>>;
+    try {
+      result = await simulateArenaAsync(arena, {
+        startTime,
+        stopTime,
+        step,
+        numberOfIntervals: params.numberOfIntervals,
+        solver: effectiveSolver,
+        rtol: params.rtol,
+        atol: params.atol,
+        steadyStateOnly: params.steadyStateOnly,
+        outputStringIds,
+        parameterOverrides: params.parameterOverrides ? new Map(Object.entries(params.parameterOverrides)) : undefined,
+      });
+    } catch (simErr) {
+      if (polyglotFallbackResult) {
+        return polyglotFallbackResult;
+      }
+      if (polyglotLoweredArena) {
+        const fallback = buildPolyglotArenaFallback(polyglotLoweredArena, startTime, stopTime, effectiveExp, t0);
+        if (fallback) return fallback;
+      }
+      throw simErr;
+    }
+
+    if (polyglotLoweredArena && result.states.length === 0) {
+      if (polyglotFallbackResult) {
+        return polyglotFallbackResult;
+      }
+      const fallback = buildPolyglotArenaFallback(polyglotLoweredArena, startTime, stopTime, effectiveExp, t0);
+      if (fallback) return fallback;
+    }
+
+    const executionTimeMs = Date.now() - t0;
+    context.connection.console.info(
+      `[simulate] Result: ${result.t.length} time points, ${result.states.length} states in ${executionTimeMs}ms`,
+    );
+
+    const tArr = Array.from(result.t);
+    const yArr = (result.y || []).map((row) => (Array.isArray(row) ? row : Array.from(row as Iterable<number>)));
+    const variableMetadata = getArenaVariableMetadata(arena, result.states);
+
+    if (params.format === "csv") {
+      const lines = [`time,${result.states.join(",")}`];
+      for (let i = 0; i < tArr.length; i++) {
+        const values = [tArr[i], ...result.states.map((_: string, vi: number) => yArr[i]?.[vi] ?? 0)];
+        lines.push(values.join(","));
+      }
+    }
+
+    return {
+      t: tArr,
+      y: yArr,
+      states: result.states,
+      parameters: getArenaParameterInfo(arena),
+      variableMetadata,
+      experiment: effectiveExp,
+      telemetry: { executionTimeMs, stepCount: tArr.length },
+    };
+  } catch (e) {
+    console.error("[simulate] Error:", e);
+    return {
+      t: [],
+      y: [],
+      states: [],
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
+}

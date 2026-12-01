@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { RssIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import { Text, Tooltip } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -9,7 +10,6 @@ import { getPost } from "../../api";
 import { asRecord } from "../../util/error";
 import { getPostUrl } from "../../util/url";
 import ArtifactViewCard from "../artifacts/ArtifactViewCard";
-import Box from "../Box";
 import FederatedDomainPill from "../FederatedDomainPill";
 import ProfileHoverCard from "../ProfileHoverCard";
 import { PostMarkdownContent } from "./PostMarkdownContent";
@@ -94,6 +94,7 @@ export const PostQuotedPost: React.FC<PostQuotedPostProps> = ({ quotePost, parse
       };
     }
     setNestedQuote(null);
+    return undefined;
   }, [quotePost, quotePost?.quote_post, quotePost?.quotePost, quotePost?.quote_post_id, quotePost?.quotePostId]);
 
   if (!quotePost) return null;
@@ -366,7 +367,7 @@ export const PostQuotedPost: React.FC<PostQuotedPostProps> = ({ quotePost, parse
             )}
           </Box>
           <Box style={{ fontSize: "13.5px", lineHeight: "18px", wordBreak: "break-word" }}>
-            <PostMarkdownContent text={nestedQuote.content} />
+            <PostMarkdownContent text={nestedQuote.content || ""} />
           </Box>
           {nestedQuote.artifact_view_id &&
             String(nestedQuote.artifact_view_id).trim() !== "" &&
@@ -374,7 +375,13 @@ export const PostQuotedPost: React.FC<PostQuotedPostProps> = ({ quotePost, parse
               <Box mt={1.5} style={{ width: "100%", maxWidth: "100%", minWidth: 0 }}>
                 <ArtifactViewCard
                   artifactId={nestedQuote.artifact_view_id}
-                  initialArtifactView={nestedQuote.artifact_view}
+                  initialArtifactView={
+                    nestedQuote.artifact_view &&
+                    typeof nestedQuote.artifact_view === "object" &&
+                    !Array.isArray(nestedQuote.artifact_view)
+                      ? (nestedQuote.artifact_view as Record<string, unknown>)
+                      : undefined
+                  }
                 />
               </Box>
             )}
@@ -390,17 +397,17 @@ export const PostQuotedPost: React.FC<PostQuotedPostProps> = ({ quotePost, parse
               display_name: displayName,
             }}
             signatureScheme={
-              quoteMeta?.proof?.cryptosuite
-                ? `Data Integrity (${quoteMeta.proof.cryptosuite})`
+              typeof quoteProof?.cryptosuite === "string"
+                ? `Data Integrity (${quoteProof.cryptosuite})`
                 : quotePost.client_signature || quoteMeta?.client_signature || quoteMeta?.clientSignature
                   ? "WebCrypto RSASSA-PKCS1-v1_5 / SHA-256"
                   : "ActivityPub RFC 9421 / Cavage HTTP Signatures"
             }
             keyIdentifier={
               quotePost.key_id_string ||
-              quoteMeta?.key_id_string ||
-              quoteMeta?.keyIdString ||
-              quoteMeta?.proof?.verificationMethod ||
+              (typeof quoteMeta?.key_id_string === "string" ? quoteMeta.key_id_string : undefined) ||
+              (typeof quoteMeta?.keyIdString === "string" ? quoteMeta.keyIdString : undefined) ||
+              (typeof quoteProof?.verificationMethod === "string" ? quoteProof.verificationMethod : undefined) ||
               (cleanUsername ? `@${cleanUsername} device-key` : "device-key")
             }
             signatureDigest={quoteSigDigest}

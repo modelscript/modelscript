@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowLeftIcon,
   BookIcon,
@@ -12,7 +13,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getUserTopics, updateUserTopic } from "../../../api";
 import { useCapabilities } from "../../../CapabilitiesContext";
-import Box from "../../../components/Box";
 import { useToast } from "../../../components/ToastContext";
 import { useLanguageEnabled } from "../../../FeatureFlagContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";

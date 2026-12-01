@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
 import { getSemanticDiff, type FlatSemanticEdit } from "@modelscript/editor/workbench/util/lsp-bridge";
 import { DiffEditor } from "@monaco-editor/react";
 import {
@@ -17,10 +18,10 @@ import {
 } from "@primer/octicons-react";
 import DOMPurify from "dompurify";
 import katex from "katex";
+import type { editor } from "monaco-editor";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { analyzeSemanticDiff, type SemanticDiffItem, type SemanticDiffReport } from "../../util/semantic-diff-engine";
 
 export type SemanticStudioLens = "code" | "equations" | "schematic" | "merge";
@@ -709,16 +710,18 @@ export const ModelScriptSemanticDiffStudio: React.FC<ModelScriptSemanticDiffStud
                   onMount={(editor) => {
                     diffEditorRef.current = editor;
                   }}
-                  options={{
-                    readOnly: true,
-                    renderSideBySide: sideBySide,
-                    automaticLayout: true,
-                    minimap: { enabled: false },
-                    scrollBeyondLastLine: false,
-                    fontSize: 13,
-                    lineHeight: 20,
-                    "semanticHighlighting.enabled": true,
-                  }}
+                  options={
+                    {
+                      readOnly: true,
+                      renderSideBySide: sideBySide,
+                      automaticLayout: true,
+                      minimap: { enabled: false },
+                      scrollBeyondLastLine: false,
+                      fontSize: 13,
+                      lineHeight: 20,
+                      "semanticHighlighting.enabled": true,
+                    } as editor.IDiffEditorConstructionOptions & editor.IGlobalEditorOptions
+                  }
                 />
               </div>
 
@@ -1528,7 +1531,11 @@ export const ModelScriptSemanticDiffStudio: React.FC<ModelScriptSemanticDiffStud
                           <input
                             type="range"
                             min={conflict.minBound}
-                            max={Math.max(conflict.maxBound, conflict.theirsValue)}
+                            max={
+                              conflict.maxBound !== undefined
+                                ? Math.max(conflict.maxBound, conflict.theirsValue)
+                                : undefined
+                            }
                             step={0.1}
                             value={activeVal}
                             onChange={(e) => {

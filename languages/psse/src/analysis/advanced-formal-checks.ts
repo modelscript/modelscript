@@ -151,7 +151,6 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
       if (meta) {
         meta.elseWhenClauses.push({
           conditionExprId: gtGuard,
-          equations: [{ kind: EqKind.Simple, lhs: bExpr, rhs: bStepDown }],
           bodyEquations: [{ kind: EqKind.Simple, lhsExprId: bExpr, rhsExprId: bStepDown }],
         });
       }
@@ -192,7 +191,6 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
       if (meta) {
         meta.elseWhenClauses.push({
           conditionExprId: gtGuard,
-          equations: [{ kind: EqKind.Simple, lhs: tapExpr, rhs: tapDown }],
           bodyEquations: [{ kind: EqKind.Simple, lhsExprId: tapExpr, rhsExprId: tapDown }],
         });
       }

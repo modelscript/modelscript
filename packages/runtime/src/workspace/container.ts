@@ -16,6 +16,7 @@ import type {
 } from "@modelscript/dsl/dsl/language.js";
 import { parseXmlSync, type XmlElement } from "@modelscript/dsl/xml";
 import { deflateRaw, inflateRaw } from "pako";
+import { crc32 } from "../utils/zip.js";
 
 // ── In-Memory ZIP Reader ─────────────────────────────────────────────
 
@@ -176,7 +177,7 @@ export function createZipArchive(
   for (const [name, content] of entriesMap) {
     const uncompressed = typeof content === "string" ? encoder.encode(content) : content;
     const compressed = deflateRaw(uncompressed);
-    const crc = computeCrc32(uncompressed);
+    const crc = crc32(uncompressed);
     fileEntries.push({ name, uncompressed, compressed, crc });
   }
 
@@ -361,25 +362,6 @@ export function matchPath(filePath: string, pattern: string | RegExp): boolean {
   regexStr = regexStr.replace(/§§GLOBSTAR§§\//g, "(?:.*/)?");
   regexStr = regexStr.replace(/§§GLOBSTAR§§/g, ".*");
   return new RegExp(`^${regexStr}$`).test(normalizedPath);
-}
-
-// ── Standard CRC32 ───────────────────────────────────────────────────
-
-const crcTable = new Uint32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) {
-    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  }
-  crcTable[n] = c;
-}
-
-function computeCrc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 // ── Default Container Toolkit ────────────────────────────────────────

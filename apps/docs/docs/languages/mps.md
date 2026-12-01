@@ -7,7 +7,7 @@ description: "Fixed & free Mathematical Programming System LP/MILP/QP"
 
 **Package:** `@modelscript/mps` · **Maturity:** `Alpha` · **Extensions:** `.mps`
 
-IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Beta** tier).
+IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Alpha** tier).
 
 Supports classic 80-column fixed-format punch-card MPS (1960s–1970s IBM MPSX/370) and modern Free MPS for Linear Programming (LP), Mixed-Integer Linear Programming (MILP), and Quadratic Programming (QP / MIQP).
 
@@ -64,9 +64,13 @@ const fixedMps = writeMps(model, { fixedFormat: true });
 # Validate and lint IBM MPS models
 msx lint model.mps
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/mps test
+# Inspect parsed symbols and model summary
+msx inspect model.mps
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="mps" />
 
 ---
 

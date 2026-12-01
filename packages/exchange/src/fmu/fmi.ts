@@ -16,6 +16,7 @@ import {
   BinOp,
   Causality,
   EqKind,
+  escapeXml,
   ExprKind,
   foldArenaConstants,
   hasArrayEquations,
@@ -24,8 +25,8 @@ import {
   Variability,
   VarType,
 } from "@modelscript/runtime";
+import type { SolverOptions } from "@modelscript/simulate";
 import type { Fmi3Result } from "./fmi3.js";
-import type { SolverOptions } from "./solver-options.js";
 
 // ── Public interface ──
 
@@ -724,11 +725,6 @@ function generateGuid(): string {
         .toLowerCase(),
     ).join("");
   return `{${hex(8)}-${hex(4)}-4${hex(3)}-${hex(4)}-${hex(12)}}`;
-}
-
-/** Escapes special XML characters (`&`, `<`, `>`, `"`) for attribute serialization. */
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /** Serializes an FMI 2.0 `modelDescription.xml` document from mapped scalar variables and structure metadata. */

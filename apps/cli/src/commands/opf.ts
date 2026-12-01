@@ -22,9 +22,9 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
-function loadGridCase(filePath: string): GenericPowerCase {
-  const content = fs.readFileSync(filePath, "utf-8");
+function loadGridCase(filePath: string, content: string): GenericPowerCase {
   const ext = path.extname(filePath).toLowerCase();
 
   if (ext === ".m" || ext === ".matpower") {
@@ -108,19 +108,12 @@ export const OpfCommand: CommandModule<Record<string, unknown>, Record<string, u
     const action = String(argv["action"] ?? "solve");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one power case file (.m, .raw, .json) is required.");
-      process.exit(1);
-    }
+    const [input] = resolveCliInputFiles(rawFiles.slice(0, 1), {
+      emptyErrorMessage: "Error: At least one power case file (.m, .raw, .json) is required.",
+    });
 
-    const filePath = path.resolve(process.cwd(), rawFiles[0]!);
-    if (!fs.existsSync(filePath)) {
-      console.error(`Error: File not found: ${filePath}`);
-      process.exit(1);
-    }
-
-    const powerCase = loadGridCase(filePath);
-    const caseName = path.basename(filePath, path.extname(filePath));
+    const powerCase = loadGridCase(input!.absPath, input!.content);
+    const caseName = input!.baseName;
 
     if (action === "solve") {
       const tier = (argv["tier"] as "direct" | "ampl") || "direct";
@@ -128,7 +121,7 @@ export const OpfCommand: CommandModule<Record<string, unknown>, Record<string, u
       const solver = argv["solver"] as NonNullable<Parameters<typeof solveDcOpfAsync>[1]>["solver"];
       const enforceThermalLimits = argv["thermal-limits"] !== false;
       const format = (argv["format"] as string) || "report";
-      const outPath = argv["out"] ? path.resolve(process.cwd(), String(argv["out"])) : undefined;
+      const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
       let sol: OpfSolution;
       if (formulation === "dc") {
@@ -149,12 +142,9 @@ export const OpfCommand: CommandModule<Record<string, unknown>, Record<string, u
 
       if (format === "json") {
         const jsonStr = JSON.stringify(sol, null, 2);
-        if (outPath) {
-          fs.writeFileSync(outPath, jsonStr, "utf-8");
-          console.log(`Saved JSON solution to ${outPath}`);
-        } else {
-          console.log(jsonStr);
-        }
+        writeOrPreviewTextOutput(jsonStr, outArg, {
+          writtenMessage: (outPath) => `Saved JSON solution to ${outPath}`,
+        });
       } else if (format === "table") {
         console.log(`\n=== OPF Dispatch Summary (${sol.status}) ===`);
         console.log(
@@ -187,12 +177,9 @@ export const OpfCommand: CommandModule<Record<string, unknown>, Record<string, u
           );
         }
       } else {
-        if (outPath) {
-          fs.writeFileSync(outPath, sol.reportText, "utf-8");
-          console.log(`Saved OPF report to ${outPath}`);
-        } else {
-          console.log(sol.reportText);
-        }
+        writeOrPreviewTextOutput(sol.reportText, outArg, {
+          writtenMessage: (outPath) => `Saved OPF report to ${outPath}`,
+        });
       }
       return;
     }

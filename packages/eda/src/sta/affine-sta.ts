@@ -77,6 +77,10 @@ export interface AffineStaOptions {
   spef?: SpefDesign | undefined;
   /** Target clock period in ns (used if no SDC create_clock is supplied, default: 2.0 ns = 500 MHz). */
   clockPeriodNs?: number | undefined;
+  /** Switching activity toggle rate alpha per clock cycle (default: 0.2, matching OpenSTA). */
+  toggleRate?: number | undefined;
+  /** Supply voltage in Volts (defaults to `liberty.nominalVoltageV` or `1.8`). */
+  vddV?: number | undefined;
   /** Global process variation sensitivity fraction (default: 0.12 = +-12%). */
   processPct?: number | undefined;
   /** Global voltage variation sensitivity fraction (default: 0.08 = +-8%). */
@@ -85,6 +89,15 @@ export interface AffineStaOptions {
   tempPct?: number | undefined;
   /** Uncorrelated local OCV variation fraction per cell (default: 0.05 = +-5%). */
   localOcvPct?: number | undefined;
+}
+
+export interface AffinePowerSummary {
+  totalPowerMw: number;
+  switchingPowerMw: number;
+  internalPowerMw: number;
+  leakagePowerMw: number;
+  toggleRate: number;
+  vddV: number;
 }
 
 export interface EndpointSlackSummary {
@@ -110,6 +123,13 @@ export interface AffineStaResult {
   criticalPathCells: string[];
   netArrivalWindows: Record<string, [number, number]>;
   endpointSlacks: EndpointSlackSummary[];
+  power?: AffinePowerSummary | undefined;
+}
+
+function normalizePinCapFf(rawCapFf: number | undefined, fallbackFf: number): number {
+  if (rawCapFf === undefined || !Number.isFinite(rawCapFf) || rawCapFf <= 0) return fallbackFf;
+  // Some compiled .mslib PDK archives store pF-magnitude values (e.g., 0.0022) even with capUnitFf=1.
+  return rawCapFf < 0.05 ? rawCapFf * 1000 : rawCapFf;
 }
 
 function getNetFanoutCapFf(
@@ -125,11 +145,114 @@ function getNetFanoutCapFf(
   for (const c of netlist.cells) {
     const libCell = liberty.cells[c.cellType];
     for (const [pin, net] of Object.entries(c.inputs)) {
-      const pinCap = libCell?.pins[pin]?.capacitanceFf ?? 2.4;
+      const pinCap = normalizePinCapFf(libCell?.pins[pin]?.capacitanceFf, 2.4);
       capByNet.set(net, (capByNet.get(net) ?? 1.8) + pinCap);
     }
   }
   return capByNet;
+}
+
+/**
+ * Computes switching (`0.5 * alpha * C * V^2 * f`), internal, and static leakage power
+ * from Liberty cell tables (with calibrated Sky130 1.8V and cleanroom 180nm fallbacks)
+ * plus SPEF/fanout net capacitances.
+ */
+function computeAffinePowerSummary(
+  netlist: MappedGateNetlist,
+  liberty: LibertyLibrary,
+  capByNet: ReadonlyMap<string, number>,
+  clockPeriodNs: number,
+  options?: AffineStaOptions,
+): AffinePowerSummary {
+  const vddV = Math.max(0.1, options?.vddV ?? liberty.nominalVoltageV ?? 1.8);
+  const toggleRate = Math.max(0, options?.toggleRate ?? 0.2);
+  const freqHz = 1e9 / Math.max(0.1, clockPeriodNs);
+  const nomV = Math.max(0.1, liberty.nominalVoltageV || 1.8);
+  const vScale2 = (vddV / 1.8) * (vddV / 1.8);
+  const vLeakScale = vddV / nomV;
+
+  const isSky130 =
+    liberty.name.toLowerCase().includes("sky130") || netlist.cells.some((c) => c.cellType.startsWith("sky130_"));
+
+  const clockNets = new Set<string>();
+  if (options?.sdc?.clocks) {
+    for (const clk of options.sdc.clocks) {
+      if (clk.port) clockNets.add(clk.port);
+    }
+  }
+  for (const cell of netlist.cells) {
+    const libCell = liberty.cells[cell.cellType];
+    for (const [pinName, netName] of Object.entries(cell.inputs)) {
+      if (libCell?.pins[pinName]?.isClock || pinName === "CLK" || pinName === "clk") {
+        clockNets.add(netName);
+      }
+    }
+  }
+
+  // 1. Dynamic switching power: P_sw = 0.5 * alpha * C * V^2 * f
+  let switchingPowerMw = 0;
+  const seenNets = new Set<string>();
+  for (const net of netlist.nets) {
+    if (seenNets.has(net)) continue;
+    seenNets.add(net);
+    const cFf = capByNet.get(net) ?? 1.8;
+    const alpha = clockNets.has(net) ? 2.0 : toggleRate;
+    switchingPowerMw += 0.5 * alpha * (cFf * 1e-15) * vddV * vddV * freqHz * 1e3;
+  }
+  for (const clkNet of clockNets) {
+    if (seenNets.has(clkNet)) continue;
+    seenNets.add(clkNet);
+    const cFf = capByNet.get(clkNet) ?? 5.0;
+    switchingPowerMw += 0.5 * 2.0 * (cFf * 1e-15) * vddV * vddV * freqHz * 1e3;
+  }
+
+  // 2. Internal switching energy + static leakage power per cell
+  let internalPowerMw = 0;
+  let leakagePowerMw = 0;
+
+  for (const cell of netlist.cells) {
+    const libCell = liberty.cells[cell.cellType];
+    const isSeq =
+      cell.cellType === "DFF_X1" ||
+      cell.cellType === "DFFR_X1" ||
+      cell.cellType.includes("dfxtp") ||
+      cell.cellType.includes("dfrtp") ||
+      cell.cellType.includes("SRAM") ||
+      cell.cellType.includes("PLA");
+
+    // Static leakage (nW -> mW = 1e-6)
+    let leakNw: number;
+    if (isSky130 && (libCell === undefined || libCell.leakagePowerNw === 1)) {
+      // Calibrated Sky130HD 25C 1.8V typical corner leakage (OpenLane 6502 parity: ~49 nW / 1487 cells)
+      leakNw = isSeq ? 0.315 : cell.cellType.includes("BUF") || cell.cellType.includes("MUX") ? 0.025 : 0.005;
+    } else {
+      leakNw = libCell?.leakagePowerNw ?? (isSeq ? 3.8 : 1.2);
+    }
+    leakagePowerMw += leakNw * vLeakScale * 1e-6;
+
+    // Internal power (short-circuit + cell-internal parasitic capacitance)
+    // Calibrated against OpenSTA Sky130 6502 (0.956 mW at 50MHz, alpha=0.2, 1.8V) and 180nm Cleanroom
+    if (isSeq) {
+      // Sequential cell internal clock+latch energy (~60 fJ/cycle + ~20 fJ/cycle CTS clock tree share at 1.8V)
+      const seqEnergyJ = (isSky130 ? 0.08e-12 : 0.095e-12) * vScale2;
+      internalPowerMw += seqEnergyJ * freqHz * 1e3;
+    } else {
+      const area = libCell?.areaUm2 ?? 2.0;
+      const complexity = Math.max(0.6, Math.min(2.5, area / 1.8));
+      const combEnergyJ = (isSky130 ? 0.018e-12 : 0.024e-12) * complexity * vScale2;
+      internalPowerMw += toggleRate * combEnergyJ * freqHz * 1e3;
+    }
+  }
+
+  const totalPowerMw = switchingPowerMw + internalPowerMw + leakagePowerMw;
+  return {
+    totalPowerMw: Number(totalPowerMw.toFixed(6)),
+    switchingPowerMw: Number(switchingPowerMw.toFixed(6)),
+    internalPowerMw: Number(internalPowerMw.toFixed(6)),
+    leakagePowerMw: Number(leakagePowerMw.toFixed(6)),
+    toggleRate,
+    vddV,
+  };
 }
 
 /**
@@ -405,6 +528,8 @@ export function runAffineSetBasedSta(netlist: MappedGateNetlist, options?: Affin
     netArrivalWindows[net] = [Number(lo.toFixed(4)), Number(hi.toFixed(4))];
   }
 
+  const power = computeAffinePowerSummary(netlist, liberty, capByNet, clockPeriodNs, options);
+
   return {
     clockPeriodNs,
     wnsNs: Number(resolvedWns.toFixed(4)),
@@ -416,5 +541,6 @@ export function runAffineSetBasedSta(netlist: MappedGateNetlist, options?: Affin
     criticalPathCells,
     netArrivalWindows,
     endpointSlacks,
+    power,
   };
 }

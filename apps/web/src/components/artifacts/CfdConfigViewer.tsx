@@ -7,6 +7,8 @@ import {
   ScalarColorbarLegend,
   type CaeSimulationRunEntry,
 } from "@modelscript/cad-viewer";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CodeIcon, FlameIcon, WorkflowIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
@@ -14,9 +16,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { createDefaultCadStudyParameters, solveCadStudySync } from "./cad-study-solver";
 import {
   highlightPolyglotLine,

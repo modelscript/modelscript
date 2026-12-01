@@ -98,9 +98,13 @@ const svg = renderArinc429Svg(doc);
 # Validate and lint ARINC 429 files
 msx lint sample.a429
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/arinc429 test
+# Inspect parsed symbols and model summary
+msx inspect sample.a429
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="arinc429" />
 
 ---
 

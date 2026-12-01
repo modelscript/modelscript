@@ -74,8 +74,7 @@ export class DependencySolver {
     const trimmed = reqVer.trim();
     if (semver.valid(trimmed)) {
       // In Modelica semantics, uses(Modelica(version="4.0.0")) means compatible with 4.x
-      const major = semver.major(trimmed);
-      return major === 0 ? `^${trimmed}` : `^${trimmed}`;
+      return `^${trimmed}`;
     }
     if (semver.validRange(trimmed)) {
       return trimmed;
@@ -87,9 +86,9 @@ export class DependencySolver {
    * Solve all transitive dependencies starting from the root requirements.
    */
   async solve(rootRequirements: DependencyRequirement[], options?: SolveOptions): Promise<ResolutionResult> {
-    const selected = new Map<string, string>(); // pkg -> chosen version
+    let selected = new Map<string, string>(); // pkg -> chosen version
     // Track dependencies introduced by each selected package version: sourcePkg -> Map<depPkg, depRange>
-    const outgoingDeps = new Map<string, Map<string, string>>();
+    let outgoingDeps = new Map<string, Map<string, string>>();
 
     // Initial root requirements
     const rootConstraints = new Map<string, { range: string; source: string }[]>();
@@ -100,24 +99,53 @@ export class DependencySolver {
       rootConstraints.get(req.name)!.push({ range: req.range, source: req.source || "root" });
     }
 
-    const queue: string[] = rootRequirements.map((r) => r.name);
-    const MAX_ITERATIONS = 1000;
-    let iterations = 0;
+    const MAX_STATES = 1000;
+    let states = 0;
+    let limitExceeded = false;
+    let lastConflictError: string | undefined;
 
-    while (queue.length > 0) {
-      iterations++;
-      if (iterations > MAX_ITERATIONS) {
-        return {
-          success: false,
-          packages: {},
-          order: [],
-          error: "Dependency resolution exceeded maximum iteration limit (circular dependency or infinite loop).",
-        };
+    const getActivePackagesAndPrune = (): string[] => {
+      const active: string[] = [];
+      const visited = new Set<string>();
+      const bfsQueue: string[] = [];
+
+      for (const rootPkg of rootConstraints.keys()) {
+        if (!visited.has(rootPkg)) {
+          visited.add(rootPkg);
+          bfsQueue.push(rootPkg);
+        }
       }
 
-      const pkgName = queue.shift()!;
+      while (bfsQueue.length > 0) {
+        const pkg = bfsQueue.shift()!;
+        active.push(pkg);
+        const deps = outgoingDeps.get(pkg);
+        if (deps) {
+          for (const depName of deps.keys()) {
+            if (!visited.has(depName)) {
+              visited.add(depName);
+              bfsQueue.push(depName);
+            }
+          }
+        }
+      }
 
-      // Gather all active constraints on pkgName from root + currently selected packages
+      // Prune orphaned packages that are no longer reachable from rootRequirements
+      for (const pkg of Array.from(selected.keys())) {
+        if (!visited.has(pkg)) {
+          selected.delete(pkg);
+        }
+      }
+      for (const pkg of Array.from(outgoingDeps.keys())) {
+        if (!visited.has(pkg)) {
+          outgoingDeps.delete(pkg);
+        }
+      }
+
+      return active;
+    };
+
+    const getActiveConstraints = (pkgName: string): { range: string; source: string }[] => {
       const activeConstraints: { range: string; source: string }[] = [];
       const rootList = rootConstraints.get(pkgName);
       if (rootList) {
@@ -126,7 +154,7 @@ export class DependencySolver {
 
       for (const [sourcePkg, depMap] of outgoingDeps.entries()) {
         const depRange = depMap.get(pkgName);
-        if (depRange) {
+        if (depRange !== undefined) {
           const sourceVer = selected.get(sourcePkg);
           activeConstraints.push({
             range: depRange,
@@ -135,87 +163,144 @@ export class DependencySolver {
         }
       }
 
-      // If no constraints exist on this package anymore (e.g. its parent was removed), deselect it
-      if (activeConstraints.length === 0) {
-        selected.delete(pkgName);
-        outgoingDeps.delete(pkgName);
-        continue;
+      return activeConstraints;
+    };
+
+    const isVersionPinned = (ver: string, activeConstraints: { range: string; source: string }[]): boolean =>
+      activeConstraints.some((c) => {
+        const trimmed = c.range.trim();
+        const cleaned = semver.clean(trimmed);
+        return semver.valid(trimmed) === ver || cleaned === ver;
+      });
+
+    const isSelectedValid = async (
+      pkgName: string,
+      chosenVer: string,
+      activeConstraints: { range: string; source: string }[],
+    ): Promise<boolean> => {
+      if (!outgoingDeps.has(pkgName)) {
+        return false;
+      }
+      if (!activeConstraints.every((req) => semver.satisfies(chosenVer, req.range || "*", { loose: true }))) {
+        return false;
+      }
+      if (!options?.allowYanked && this.#provider.getReleases) {
+        const releases = await this.#fetchReleases(pkgName);
+        const isYanked = releases.some((r) => r.version === chosenVer && r.isYanked);
+        if (isYanked && !isVersionPinned(chosenVer, activeConstraints)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const backtrack = async (): Promise<boolean> => {
+      states++;
+      if (states > MAX_STATES) {
+        limitExceeded = true;
+        return false;
       }
 
-      const candidateVersions = await this.#fetchSortedVersions(pkgName);
+      const activePackages = getActivePackagesAndPrune();
+
+      // Pick the first active package that is not selected, has no recorded outgoing deps,
+      // or whose currently selected version no longer satisfies its active constraints.
+      let targetPkg: string | undefined;
+      let targetConstraints: { range: string; source: string }[] = [];
+
+      for (const pkgName of activePackages) {
+        const activeConstraints = getActiveConstraints(pkgName);
+        const currentVer = selected.get(pkgName);
+        if (currentVer === undefined || !(await isSelectedValid(pkgName, currentVer, activeConstraints))) {
+          targetPkg = pkgName;
+          targetConstraints = activeConstraints;
+          break;
+        }
+      }
+
+      // All active packages are selected and satisfy all constraints
+      if (targetPkg === undefined) {
+        return true;
+      }
+
+      const candidateVersions = await this.#fetchSortedVersions(targetPkg);
       if (candidateVersions.length === 0) {
-        return {
-          success: false,
-          packages: {},
-          order: [],
-          error: `Could not find any published versions for package '${pkgName}'.`,
-        };
+        lastConflictError = `Could not find any published versions for package '${targetPkg}'.`;
+        return false;
       }
 
       // Filter versions satisfying ALL active constraints for this package
       let matchingVersions = candidateVersions.filter((v) =>
-        activeConstraints.every((req) => semver.satisfies(v, req.range || "*", { loose: true })),
+        targetConstraints.every((req) => semver.satisfies(v, req.range || "*", { loose: true })),
       );
 
       // Yanked filtering: exclude yanked candidate versions unless explicitly pinned or allowed
       if (!options?.allowYanked && this.#provider.getReleases) {
-        const releases = await this.#fetchReleases(pkgName);
+        const releases = await this.#fetchReleases(targetPkg);
         const yankedSet = new Set(releases.filter((r) => r.isYanked).map((r) => r.version));
         if (yankedSet.size > 0) {
           matchingVersions = matchingVersions.filter((v) => {
             if (!yankedSet.has(v)) return true;
             // Allow yanked version only if explicitly pinned by an exact constraint (e.g. "1.0.0" or "=1.0.0")
-            return activeConstraints.some((c) => {
-              const trimmed = c.range.trim();
-              const cleaned = semver.clean(trimmed);
-              return semver.valid(trimmed) === v || cleaned === v;
-            });
+            return isVersionPinned(v, targetConstraints);
           });
         }
       }
 
       if (matchingVersions.length === 0) {
-        const conflictReasons = activeConstraints.map((r) => `requires '${r.range}' (from ${r.source})`).join(" but ");
-        return {
-          success: false,
-          packages: {},
-          order: [],
-          error: `Version conflict for '${pkgName}': ${conflictReasons}. Available versions: ${candidateVersions.slice(0, 5).join(", ")}${candidateVersions.length > 5 ? "..." : ""}.`,
-        };
+        const conflictReasons = targetConstraints.map((r) => `requires '${r.range}' (from ${r.source})`).join(" but ");
+        lastConflictError = `Version conflict for '${targetPkg}': ${conflictReasons}. Available versions: ${candidateVersions.slice(0, 5).join(", ")}${candidateVersions.length > 5 ? "..." : ""}.`;
+        return false;
       }
 
-      // Highest compatible version
-      const chosenVersion = matchingVersions[0]!;
-      const previousVersion = selected.get(pkgName);
+      // Snapshot current state before branching
+      const savedSelected = new Map(selected);
+      const savedOutgoing = new Map<string, Map<string, string>>();
+      for (const [k, v] of outgoingDeps.entries()) {
+        savedOutgoing.set(k, new Map(v));
+      }
 
-      if (previousVersion !== chosenVersion) {
-        selected.set(pkgName, chosenVersion);
+      for (const chosenVersion of matchingVersions) {
+        if (limitExceeded) {
+          break;
+        }
 
-        // Fetch manifest and update outgoing dependencies
-        const manifest = await this.#fetchManifest(pkgName, chosenVersion);
+        selected.set(targetPkg, chosenVersion);
+
+        const manifest = await this.#fetchManifest(targetPkg, chosenVersion);
         const newDepMap = new Map<string, string>();
-
         if (manifest && manifest.dependencies) {
           for (const [depName, depRange] of Object.entries(manifest.dependencies)) {
             newDepMap.set(depName, depRange);
-            if (!queue.includes(depName)) {
-              queue.push(depName);
-            }
           }
         }
+        outgoingDeps.set(targetPkg, newDepMap);
 
-        // Check if any old dependencies were removed or changed
-        const oldDepMap = outgoingDeps.get(pkgName);
-        outgoingDeps.set(pkgName, newDepMap);
+        if (await backtrack()) {
+          return true;
+        }
 
-        if (oldDepMap) {
-          for (const oldDepName of oldDepMap.keys()) {
-            if (!newDepMap.has(oldDepName) && !queue.includes(oldDepName)) {
-              queue.push(oldDepName);
-            }
-          }
+        // Restore snapshot on backtrack
+        selected = new Map(savedSelected);
+        outgoingDeps = new Map<string, Map<string, string>>();
+        for (const [k, v] of savedOutgoing.entries()) {
+          outgoingDeps.set(k, new Map(v));
         }
       }
+
+      return false;
+    };
+
+    const solved = await backtrack();
+    if (!solved) {
+      return {
+        success: false,
+        packages: {},
+        order: [],
+        error: limitExceeded
+          ? "Dependency resolution exceeded maximum iteration limit (circular dependency or infinite loop)."
+          : lastConflictError || "Unable to resolve dependency constraints.",
+      };
     }
 
     // Build DAG and topological order

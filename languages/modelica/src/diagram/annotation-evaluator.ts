@@ -332,6 +332,81 @@ function asAnnotationNode(value: unknown): AnnotationNodeLike | null {
   return value as AnnotationNodeLike;
 }
 
+/**
+ * Resolves the enclosing component declaration or `element`'s direct
+ * `annotation_clause` / `description` child when the passed CST node is an
+ * inner identifier/token/declaration or a `replaceable ... constrainedby ...`
+ * declaration whose trailing `description`/`annotation_clause` is attached to
+ * the enclosing `element`. Inspecting only direct children of
+ * `component_declaration` / `element` prevents sibling declarators in
+ * multi-declarator clauses from bleeding into each other.
+ */
+function findEnclosingElementAnnotationNode(astNode: AnnotationNodeLike | null | undefined): AnnotationNodeLike | null {
+  if (!astNode) return null;
+  const t = astNode.type;
+  if (
+    t === "class_definition" ||
+    t === "ClassDefinition" ||
+    t === "stored_definition" ||
+    t === "StoredDefinition" ||
+    t === "composition" ||
+    t === "connect_equation" ||
+    t === "ConnectEquation"
+  ) {
+    return null;
+  }
+  let curr: AnnotationNodeLike | null | undefined = astNode.parent;
+  for (let depth = 0; depth < 8 && curr; depth++) {
+    const ct = curr.type;
+    if (
+      ct === "class_definition" ||
+      ct === "ClassDefinition" ||
+      ct === "composition" ||
+      ct === "stored_definition" ||
+      ct === "StoredDefinition" ||
+      ct === "modification" ||
+      ct === "class_modification" ||
+      ct === "argument" ||
+      ct === "equation_section" ||
+      ct === "algorithm_section"
+    ) {
+      return null;
+    }
+    if (
+      ct === "component_declaration" ||
+      ct === "ComponentDeclaration" ||
+      ct === "component_declaration1" ||
+      ct === "ComponentDeclaration1" ||
+      ct === "element" ||
+      ct === "Element"
+    ) {
+      const children = curr.children || curr.namedChildren;
+      if (Array.isArray(children)) {
+        for (const child of children) {
+          if (Cst.AnnotationClause.is(asSyntaxNode(child))) {
+            return child;
+          }
+          if (child.type === "description" || child.type === "Description") {
+            const descChildren = child.children || child.namedChildren;
+            if (Array.isArray(descChildren)) {
+              const ann = descChildren.find((dc) => Cst.AnnotationClause.is(asSyntaxNode(dc)));
+              if (ann) return ann;
+            }
+            if (typeof child.text === "string" && child.text.includes("annotation")) {
+              return child;
+            }
+          }
+        }
+      }
+      if (ct === "element" || ct === "Element") {
+        return null;
+      }
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
 function asSyntaxNode(node: AnnotationNodeLike): SyntaxNode {
   return node as unknown as SyntaxNode;
 }
@@ -858,15 +933,6 @@ function resolveAnnotationNameInScope(
         }
         return val;
       };
-
-      // Direct method resolveSimpleName (mock objects or legacy classes)
-      if (typeof scope.resolveSimpleName === "function") {
-        const resolved = scope.resolveSimpleName(trimmed);
-        if (resolved != null) {
-          const val = extractEvaluatedValue(resolved, scope);
-          if (val !== undefined) return cacheOnClass(val);
-        }
-      }
 
       // Salsa QueryDB (has .query and .byName)
       if (typeof scope.query === "function") {
@@ -2567,6 +2633,21 @@ export function evaluatePlacementWasm(ast: unknown): unknown {
       lowerPos = pos === -1 || pos >= endIdx ? src.indexOf("placement", startIdx) : pos;
     }
     if (lowerPos === -1 || lowerPos >= endIdx) {
+      const elemAnn = findEnclosingElementAnnotationNode(astNode as AnnotationNodeLike);
+      if (elemAnn && typeof elemAnn.ptr === "number" && elemAnn.ptr > 0) {
+        const elemStart = elemAnn.startIndex ?? 0;
+        const elemEnd = elemAnn.endIndex ?? src.length;
+        const ePos = src.indexOf("Placement", elemStart);
+        const eLower = ePos === -1 || ePos >= elemEnd ? src.indexOf("placement", elemStart) : ePos;
+        if (eLower !== -1 && eLower < elemEnd) {
+          targetAst = elemAnn as typeof astNode;
+          startIdx = elemStart;
+          endIdx = elemEnd;
+          lowerPos = eLower;
+        }
+      }
+    }
+    if (lowerPos === -1 || lowerPos >= endIdx) {
       return setWasmAstCache(astNode.tree, astNode.ptr, 2, null);
     }
   } else if (
@@ -2579,6 +2660,12 @@ export function evaluatePlacementWasm(ast: unknown): unknown {
     astNode.parent.ptr > 0
   ) {
     targetAst = astNode.parent;
+  }
+  if (targetAst === astNode) {
+    const elemAnn = findEnclosingElementAnnotationNode(astNode as AnnotationNodeLike);
+    if (elemAnn && typeof elemAnn.ptr === "number" && elemAnn.ptr > 0 && typeof src !== "string") {
+      targetAst = elemAnn as typeof astNode;
+    }
   }
 
   const ctx = ensureWasmAnnotationBuffer(targetAst);
@@ -2925,6 +3012,7 @@ export class AnnotationEvaluator {
     }
 
     if (typeof astNode.text === "string") {
+      const elemAnn = findEnclosingElementAnnotationNode(astNode);
       const hasAnnotation =
         astNode.text.includes("annotation") ||
         (astNode.parent &&
@@ -2935,7 +3023,8 @@ export class AnnotationEvaluator {
           astNode.parent.text.includes("annotation")) ||
         (astNode.nextNamedSibling &&
           typeof astNode.nextNamedSibling.text === "string" &&
-          astNode.nextNamedSibling.text.includes("annotation"));
+          astNode.nextNamedSibling.text.includes("annotation")) ||
+        Boolean(elemAnn && (typeof elemAnn.text !== "string" || elemAnn.text.includes("annotation")));
       if (!hasAnnotation) {
         if (canCacheByPtr && astTree) {
           if (!treeCacheMap) {
@@ -3078,6 +3167,12 @@ export class AnnotationEvaluator {
       const sib = ast.nextNamedSibling;
       if (Cst.AnnotationClause.is(asSyntaxNode(sib))) {
         clauses.push(sib);
+      }
+    }
+    if (clauses.length === 0 && !isClassRoot) {
+      const elemAnn = findEnclosingElementAnnotationNode(ast);
+      if (elemAnn) {
+        this.findAllAnnotationClauses(elemAnn, 0, clauses, false);
       }
     }
 

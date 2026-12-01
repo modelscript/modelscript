@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { BeakerIcon, CpuIcon, ServerIcon } from "@primer/octicons-react";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -11,9 +12,9 @@ import {
   runStudyJob,
   saveJobAsStudyTemplate,
   type ClusterStatus,
+  type ComputeJob,
 } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { BUILTIN_HPC_TEMPLATES } from "../components/cloud-sim/hpcTemplates";
 import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
@@ -25,6 +26,7 @@ import {
   TabButton,
   TemplatesTab,
   type ScriptTemplate,
+  type StudyDefinitionClient,
   type UnifiedJobItem,
 } from "./scripts";
 
@@ -68,7 +70,23 @@ const ScriptsListPage: React.FC = () => {
       }
 
       if (templatesRes.status === "fulfilled" && templatesRes.value?.templates) {
-        setTemplates(templatesRes.value.templates);
+        setTemplates(
+          templatesRes.value.templates.map((t, idx) => {
+            const rawRec = t as unknown as Record<string, unknown>;
+            const configVal =
+              typeof rawRec["config"] === "string" ? rawRec["config"] : JSON.stringify(t.studyDefinition ?? t);
+            return {
+              id: t.dbId ?? (typeof t.id === "number" ? t.id : idx + 1),
+              name: t.name,
+              slug: t.slug,
+              description: t.description ?? "",
+              category: t.category ?? "general",
+              icon: t.icon ?? "",
+              config: configVal,
+              studyDefinition: (t.studyDefinition ?? t) as unknown as StudyDefinitionClient,
+            };
+          }),
+        );
       }
 
       // Merge and deduplicate jobs using canonical DB IDs and cloud job IDs
@@ -120,6 +138,11 @@ const ScriptsListPage: React.FC = () => {
             cloudIdToKey.set(`cloud-${meta.jobId}`, idKey);
           }
 
+          const djExt = dj as ComputeJob & {
+            compute_profile?: string | undefined;
+            cost_credits?: number | undefined;
+            trigger_source?: string | undefined;
+          };
           mergedMap.set(idKey, {
             id: dj.id,
             name: dj.name || `Study Run #${dj.id}`,
@@ -132,12 +155,13 @@ const ScriptsListPage: React.FC = () => {
                   ? "fea"
                   : "modelica"),
             solver: meta.solver || dj.type || "DAE / Study Engine",
-            profile: meta.computeProfile || meta.profile || dj.compute_profile || "standard",
+            profile: meta.computeProfile || meta.profile || dj.profile || djExt.compute_profile || "standard",
             progress: norm === "SUCCESS" ? 100 : norm === "RUNNING" ? 50 : 0,
-            costCredits: dj.cost_credits ?? undefined,
-            started_at: dj.started_at,
+            costCredits: dj.costCredits ?? djExt.cost_credits ?? undefined,
+            started_at: dj.started_at ?? new Date().toISOString(),
             completed_at: dj.completed_at,
-            metadata: dj.metadata,
+            metadata:
+              typeof dj.metadata === "string" ? dj.metadata : dj.metadata ? JSON.stringify(dj.metadata) : undefined,
             studyKind: meta.studyKind,
             standardFormat: meta.standardFormat || meta.studyInstanceArtifact?.format,
             templateSlug: meta.templateSlug,
@@ -145,7 +169,7 @@ const ScriptsListPage: React.FC = () => {
             packageName: meta.packageName,
             packageVersion: meta.packageVersion,
             targetArtifact: meta.targetArtifact || meta.modelName,
-            executionTarget: meta.executionTarget || dj.trigger_source || undefined,
+            executionTarget: meta.executionTarget || djExt.trigger_source || undefined,
             sampleCount: meta.sampleCount,
             studyInstanceArtifact: meta.studyInstanceArtifact,
             kpis: meta.kpis,
@@ -249,7 +273,7 @@ const ScriptsListPage: React.FC = () => {
   const handleRerunJob = useCallback(
     async (job: UnifiedJobItem) => {
       try {
-        const res = await runStudyJob({
+        const res = (await runStudyJob({
           templateSlug: job.templateSlug || "modelica-transient-dae",
           name: `${job.name} (Re-run)`,
           modelName: job.modelName || "Model",
@@ -261,7 +285,7 @@ const ScriptsListPage: React.FC = () => {
           computeProfile: job.profile || "standard",
           standardFormat: (job.standardFormat as "sedml" | "ssp-ssv" | "dakota") || "sedml",
           linkToPackage: Boolean(job.packageName),
-        });
+        })) as { job?: { id?: string | number } } | null | undefined;
         if (res?.job?.id) {
           navigate(`/jobs/${res.job.id}`);
         } else {

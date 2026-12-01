@@ -8,6 +8,7 @@
  * and deterministic `.sysml` / `.ms` file materializer.
  */
 
+import { fnv1a32 } from "../../utils/hash.js";
 import type { OslcGateway } from "../oslc_gateway.js";
 import { DigitalThreadHypergraph, ThreadDomain, ThreadRelation } from "../thread_hypergraph.js";
 
@@ -187,12 +188,7 @@ export function ingestAlmIntoOslcGateway(gateway: OslcGateway, artifacts: AlmArt
 }
 
 function hashStringToUint32(value: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < value.length; i++) {
-    h ^= value.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0 || 1;
+  return fnv1a32(value) || 1;
 }
 
 /**

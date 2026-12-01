@@ -44,8 +44,8 @@ export function resolveCssColor(
   if (!rawColor) return fallback;
   if (!rawColor.startsWith("var(")) return rawColor;
   const match = rawColor.match(/var\(--([a-zA-Z0-9_-]+)/);
-  if (!match) return fallback;
-  const varName = match[1];
+  const varName = match?.[1];
+  if (!varName) return fallback;
   if (varName.startsWith("domain-")) {
     const cluster = varName.replace("domain-", "") as DomainClusterId;
     if (tokens.domains[cluster]) {

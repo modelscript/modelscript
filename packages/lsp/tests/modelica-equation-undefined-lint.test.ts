@@ -50,9 +50,6 @@ test("surfaces undefined variable reference in equations before flattening", asy
   const wm = new WorkspaceManager(docManager);
   const parserService = new ParserService(mockConnection, wm);
   parserService.registerParser("modelica", parser, facade);
-  parserService.parser = parser;
-  parserService.facade = facade;
-  parserService.parserReady = true;
 
   const validationService = new ValidationService(mockConnection, docManager, wm, parserService);
 
@@ -62,7 +59,7 @@ test("surfaces undefined variable reference in equations before flattening", asy
     extensions: [".mo", ".mos"],
     parser,
     facade,
-    workspaceIndex: wm.globalWorkspaceIndex,
+    workspaceIndex: wm.getWorkspaceIndex("modelica"),
     disposables: [],
   });
 

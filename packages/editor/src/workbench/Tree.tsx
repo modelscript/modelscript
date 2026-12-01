@@ -155,7 +155,7 @@ function getFallbackTreeIcon(
   }
 
   // Differentiate libraries/packages (framed badge) from models/components (bare glyph)
-  // using the language's own icon across all 169 languages.
+  // using the language's own icon across all 170 languages.
   const isLibraryContainer = k === "package" || id.startsWith("__lib__:") || (depth === 0 && !k);
   if (isLibraryContainer) {
     return (

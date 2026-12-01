@@ -6,7 +6,12 @@
  * `virtual:modelscript-language-ui`) into `@modelscript/editor`'s `EditorHostProvider`.
  */
 
-import { EditorHostProvider, registerEditorLanguageUi, type EditorHostAdapter } from "@modelscript/editor";
+import {
+  EditorHostProvider,
+  registerEditorLanguageUi,
+  type EditorHostAdapter,
+  type EditorLanguageUiRegistry,
+} from "@modelscript/editor";
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -30,10 +35,10 @@ const LazyCloudSimulationModal = React.lazy(() =>
 const LazyReqifViewer = React.lazy(() => import("./artifacts/ReqifViewer").then((m) => ({ default: m.ReqifViewer })));
 
 registerEditorLanguageUi({
-  editorPanels: EDITOR_PANEL_LOADERS,
-  artifactPanels: ARTIFACT_PANEL_LOADERS,
-  simulationCards: LANGUAGE_SIMULATION_CARDS,
-  stencils: LANGUAGE_STENCILS,
+  editorPanels: EDITOR_PANEL_LOADERS as unknown as EditorLanguageUiRegistry["editorPanels"],
+  artifactPanels: ARTIFACT_PANEL_LOADERS as unknown as EditorLanguageUiRegistry["artifactPanels"],
+  simulationCards: LANGUAGE_SIMULATION_CARDS as unknown as EditorLanguageUiRegistry["simulationCards"],
+  stencils: LANGUAGE_STENCILS as unknown as EditorLanguageUiRegistry["stencils"],
   toolbarButtons: LANGUAGE_TOOLBAR_BUTTONS,
 });
 
@@ -61,7 +66,11 @@ export const WebEditorHostBridge: React.FC<{ children: React.ReactNode }> = ({ c
         else toast.info(msg);
       },
       createShortLink: async (payload) => createModelScriptShortLink(payload),
-      getSimulationJobResult: async (jobId) => getSimulationJobResult(jobId),
+      getSimulationJobResult: async (jobId) => {
+        const res = await getSimulationJobResult(jobId);
+        if (typeof res === "string") return { csv: res };
+        return res ?? null;
+      },
       heroExamples: HERO_EXAMPLES as unknown as Array<Record<string, unknown>>,
       navigate: (path) => navigate(path),
       renderCloudSimulationModal: (modalProps) => (

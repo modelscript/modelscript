@@ -71,7 +71,7 @@ const columns: MegaMenuColumn[] = [
       },
       {
         name: "Modelica (.mo)",
-        tagline: "Acausal multi-domain physical systems & MSL 4.x · Beta",
+        tagline: "Acausal multi-domain physical systems & MSL 4.1 · Alpha",
         href: "/languages/modelica",
         icon: "activity",
         accent: "#818cf8",

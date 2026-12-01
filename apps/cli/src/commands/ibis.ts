@@ -19,9 +19,9 @@ import {
   lowerIbisToDae,
   parseIbis,
 } from "@modelscript/ibis";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const IbisCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "ibis <action> [files...]",
@@ -50,19 +50,12 @@ export const IbisCommand: CommandModule<Record<string, unknown>, Record<string, 
     const files = (argv["files"] as string[]) ?? [];
     const out = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[ibis] No IBIS file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[ibis] No IBIS file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[ibis] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[ibis] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, content } of inputs) {
       const deck = parseIbis(content, path.basename(absPath));
 
       switch (action) {
@@ -108,14 +101,9 @@ export const IbisCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         case "to-modelica": {
           const moCode = ibisToModelica(deck);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(outPath), { recursive: true });
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[ibis] Exported Modelica model to ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (outPath) => `[ibis] Exported Modelica model to ${outPath}`,
+          });
           break;
         }
 

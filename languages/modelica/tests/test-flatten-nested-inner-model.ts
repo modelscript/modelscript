@@ -70,13 +70,11 @@ end X;`;
     documentText: newText,
     queryEngine,
     workspaceManager: {
-      globalWorkspaceIndex: ws,
       getWorkspaceIndex: () => ws,
       documentManager: { documentTrees: docTrees },
     },
     documentManager: { documentTrees: docTrees },
     parserService: {
-      parser,
       getParser: () => parser,
       getSharedCstTreeWrapper: () => cstWrapper,
     },
@@ -130,14 +128,12 @@ end X;`;
     documentText: newText,
     queryEngine: uwsEngine,
     workspaceManager: {
-      globalWorkspaceIndex: moWs,
       getWorkspaceIndex: () => moWs,
       unifiedWorkspace: unifiedWs,
       documentManager: { documentTrees: docTrees },
     },
     documentManager: { documentTrees: docTrees },
     parserService: {
-      parser,
       getParser: () => parser,
       getSharedCstTreeWrapper: () => cstWrapper,
     },

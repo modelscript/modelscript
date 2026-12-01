@@ -19,7 +19,24 @@ import { CaeDoeSampler, type DoEStrategy, type ParametricSweepVariable } from ".
 import type { CaeScalarSummary, FeaMeshPayload } from "./cae-result-processor.js";
 import { CaeSolverRunner, type CaeJobSpec } from "./cae-solver-runner.js";
 import { CaeTelemetryStreamer, type CaeSolverType } from "./cae-telemetry-streamer.js";
+import { createDomainShardRunner } from "./hpc/domain-shard-runners.js";
+import {
+  computeShardPlan,
+  getDomainSweepTemplate,
+  type DomainSweepTier,
+  type ShardPlan,
+} from "./hpc/domain-sweep-templates.js";
 import type { HpcUsageMetrics } from "./hpc/hpc-types.js";
+import {
+  executePolyglotShardBatch,
+  reduceShardResults,
+  type MetricSummary,
+  type ReducedSweepSummary,
+  type ShardExecutionResult,
+  type ShardRunnerFn,
+} from "./hpc/polyglot-shard-executor.js";
+
+export type { MetricSummary, ReducedSweepSummary, ShardExecutionResult, ShardRunnerFn };
 
 export interface CaeSweepSpec {
   title?: string | undefined;
@@ -44,6 +61,7 @@ export interface CaeSweepSpec {
         timeoutSeconds?: number | undefined;
         runner?: "auto" | "docker" | "host" | "fallback" | undefined;
         profile?: string | undefined;
+        sharded?: boolean | undefined;
       }
     | undefined;
 }
@@ -63,7 +81,91 @@ export interface CaeSweepRun {
   costCredits?: number | undefined;
 }
 
-export const MAX_SWEEP_SAMPLES = 200;
+export const MAX_INLINE_EXECUTION_SAMPLES = 200;
+export const MAX_SWEEP_SAMPLES = 100_000;
+
+export interface PolyglotSweepSpec {
+  templateId: string;
+  title?: string | undefined;
+  workspaceBundleHash?: string | undefined;
+  files?: Array<{ path: string; content: string }> | undefined;
+  sampling: {
+    strategy: DoEStrategy;
+    sampleCount: number;
+    concurrency?: number | undefined;
+    parameters: ParametricSweepVariable[];
+  };
+  sharding?:
+    | {
+        shardSize?: number | undefined;
+        maxParallelShards?: number | undefined;
+      }
+    | undefined;
+  options?:
+    | {
+        profile?: string | undefined;
+        cores?: number | undefined;
+        timeoutSeconds?: number | undefined;
+      }
+    | undefined;
+}
+
+export interface PolyglotSweepShardSummary {
+  shardIndex: number;
+  startSample: number;
+  endSample: number;
+  count: number;
+  manifestPath: string;
+  status: "pending" | "queued" | "running" | "completed" | "failed" | "cancelled";
+  completedSamples?: number | undefined;
+  failedSamples?: number | undefined;
+  durationMs?: number | undefined;
+  error?: string | undefined;
+}
+
+export interface PolyglotShardManifest {
+  sweepId: string;
+  templateId: string;
+  domain: string;
+  languages: string[];
+  strategy: DoEStrategy;
+  shardIndex: number;
+  totalShards: number;
+  startSample: number;
+  endSample: number;
+  count: number;
+  workspaceBundleHash?: string | undefined;
+  filePaths: string[];
+  samples: Array<{
+    sampleIndex: number;
+    parameters: Record<string, number>;
+  }>;
+}
+
+export interface PolyglotSweepState {
+  kind: "polyglot";
+  sweepId: string;
+  dbJobId?: number | null | undefined;
+  userId?: number | null | undefined;
+  templateId: string;
+  domain: string;
+  tier: DomainSweepTier;
+  languages: string[];
+  title: string;
+  strategy: DoEStrategy;
+  sampleCount: number;
+  concurrency: number;
+  recommendedProfile: string;
+  workspaceBundleHash?: string | undefined;
+  filePaths: string[];
+  parameters: ParametricSweepVariable[];
+  shardPlan: Omit<ShardPlan, "shards">;
+  shards: PolyglotSweepShardSummary[];
+  status: "queued" | "running" | "completed" | "partial_success" | "failed" | "cancelled";
+  createdAt: string;
+  completedAt?: string | undefined;
+  resultDir: string;
+}
 
 export interface CaeSweepState {
   sweepId: string;
@@ -121,13 +223,69 @@ function sanitizeHash(hash: string): string {
  */
 export class CaeSweepOrchestrator {
   private sweeps = new Map<string, CaeSweepState>();
+  private polyglotSweeps = new Map<string, PolyglotSweepState>();
   private streamers = new Map<string, EventEmitter>();
   private activeRunners = new Map<string, Set<string>>(); // sweepId -> Set of active jobIds
+  private polyglotAbortControllers = new Map<string, AbortController>();
+  private polyglotSummaries = new Map<string, ReducedSweepSummary>();
+  private polyglotExecutions = new Map<string, Promise<ReducedSweepSummary>>();
 
   constructor(
     private runner: CaeSolverRunner,
     private cacheDir: string,
-  ) {}
+  ) {
+    this.loadPersistedSweeps();
+  }
+
+  /**
+   * Atomically persists a sweep state snapshot to `sweeps/<sweepId>/state.json`.
+   */
+  public persistSweepState(state: CaeSweepState | PolyglotSweepState): void {
+    const safeSweepId = path.basename(state.sweepId).replace(/[^a-zA-Z0-9._-]/g, "");
+    if (!safeSweepId) {
+      throw new Error("Invalid sweepId for persistence.");
+    }
+    const sweepDir = path.join(this.cacheDir, "sweeps", safeSweepId);
+    fs.mkdirSync(sweepDir, { recursive: true });
+    const statePath = path.join(sweepDir, "state.json");
+    const tmpPath = `${statePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), "utf8");
+    fs.renameSync(tmpPath, statePath);
+  }
+
+  private loadPersistedSweeps(): void {
+    const sweepsRoot = path.join(this.cacheDir, "sweeps");
+    if (!fs.existsSync(sweepsRoot)) return;
+
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(sweepsRoot, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const statePath = path.join(sweepsRoot, entry.name, "state.json");
+      if (!fs.existsSync(statePath)) continue;
+
+      try {
+        const raw = fs.readFileSync(statePath, "utf8");
+        const parsed = JSON.parse(raw) as Partial<CaeSweepState & PolyglotSweepState>;
+        if (!parsed || typeof parsed !== "object" || typeof parsed.sweepId !== "string") {
+          continue;
+        }
+
+        if (parsed.kind === "polyglot" || (typeof parsed.templateId === "string" && parsed.shardPlan)) {
+          this.polyglotSweeps.set(parsed.sweepId, parsed as PolyglotSweepState);
+        } else if (typeof parsed.solver === "string" && Array.isArray(parsed.runs)) {
+          this.sweeps.set(parsed.sweepId, parsed as CaeSweepState);
+        }
+      } catch {
+        // Safely ignore malformed JSON or unreadable sweep directories
+      }
+    }
+  }
 
   /**
    * Submits and begins execution of a multi-job parametric DoE sweep.
@@ -137,16 +295,19 @@ export class CaeSweepOrchestrator {
     options?: {
       dbJobId?: number | null | undefined;
       userId?: number | null | undefined;
+      sharded?: boolean | undefined;
       onSweepFinalized?: ((state: CaeSweepState) => void) | undefined;
     },
   ): CaeSweepState {
+    const isSharded = Boolean(options?.sharded ?? spec.options?.sharded);
+    const maxAllowedSamples = isSharded ? MAX_SWEEP_SAMPLES : MAX_INLINE_EXECUTION_SAMPLES;
     if (
       typeof spec.sampling.sampleCount !== "number" ||
       !Number.isFinite(spec.sampling.sampleCount) ||
       spec.sampling.sampleCount < 1 ||
-      spec.sampling.sampleCount > MAX_SWEEP_SAMPLES
+      spec.sampling.sampleCount > maxAllowedSamples
     ) {
-      throw new Error(`Invalid sampleCount: must be between 1 and ${MAX_SWEEP_SAMPLES}.`);
+      throw new Error(`Invalid sampleCount: must be between 1 and ${maxAllowedSamples}.`);
     }
 
     const sweepId = `sweep_${crypto.randomBytes(6).toString("hex")}`;
@@ -191,6 +352,7 @@ export class CaeSweepOrchestrator {
     };
 
     this.sweeps.set(sweepId, state);
+    this.persistSweepState(state);
     const emitter = new EventEmitter();
     this.streamers.set(sweepId, emitter);
     this.activeRunners.set(sweepId, new Set());
@@ -199,6 +361,522 @@ export class CaeSweepOrchestrator {
     void this.executeSweep(sweepId, spec, options?.onSweepFinalized);
 
     return state;
+  }
+
+  /**
+   * Submits a durable, sharded polyglot HPC batch sweep for up to `MAX_SWEEP_SAMPLES` (100,000) samples.
+   * Stages workspace files and writes per-shard manifests to `sweeps/<sweepId>/shards/shard-<idx>.json`.
+   */
+  public submitPolyglotSweep(
+    spec: PolyglotSweepSpec,
+    options?: {
+      dbJobId?: number | null | undefined;
+      userId?: number | null | undefined;
+    },
+  ): PolyglotSweepState {
+    const template = getDomainSweepTemplate(spec.templateId);
+    if (!template) {
+      throw new Error(`Unknown domain sweep template '${spec.templateId}'.`);
+    }
+
+    const maxAllowedSamples = Math.min(MAX_SWEEP_SAMPLES, template.maxSamples);
+    const sampleCount = spec.sampling?.sampleCount;
+    if (
+      typeof sampleCount !== "number" ||
+      !Number.isFinite(sampleCount) ||
+      sampleCount < 1 ||
+      sampleCount > maxAllowedSamples
+    ) {
+      throw new Error(`Invalid sampleCount: must be between 1 and ${maxAllowedSamples}.`);
+    }
+
+    const totalSamples = Math.floor(sampleCount);
+    const parameters =
+      spec.sampling.parameters && spec.sampling.parameters.length > 0 ? spec.sampling.parameters : template.parameters;
+    if (!Array.isArray(parameters) || parameters.length === 0) {
+      throw new Error("Polyglot sweep requires at least one sampling parameter.");
+    }
+
+    const strategy = spec.sampling.strategy || template.defaultStrategy;
+    const shardSize = spec.sharding?.shardSize ?? template.defaultShardSize;
+    const shardPlan = computeShardPlan(totalSamples, shardSize, spec.sharding?.maxParallelShards);
+
+    const sweepId = `psweep_${crypto.randomBytes(6).toString("hex")}`;
+    const sweepDir = path.join(this.cacheDir, "sweeps", sweepId);
+    const shardsDir = path.join(sweepDir, "shards");
+    fs.mkdirSync(shardsDir, { recursive: true });
+
+    const filePaths: string[] = [];
+    if (spec.files && spec.files.length > 0) {
+      const workspaceDir = path.join(sweepDir, "workspace");
+      const resolvedWorkspace = path.resolve(workspaceDir);
+      fs.mkdirSync(resolvedWorkspace, { recursive: true });
+
+      for (const file of spec.files) {
+        if (!file || typeof file.path !== "string" || typeof file.content !== "string") continue;
+        const normalized = path.posix
+          .normalize(file.path.replace(/\\/g, "/"))
+          .replace(/^(\.\.\/)+/, "")
+          .replace(/^\/+/, "");
+        if (!normalized || normalized === "." || normalized.includes("..")) {
+          throw new Error(`Invalid workspace file path: '${file.path}'.`);
+        }
+        const dest = path.resolve(resolvedWorkspace, normalized);
+        if (!dest.startsWith(resolvedWorkspace + path.sep)) {
+          throw new Error(`Invalid workspace file path: '${file.path}'.`);
+        }
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, file.content, "utf8");
+        filePaths.push(normalized);
+      }
+    }
+
+    const samples = this.generatePolyglotSamples(parameters, strategy, totalSamples);
+    const shardSummaries: PolyglotSweepShardSummary[] = [];
+
+    for (const slice of shardPlan.shards) {
+      const manifestPath = path.join(shardsDir, `shard-${slice.shardIndex}.json`);
+      const shardSamples: Array<{ sampleIndex: number; parameters: Record<string, number> }> = [];
+      for (let idx = slice.startSample; idx <= slice.endSample; idx++) {
+        shardSamples.push({
+          sampleIndex: idx,
+          parameters: samples[idx]!,
+        });
+      }
+
+      const manifest: PolyglotShardManifest = {
+        sweepId,
+        templateId: template.id,
+        domain: template.domain,
+        languages: template.languages,
+        strategy,
+        shardIndex: slice.shardIndex,
+        totalShards: shardPlan.totalShards,
+        startSample: slice.startSample,
+        endSample: slice.endSample,
+        count: slice.count,
+        workspaceBundleHash: spec.workspaceBundleHash,
+        filePaths,
+        samples: shardSamples,
+      };
+
+      const tmpManifestPath = `${manifestPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpManifestPath, JSON.stringify(manifest), "utf8");
+      fs.renameSync(tmpManifestPath, manifestPath);
+
+      shardSummaries.push({
+        shardIndex: slice.shardIndex,
+        startSample: slice.startSample,
+        endSample: slice.endSample,
+        count: slice.count,
+        manifestPath,
+        status: "queued",
+      });
+    }
+
+    const state: PolyglotSweepState = {
+      kind: "polyglot",
+      sweepId,
+      dbJobId: options?.dbJobId,
+      userId: options?.userId,
+      templateId: template.id,
+      domain: template.domain,
+      tier: template.tier,
+      languages: [...template.languages],
+      title: spec.title || `${template.domain} (${totalSamples} samples)`,
+      strategy,
+      sampleCount: totalSamples,
+      concurrency: Math.max(1, spec.sampling.concurrency ?? shardPlan.arrayThrottle ?? 4),
+      recommendedProfile: spec.options?.profile || template.recommendedProfile,
+      workspaceBundleHash: spec.workspaceBundleHash,
+      filePaths,
+      parameters,
+      shardPlan: {
+        totalShards: shardPlan.totalShards,
+        shardSize: shardPlan.shardSize,
+        arrayRange: shardPlan.arrayRange,
+        arrayThrottle: shardPlan.arrayThrottle,
+      },
+      shards: shardSummaries,
+      status: "queued",
+      createdAt: new Date().toISOString(),
+      resultDir: sweepDir,
+    };
+
+    this.polyglotSweeps.set(sweepId, state);
+    this.persistSweepState(state);
+    this.streamers.set(sweepId, new EventEmitter());
+    return state;
+  }
+
+  private persistPolyglotSummary(resultDir: string, summary: ReducedSweepSummary): void {
+    fs.mkdirSync(resultDir, { recursive: true });
+    const summaryPath = path.join(resultDir, "summary.json");
+    const tmpPath = `${summaryPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(summary, null, 2), "utf8");
+    fs.renameSync(tmpPath, summaryPath);
+  }
+
+  /**
+   * Executes a queued polyglot sharded sweep, persists incremental state and reduced summary,
+   * and streams live `shard_progress` / `sweep_complete` events via SSE.
+   */
+  public executePolyglotSweep(
+    sweepId: string,
+    options?: {
+      shardRunner?: ShardRunnerFn | undefined;
+      maxRetries?: number | undefined;
+      onFinalized?: ((state: PolyglotSweepState, summary: ReducedSweepSummary) => void) | undefined;
+    },
+  ): Promise<ReducedSweepSummary> {
+    const state = this.polyglotSweeps.get(sweepId);
+    if (!state) {
+      return Promise.reject(new Error(`Polyglot sweep '${sweepId}' not found.`));
+    }
+
+    const existingExec = this.polyglotExecutions.get(sweepId);
+    if (existingExec) {
+      return existingExec;
+    }
+
+    if (!this.streamers.has(sweepId)) {
+      this.streamers.set(sweepId, new EventEmitter());
+    }
+
+    if (
+      state.status === "completed" ||
+      state.status === "partial_success" ||
+      state.status === "failed" ||
+      state.status === "cancelled"
+    ) {
+      const existingSummary =
+        this.getPolyglotSweepSummary(sweepId) ??
+        reduceShardResults(state.sweepId, state.templateId, state.shardPlan.totalShards, state.sampleCount, []);
+      return Promise.resolve(existingSummary);
+    }
+
+    const abortController = new AbortController();
+    this.polyglotAbortControllers.set(sweepId, abortController);
+
+    state.status = "running";
+    this.persistSweepState(state);
+
+    this.emitEvent(sweepId, "sweep_progress", {
+      sweepId: state.sweepId,
+      kind: "polyglot",
+      status: state.status,
+      totalShards: state.shardPlan.totalShards,
+      completedShards: 0,
+      failedShards: 0,
+      runningShards: 0,
+      totalSamples: state.sampleCount,
+      progressPercent: 0,
+    });
+
+    const shardRunner =
+      options?.shardRunner ?? createDomainShardRunner({ workspaceDir: path.join(state.resultDir, "workspace") });
+    const execPromise = this.runPolyglotSweepInternal(state, abortController, {
+      ...options,
+      shardRunner,
+    });
+    this.polyglotExecutions.set(sweepId, execPromise);
+    return execPromise;
+  }
+
+  private async runPolyglotSweepInternal(
+    state: PolyglotSweepState,
+    abortController: AbortController,
+    options?: {
+      shardRunner?: ShardRunnerFn | undefined;
+      maxRetries?: number | undefined;
+      onFinalized?: ((state: PolyglotSweepState, summary: ReducedSweepSummary) => void) | undefined;
+    },
+  ): Promise<ReducedSweepSummary> {
+    const sweepId = state.sweepId;
+    const template = getDomainSweepTemplate(state.templateId);
+    const metrics = template?.metrics ?? [];
+    const maxParallel = state.shardPlan.arrayThrottle ?? state.concurrency ?? 4;
+
+    try {
+      const batchOutput = await executePolyglotShardBatch({
+        sweepId: state.sweepId,
+        templateId: state.templateId,
+        totalSamples: state.sampleCount,
+        metrics,
+        shardManifestPaths: state.shards.map((s) => ({
+          shardIndex: s.shardIndex,
+          manifestPath: s.manifestPath,
+        })),
+        maxParallel,
+        maxRetries: options?.maxRetries ?? 1,
+        signal: abortController.signal,
+        shardRunner: options?.shardRunner,
+        onShardStart: (shardIndex) => {
+          const shard = state.shards.find((s) => s.shardIndex === shardIndex);
+          if (shard && (state.status as string) !== "cancelled") {
+            shard.status = "running";
+          }
+        },
+        onShardUpdate: (result) => {
+          const shard = state.shards.find((s) => s.shardIndex === result.shardIndex);
+          if (shard) {
+            shard.status = result.status;
+            shard.completedSamples = result.completedSamples;
+            shard.failedSamples = result.failedSamples;
+            shard.durationMs = result.durationMs;
+            shard.error = result.error;
+          }
+
+          this.persistSweepState(state);
+
+          let completedShards = 0;
+          let failedShards = 0;
+          let cancelledShards = 0;
+          let runningShards = 0;
+          let completedSamples = 0;
+          for (const s of state.shards) {
+            if (s.status === "completed") completedShards++;
+            else if (s.status === "failed") failedShards++;
+            else if (s.status === "cancelled") cancelledShards++;
+            else if (s.status === "running") runningShards++;
+            if (typeof s.completedSamples === "number" && Number.isFinite(s.completedSamples)) {
+              completedSamples += s.completedSamples;
+            }
+          }
+          const totalShards = state.shardPlan.totalShards;
+          const doneShards = completedShards + failedShards + cancelledShards;
+          const progressPercent = totalShards > 0 ? Number(((doneShards / totalShards) * 100).toFixed(1)) : 100;
+
+          this.emitEvent(sweepId, "shard_progress", {
+            sweepId,
+            shardIndex: result.shardIndex,
+            status: result.status,
+            completedSamples: result.completedSamples,
+            failedSamples: result.failedSamples,
+            durationMs: result.durationMs,
+            metrics: result.metrics,
+            error: result.error,
+            totalShards,
+            completedShards,
+            failedShards,
+            cancelledShards,
+            runningShards,
+            totalSamples: state.sampleCount,
+            sweepCompletedSamples: completedSamples,
+            progressPercent,
+          });
+        },
+      });
+
+      const isCancelled = abortController.signal.aborted || (state.status as string) === "cancelled";
+      if (isCancelled) {
+        state.status = "cancelled";
+        for (const shard of state.shards) {
+          if (shard.status === "queued" || shard.status === "pending" || shard.status === "running") {
+            shard.status = "cancelled";
+          }
+        }
+      } else if (batchOutput.summary.completedShards === state.shards.length && state.shards.length > 0) {
+        state.status = "completed";
+      } else if (batchOutput.summary.completedShards > 0) {
+        state.status = "partial_success";
+      } else {
+        state.status = "failed";
+      }
+
+      state.completedAt = new Date().toISOString();
+      this.polyglotSummaries.set(sweepId, batchOutput.summary);
+      this.persistPolyglotSummary(state.resultDir, batchOutput.summary);
+      this.persistSweepState(state);
+
+      this.emitEvent(sweepId, "sweep_complete", {
+        sweepId,
+        kind: "polyglot",
+        status: state.status,
+        summary: batchOutput.summary,
+      });
+
+      try {
+        options?.onFinalized?.(state, batchOutput.summary);
+      } catch {
+        // Ignore callback errors
+      }
+
+      return batchOutput.summary;
+    } finally {
+      this.polyglotAbortControllers.delete(sweepId);
+      this.polyglotExecutions.delete(sweepId);
+    }
+  }
+
+  /**
+   * Cancels an active or queued polyglot sweep, aborting any running shard workers.
+   */
+  public cancelPolyglotSweep(sweepId: string): boolean {
+    const state = this.polyglotSweeps.get(sweepId);
+    if (!state) return false;
+
+    if (state.status === "completed" || state.status === "partial_success" || state.status === "failed") {
+      return false;
+    }
+    if (state.status === "cancelled") {
+      return true;
+    }
+
+    state.status = "cancelled";
+    state.completedAt = new Date().toISOString();
+
+    const isActivelyExecuting = this.polyglotExecutions.has(sweepId);
+    for (const shard of state.shards) {
+      if (
+        shard.status === "pending" ||
+        shard.status === "queued" ||
+        (!isActivelyExecuting && shard.status === "running")
+      ) {
+        shard.status = "cancelled";
+      }
+    }
+
+    const controller = this.polyglotAbortControllers.get(sweepId);
+    if (controller) {
+      controller.abort();
+    }
+
+    this.persistSweepState(state);
+
+    if (!isActivelyExecuting) {
+      const cancelledResults: ShardExecutionResult[] = state.shards.map((s) => ({
+        shardIndex: s.shardIndex,
+        status: s.status === "completed" ? "completed" : s.status === "failed" ? "failed" : "cancelled",
+        completedSamples: s.completedSamples ?? 0,
+        failedSamples: s.failedSamples ?? 0,
+        durationMs: s.durationMs ?? 0,
+        metrics: {},
+        error: s.error,
+      }));
+      const summary = reduceShardResults(
+        state.sweepId,
+        state.templateId,
+        state.shardPlan.totalShards,
+        state.sampleCount,
+        cancelledResults,
+      );
+      this.polyglotSummaries.set(sweepId, summary);
+      this.persistPolyglotSummary(state.resultDir, summary);
+      this.emitEvent(sweepId, "sweep_progress", {
+        sweepId,
+        kind: "polyglot",
+        status: "cancelled",
+        totalShards: state.shardPlan.totalShards,
+        completedShards: summary.completedShards,
+        failedShards: summary.failedShards,
+        progressPercent: 100,
+      });
+      this.emitEvent(sweepId, "sweep_complete", {
+        sweepId,
+        kind: "polyglot",
+        status: "cancelled",
+        summary,
+      });
+    }
+
+    return true;
+  }
+
+  /**
+   * Returns the reduced summary for a polyglot sweep from memory or persisted `summary.json`.
+   */
+  public getPolyglotSweepSummary(sweepId: string): ReducedSweepSummary | undefined {
+    const cached = this.polyglotSummaries.get(sweepId);
+    if (cached) return cached;
+
+    const state = this.polyglotSweeps.get(sweepId);
+    const safeSweepId = path.basename(sweepId).replace(/[^a-zA-Z0-9._-]/g, "");
+    const candidatePaths: string[] = [];
+    if (state?.resultDir) {
+      candidatePaths.push(path.join(state.resultDir, "summary.json"));
+    }
+    if (safeSweepId) {
+      candidatePaths.push(path.join(this.cacheDir, "sweeps", safeSweepId, "summary.json"));
+    }
+
+    for (const summaryPath of candidatePaths) {
+      if (!fs.existsSync(summaryPath)) continue;
+      try {
+        const raw = fs.readFileSync(summaryPath, "utf8");
+        const parsed = JSON.parse(raw) as ReducedSweepSummary;
+        if (parsed && typeof parsed === "object" && typeof parsed.sweepId === "string") {
+          this.polyglotSummaries.set(sweepId, parsed);
+          return parsed;
+        }
+      } catch {
+        // Ignore malformed summary.json
+      }
+    }
+
+    return undefined;
+  }
+
+  public getPolyglotSweep(sweepId: string): PolyglotSweepState | undefined {
+    return this.polyglotSweeps.get(sweepId);
+  }
+
+  public listPolyglotSweeps(): PolyglotSweepState[] {
+    return Array.from(this.polyglotSweeps.values());
+  }
+
+  private generatePolyglotSamples(
+    parameters: ParametricSweepVariable[],
+    strategy: DoEStrategy,
+    sampleCount: number,
+  ): Record<string, number>[] {
+    if (strategy !== "grid" || sampleCount <= MAX_INLINE_EXECUTION_SAMPLES) {
+      return CaeDoeSampler.generateSamples(parameters, strategy, sampleCount).samples;
+    }
+
+    // Bounded Cartesian grid generation beyond CaeDoeSampler's inline 200-sample grid cap
+    const P = parameters.length;
+    const stepsPerVar = parameters.map((v) =>
+      v.numSteps && v.numSteps > 1 ? v.numSteps : Math.max(2, Math.ceil(Math.pow(sampleCount, 1 / P))),
+    );
+
+    const grids: number[][] = parameters.map((v, idx) => {
+      const steps = stepsPerVar[idx]!;
+      if (steps <= 1) return [v.nominal ?? (v.min + v.max) / 2];
+      const arr: number[] = [];
+      if (v.distribution === "log-uniform" && v.min > 0 && v.max > 0) {
+        const logMin = Math.log(v.min);
+        const logMax = Math.log(v.max);
+        const logDelta = (logMax - logMin) / (steps - 1);
+        for (let s = 0; s < steps; s++) {
+          arr.push(Number(Math.exp(logMin + s * logDelta).toFixed(6)));
+        }
+      } else {
+        const delta = (v.max - v.min) / (steps - 1);
+        for (let s = 0; s < steps; s++) {
+          arr.push(Number((v.min + s * delta).toFixed(6)));
+        }
+      }
+      return arr;
+    });
+
+    const result: Record<string, number>[] = [];
+    function cartesian(idx: number, current: Record<string, number>): void {
+      if (result.length >= sampleCount) return;
+      if (idx === P) {
+        result.push({ ...current });
+        return;
+      }
+      const variable = parameters[idx]!;
+      for (const val of grids[idx]!) {
+        if (result.length >= sampleCount) return;
+        current[variable.name] = val;
+        cartesian(idx + 1, current);
+      }
+    }
+
+    cartesian(0, {});
+    return result;
   }
 
   public getSweep(sweepId: string): CaeSweepState | undefined {
@@ -230,6 +908,8 @@ export class CaeSweepOrchestrator {
       }
     }
 
+    this.persistSweepState(state);
+
     this.emitEvent(sweepId, "sweep_progress", {
       status: "cancelled",
       completedRuns: state.completedRuns,
@@ -251,8 +931,9 @@ export class CaeSweepOrchestrator {
 
     let closed = false;
     let heartbeat: NodeJS.Timeout | null = null;
-    const emitter = this.streamers.get(sweepId);
-    const state = this.sweeps.get(sweepId);
+    const caeState = this.sweeps.get(sweepId);
+    const polyglotState = this.polyglotSweeps.get(sweepId);
+    let emitter = this.streamers.get(sweepId);
 
     const safeWrite = (chunk: string): boolean => {
       if (closed || res.writableEnded || res.destroyed) {
@@ -266,23 +947,66 @@ export class CaeSweepOrchestrator {
       }
     };
 
+    const TERMINAL_STATUSES = new Set(["completed", "partial_success", "failed", "cancelled"]);
+    const currentStatus = caeState?.status ?? polyglotState?.status;
+    const isTerminal = currentStatus !== undefined && TERMINAL_STATUSES.has(currentStatus);
+
+    if (polyglotState && !isTerminal && !emitter) {
+      emitter = new EventEmitter();
+      this.streamers.set(sweepId, emitter);
+    }
+
     // Initial snapshot event
-    if (state) {
+    if (caeState) {
       safeWrite(
         `data: ${JSON.stringify({
           type: "sweep_progress",
-          status: state.status,
-          totalRuns: state.totalRuns,
-          completedRuns: state.completedRuns,
-          failedRuns: state.failedRuns,
-          runningRuns: state.runningRuns,
-          progressPercent: state.progressPercent,
+          status: caeState.status,
+          totalRuns: caeState.totalRuns,
+          completedRuns: caeState.completedRuns,
+          failedRuns: caeState.failedRuns,
+          runningRuns: caeState.runningRuns,
+          progressPercent: caeState.progressPercent,
+        })}\n\n`,
+      );
+    } else if (polyglotState) {
+      const completedShards = polyglotState.shards.filter((s) => s.status === "completed").length;
+      const failedShards = polyglotState.shards.filter((s) => s.status === "failed").length;
+      const runningShards = polyglotState.shards.filter((s) => s.status === "running").length;
+      const totalShards = polyglotState.shardPlan.totalShards;
+      const progressPercent =
+        totalShards > 0 ? Number((((completedShards + failedShards) / totalShards) * 100).toFixed(1)) : 0;
+      safeWrite(
+        `data: ${JSON.stringify({
+          type: "sweep_progress",
+          sweepId: polyglotState.sweepId,
+          kind: "polyglot",
+          status: polyglotState.status,
+          totalShards,
+          completedShards,
+          failedShards,
+          runningShards,
+          totalSamples: polyglotState.sampleCount,
+          progressPercent,
         })}\n\n`,
       );
     }
 
-    if (!emitter || state?.status === "completed" || state?.status === "failed" || state?.status === "cancelled") {
-      safeWrite(`data: ${JSON.stringify({ type: "phase", phase: "Sweep Execution Finished" })}\n\n`);
+    if (!emitter || isTerminal) {
+      if (polyglotState && isTerminal) {
+        const summary = this.getPolyglotSweepSummary(sweepId);
+        safeWrite(
+          `data: ${JSON.stringify({
+            type: "sweep_complete",
+            sweepId: polyglotState.sweepId,
+            kind: "polyglot",
+            status: polyglotState.status,
+            summary,
+          })}\n\n`,
+        );
+      } else {
+        safeWrite(`data: ${JSON.stringify({ type: "phase", phase: "Sweep Execution Finished" })}\n\n`);
+      }
       if (!res.writableEnded && !res.destroyed) {
         try {
           res.end();
@@ -295,9 +1019,26 @@ export class CaeSweepOrchestrator {
 
     const onEvent = (data: { eventType: string; payload: unknown }) => {
       const payloadObj =
-        typeof data.payload === "object" && data.payload !== null ? data.payload : { value: data.payload };
+        typeof data.payload === "object" && data.payload !== null
+          ? (data.payload as Record<string, unknown>)
+          : { value: data.payload };
       if (!safeWrite(`data: ${JSON.stringify({ type: data.eventType, ...payloadObj })}\n\n`)) {
         cleanup();
+        return;
+      }
+      const isTerminalProgress =
+        data.eventType === "sweep_progress" &&
+        typeof payloadObj["status"] === "string" &&
+        TERMINAL_STATUSES.has(payloadObj["status"]);
+      if (data.eventType === "sweep_complete" || data.eventType === "sweep_completed" || isTerminalProgress) {
+        cleanup();
+        if (!res.writableEnded && !res.destroyed) {
+          try {
+            res.end();
+          } catch {
+            // Ignore end errors on already-closed socket
+          }
+        }
       }
     };
 
@@ -645,6 +1386,8 @@ export class CaeSweepOrchestrator {
       } else {
         state.status = state.completedRuns > 0 ? "partial_success" : "failed";
       }
+
+      this.persistSweepState(state);
 
       this.emitEvent(sweepId, "sweep_completed", {
         sweepId,

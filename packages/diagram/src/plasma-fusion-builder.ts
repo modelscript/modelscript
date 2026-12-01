@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — Plasma Physics & Magnetic Confinement Fusion (Tokamaks/Stellarators)
  *
@@ -779,25 +781,6 @@ function calculateNiceStep(range: number, targetTicks: number): number {
   else if (frac > 2) niceFrac = 5;
   else if (frac > 1) niceFrac = 2;
   return niceFrac * power;
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return c;
-    }
-  });
 }
 
 // ---------------------------------------------------------------------------

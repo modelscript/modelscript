@@ -105,7 +105,21 @@ export interface IdfVertex3D {
 
 export type IdfSurfaceType = "Floor" | "Wall" | "Ceiling" | "Roof";
 
-export type IdfBoundaryCondition = "Outdoors" | "Ground" | "Surface" | "Adiabatic" | "Zone";
+export type IdfBoundaryCondition =
+  | "Outdoors"
+  | "Ground"
+  | "Surface"
+  | "Adiabatic"
+  | "Zone"
+  | "OtherSideCoefficients"
+  | "OtherSideConditionsModel"
+  | "GroundFCfactorMethod"
+  | "GroundSlabPreprocessorAverage"
+  | "GroundSlabPreprocessorCore"
+  | "GroundSlabPreprocessorPerimeter"
+  | "GroundBasementPreprocessorAverageWall"
+  | "GroundBasementPreprocessorAverageFloor"
+  | "Foundation";
 
 export interface IdfSurface {
   name: string;

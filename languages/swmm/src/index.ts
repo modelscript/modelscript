@@ -8,6 +8,7 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/swmm-rlvr-benchmark.js";
 export * from "./parser/infoworks-converter.js";
 export * from "./parser/swmm-parser.js";
 export * from "./projections/swmm-to-modelica.js";

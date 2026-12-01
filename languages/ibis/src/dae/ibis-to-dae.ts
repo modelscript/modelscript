@@ -12,6 +12,7 @@
  */
 
 import { BinOp, Causality, DAEBuilder, EqKind, Variability, VarType } from "@modelscript/runtime";
+import { resolveIbisModel } from "../parser/ibis-parser.js";
 import { calculateOutputResistance } from "../solvers/buffer-solver.js";
 import type { IbisDeck, IbisModel, TableRow } from "../types.js";
 
@@ -33,7 +34,7 @@ export function lowerIbisToDae(deck: IbisDeck, options?: IbisDaeOptions): DAEBui
     const cPkg = comp.package.cPkg.typ || 1.0e-12;
 
     for (const [pinId, pin] of comp.pins) {
-      const model = deck.models.get(pin.modelName);
+      const model = resolveIbisModel(deck, pin.modelName);
       if (!model) continue;
 
       bufferCount++;

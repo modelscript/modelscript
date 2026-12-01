@@ -5,6 +5,12 @@ import {
   SharedScissor3DHost,
   type Embedded3DPortalKind,
 } from "@modelscript/cad-viewer/SharedScissor3DHost";
+import type {
+  FaultGeneratorSpec,
+  LinearConstraintSpec,
+  ZonotopePendingOverride,
+  ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import {
   autoLayoutDiagramAsync,
   createComponentHoverSpotlight,
@@ -32,12 +38,6 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { DiagramZonotopeOverlay } from "./panels/DiagramZonotopeOverlay";
 import { clearPlacement, movePlacementGhost } from "./placement";
 import type { EditorRelationalHypergraphRecord } from "./util/lsp-bridge";
-import type {
-  FaultGeneratorSpec,
-  LinearConstraintSpec,
-  ZonotopePendingOverride,
-  ZonotopeWorkbenchState,
-} from "./util/zonotope-workbench-state";
 
 export interface PinPlotSeriesInput {
   id: string;
@@ -387,7 +387,7 @@ const PIN_PLOT_PALETTE = ["#38bdf8", "#34d399", "#f59e0b", "#f472b6"] as const;
 
 const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const isInternalSelectionRef = useRef<string | null>(null);
+  const isInternalSelectionRef = useRef<string | null | undefined>(undefined);
   const isSyncingExternalSelectionRef = useRef<boolean>(false);
   const widgetCounterRef = useRef(0);
   const scrubHistoryRef = useRef<Array<{ time: number; values: Record<string, number> }>>([]);
@@ -652,12 +652,16 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
       },
       onSelect: (id) => {
         if (isSyncingExternalSelectionRef.current) return;
-        isInternalSelectionRef.current = id;
+        if (id !== (propsRef.current.selectedName ?? null)) {
+          isInternalSelectionRef.current = id;
+        }
         if (propsRef.current.onSelect) propsRef.current.onSelect(id);
       },
       onShowProperties: (id, cachedProps, isLoading) => {
         if (isSyncingExternalSelectionRef.current) return;
-        isInternalSelectionRef.current = id;
+        if (id !== (propsRef.current.selectedName ?? null)) {
+          isInternalSelectionRef.current = id;
+        }
         if (propsRef.current.onShowProperties) {
           propsRef.current.onShowProperties(id, cachedProps, isLoading);
         }
@@ -1477,7 +1481,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
         const savedTranslate = isThemeOnlyChange && existingGraph?.translate ? existingGraph.translate() : null;
 
         syncDiagramOptions();
-        renderDiagram(props.diagramData, props.theme === "vs-dark");
+        renderDiagram(props.diagramData as unknown as Parameters<typeof renderDiagram>[0], props.theme === "vs-dark");
         attachGraphListeners();
 
         if (isThemeOnlyChange && savedScale !== null && savedTranslate) {
@@ -1548,16 +1552,19 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
       const g = getGraphFor(containerRef.current) as DiagramGraphInstance | null;
       if (!g) return;
       if (!props.selectedName || isEphemeralDiagramNode(props.selectedName)) {
-        isInternalSelectionRef.current = null;
-        isSyncingExternalSelectionRef.current = true;
-        try {
-          g.cleanSelection?.();
-        } finally {
-          isSyncingExternalSelectionRef.current = false;
+        const isInternalClear = isInternalSelectionRef.current === null && !props.selectedName;
+        isInternalSelectionRef.current = undefined;
+        if (!isInternalClear) {
+          isSyncingExternalSelectionRef.current = true;
+          try {
+            g.cleanSelection?.();
+          } finally {
+            isSyncingExternalSelectionRef.current = false;
+          }
         }
       } else {
         const isInternal = isInternalSelectionRef.current === props.selectedName;
-        isInternalSelectionRef.current = null;
+        isInternalSelectionRef.current = undefined;
 
         const cell = g.getCellById?.(props.selectedName);
         if (cell) {

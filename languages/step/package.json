@@ -52,7 +52,6 @@
     }
   },
   "files": [
-    "queries/*",
     "src-gen/**",
     "dist/**",
     "step-multibody-mapper.ts"
@@ -60,9 +59,9 @@
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
-    "clean": "rimraf dist src-gen *.wasm",
+    "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
-    "lint": "eslint src tests language.ts step-multibody-mapper.ts --no-warn-ignored",
+    "lint": "eslint src tests step-multibody-mapper.ts --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"
   },

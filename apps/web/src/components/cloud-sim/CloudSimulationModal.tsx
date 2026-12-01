@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -47,7 +48,6 @@ import {
 } from "../../api";
 import { useAuth } from "../../AuthContext";
 import { safeJsonParse } from "../../util/json";
-import Box from "../Box";
 import {
   BUILTIN_HPC_TEMPLATES,
   CURATED_MODEL_ARTIFACTS,
@@ -555,8 +555,15 @@ export const CloudSimulationModal: React.FC<ExtendedCloudSimulationModalProps> =
         if (!active) return;
         const items: HpcModelArtifactItem[] = [];
         for (const post of res?.posts || []) {
-          const art = post?.artifact_view || post?.artifactView;
-          if (!art) continue;
+          const rawArt = post?.artifact_view || post?.artifactView;
+          if (!rawArt || typeof rawArt !== "object") continue;
+          const art = rawArt as {
+            id?: string | number | undefined;
+            view_config?: Record<string, unknown> | string | undefined;
+            view_type?: string | undefined;
+            title?: string | null | undefined;
+          };
+          if (art.id === undefined || art.id === null) continue;
           const cfg = safeJsonParse<Record<string, unknown>>(art.view_config, {});
           const code = typeof cfg["code"] === "string" ? (cfg["code"] as string) : "";
           if (!code || code.trim().length < 20) continue;

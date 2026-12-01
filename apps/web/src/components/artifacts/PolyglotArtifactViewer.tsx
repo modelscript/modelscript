@@ -16,6 +16,8 @@ import { renderQifMbdHeatmapSvg } from "@modelscript/diagram/qif-diagram-builder
 import { parseSimulinkTextToSystem, renderSimulinkSvg } from "@modelscript/diagram/simulink-diagram-builder";
 import { renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
 import { parseDicomRt } from "@modelscript/dicom-rt/parser";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { parseIgtl } from "@modelscript/igtl/parser";
 import { parseOpenSim } from "@modelscript/opensim/parser";
@@ -28,9 +30,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import QifViewer from "./QifViewer";
 import ReqifViewer from "./ReqifViewer";
 import StudyTemplateViewer from "./StudyTemplateViewer";
@@ -70,7 +70,31 @@ export interface PolyglotArtifactViewerProps {
   isFullScreen?: boolean | undefined;
 }
 
+const DIAGRAM_SOURCE_CACHE_LIMIT = 256;
 const diagramSourceCache = new Map<string, { rawSvg: string; nodeCount: number; edgeCount: number }>();
+
+function hashCacheKey(str: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= (c + i) & 0xffff;
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return `${str.length}:${(h1 >>> 0).toString(36)}_${(h2 >>> 0).toString(36)}`;
+}
+
+function setBoundedMap<V>(map: Map<string, V>, key: string, value: V, limit = DIAGRAM_SOURCE_CACHE_LIMIT): void {
+  if (map.size >= limit && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
+}
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function renderSourceToDiagramSvg(
@@ -228,7 +252,7 @@ export function renderSourceToDiagramSvg(
     try {
       const doc = parseOscal(content, _fallbackTitle);
       const components = doc.systemImplementation?.components ?? doc.components ?? [];
-      const implementedReqs = doc.controlImplementation?.implementedRequirements ?? doc.implementedRequirements ?? [];
+      const implementedReqs = doc.controlImplementation?.implementedRequirements ?? [];
       const findings = doc.findings ?? [];
       const poamItems = doc.poamItems ?? [];
       const diagramDoc = {
@@ -285,7 +309,7 @@ export function renderSourceToDiagramSvg(
       if (smilesToken) {
         const mol = buildMolecularDiagramFromSmiles(smilesToken, { title: _fallbackTitle });
         if (mol.atoms.length > 0) {
-          const rawSvg = renderMolecularStructureSvg(mol, { dark: isDark });
+          const rawSvg = renderMolecularStructureSvg(mol, { theme: isDark ? "dark" : "light" });
           const nodeCount = mol.atoms.length;
           const edgeCount = mol.bonds.length;
           setBoundedMap(diagramSourceCache, cacheKey, { rawSvg, nodeCount, edgeCount });
@@ -308,9 +332,9 @@ export function renderSourceToDiagramSvg(
         title: _fallbackTitle,
         mechanismName: mechMatch?.[1] ?? _fallbackTitle,
       });
-      const rawSvg = renderNmodlDiagramSvg(diagram, { dark: isDark });
-      const nodeCount = Math.max(1, diagram.compartments.length);
-      const edgeCount = Math.max(0, diagram.connections.length);
+      const rawSvg = renderNmodlDiagramSvg(diagram, isDark ? "dark" : "light");
+      const nodeCount = Math.max(1, diagram.channels.length + diagram.electrodes.length);
+      const edgeCount = Math.max(0, diagram.channels.length);
       setBoundedMap(diagramSourceCache, cacheKey, { rawSvg, nodeCount, edgeCount });
       return {
         svg: sanitizeSvgMarkup(rawSvg, { isFullScreen, isDark }),
@@ -331,7 +355,7 @@ export function renderSourceToDiagramSvg(
         hasDepot,
         hasPeripheral,
       });
-      const rawSvg = renderPkDiagramSvg(pk, { dark: isDark });
+      const rawSvg = renderPkDiagramSvg(pk, isDark);
       const nodeCount = Math.max(1, pk.compartments.length);
       const edgeCount = Math.max(0, pk.transfers.length);
       setBoundedMap(diagramSourceCache, cacheKey, { rawSvg, nodeCount, edgeCount });

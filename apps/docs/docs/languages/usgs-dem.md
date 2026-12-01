@@ -58,9 +58,13 @@ Native **USGS Digital Elevation Model (DEM)** ASCII Terrain Format (1970s–1980
 # Validate and lint USGS DEM files
 msx lint sample.dem
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/usgs-dem test
+# Inspect parsed symbols and model summary
+msx inspect sample.dem
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="usgs-dem" />
 
 ---
 

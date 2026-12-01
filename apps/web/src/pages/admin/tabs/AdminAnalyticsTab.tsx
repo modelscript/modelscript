@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { GlobeIcon, GraphIcon, ShieldCheckIcon, TrashIcon } from "@primer/octicons-react";
 import React, { useMemo, useState } from "react";
-import Box from "../../../components/Box";
 import WorldMap from "../../../components/WorldMap";
 import { ActionButton, Badge, Card, FilterPill, Select, StatGrid, Table } from "../styles";
 import type { AdminAnalyticsSummary } from "../types";

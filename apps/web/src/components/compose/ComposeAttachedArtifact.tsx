@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isTabularDataArtifact } from "@modelscript/editor/internal/tabular-data-parser";
 import { BeakerIcon, GearIcon, GraphIcon, ScreenFullIcon, XIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { getArtifactView } from "../../api";
 import { useTheme } from "../../theme";
-import { isTabularDataArtifact } from "../../util/tabular-data-parser";
 import ArtifactViewCard from "../artifacts/ArtifactViewCard";
 import {
   type AttachArtifactSummary,

@@ -78,7 +78,7 @@ const PinMarker = styled.div<{
     justify-content: center;
     border: 2px solid #ffffff;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-    ${({ $isOpen, $color }) => $isOpen && `animation: ${pulse} 2s infinite;`}
+    ${({ $isOpen }) => $isOpen && `animation: ${pulse} 2s infinite;`}
 
     svg {
       transform: rotate(45deg);

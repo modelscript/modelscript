@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { encodePackagePath } from "../util/url";
 import { api } from "./client";
+import { typedApiRequest, type TypedApiOptions } from "./typed-client";
+
+function splitPackageName(name: string): { scope: string; name: string } | null {
+  if (name.startsWith("@") && name.includes("/")) {
+    const slashIdx = name.indexOf("/");
+    return {
+      scope: name.slice(0, slashIdx),
+      name: name.slice(slashIdx + 1),
+    };
+  }
+  return null;
+}
 
 export interface ArtifactViewDescriptor {
   viewer: string; // 'fmu-simulator' | 'dataset-table' | ...
@@ -25,9 +36,14 @@ export interface ArtifactViewerInfo {
  */
 export const getArtifactViewers = async (name: string, version: string): Promise<ArtifactViewerInfo[]> => {
   try {
-    const { data } = await api.get<{ artifacts: ArtifactViewerInfo[] }>(
-      `/packages/${encodePackagePath(name)}/${encodeURIComponent(version)}/artifacts`,
-    );
+    const scoped = splitPackageName(name);
+    const data = scoped
+      ? await typedApiRequest("get", "/api/v1/packages/{scope}/{name}/{version}/artifacts", {
+          params: { scope: scoped.scope, name: scoped.name, version },
+        })
+      : await typedApiRequest("get", "/api/v1/packages/{name}/{version}/artifacts", {
+          params: { scope: "", name, version },
+        });
     return data?.artifacts || [];
   } catch {
     return [];
@@ -52,7 +68,7 @@ export interface ArtifactViewRecord {
   [key: string]: unknown;
 }
 
-export interface StorageUploadResponse {
+interface StorageUploadResponse {
   url: string;
   path?: string | undefined;
   key?: string | undefined;
@@ -64,8 +80,10 @@ export interface StorageUploadResponse {
 }
 
 export const createArtifactView = async (artifactData: Record<string, unknown>): Promise<ArtifactViewRecord> => {
-  const { data } = await api.post("/social/artifact-views", artifactData);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/social/artifact-views", {
+    body: artifactData as TypedApiOptions<"/api/v1/social/artifact-views", "post">["body"],
+  });
+  return data as unknown as ArtifactViewRecord;
 };
 
 /** Update an artifact view you own (e.g. after customizing it in the attach wizard). */
@@ -73,14 +91,17 @@ export const updateArtifactView = async (
   id: string | number,
   patch: { view_config: Record<string, unknown> | string; artifact_type?: string; title?: string },
 ): Promise<ArtifactViewRecord> => {
-  const { data } = await api.put(`/social/artifact-views/${encodeURIComponent(String(id))}`, {
-    ...patch,
-    view_config: typeof patch.view_config === "string" ? patch.view_config : JSON.stringify(patch.view_config),
+  const data = await typedApiRequest("put", "/api/v1/social/artifact-views/{id}", {
+    params: { id: String(id) },
+    body: {
+      ...patch,
+      view_config: typeof patch.view_config === "string" ? patch.view_config : JSON.stringify(patch.view_config),
+    } as unknown as TypedApiOptions<"/api/v1/social/artifact-views/{id}", "put">["body"],
   });
-  return data;
+  return data as unknown as ArtifactViewRecord;
 };
 
-export interface ArtifactViewSummary {
+interface ArtifactViewSummary {
   id: number | string;
   view_type: string;
   title?: string | null;
@@ -93,8 +114,8 @@ export const listMyArtifactViews = async (options?: {
   types?: string[];
   limit?: number;
 }): Promise<ArtifactViewSummary[]> => {
-  const { data } = await api.get("/social/artifact-views", {
-    params: {
+  const data = await typedApiRequest("get", "/api/v1/social/artifact-views", {
+    query: {
       types: options?.types?.join(","),
       limit: options?.limit,
     },
@@ -103,10 +124,11 @@ export const listMyArtifactViews = async (options?: {
 };
 
 export const getArtifactView = async (id: string | number, embedToken?: string | null): Promise<ArtifactViewRecord> => {
-  const { data } = await api.get(`/social/artifact-views/${encodeURIComponent(String(id))}`, {
-    params: embedToken ? { embed_token: embedToken } : undefined,
+  const data = await typedApiRequest("get", "/api/v1/social/artifact-views/{id}", {
+    params: { id: String(id) },
+    ...(embedToken ? { query: { embed_token: embedToken } } : {}),
   });
-  return data;
+  return data as unknown as ArtifactViewRecord;
 };
 
 export const createModelScriptShortLink = async (payload: {
@@ -115,24 +137,19 @@ export const createModelScriptShortLink = async (payload: {
   title?: string;
   view?: string;
 }): Promise<{ id: string; embedUrl: string; dialect: string; title: string | null; view: string }> => {
-  const { data } = await api.post("/editor-snippets", payload);
-  return data;
-};
-
-export const createArtifactEmbedToken = async (
-  artifactId: string | number,
-  options?: { allowedOrigins?: string[]; ttlSeconds?: number },
-): Promise<{ artifactId: string; embedToken: string; expiresAt: string; embedUrl: string }> => {
-  const { data } = await api.post(`/artifacts/${encodeURIComponent(String(artifactId))}/embed-token`, options ?? {});
-  return data;
+  return typedApiRequest("post", "/api/v1/editor-snippets", {
+    body: payload,
+  });
 };
 
 export const uploadArtifactThumbnail = async (
   id: string | number,
   dataUrl: string,
 ): Promise<{ success: boolean; thumbnailUrl: string }> => {
-  const { data } = await api.put(`/social/artifact-views/${encodeURIComponent(String(id))}/thumbnail`, { dataUrl });
-  return data;
+  return typedApiRequest("put", "/api/v1/social/artifact-views/{id}/thumbnail", {
+    params: { id: String(id) },
+    body: { dataUrl },
+  });
 };
 
 export const uploadStorageFile = async (formData: FormData): Promise<StorageUploadResponse> => {
@@ -179,19 +196,28 @@ export interface SolutionRelease {
 }
 
 export const getUserSolutions = async (username: string): Promise<{ solutions: Solution[] }> => {
-  const { data } = await api.get(`/users/${encodeURIComponent(username)}/solutions`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/users/{username}/solutions", {
+    params: { username },
+  });
+  return {
+    solutions: (data.solutions ?? []).map((s) => ({
+      ...s,
+      author_username: s.author_username ?? username,
+    })),
+  };
 };
 
 export const getSolution = async (
   author: string,
   slug: string,
 ): Promise<{ solution: Solution; release: SolutionRelease | null }> => {
-  const { data } = await api.get(`/solutions/${encodeURIComponent(author)}/${encodeURIComponent(slug)}`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/solutions/{author}/{slug}", {
+    params: { author, slug },
+  });
+  return data as unknown as { solution: Solution; release: SolutionRelease | null };
 };
 
 export const getPublicSolutions = async (): Promise<{ solutions: Solution[] }> => {
-  const { data } = await api.get("/solutions");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/solutions");
+  return data as unknown as { solutions: Solution[] };
 };

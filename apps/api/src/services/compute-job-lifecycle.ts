@@ -194,7 +194,7 @@ export function runComputePreflight(
       res.status(402).json({
         error: "Payment Required: Insufficient Compute Credits",
         message: quota.reason,
-        balance: quota.userBalance,
+        creditBalance: quota.userBalance,
         required: quota.estimatedCost,
         profile: quota.profileId,
       });
@@ -228,7 +228,7 @@ export function holdComputeEscrow(options: HoldComputeEscrowOptions): boolean {
     const body: Record<string, unknown> = {
       error: errorTitle ?? "Payment Required: Escrow Hold Failed",
       message: holdRes.reason,
-      balance: holdRes.newBalance,
+      creditBalance: holdRes.newBalance,
       required: estimatedCost,
     };
     if (profileId !== undefined) {

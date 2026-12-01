@@ -13,3 +13,4 @@ export * from "./modelica-bridge.js";
 export * from "./polyglot-benchmarks.js";
 export * from "./rubric.js";
 export * from "./schema.js";
+export * from "./verifiers.js";

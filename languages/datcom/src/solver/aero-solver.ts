@@ -13,6 +13,7 @@
  * - Linearized 6-DOF longitudinal (short-period, phugoid) and lateral (roll, Dutch roll, spiral) modes
  */
 
+import { parseNacaDesignation } from "../parser/naca.js";
 import type {
   DatcomAeroPoint,
   DatcomAeroResult,
@@ -100,12 +101,12 @@ export function parseNacaAirfoilProps(designation?: string): NacaSectionProps {
   };
   if (!designation) return defaults;
 
-  const clean = designation.trim().toUpperCase();
-  // 4-digit NACA: MPTT
-  if (/^\d{4}$/.test(clean)) {
-    const m = parseInt(clean[0]!, 10) / 100;
-    const tt = parseInt(clean.slice(2, 4), 10) / 100;
-    const tc = Math.max(0.03, Math.min(0.3, tt));
+  const parsed = parseNacaDesignation(designation);
+  if (!parsed) return defaults;
+
+  if (parsed.series === 4) {
+    const m = parsed.maxCamber;
+    const tc = parsed.thicknessRatio;
     const alphaL0Deg = m === 0 ? 0 : -m * 105.0; // e.g., 2412 -> -2.1 deg, 4412 -> -4.2 deg
     const cmAc = m === 0 ? 0 : -2.5 * m; // e.g., 2412 -> -0.05
     const cd0Section = 0.0052 + 0.03 * tc * tc;
@@ -118,38 +119,31 @@ export function parseNacaAirfoilProps(designation?: string): NacaSectionProps {
       cd0Section,
     };
   }
-  // 5-digit NACA: LPQTT (e.g., 23012)
-  if (/^\d{5}$/.test(clean)) {
-    const clDesign = parseInt(clean[0]!, 10) * 0.15;
-    const tt = parseInt(clean.slice(3, 5), 10) / 100;
-    const tc = Math.max(0.03, Math.min(0.3, tt));
-    const alphaL0Deg = -4.0 * clDesign;
-    const cmAc = -0.025 * clDesign;
-    const cd0Section = 0.005 + 0.028 * tc * tc;
+
+  if (parsed.series === 5) {
+    const clDesign = parsed.clDesign;
+    const tc = parsed.thicknessRatio;
     return {
       thicknessRatio: tc,
-      maxCamber: clDesign * 0.06,
-      alphaL0Deg,
+      maxCamber: parsed.maxCamber,
+      alphaL0Deg: -4.0 * clDesign,
       clAlphaPerRad: 2 * Math.PI,
-      cmAc,
-      cd0Section,
+      cmAc: -0.025 * clDesign,
+      cd0Section: 0.005 + 0.028 * tc * tc,
     };
   }
-  // 6-series NACA (e.g., 64A010, 64212)
-  const m6 = clean.match(/^6\d[A-Z]?(\d)(\d{2})$/);
-  if (m6) {
-    const clDesign = parseInt(m6[1]!, 10) * 0.1;
-    const tc = Math.max(0.03, Math.min(0.3, parseInt(m6[2]!, 10) / 100));
-    return {
-      thicknessRatio: tc,
-      maxCamber: clDesign * 0.05,
-      alphaL0Deg: -3.5 * clDesign,
-      clAlphaPerRad: 2 * Math.PI,
-      cmAc: -0.02 * clDesign,
-      cd0Section: 0.0044 + 0.025 * tc * tc,
-    };
-  }
-  return defaults;
+
+  // 6-series NACA (e.g., 64A010, 64A204 A=0.8, 64-210, 64212)
+  const clDesign = parsed.clDesign;
+  const tc = parsed.thicknessRatio;
+  return {
+    thicknessRatio: tc,
+    maxCamber: parsed.maxCamber,
+    alphaL0Deg: -3.5 * clDesign,
+    clAlphaPerRad: 2 * Math.PI,
+    cmAc: -0.02 * clDesign,
+    cd0Section: 0.0044 + 0.025 * tc * tc,
+  };
 }
 
 export interface PlanformGeometry {

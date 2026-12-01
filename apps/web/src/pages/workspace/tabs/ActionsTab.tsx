@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CheckCircleFillIcon,
   CheckIcon,
@@ -25,8 +27,6 @@ import {
   triggerGitlabPipeline,
   triggerRepoBotReviewApi,
 } from "../../../api";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 import { useToast } from "../../../components/ToastContext";
 import { CommitRow, MarkdownBody, StyledBox } from "../styles";
 import { getRelativeTime } from "../utils";

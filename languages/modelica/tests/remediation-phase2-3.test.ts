@@ -394,7 +394,7 @@ end PooledWasmModel;
 `;
     const ctx = await initContext({ PooledWasmModel: src });
     const tsArena = ctx.flattenArena("PooledWasmModel", undefined, "file:///test/PooledWasmModel.mo", {
-      useWasmKernel: false,
+      backend: "ts",
     });
     assert(tsArena !== null);
     assert(
@@ -416,10 +416,10 @@ end PooledWasmModel;
     ex.flattener_destroy(ptr2);
 
     const wasmArena1 = ctx.flattenArena("PooledWasmModel", undefined, "file:///test/PooledWasmModel.mo", {
-      useWasmKernel: true,
+      backend: "wasm",
     });
     const wasmArena2 = ctx.flattenArena("PooledWasmModel", undefined, "file:///test/PooledWasmModel.mo", {
-      useWasmKernel: true,
+      backend: "wasm",
     });
     assert(wasmArena1 !== null && wasmArena2 !== null);
     const text1 = printArena(wasmArena1);
@@ -459,7 +459,7 @@ end ThermalBusToBus;
 `;
     const ctx = await initContext({ ThermalBusToBus: src });
     const arena = ctx.flattenArena("ThermalBusToBus", undefined, "file:///test/ThermalBusToBus.mo", {
-      useWasmKernel: false,
+      backend: "ts",
     });
     assert(arena !== null);
 
@@ -533,7 +533,10 @@ end TestWasmRedeclareAnd4D;
       text.includes("Real s.v[1] = 7.0") || text.includes("Real s.v[1](start = 0.0) = 7.0"),
       `Expected each modification on s.v in:\n${text}`,
     );
-    assert(text.includes("Real s.y = 2.0 * s.x;"), `Expected redeclared DerivedSub component s.y in:\n${text}`);
+    assert(
+      text.includes("Real s.y = 2.0 * s.x;") || (text.includes("Real s.y;") && text.includes("s.y = 2.0 * s.x;")),
+      `Expected redeclared DerivedSub component s.y in:\n${text}`,
+    );
     assert(
       text.includes("s.x = s.k;") || text.includes("s.x = 5.0;"),
       `Expected equation from short-class AliasSub -> DerivedSub -> BaseSub in:\n${text}`,

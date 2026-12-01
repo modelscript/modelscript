@@ -27,7 +27,7 @@ import {
 import { routePlacedDesign, type RoutingResult } from "../pnr/cts-route.js";
 import { placeGateNetlist, type PlacedCellInstance, type PlacementResult } from "../pnr/floorplan-place.js";
 import { CLEANROOM_STDCELLS, ROW_HEIGHT_DB, SITE_WIDTH_DB, type StdCellMacro } from "../pnr/stdcells.js";
-import { assembleTapeoutFromPlacement, type TapeoutResult } from "../pnr/tapeout.js";
+import { SKY130A_ROUTING_GDS_LAYER_MAP, assembleTapeoutFromPlacement, type TapeoutResult } from "../pnr/tapeout.js";
 import { runElectroThermalDieAnalysis, type ElectroThermalResult } from "../signoff/electro-thermal.js";
 import type { AffineStaResult } from "../sta/affine-sta.js";
 import { IncrementalStaSession } from "../sta/incremental-sta.js";
@@ -86,6 +86,12 @@ export interface TapeoutSessionRunOptions {
   placerMode?: "force" | "electrostatic" | "auto" | undefined;
   utilization?: number | undefined;
   aspectRatio?: number | undefined;
+  /** Layer-stack / routing profile: `"modern"`, `"classic"`, or `"vintage-nmos"`. */
+  techProfile?: "modern" | "classic" | "vintage-nmos" | undefined;
+  /** Enable behavioral `PLA_ROM` macro inference (defaults to `true` for cleanroom-180, `false` for foundry PDKs like sky130A). */
+  inferPla?: boolean | undefined;
+  /** Emit a padless hard macro without outer seal ring or `IO_PAD` SREFs. */
+  padlessMacro?: boolean | undefined;
   clockPeriodNs?: number | undefined;
   verifyLec?: boolean | undefined;
   dieStyle?: GdsiiDieStyle | undefined;
@@ -130,6 +136,9 @@ interface PnrConfigInput {
   placerMode: "force" | "electrostatic" | "auto";
   utilization: number;
   aspectRatio: number;
+  techProfile: "modern" | "classic" | "vintage-nmos";
+  inferPla: boolean;
+  padlessMacro: boolean;
   forceColdRebuild: boolean;
 }
 
@@ -197,6 +206,7 @@ interface CommittedPnrState {
   utilization: number;
   aspectRatio: number;
   placerMode: "force" | "electrostatic" | "auto";
+  techProfile: "modern" | "classic" | "vintage-nmos";
   pdkFootprintsHash: string;
 }
 
@@ -368,6 +378,18 @@ function buildMacroRecordFromFootprints(
     };
   }
 
+  for (const [fName, fp] of Object.entries(footprints.cells)) {
+    if (out[fName]) continue;
+    out[fName] = {
+      name: fName,
+      widthDb: fp.widthDb,
+      heightDb: fp.heightDb,
+      areaUm2: fp.areaUm2,
+      pins: { ...fp.pins },
+      structure: makeProxyStructure(fName, fp.widthDb, fp.heightDb),
+    };
+  }
+
   return out;
 }
 
@@ -424,6 +446,9 @@ export class TapeoutIncrementalSession {
     placerMode: "auto",
     utilization: 0.65,
     aspectRatio: 1.0,
+    techProfile: "modern",
+    inferPla: true,
+    padlessMacro: false,
     forceColdRebuild: false,
   };
   private signoffConfigInput: SignoffConfigInput = {
@@ -694,6 +719,7 @@ export class TapeoutIncrementalSession {
       .mixString("synth-mods")
       .mixString(language)
       .mixString(topModule)
+      .mixBoolean(this.pnrConfigInput.inferPla)
       .mixUint32(ppDiagnostics.length);
     for (const d of ppDiagnostics) {
       modKeyHasher.mixString(d.code).mixString(d.severity).mixString(d.message);
@@ -714,6 +740,7 @@ export class TapeoutIncrementalSession {
       topModule,
       moduleAstCache: parsed.astCache,
       optimizeAig: true,
+      inferPla: this.pnrConfigInput.inferPla,
     };
     const synthResult = synthesizeVerilogToGateNetlist(parsed.design, synthOpts);
 
@@ -780,7 +807,7 @@ export class TapeoutIncrementalSession {
       throw new Error(`Missing synthesized netlist blob '${synthHash}' during PnR.`);
     }
     const { netlist } = synthBlob;
-    const { placerMode, utilization, aspectRatio, forceColdRebuild } = this.pnrConfigInput;
+    const { placerMode, utilization, aspectRatio, techProfile, forceColdRebuild } = this.pnrConfigInput;
     const { footprints, track } = this.pdkFootprintsInput;
     const pdkFootprintsHash = String(pdkFpSym?.metadata["hash64"] ?? this.pdkFootprintsInput.hash64);
 
@@ -790,6 +817,10 @@ export class TapeoutIncrementalSession {
     const cellMacros = footprints && track ? buildMacroRecordFromFootprints(footprints, track) : undefined;
     const siteWidthDb = footprints?.siteWidthDb ?? SITE_WIDTH_DB;
     const rowHeightDb = footprints?.rowHeightDb ?? ROW_HEIGHT_DB;
+    const tapCellName =
+      this.pdkFootprintsInput.pdkId === "sky130A" && cellMacros?.["sky130_fd_sc_hd__tapvpwrvgnd_1"]
+        ? "sky130_fd_sc_hd__tapvpwrvgnd_1"
+        : undefined;
     const resolveMacroWidthDb = (cell: MappedGateCell): number => {
       const key = cell.macroName ?? cell.cellType;
       return (
@@ -908,6 +939,7 @@ export class TapeoutIncrementalSession {
         prev.utilization === utilization &&
         prev.aspectRatio === aspectRatio &&
         prev.placerMode === placerMode &&
+        prev.techProfile === techProfile &&
         prev.pdkFootprintsHash === pdkFootprintsHash;
 
       if (
@@ -925,6 +957,16 @@ export class TapeoutIncrementalSession {
     let placement: PlacementResult;
     let routing: RoutingResult;
 
+    const isSky130Foundry =
+      this.pdkFootprintsInput.pdkId === "sky130A" &&
+      Boolean(this.pdkFootprintsInput.footprints?.cells["sky130_fd_sc_hd__tapvpwrvgnd_1"]);
+    const sky130RouteOpts = isSky130Foundry
+      ? {
+          layerWireWidthsDb: [160, 160, 300, 300] as const,
+          layerTrackStrides: [1, 1, 2, 2] as const,
+          blockM1PowerRails: true,
+        }
+      : {};
     if (canRunEco && prev) {
       this.currentTrace.pnrMode = "eco";
       this.currentTrace.changedCellRatio = changedCellRatio;
@@ -935,6 +977,8 @@ export class TapeoutIncrementalSession {
         cellMacros,
         siteWidthDb,
         rowHeightDb,
+        tapCellName,
+        tapCellPitchDb: 14000,
         warmStartCoords,
         fixedCoreBounds: {
           coreWidthDb: prev.placement.coreWidthDb,
@@ -947,6 +991,10 @@ export class TapeoutIncrementalSession {
         ecoSeed: { prevPlacement: prev.placement, prevRouting: prev.routing },
         maxRipupIterations: 1,
         ripupTimeBudgetMs: 35,
+        techProfile,
+        trackPitchDb: siteWidthDb,
+        padlessMacro: this.pnrConfigInput.padlessMacro,
+        ...sky130RouteOpts,
         checkCancelled: this.checkCancelledOrThrow,
       });
     } else {
@@ -959,9 +1007,15 @@ export class TapeoutIncrementalSession {
         cellMacros,
         siteWidthDb,
         rowHeightDb,
+        tapCellName,
+        tapCellPitchDb: 14000,
         checkCancelled: this.checkCancelledOrThrow,
       });
       routing = routePlacedDesign(placement, {
+        techProfile,
+        trackPitchDb: siteWidthDb,
+        padlessMacro: this.pnrConfigInput.padlessMacro,
+        ...sky130RouteOpts,
         checkCancelled: this.checkCancelledOrThrow,
       });
     }
@@ -973,6 +1027,7 @@ export class TapeoutIncrementalSession {
       utilization,
       aspectRatio,
       placerMode,
+      techProfile,
       pdkFootprintsHash,
     };
 
@@ -1045,13 +1100,19 @@ export class TapeoutIncrementalSession {
       fillerName,
       ioPadName,
       forceCold: this.pnrConfigInput.forceColdRebuild,
+      techProfile: this.pnrConfigInput.techProfile,
+      padlessMacro: this.pnrConfigInput.padlessMacro,
     });
 
+    const gdsLayerMap = this.pdkFootprintsInput.pdkId === "sky130A" ? SKY130A_ROUTING_GDS_LAYER_MAP : undefined;
     const tapeout = assembleTapeoutFromPlacement(synthBlob.netlist, lecBlob.lec, pnrBlob.placement, pnrBlob.routing, {
       cellMacros: cellMacrosByFoundryName,
       fillerName,
       ioPadName,
       dbUnitInMeters,
+      gdsLayerMap,
+      techProfile: this.pnrConfigInput.techProfile,
+      padlessMacro: this.pnrConfigInput.padlessMacro,
       synthesisDiagnostics: synthBlob.diagnostics,
       precomputedDrcDiagnostics: drcRes.diagnostics,
       renderPng: false,
@@ -1219,6 +1280,10 @@ export class TapeoutIncrementalSession {
     const placerMode = options.placerMode ?? "auto";
     const utilization = Math.min(0.9, Math.max(0.2, options.utilization ?? 0.65));
     const aspectRatio = Math.max(0.4, Math.min(2.5, options.aspectRatio ?? 1.0));
+    const techProfile = options.techProfile ?? "modern";
+    const isCleanroomPdk = !options.pdkData?.pdkId || options.pdkData.pdkId === "cleanroom-180";
+    const inferPla = options.inferPla ?? isCleanroomPdk;
+    const padlessMacro = options.padlessMacro === true;
     const clockPeriodNs = options.clockPeriodNs ?? 2.5;
     const verifyLec = options.verifyLec !== false;
     const dieStyle: GdsiiDieStyle = options.dieStyle ?? "optical-microscope";
@@ -1246,6 +1311,9 @@ export class TapeoutIncrementalSession {
       .mixString(placerMode)
       .mixNumber(utilization)
       .mixNumber(aspectRatio)
+      .mixString(techProfile)
+      .mixBoolean(inferPla)
+      .mixBoolean(padlessMacro)
       .mixBoolean(forceColdRebuild)
       .mixUint32(pnrNonce)
       .digestHex();
@@ -1309,6 +1377,9 @@ export class TapeoutIncrementalSession {
         placerMode,
         utilization,
         aspectRatio,
+        techProfile,
+        inferPla,
+        padlessMacro,
         forceColdRebuild,
       };
       this.index.symbols.get(PNR_CFG_SYM_ID)!.metadata = {
@@ -1317,6 +1388,9 @@ export class TapeoutIncrementalSession {
         placerMode,
         utilization,
         aspectRatio,
+        techProfile,
+        inferPla,
+        padlessMacro,
         forceColdRebuild,
       };
       changedIds.add(PNR_CFG_SYM_ID);

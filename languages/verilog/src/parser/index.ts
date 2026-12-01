@@ -1547,6 +1547,16 @@ class VerilogParser {
       return { kind: "empty", span: tokenSpan(tok) };
     }
 
+    if (this.match("#")) {
+      if (this.match("(")) {
+        this.parseExpr();
+        this.expect(")", "closing delay expression");
+      } else {
+        this.advance();
+      }
+      return this.parseStmt();
+    }
+
     if (this.match("begin")) {
       let label: string | undefined;
       if (this.match(":")) {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import React, { useEffect, useRef } from "react";
 import styledImport from "styled-components";
-import Spinner from "../../Spinner";
 import { allBlockingIssues, clampStepIndex, stepIssues, visibleSteps } from "./engine";
 import { IssueList, SummaryChips } from "./Primitives";
 import type { AttachFlow } from "./useAttachFlow";

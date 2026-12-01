@@ -1,0 +1,43 @@
+{
+  "name": "@modelscript/sft-modelica-qa-nano",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compiler-verified Modelica Q&A and fault-repair SFT pack (including flagged negative examples for live 4-gate filtering demonstration).",
+  "license": "CC-BY-4.0",
+  "modelscript": {
+    "category": "dataset-posttrain",
+    "language": "modelica",
+    "aiGovernance": {
+      "allowRag": true,
+      "allowPretrain": false,
+      "allowPosttrain": true,
+      "tenantScope": "public",
+      "license": "CC-BY-4.0",
+      "attributionRequired": false,
+      "licenseTier": "open-attribution"
+    },
+    "ml": {
+      "kind": "dataset-posttrain",
+      "aiGovernance": {
+        "allowRag": true,
+        "allowPretrain": false,
+        "allowPosttrain": true,
+        "tenantScope": "public",
+        "license": "CC-BY-4.0",
+        "attributionRequired": false,
+        "licenseTier": "open-attribution"
+      },
+      "btx": {
+        "domain": "modelica-control-sft",
+        "splits": {
+          "sft": {
+            "recordSet": "qa.jsonl",
+            "weight": 1,
+            "minFormalGates": 4,
+            "decontaminate": true
+          }
+        }
+      }
+    }
+  }
+}

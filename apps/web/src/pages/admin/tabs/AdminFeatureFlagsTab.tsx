@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import React from "react";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Select, Table } from "../styles";
 import type { AdminFeatureFlag } from "../types";
 
@@ -10,8 +10,7 @@ export interface AdminFeatureFlagsTabProps {
   togglingFlagKey: string | null;
   onToggleFlag: (flag: AdminFeatureFlag) => Promise<void>;
   onUpdateFlagConfig?:
-    | ((flag: AdminFeatureFlag, allowedRoles: string, rolloutPercentage: number) => Promise<void>)
-    | undefined;
+    ((flag: AdminFeatureFlag, allowedRoles: string, rolloutPercentage: number) => Promise<void>) | undefined;
 }
 
 export const AdminFeatureFlagsTab: React.FC<AdminFeatureFlagsTabProps> = ({

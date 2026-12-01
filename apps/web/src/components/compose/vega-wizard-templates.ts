@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { ParsedTabularDataset, TabularColumn, VegaFieldType } from "../../util/tabular-data-parser";
+import type {
+  ParsedTabularDataset,
+  TabularColumn,
+  VegaFieldType,
+} from "@modelscript/editor/internal/tabular-data-parser";
 
 export type VegaTemplateId =
   | "line"

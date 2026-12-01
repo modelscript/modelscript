@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BeakerIcon,
   CodeIcon,
@@ -14,7 +15,6 @@ import { Button, Heading, Label, Text } from "@primer/react";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useFeatureFlag } from "../../FeatureFlagContext";
-import Box from "../Box";
 import { highlightPolyglotLine } from "./PolyglotArtifactViewer";
 
 export interface StudyTemplateViewerProps {

@@ -9,8 +9,8 @@ import PlatformMegaMenu from "./components/PlatformMegaMenu.vue";
 import "./navbar.css";
 
 /**
- * Registers the shared global topbar components (mega menus, Editor pill CTA,
- * and icon primitive) used by both `apps/docs` and `apps/blog`.
+ * Registers the global topbar components (mega menus, Editor pill CTA,
+ * and icon primitive).
  */
 export function registerSharedNavComponents(app: App): void {
   app.component("MsIcon", MsIcon);

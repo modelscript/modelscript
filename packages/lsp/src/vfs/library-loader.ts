@@ -17,6 +17,7 @@ import {
   writeCachedStdlibZip,
 } from "./browser-file-system.js";
 
+import type { Parser, SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import { loadPrebakedMslIcons } from "@modelscript/modelica/diagram";
 import {
   globalLibraryRegistry,
@@ -29,7 +30,6 @@ import type { FederatedQueryCacheStore } from "@modelscript/runtime/wasm_cache_s
 import { strFromU8, unzipSync } from "fflate";
 import { iconCache } from "../handlers/treeHandler.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import type { Parser, SyntaxNode, Tree } from "../utils/cst-facade.js";
 import {
   getLibraryName,
   loadingLibraryState,

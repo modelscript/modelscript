@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
-import fs from "node:fs";
 import type { LibraryDatabase } from "../database.js";
 import { decodeBase58Btc } from "./multikey.js";
 
@@ -17,7 +16,7 @@ export interface PackageSignatureVerificationResult {
  * Normalizes various public key representations (PEM, OpenSSH, Multibase did:key, raw bytes)
  * into a Node.js crypto KeyObject suitable for crypto.verify().
  */
-export function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: crypto.KeyObject; repr: string } | null {
+function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: crypto.KeyObject; repr: string } | null {
   try {
     if (Buffer.isBuffer(keyInput) && keyInput.length === 32) {
       const spkiDer = Buffer.concat([ED25519_SPKI_PREFIX, keyInput]);
@@ -89,7 +88,7 @@ export function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: cry
  * Extracts candidate signature binary buffers from a signature string.
  * Supports Base64, Hex, and Base58btc multibase.
  */
-export function extractSignatureCandidateBuffers(sigStr: string): Buffer[] {
+function extractSignatureCandidateBuffers(sigStr: string): Buffer[] {
   const trimmed = sigStr.trim();
   const candidates: Buffer[] = [];
 
@@ -267,26 +266,5 @@ export function verifyPackageReleaseSignature(
   return {
     valid: false,
     error: `Cryptographic signature verification failed (M3011). Provided signature does not match any registered public keys for publisher.`,
-  };
-}
-
-/**
- * Utility to sign a content hash using an Ed25519 private key (file path or PEM string).
- */
-export function signPackageReleaseHash(
-  contentHash: string,
-  privateKeyPemOrPath: string,
-): { signature: string; publicKeyOpenSsh?: string } {
-  let keyContent = privateKeyPemOrPath;
-  if (fs.existsSync(privateKeyPemOrPath)) {
-    keyContent = fs.readFileSync(privateKeyPemOrPath, "utf8");
-  }
-
-  const privKey = crypto.createPrivateKey(keyContent);
-  const formattedHash = contentHash.startsWith("sha256:") ? contentHash : `sha256:${contentHash}`;
-  const sig = crypto.sign(null, Buffer.from(formattedHash, "utf8"), privKey);
-
-  return {
-    signature: sig.toString("base64"),
   };
 }

@@ -1,0 +1,30 @@
+{
+  "name": "@modelscript/recipe-modelica-nano-rlvr",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Portable modelscript.slm-recipe.v1 training recipe (Pretrain -> Verified SFT -> GRPO RLVR -> GGUF Q4_0) targeting browser WebGPU and HPC Slurm.",
+  "license": "AGPL-3.0-or-later",
+  "modelscript": {
+    "category": "training-recipe",
+    "language": "modelica",
+    "ml": {
+      "kind": "training-recipe",
+      "aiGovernance": {
+        "allowRag": true,
+        "allowPretrain": true,
+        "allowPosttrain": true,
+        "tenantScope": "public",
+        "license": "AGPL-3.0-or-later"
+      },
+      "rewardWeights": {
+        "gate1Syntax": 0.15,
+        "gate2Units": 0.2,
+        "gate3Smt": 0.25,
+        "gate4Dae": 0.2,
+        "physicsSim": 0.2,
+        "cadClearance": 0,
+        "zonotopeContraction": 0
+      }
+    }
+  }
+}

@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Ev
 # Validate and lint SIMSCRIPT II.5 models
 msx lint model.sim
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/simscript test
+# Inspect parsed symbols and model summary
+msx inspect model.sim
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="simscript" />
 
 ---
 

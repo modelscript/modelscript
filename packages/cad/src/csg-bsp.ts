@@ -14,8 +14,8 @@ import type { Vec3 } from "./types.js";
 
 /** Coplanarity distance tolerance in world units for BSP plane classification. */
 const CSG_EPSILON = 1e-5;
-/** Maximum recursion depth when building a `CsgBspNode` tree to guard against stack overflow on dense meshes. */
-const MAX_BSP_DEPTH = 64;
+/** Safety cap for iterative BSP tree depth to prevent pathological infinite splitting loops. */
+const MAX_BSP_DEPTH = 16384;
 
 /** A 3D vertex with position and outward unit normal used during BSP polygon clipping. */
 export interface CsgVertex {
@@ -285,10 +285,9 @@ export function splitPolygon(
   const w = plane.w;
   const nVerts = polygon.vertices.length;
 
-  // 1. WebAssembly fast-path for convex polygons with up to 32 vertices
-  const wasm = getBspWasmExports();
-  const sc =
-    wasm && typeof wasm.cad_bsp_split_polygon === "function" && nVerts <= 32 ? ensureBspWasmScratch(wasm) : null;
+  // 1. WebAssembly fast-path for larger convex polygons (9..32 vertices); small triangles/quads run faster inline in TS
+  const wasm = nVerts > 8 && nVerts <= 32 ? getBspWasmExports() : null;
+  const sc = wasm && typeof wasm.cad_bsp_split_polygon === "function" ? ensureBspWasmScratch(wasm) : null;
   if (wasm && typeof wasm.cad_bsp_split_polygon === "function" && sc) {
     const buf = wasm.memory.buffer as ArrayBuffer;
     const inView = new Float64Array(buf, sc.inVertsPtr, nVerts * 3);
@@ -470,101 +469,131 @@ export class CsgBspNode {
     }
   }
 
-  /** Flips solid and empty space across the entire BSP subtree in place. */
+  /** Flips solid and empty space across the entire BSP subtree iteratively. */
   public invert(): void {
-    for (let i = 0; i < this.polygons.length; i++) {
-      flipPolygon(this.polygons[i]!);
+    const stack: CsgBspNode[] = [this];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      for (let i = 0; i < node.polygons.length; i++) {
+        flipPolygon(node.polygons[i]!);
+      }
+      if (node.plane) {
+        node.plane = flipPlane(node.plane);
+      }
+      const temp = node.front;
+      node.front = node.back;
+      node.back = temp;
+      if (node.front) stack.push(node.front);
+      if (node.back) stack.push(node.back);
     }
-    if (this.plane) {
-      this.plane = flipPlane(this.plane);
-    }
-    if (this.front) this.front.invert();
-    if (this.back) this.back.invert();
-    const temp = this.front;
-    this.front = this.back;
-    this.back = temp;
   }
 
-  /** Recursively removes all fragments of `polygons` that lie inside this BSP tree's solid volume. */
+  /** Iteratively removes all fragments of `polygons` that lie inside this BSP tree's solid volume. */
   public clipPolygons(polygons: CsgPolygon[]): CsgPolygon[] {
     if (!this.plane) return polygons.slice();
-    let front: CsgPolygon[] = [];
-    let back: CsgPolygon[] = [];
+    const result: CsgPolygon[] = [];
+    const stack: { node: CsgBspNode; polys: CsgPolygon[] }[] = [{ node: this, polys: polygons }];
 
-    for (let i = 0; i < polygons.length; i++) {
-      splitPolygon(this.plane, polygons[i]!, front, back, front, back);
-    }
+    while (stack.length > 0) {
+      const { node, polys } = stack.pop()!;
+      if (!node.plane) {
+        for (let i = 0; i < polys.length; i++) {
+          result.push(polys[i]!);
+        }
+        continue;
+      }
 
-    if (this.front) {
-      front = this.front.clipPolygons(front);
-    }
-    if (this.back) {
-      back = this.back.clipPolygons(back);
-    } else {
-      back = [];
-    }
+      const front: CsgPolygon[] = [];
+      const back: CsgPolygon[] = [];
+      for (let i = 0; i < polys.length; i++) {
+        splitPolygon(node.plane, polys[i]!, front, back, front, back);
+      }
 
-    if (back.length > 0) {
-      for (let i = 0; i < back.length; i++) {
-        front.push(back[i]!);
+      if (front.length > 0) {
+        if (node.front) {
+          stack.push({ node: node.front, polys: front });
+        } else {
+          for (let i = 0; i < front.length; i++) {
+            result.push(front[i]!);
+          }
+        }
+      }
+      if (back.length > 0 && node.back) {
+        stack.push({ node: node.back, polys: back });
       }
     }
-    return front;
+
+    return result;
   }
 
   /** Clips all polygons stored in this BSP tree against another BSP tree `bsp`. */
   public clipTo(bsp: CsgBspNode): void {
-    this.polygons = bsp.clipPolygons(this.polygons);
-    if (this.front) this.front.clipTo(bsp);
-    if (this.back) this.back.clipTo(bsp);
+    const stack: CsgBspNode[] = [this];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (node.polygons.length > 0) {
+        node.polygons = bsp.clipPolygons(node.polygons);
+      }
+      if (node.front) stack.push(node.front);
+      if (node.back) stack.push(node.back);
+    }
   }
 
   /** Collects and returns all polygons stored in this BSP subtree. */
   public allPolygons(out?: CsgPolygon[]): CsgPolygon[] {
     const polys = out ?? [];
-    for (let i = 0; i < this.polygons.length; i++) {
-      polys.push(this.polygons[i]!);
+    const stack: CsgBspNode[] = [this];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      for (let i = 0; i < node.polygons.length; i++) {
+        polys.push(node.polygons[i]!);
+      }
+      if (node.back) stack.push(node.back);
+      if (node.front) stack.push(node.front);
     }
-    if (this.front) this.front.allPolygons(polys);
-    if (this.back) this.back.allPolygons(polys);
     return polys;
   }
 
-  /** Incrementally inserts `polygons` into this BSP subtree up to `MAX_BSP_DEPTH`. */
+  /** Incrementally inserts `polygons` into this BSP subtree iteratively up to `MAX_BSP_DEPTH`. */
   public build(polygons: CsgPolygon[], depth = 0): void {
     if (polygons.length === 0) return;
-    if (depth >= MAX_BSP_DEPTH) {
-      for (const p of polygons) this.polygons.push(p);
-      return;
-    }
+    const stack: { node: CsgBspNode; polys: CsgPolygon[]; depth: number }[] = [{ node: this, polys: polygons, depth }];
 
-    if (!this.plane) {
-      // Choose a balanced splitting plane near the middle of the polygon list
-      const midIdx = Math.floor(polygons.length / 2);
-      this.plane = {
-        normal: [
-          polygons[midIdx]!.plane.normal[0],
-          polygons[midIdx]!.plane.normal[1],
-          polygons[midIdx]!.plane.normal[2],
-        ],
-        w: polygons[midIdx]!.plane.w,
-      };
-    }
+    while (stack.length > 0) {
+      const { node, polys, depth: d } = stack.pop()!;
+      if (polys.length === 0) continue;
+      if (d >= MAX_BSP_DEPTH) {
+        for (let i = 0; i < polys.length; i++) {
+          node.polygons.push(polys[i]!);
+        }
+        continue;
+      }
 
-    const front: CsgPolygon[] = [];
-    const back: CsgPolygon[] = [];
+      if (!node.plane) {
+        // Choose a splitting plane near the middle of the polygon list
+        const midIdx = Math.floor(polys.length / 2);
+        const mp = polys[midIdx]!;
+        node.plane = {
+          normal: [mp.plane.normal[0], mp.plane.normal[1], mp.plane.normal[2]],
+          w: mp.plane.w,
+        };
+      }
 
-    for (let i = 0; i < polygons.length; i++) {
-      splitPolygon(this.plane, polygons[i]!, this.polygons, this.polygons, front, back);
-    }
+      const front: CsgPolygon[] = [];
+      const back: CsgPolygon[] = [];
 
-    if (front.length > 0) {
-      if (!this.front) this.front = new CsgBspNode();
-      this.front.build(front, depth + 1);
-    }
-    if (back.length > 0) {
-      if (!this.back) this.back = new CsgBspNode();
-      this.back.build(back, depth + 1);
+      for (let i = 0; i < polys.length; i++) {
+        splitPolygon(node.plane, polys[i]!, node.polygons, node.polygons, front, back);
+      }
+
+      if (back.length > 0) {
+        if (!node.back) node.back = new CsgBspNode();
+        stack.push({ node: node.back, polys: back, depth: d + 1 });
+      }
+      if (front.length > 0) {
+        if (!node.front) node.front = new CsgBspNode();
+        stack.push({ node: node.front, polys: front, depth: d + 1 });
+      }
     }
   }
 }
@@ -687,6 +716,12 @@ function packPolygonsIntoWasm(polys: CsgPolygon[], vertsView: Float64Array, idxV
  * (since `cad_csg_boolean` does not carry per-face tag indices), or normals are smooth/non-flat.
  */
 function tryWasmCsgBoolean(op: 0 | 1 | 2, leftPolys: CsgPolygon[], rightPolys: CsgPolygon[]): CsgPolygon[] | null {
+  // The runtime WASM BSP kernel truncates trees at depth 64, which leaves convex meshes
+  // with >64 non-coplanar faces (e.g. spheres) unclipped. Route larger meshes to the
+  // unbounded iterative TS BSP path.
+  if (leftPolys.length > 48 || rightPolys.length > 48) {
+    return null;
+  }
   const wasm = getBspWasmExports();
   if (!wasm || typeof wasm.cad_csg_boolean !== "function" || typeof wasm.cad_free_buffer !== "function") {
     return null;

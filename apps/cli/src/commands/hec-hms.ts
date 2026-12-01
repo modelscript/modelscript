@@ -19,9 +19,13 @@ import {
   simulateSubbasinRunoff,
 } from "@modelscript/hec-hms";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "hec-hms <action> [files...]",
@@ -54,20 +58,11 @@ export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string
     const action = String(argv["action"] ?? "summary");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one HEC-HMS basin file (.basin) is required.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one HEC-HMS basin file (.basin) is required.",
+    });
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, absPath: filePath, baseName, content } of inputs) {
       const model = parseHmsBasin(content);
 
       if (action === "lint") {
@@ -77,8 +72,7 @@ export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
-            console.log(`  [${sev}] [${d.code}] ${d.message}`);
+            console.log(`  ${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}`);
           }
         }
         continue;
@@ -148,24 +142,23 @@ export const HecHmsCommand: CommandModule<Record<string, unknown>, Record<string
           unitSystem: model.unitSystem,
         });
         const rasText = hmsHydrographToHecRasU01(hydrograph);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.u01`);
-        fs.writeFileSync(outPath, rasText, "utf-8");
-        console.log(`Successfully exported HEC-RAS unsteady flow boundary hydrograph:\n  ${outPath}`);
+        const outPath = argv["out"] ? String(argv["out"]) : path.join(path.dirname(filePath), `${baseName}.u01`);
+        writeOrPreviewTextOutput(rasText, outPath, {
+          writtenMessage: (resolvedPath) =>
+            `Successfully exported HEC-RAS unsteady flow boundary hydrograph:\n  ${resolvedPath}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerHmsToDae(model);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered HEC-HMS basin to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        const outArg = argv["out"] ? String(argv["out"]) : undefined;
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (resolvedPath) => `Successfully lowered HEC-HMS basin to DAE arena:\n  ${resolvedPath}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

@@ -10,7 +10,7 @@
  *   D_M^2(u) = (u - \bar{u})^T \Sigma^{-1} (u - \bar{u}) <= \chi^2_{d, 1-\alpha}
  */
 
-import { solveDenseLinearSystem } from "../control/linearize.js";
+import { invertSquareMatrix2D } from "@modelscript/runtime";
 
 export interface MultivariateBounds {
   /** Mean vector \bar{u} for each input parameter. */
@@ -84,7 +84,10 @@ export function computeMultivariateBounds(samples: number[][], confidence = 0.99
   }
 
   // 4. Invert Sigma_reg via Gauss-Jordan elimination with partial pivoting
-  const precisionMatrix = invertSquareMatrix(cov, d);
+  const precisionMatrix = invertSquareMatrix2D(cov, 1e-30);
+  if (!precisionMatrix) {
+    throw new Error("Singular covariance matrix in multivariate bounds.");
+  }
 
   // 5. Compute critical chi^2 threshold
   const chi2Threshold = computeChi2CriticalValue(d, confidence);
@@ -126,32 +129,6 @@ export function evaluateMahalanobisDistanceSq(bounds: MultivariateBounds, point:
 export function isMultivariateExtrapolating(bounds: MultivariateBounds, point: number[]): boolean {
   const distSq = evaluateMahalanobisDistanceSq(bounds, point);
   return distSq > bounds.chi2Threshold;
-}
-
-/**
- * Matrix inversion via WASM-backed flat LU factorization (`solveDenseLinearSystem`).
- */
-function invertSquareMatrix(A: number[][], n: number): number[][] {
-  const flatA = new Float64Array(n * n);
-  const eye = new Float64Array(n * n);
-  for (let i = 0; i < n; i++) {
-    const row = A[i]!;
-    for (let j = 0; j < n; j++) {
-      flatA[i * n + j] = row[j]!;
-    }
-    eye[i * n + i] = 1.0;
-  }
-
-  const { X } = solveDenseLinearSystem(flatA, eye, n, n, 1e-12);
-  const inv: number[][] = new Array(n);
-  for (let i = 0; i < n; i++) {
-    const row = new Array<number>(n);
-    for (let j = 0; j < n; j++) {
-      row[j] = X[i * n + j]!;
-    }
-    inv[i] = row;
-  }
-  return inv;
 }
 
 /**

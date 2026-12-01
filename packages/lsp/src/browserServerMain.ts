@@ -20,8 +20,8 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { createDiagramDispatch } from "./diagramApi.js";
 
+import type { Tree as ParsedCstTree, SyntaxNode } from "@modelscript/dsl/utils";
 import type { ModelScriptLspSettings, SharedCompilerContextLike } from "./lsp-context.js";
-import type { Tree as ParsedCstTree, SyntaxNode } from "./utils/cst-facade.js";
 
 import { initBltWasm, type WorkspaceParser } from "@modelscript/runtime";
 import { LineIndex } from "./utils/line-index.js";

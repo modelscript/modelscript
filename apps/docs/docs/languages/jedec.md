@@ -51,9 +51,13 @@ Native **JEDEC Standard 3 (JESD3)** Programmable Logic Device (PLD) fuse-map and
 # Validate and lint JEDEC JESD3 files
 msx lint sample.jed
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/jedec test
+# Inspect parsed symbols and model summary
+msx inspect sample.jed
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="jedec" />
 
 ---
 

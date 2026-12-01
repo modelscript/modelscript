@@ -20,7 +20,7 @@
     "lint": "eslint src tests vite.config.ts --no-warn-ignored",
     "preview": "vite preview",
     "test": "node ../../scripts/ci/test-runner.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "NODE_OPTIONS='--max-old-space-size=6144' tsc -p tsconfig.app.json --composite false --declaration false --declarationMap false --noEmit"
   },
   "dependencies": {
     "@antv/layout": "^0.3.25",
@@ -51,15 +51,12 @@
     "@modelscript/react": "workspace:*",
     "@modelscript/reqif": "workspace:*",
     "@modelscript/rotunda": "workspace:*",
-    "@modelscript/sima": "workspace:*",
     "@modelscript/simulate": "workspace:*",
+    "@modelscript/step": "workspace:*",
     "@modelscript/swmm": "workspace:*",
-    "@modelscript/three-mf": "workspace:*",
     "@modelscript/urdf": "workspace:*",
-    "@modelscript/usd": "workspace:*",
     "@modelscript/webgpu-slm": "workspace:*",
     "@monaco-editor/react": "^4.7.0",
-    "@primer/css": "^22.3.2",
     "@primer/octicons-react": "^19.43.0",
     "@primer/react": "^38.47.0",
     "@react-three/drei": "^10.7.7",
@@ -67,7 +64,6 @@
     "@react-three/xr": "^6.6.29",
     "@svgdotjs/svg.js": "^3.2.5",
     "@tanstack/react-virtual": "^3.14.28",
-    "@wllama/wllama": "^4.0.0",
     "axios": "^1.20.0",
     "d3-scale": "^4.0.2",
     "dompurify": "^3.5.0",

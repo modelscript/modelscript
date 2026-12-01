@@ -3,6 +3,7 @@
 // ts-check
 
 import { registerPreloadedWasmParser } from "@modelscript/dsl/bindings";
+import type { Tree as CstTree, SyntaxNode } from "@modelscript/dsl/utils";
 import { ArenaQueryFlattener, type FlattenOptions } from "@modelscript/modelica/flattener";
 import { type CSTTree, type SymbolEntry } from "@modelscript/runtime";
 import { Connection, TextDocuments } from "vscode-languageserver";
@@ -21,7 +22,6 @@ import {
   type CstTreeLike,
   type XmlFallbackTree,
 } from "../utils/ast-utils.js";
-import type { Tree as CstTree, SyntaxNode } from "../utils/cst-facade.js";
 import { LineIndex, TokenData } from "../utils/line-index.js";
 import { BrowserFileSystem } from "../vfs/browser-file-system.js";
 import type { LoaderContext } from "../vfs/library-loader.js";
@@ -330,72 +330,6 @@ export class ParserService {
     return null;
   }
 
-  // Compatibility getters/setters for legacy callers
-  /** @deprecated Use `getParser("modelica")` instead. */
-  get parser(): ParserServiceParser | null {
-    return this.getParser("modelica");
-  }
-  set parser(val: ParserServiceParser | null | undefined) {
-    this.registerParser("modelica", val, this.facade);
-  }
-  /** @deprecated Use `getFacade("modelica")` instead. */
-  get facade(): ParserServiceFacade | null {
-    return this.getFacade("modelica");
-  }
-  set facade(val: ParserServiceFacade | null | undefined) {
-    const p = this.parser;
-    this.registerParser("modelica", p, val);
-  }
-  /** @deprecated Use `isParserReady("modelica")` instead. */
-  get parserReady(): boolean {
-    return this.isParserReady("modelica");
-  }
-  set parserReady(val: boolean) {
-    const entry = this.parserEntries.get("modelica");
-    if (entry) entry.ready = val;
-    else this.registerParser("modelica", null, null);
-  }
-
-  /** @deprecated Use `getParser("sysml2")` instead. */
-  get sysml2Parser(): ParserServiceParser | null {
-    return this.getParser("sysml2");
-  }
-  set sysml2Parser(val: ParserServiceParser | null | undefined) {
-    this.registerParser("sysml2", val, this.getFacade("sysml2"));
-  }
-  /** @deprecated Use `isParserReady("sysml2")` instead. */
-  get sysml2ParserReady(): boolean {
-    return this.isParserReady("sysml2");
-  }
-  set sysml2ParserReady(val: boolean) {
-    const entry = this.parserEntries.get("sysml2");
-    if (entry) entry.ready = val;
-    else this.registerParser("sysml2", null, null);
-  }
-
-  /** @deprecated Use `getParser("step")` instead. */
-  get stepParser(): ParserServiceParser | null {
-    return this.getParser("step");
-  }
-  set stepParser(val: ParserServiceParser | null | undefined) {
-    this.registerParser("step", val, this.stepFacade);
-  }
-  get stepFacade(): ParserServiceFacade | null {
-    return this.getFacade("step");
-  }
-  set stepFacade(val: ParserServiceFacade | null | undefined) {
-    const p = this.stepParser;
-    this.registerParser("step", p, val);
-  }
-  get stepParserReady(): boolean {
-    return this.isParserReady("step");
-  }
-  set stepParserReady(val: boolean) {
-    const entry = this.parserEntries.get("step");
-    if (entry) entry.ready = val;
-    else this.registerParser("step", null, null);
-  }
-
   get owl2Parser(): ParserServiceParser | null {
     return this.getParser("owl2");
   }
@@ -677,9 +611,13 @@ export class ParserService {
       : /\.(mo|mos|msim|msx)$/.test(cleanPath) || !/\.[a-z0-9_-]+$/i.test(cleanPath);
     const parser = (plugin?.parser ??
       this.getParserForUri(uri) ??
-      (isModelicaUri && this.isParserReady("modelica") ? this.parser : null)) as ParserServiceParser | null;
+      (isModelicaUri && this.isParserReady("modelica")
+        ? this.getParser("modelica")
+        : null)) as ParserServiceParser | null;
     const facade = (plugin?.facade ??
-      (isModelicaUri && this.isParserReady("modelica") ? this.facade : null)) as ParserServiceFacade | null;
+      (isModelicaUri && this.isParserReady("modelica")
+        ? this.getFacade("modelica")
+        : null)) as ParserServiceFacade | null;
     return { plugin, parser, facade };
   }
 
@@ -920,7 +858,9 @@ export class ParserService {
       getParser: (langId: string) => this.getParser(langId),
       isParserReady: (langId: string) => this.isParserReady(langId),
       setParserReady: (val: boolean) => {
-        this.parserReady = val;
+        const entry = this.parserEntries.get("modelica");
+        if (entry) entry.ready = val;
+        else this.registerParser("modelica", null, null);
       },
       getSharedCstTreeWrapper: () => this.getSharedCstTreeWrapper(),
       getReadyMessage: () => this.getReadyMessage(),
@@ -950,16 +890,15 @@ export class ParserService {
         const parser = this.getParserForUri(dummyUri) ?? uwParser;
         if (parser) return parser.parse(input, ...rest);
         if (normExt === ".sysml" || normExt === ".sysml2" || normExt === ".kerml") {
-          return this.sysml2Parser?.parse(input, ...rest) ?? null;
+          return this.getParser("sysml2")?.parse(input, ...rest) ?? null;
         }
         if (normExt === ".mo" || normExt === ".msim" || normExt === ".mos") {
-          return this.parser?.parse(input, ...rest) ?? null;
+          return this.getParser("modelica")?.parse(input, ...rest) ?? null;
         }
         return null;
       },
       flattenArena: (name: string, classId?: number, uri?: string, options?: Record<string, unknown>) => {
-        const engine =
-          this.workspaceManager.globalModelicaQueryEngine ?? this.workspaceManager.getQueryEngine("modelica");
+        const engine = this.workspaceManager.getQueryEngine("modelica");
         if (!engine) return null;
         let targetId = classId;
         if (targetId !== undefined && !engine.index?.symbols?.has(targetId)) {

@@ -6,7 +6,6 @@ import { afterEach, describe, it } from "node:test";
 import { setActiveEditorLspTransport } from "../src/transport.js";
 import {
   registerAllModelscriptLanguages,
-  registerModelicaLanguage,
   registerMonacoLspProviders,
   setupMonacoLspAdapter,
 } from "../src/workbench/util/monaco-lsp-adapter.js";
@@ -340,8 +339,8 @@ describe("registerAllModelscriptLanguages", () => {
     assert.ok(env.monarchProviders.has("sysml"));
     assert.ok(env.languageConfigs.has("modelica"));
 
-    // Second call (and legacy alias) are idempotent no-ops
-    registerModelicaLanguage(env.monaco);
+    // Second call is an idempotent no-op
+    registerAllModelscriptLanguages(env.monaco);
     assert.equal(env.registeredLanguages.length, countAfterFirst);
   });
 });

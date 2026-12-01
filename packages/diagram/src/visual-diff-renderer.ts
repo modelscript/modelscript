@@ -7,6 +7,7 @@
 
 import { computeJumpoverPath, computeSmoothBezierPath, type JumpoverSegment, type PointLike } from "./port-router.js";
 import type { SvgExportOptions } from "./protocol.js";
+import { escapeXml } from "./utils/xml.js";
 import type { VisualDiffData, VisualDiffEdge, VisualDiffNode } from "./visual-diff-graph.js";
 
 export interface VisualDiffSvgOptions extends SvgExportOptions {
@@ -16,16 +17,6 @@ export interface VisualDiffSvgOptions extends SvgExportOptions {
   title?: string | undefined;
   /** Dim unchanged elements to emphasize changes. Default: true */
   dimUnchanged?: boolean | undefined;
-}
-
-function escapeXml(str: unknown): string {
-  if (str === null || str === undefined) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**
@@ -195,8 +186,8 @@ export function renderVisualDiffToSvg(diffData: VisualDiffData, options: VisualD
   }[] = [];
 
   for (const edge of diffData.edges) {
-    const srcId = typeof edge.source === "string" ? edge.source : edge.source?.cell;
-    const tgtId = typeof edge.target === "string" ? edge.target : edge.target?.cell;
+    const srcId = typeof edge.source === "string" ? edge.source : "cell" in edge.source ? edge.source.cell : undefined;
+    const tgtId = typeof edge.target === "string" ? edge.target : "cell" in edge.target ? edge.target.cell : undefined;
 
     const srcNode = srcId ? nodeMap.get(srcId) : undefined;
     const tgtNode = tgtId ? nodeMap.get(tgtId) : undefined;
@@ -206,10 +197,13 @@ export function renderVisualDiffToSvg(diffData: VisualDiffData, options: VisualD
       const sw = srcNode.width ?? 120;
       const sh = srcNode.height ?? 60;
       pSrc = { x: (srcNode.x ?? 0) + sw / 2, y: (srcNode.y ?? 0) + sh / 2 };
-      if (typeof edge.source === "object" && edge.source?.port && srcNode.ports?.items) {
-        const pt = srcNode.ports.items.find((p) => p.id === edge.source?.port);
+      if (typeof edge.source === "object" && "port" in edge.source && edge.source.port && srcNode.ports?.items) {
+        const srcPort = edge.source.port;
+        const pt = srcNode.ports.items.find((p) => p.id === srcPort);
         if (pt?.args) pSrc = { x: (srcNode.x ?? 0) + pt.args.x, y: (srcNode.y ?? 0) + pt.args.y };
       }
+    } else if (typeof edge.source === "object" && "x" in edge.source && "y" in edge.source) {
+      pSrc = { x: edge.source.x, y: edge.source.y };
     }
 
     let pTgt: PointLike = { x: 0, y: 0 };
@@ -217,10 +211,13 @@ export function renderVisualDiffToSvg(diffData: VisualDiffData, options: VisualD
       const tw = tgtNode.width ?? 120;
       const th = tgtNode.height ?? 60;
       pTgt = { x: (tgtNode.x ?? 0) + tw / 2, y: (tgtNode.y ?? 0) + th / 2 };
-      if (typeof edge.target === "object" && edge.target?.port && tgtNode.ports?.items) {
-        const pt = tgtNode.ports.items.find((p) => p.id === edge.target?.port);
+      if (typeof edge.target === "object" && "port" in edge.target && edge.target.port && tgtNode.ports?.items) {
+        const tgtPort = edge.target.port;
+        const pt = tgtNode.ports.items.find((p) => p.id === tgtPort);
         if (pt?.args) pTgt = { x: (tgtNode.x ?? 0) + pt.args.x, y: (tgtNode.y ?? 0) + pt.args.y };
       }
+    } else if (typeof edge.target === "object" && "x" in edge.target && "y" in edge.target) {
+      pTgt = { x: edge.target.x, y: edge.target.y };
     }
 
     const points: PointLike[] = [pSrc, ...(edge.vertices || []), pTgt];

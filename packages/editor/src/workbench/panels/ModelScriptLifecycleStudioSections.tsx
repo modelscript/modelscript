@@ -13,10 +13,10 @@
  *      compaction, Browser OPFS Mini-DiskANN offline sync & local query, and Creator Attribution Earnings.
  */
 
+import type { ZonotopeWorkbenchState } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 import { EdgeOpfsMiniDiskAnn, type EdgeMemoryHit } from "../util/opfs-mini-diskann";
-import type { ZonotopeWorkbenchState } from "../util/zonotope-workbench-state";
 
 export interface TrainingStudioContextInfo {
   recipe?: string | null | undefined;

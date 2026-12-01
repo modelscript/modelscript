@@ -238,11 +238,7 @@ describe("PSCAD LSP Integration Suite", () => {
     let liveXmlBuffer = phase8Pscx;
     const testUri = "file:///workspace/Phase8_Offshore_Wind_DFIG.pscx";
     const dispatch = createDiagramDispatch({
-      generic: {
-        deps: {
-          getDocumentText: (u: string) => (u === testUri ? liveXmlBuffer : undefined),
-        },
-      } as any,
+      getDocumentText: (u: string) => (u === testUri ? liveXmlBuffer : undefined),
     });
 
     const mainDiag = await dispatch.getData({ uri: testUri });
@@ -355,11 +351,7 @@ describe("PSCAD LSP Integration Suite", () => {
 
     const memUri = "inmemory://editor/MoveTest.pscx";
     const dispatch = createDiagramDispatch({
-      generic: {
-        deps: {
-          getDocumentText: (u: string) => (u === memUri ? pscx : undefined),
-        },
-      } as any,
+      getDocumentText: (u: string) => (u === memUri ? pscx : undefined),
     });
 
     const res = await dispatch.applyEdits({

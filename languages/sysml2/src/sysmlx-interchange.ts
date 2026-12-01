@@ -14,7 +14,7 @@
  *     constraints, and requirements.
  */
 
-import type { QueryDB, SymbolEntry, WorkspaceIndex } from "@modelscript/runtime";
+import type { LanguageWorkspaceIndex, QueryDB, SymbolEntry } from "@modelscript/runtime";
 import { randomUUID } from "node:crypto";
 import {
   collectCstLeaves,
@@ -86,7 +86,10 @@ export class SysML2ModelInterchange {
 
     ws.register(uri, () => {
       const tree = parser.parse(sysmlSource);
-      return (tree?.rootNode as unknown as ReturnType<NonNullable<Parameters<WorkspaceIndex["register"]>[1]>>) ?? null;
+      return (
+        (tree?.rootNode as unknown as ReturnType<NonNullable<Parameters<LanguageWorkspaceIndex["register"]>[1]>>) ??
+        null
+      );
     });
 
     const unified = await ws.getIndexAsync();

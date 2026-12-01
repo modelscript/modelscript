@@ -109,7 +109,10 @@ export function lintNmodl(doc: NmodlDocument): DiagnosticItem[] {
 
   // 7. M9445: Gating variable initial condition or bounds
   for (const eq of model.initialEquations) {
-    const val = parseFloat(eq.rhs);
+    const normalizedRhs = eq.rhs.trim().replace(/^([+-])\s+(?=[0-9.])/, "$1");
+    const val = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(normalizedRhs)
+      ? parseFloat(normalizedRhs)
+      : Number.NaN;
     if (!isNaN(val) && (val < 0.0 || val > 1.0)) {
       diagnostics.push({
         code: NmodlErrorCode.GATING_PROBABILITY_BOUNDS.code,

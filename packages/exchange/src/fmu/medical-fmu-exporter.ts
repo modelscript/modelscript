@@ -12,6 +12,7 @@
  *   state/derivative <ModelStructure>, and C99 / WebAssembly ODE evaluation code.
  */
 
+import { escapeXml } from "@modelscript/runtime";
 import { createZip } from "./archive.js";
 
 // ── Structural Interfaces for OpenSim Models ────────────────────────
@@ -244,10 +245,6 @@ function generateGuid(seed: string): string {
   }
   const hex = Math.abs(hash).toString(16).padStart(8, "0");
   return `{${hex.slice(0, 8)}-6c42-4d91-9e1a-${hex.padEnd(12, "0").slice(0, 12)}}`;
-}
-
-function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function canonicalFrame(raw: string | undefined): string {

@@ -141,11 +141,7 @@ describe("PSS/E LSP Integration Suite (@modelscript/lsp)", () => {
     const { createPsseDiagramBackend } = await import("../src/diagrams/index.js");
     const docs = new Map<string, string>([["file:///workspace/ieee14.raw", IEEE_14_RAW]]);
     const backend = createPsseDiagramBackend({
-      generic: {
-        deps: {
-          getDocumentText: (u: string) => docs.get(u),
-        },
-      } as any,
+      getDocumentText: (u: string) => docs.get(u),
     });
 
     const data = await backend.getData({ uri: "file:///workspace/ieee14.raw" });

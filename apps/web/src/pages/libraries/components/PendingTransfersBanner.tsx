@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, SyncIcon, XIcon } from "@primer/octicons-react";
 import { Button, Flash, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import type { PendingPackageTransfer } from "../../../api";
-import Box from "../../../components/Box";
 
 export interface PendingTransfersBannerProps {
   pendingTransfers: PendingPackageTransfer[];

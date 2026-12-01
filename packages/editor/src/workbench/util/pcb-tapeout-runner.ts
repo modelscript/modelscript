@@ -125,11 +125,13 @@ export async function runPcbDialectPipeline(
       { parseKiCadBoard, parseKiCadSchematic },
       { kicadBoardToPcbLayout },
       { extractSchematicNetlist },
+      { extractHierarchicalNetlist, extractSheetRefs },
       { extractBoardParasitics },
     ] = await Promise.all([
       import("@modelscript/kicad/parser"),
       import("@modelscript/kicad/cad-bridge"),
       import("@modelscript/kicad/schematic-netlist"),
+      import("@modelscript/kicad/hierarchy"),
       import("@modelscript/kicad/parasitics"),
     ]);
 
@@ -138,10 +140,27 @@ export async function runPcbDialectPipeline(
 
     if (isSchematic) {
       const sch = parseKiCadSchematic(source);
-      const schNet = extractSchematicNetlist(sch);
+      const sheetRefs = extractSheetRefs(source);
+      let netlist = extractSchematicNetlist(sch).netlist;
+      if (sheetRefs.length > 0 && options?.projectFiles) {
+        const subSheets: Record<string, ReturnType<typeof parseKiCadSchematic>> = {};
+        const subSheetSources: Record<string, string> = {};
+        for (const [filePath, text] of Object.entries(options.projectFiles)) {
+          if (!filePath.endsWith(".kicad_sch") || filePath === options.activeFileName || !text.trim()) continue;
+          const parsedSub = parseKiCadSchematic(text);
+          const baseName = filePath.split("/").pop() ?? filePath;
+          subSheets[filePath] = parsedSub;
+          subSheets[baseName] = parsedSub;
+          subSheetSources[filePath] = text;
+          subSheetSources[baseName] = text;
+        }
+        if (Object.keys(subSheets).length > 0) {
+          netlist = extractHierarchicalNetlist(source, sch, subSheets, subSheetSources);
+        }
+      }
       let tapeout: PcbTapeoutResult;
       if (heatmapEnabled) {
-        const placed = autoPlaceNetlist(schNet.netlist, undefined, tapeoutOpts);
+        const placed = autoPlaceNetlist(netlist, undefined, tapeoutOpts);
         const routed = tapeoutOpts.autoRoute !== false ? autoRouteLayout(placed, tapeoutOpts).layout : placed;
         const netHeatmap = computeLayoutHeatmap(routed);
         tapeout = runPcbTapeout(routed, {
@@ -151,10 +170,7 @@ export async function runPcbDialectPipeline(
           sourceFormat: "KiCad Schematic (Auto-Layout)",
         });
       } else {
-        tapeout = runPcbTapeout(
-          { netlist: schNet.netlist },
-          { ...tapeoutOpts, sourceFormat: "KiCad Schematic (Auto-Layout)" },
-        );
+        tapeout = runPcbTapeout({ netlist }, { ...tapeoutOpts, sourceFormat: "KiCad Schematic (Auto-Layout)" });
       }
       const { components, tour, callouts } = toCadScene(tapeout.scene3d);
       return { dialect, components, tour, callouts, tapeout, gerberSummary: null };

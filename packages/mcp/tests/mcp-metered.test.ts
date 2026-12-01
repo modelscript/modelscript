@@ -18,7 +18,7 @@ describe("Metered MCP Hosted Tools", () => {
         return {
           allowed: false,
           reason: "User wallet has 0.00 credits",
-          balance: 0.0,
+          creditBalance: 0.0,
           required: 0.5,
           profileId: "standard",
         };
@@ -68,7 +68,7 @@ describe("Metered MCP Hosted Tools", () => {
       userId: 42,
       checkQuota: async () => ({
         allowed: true,
-        balance: 10.0,
+        creditBalance: 10.0,
         required: 0.1,
         profileId: "standard",
       }),

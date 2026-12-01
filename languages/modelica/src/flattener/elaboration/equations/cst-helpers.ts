@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { SyntaxNode } from "../../../../src-gen/bindings.js";
+import { someCommandLineOptionModCst } from "../../../cst-helpers.js";
 import { AnnotationEvaluator } from "../../../diagram/annotation-evaluator.js";
 import {
   extractFunctionCallArgExprNodesCst,
   firstAsciiToken,
   isAsciiDigitsOnly,
+  isAsciiIdentContinue,
   isAsciiIdentifier,
   parseStandaloneExpressionCst,
   stripAsciiWhitespace,
@@ -19,10 +21,6 @@ export function isCstNode(
   return kind.is(node);
 }
 
-function isAlnumOrUnderscoreCharCode(c: number): boolean {
-  return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
-}
-
 export function formatPlusOperatorSpacing(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; i++) {
@@ -31,8 +29,8 @@ export function formatPlusOperatorSpacing(text: string): string {
       ch === "+" &&
       i > 0 &&
       i + 1 < text.length &&
-      isAlnumOrUnderscoreCharCode(text.charCodeAt(i - 1)) &&
-      isAlnumOrUnderscoreCharCode(text.charCodeAt(i + 1))
+      isAsciiIdentContinue(text.charCodeAt(i - 1)) &&
+      isAsciiIdentContinue(text.charCodeAt(i + 1))
     ) {
       out += " + ";
     } else {
@@ -140,42 +138,9 @@ export function hasCommandLineOptionInCst(rootNode: CstNodeLike | null | undefin
     byOpt.set(optionName, false);
     return false;
   }
-  let found = false;
-  const stack: CstNodeLike[] = [rootNode];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!cur) continue;
-    if (cur.type === "annotation_clause") {
-      const modStack: CstNodeLike[] = [cur];
-      while (modStack.length > 0) {
-        const mNode = modStack.pop();
-        if (!mNode) continue;
-        if (mNode.type === "element_modification") {
-          const nameNode =
-            mNode.childForFieldName?.("name") ??
-            (mNode.children || []).find((c) => c.type === "name" || c.type === "identifier");
-          if (nameNode?.text?.trim() === "__OpenModelica_commandLineOptions") {
-            const modNode =
-              mNode.childForFieldName?.("modification") ??
-              (mNode.children || []).find((c) => c.type === "modification");
-            if (modNode?.text?.includes(optionName)) {
-              found = true;
-              break;
-            }
-          }
-        }
-        for (const ch of mNode.children || []) {
-          modStack.push(ch);
-        }
-      }
-      if (found) break;
-      continue;
-    }
-    const children = cur.children || [];
-    for (let i = children.length - 1; i >= 0; i--) {
-      if (children[i]) stack.push(children[i]!);
-    }
-  }
+  const found = someCommandLineOptionModCst(rootNode, (modNode) => Boolean(modNode?.text?.includes(optionName)), {
+    onlyUnderAnnotationClause: true,
+  });
   if (!byOpt) {
     byOpt = new Map();
     commandLineOptionCstCache.set(rootNode as object, byOpt);

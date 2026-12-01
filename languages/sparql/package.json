@@ -42,7 +42,7 @@
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
-    "clean": "rimraf dist src-gen *.wasm",
+    "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"

@@ -592,15 +592,8 @@ export interface Memo {
   byNames?: string[] | undefined;
   /** Polyglot domain revisions read during the last execution. */
   domains?: LanguageDomainId[] | undefined;
-  /** The set of dependencies read during the last execution (legacy/compatibility representation). */
-  dependencies?: DependencyKey[] | undefined;
   /** The set of cache keys for memos that depend on this one. Used for push-based invalidation. */
   reverseDependencies?: Set<number> | undefined;
-  /**
-   * Names looked up via byName() during the last execution.
-   * @deprecated Names are tracked directly in `byNames` and `byNameReverseDependencies`.
-   */
-  byNameLookups?: Set<string> | undefined;
 }
 
 // ---------------------------------------------------------------------------

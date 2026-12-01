@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Tree } from "@modelscript/dsl/utils";
 import { CompletionItem, CompletionItemKind, Connection, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstTreeLike } from "../utils/ast-utils.js";
-import type { Tree } from "../utils/cst-facade.js";
 import { getWasmCstCompletions } from "./wasm-cst-intelligence.js";
 
 export type CompletionTreeEntryLike =

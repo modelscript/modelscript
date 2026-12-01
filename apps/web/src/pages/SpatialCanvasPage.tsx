@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { SharedScissor3DHost } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import {
   CanvasCrdtStore,
   CanvasIndexedDbCache,
@@ -19,19 +20,19 @@ import {
   type SurfacePresentationMode,
   type TileLodTier,
 } from "@modelscript/canvas";
+import { parseModelicaParameters } from "@modelscript/editor/internal/modelica-params";
+import { decodeVrBoardJsonFromHash } from "@modelscript/editor/internal/vr-handoff-hash";
 import { getRotundaScenarioById, ROTUNDA_SHOWCASE_SCENARIOS } from "@modelscript/rotunda/showcase-catalog.js";
 import { buildRotundaCanvasDocument } from "@modelscript/rotunda/types.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { renderLiveWebTileContent } from "../components/canvas/LivePolyglotTileRenderer";
-import { SharedScissor3DHost } from "../components/canvas/SharedScissor3DHost";
 import {
   SpatialVrSurface,
   type RotundaEnvironmentId,
   type RotundaScenarioPreset,
 } from "../components/canvas/SpatialVrSurface";
-import { parseModelicaParameters } from "../util/modelica-params";
 
 const VALID_ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentId[] = [
   "atrium",
@@ -44,7 +45,6 @@ const VALID_ROTUNDA_ENVIRONMENTS: readonly RotundaEnvironmentId[] = [
 
 const DEFAULT_SHOWCASE_SCENARIO_ID = "all-showcase";
 const VR_HANDOFF_CHANNEL_NAME = "modelscript-vr-handoff";
-const MAX_VR_BOARD_HASH_CHARS = 2 * 1024 * 1024;
 
 function resolveShowcaseScenario(rawId: string | null | undefined): RotundaScenarioPreset | undefined {
   return (
@@ -173,38 +173,8 @@ function resolveBroadcastHandoffDocument(msg: Record<string, unknown>): CanvasDo
   return synthesized;
 }
 
-function decodeUtf8Base64Url(encoded: string): string | null {
-  const trimmed = encoded.trim();
-  if (!trimmed || trimmed.length > MAX_VR_BOARD_HASH_CHARS) return null;
-  if (!/^[A-Za-z0-9\-_]+={0,2}$/.test(trimmed)) return null;
-
-  const base64 = trimmed.replace(/-/g, "+").replace(/_/g, "/");
-  const padLen = (4 - (base64.length % 4)) % 4;
-  const padded = base64 + "=".repeat(padLen);
-
-  try {
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
-
 function decodeVrBoardFromHash(hash: string): CanvasDocument | null {
-  if (!hash) return null;
-  const hashIdx = hash.indexOf("#");
-  const fragment = (hashIdx >= 0 ? hash.slice(hashIdx + 1) : hash).trim();
-  if (!fragment) return null;
-
-  const params = new URLSearchParams(fragment);
-  const encoded = params.get("vrBoard");
-  if (!encoded) return null;
-
-  const json = decodeUtf8Base64Url(encoded);
+  const json = decodeVrBoardJsonFromHash(hash);
   if (!json) return null;
 
   try {
@@ -302,7 +272,7 @@ export default function SpatialCanvasPage(): React.ReactElement {
   const [connected, setConnected] = useState(false);
   const [canUndo, setCanUndo] = useState<boolean>(() => store.canUndo());
   const [canRedo, setCanRedo] = useState<boolean>(() => store.canRedo());
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const [surfaceMode, setSurfaceMode] = useState<SurfacePresentationMode>(() => parseSurfaceModeParam(modeParam));
 
   useEffect(() => {

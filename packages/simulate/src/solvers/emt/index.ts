@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export * from "./cable-constants.js";
-export * from "./companion-matrix.js";
 export * from "./distributed-emt-runner.js";
 export * from "./elements/csmf-controls.js";
 export * from "./elements/frequency-dependent-line.js";

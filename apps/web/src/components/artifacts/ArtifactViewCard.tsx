@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { parseModelicaParameters } from "@modelscript/editor/internal/modelica-params";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { extractModelsFromCanvasDocument, type RotundaModelEntry } from "@modelscript/rotunda/types.js";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,10 +13,7 @@ import { useFeatureFlag } from "../../FeatureFlagContext";
 import { useTheme } from "../../theme";
 import { buildEditorUrlForArtifact, isEditableCodeOrModelArtifact } from "../../util/editor-routing";
 import { safeJsonParse } from "../../util/json";
-import { parseModelicaParameters } from "../../util/modelica-params";
 import { cacheArtifact, getCachedArtifact } from "../../util/offline-storage";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import ArtifactPlaceholder from "./ArtifactPlaceholder";
 import {
   type ArtifactViewCardProps,
@@ -112,7 +112,7 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
   const [isDiffOpen, setIsDiffOpen] = useState(false);
   const [isHpcModalOpen, setIsHpcModalOpen] = useState(false);
   const hasCloudSolverFlag = useFeatureFlag("cae_cloud_solver");
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const navigate = useNavigate();
@@ -467,13 +467,15 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
     );
   }
 
+  const numericArtifactId = typeof artifactId === "number" ? artifactId : Number(artifactId) || 0;
+
   const { resolvedThumbnailUrl, resolvedThumbnailUrlLight, resolvedThumbnailUrlDark } =
     resolveThumbnailUrls(viewConfig);
 
   const viewerContent = (
     <ViewerDispatcher
       artifact={artifact}
-      artifactId={artifactId}
+      artifactId={numericArtifactId}
       viewConfig={viewConfig}
       isFullScreen={isFullScreen}
       resolvedThumbnailUrl={resolvedThumbnailUrl}
@@ -580,7 +582,7 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
         <FullScreenContainer data-testid="artifact-fullscreen-container" onClick={(e) => e.stopPropagation()}>
           <StudioHeader
             artifact={artifact}
-            artifactId={artifactId}
+            artifactId={numericArtifactId}
             viewConfig={viewConfig}
             resolvedForkedFromId={resolvedForkedFromId}
             paramDeltaCount={paramDeltaCount}
@@ -632,7 +634,7 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
             <StudioInspectorSidebar
               isOpen={isStudioSidebarOpen}
               artifact={artifact}
-              artifactId={artifactId}
+              artifactId={numericArtifactId}
               viewConfig={viewConfig}
               onClose={() => setIsStudioSidebarOpen(false)}
             />
@@ -679,7 +681,7 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
           )}
           <CardFooter
             artifact={artifact}
-            artifactId={artifactId}
+            artifactId={numericArtifactId}
             viewConfig={viewConfig}
             isLoaded={isLoaded}
             onOpenFullScreen={() => setIsFullScreen(true)}
@@ -759,7 +761,7 @@ export const ArtifactViewCard: React.FC<ArtifactViewCardProps> = ({
         {viewerContent}
         <CardFooter
           artifact={artifact}
-          artifactId={artifactId}
+          artifactId={numericArtifactId}
           viewConfig={viewConfig}
           isLoaded={isLoaded}
           onOpenFullScreen={() => setIsFullScreen(true)}

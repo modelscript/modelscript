@@ -2,6 +2,7 @@
 
 import { isModelScriptOrgHost } from "../util/host-mode";
 import { api } from "./client";
+import { type TypedApiOptions, typedApiRequest } from "./typed-client";
 
 export type AdminModerationAction =
   | "none"
@@ -185,7 +186,7 @@ export interface AdminDbStatus {
   appliedMigrations?: { id: number; name: string; applied_at?: string | undefined }[] | undefined;
 }
 
-export interface AdminPreflightCheckItem {
+interface AdminPreflightCheckItem {
   id: string;
   label: string;
   status: "pass" | "warn" | "fail";
@@ -374,7 +375,7 @@ const notifyAdminOverviewUpdated = (detail?: AdminOverviewCounts) => {
 };
 
 export const getAdminOverview = async (): Promise<AdminOverviewCounts> => {
-  const { data } = await api.get("/admin/overview");
+  const data = await typedApiRequest("get", "/api/v1/admin/overview");
   notifyAdminOverviewUpdated(data);
   return data;
 };
@@ -391,17 +392,20 @@ export const getAdminModerationQueue = async (
   total?: number | undefined;
   pendingCount?: number | undefined;
 }> => {
-  const params: Record<string, unknown> = { status, limit, offset };
+  const query: TypedApiOptions<"/api/v1/admin/moderation/queue", "get">["query"] = { status, limit, offset };
   if (targetType !== undefined) {
-    params.targetType = targetType;
+    query.targetType = targetType;
   }
   if (q !== undefined) {
-    params.q = q;
+    query.q = q;
   }
-  const { data } = await api.get("/admin/moderation/queue", {
-    params,
-  });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/moderation/queue", { query });
+  return data as unknown as {
+    reports: AdminModerationReport[];
+    count: number;
+    total?: number | undefined;
+    pendingCount?: number | undefined;
+  };
 };
 
 export const resolveAdminModerationReport = async (
@@ -422,9 +426,12 @@ export const resolveAdminModerationReport = async (
   actionExecuted: string;
   federatedFlagQueued?: boolean | undefined;
 }> => {
-  const res = await api.post(`/admin/moderation/reports/${id}/resolve`, data);
+  const res = await typedApiRequest("post", "/api/v1/admin/moderation/reports/{id}/resolve", {
+    params: { id: String(id) },
+    body: data,
+  });
   notifyAdminOverviewUpdated();
-  return res.data;
+  return res;
 };
 
 export const bulkResolveAdminModerationReports = async (data: {
@@ -434,17 +441,19 @@ export const bulkResolveAdminModerationReports = async (data: {
   action?: AdminModerationAction | undefined;
   contentWarning?: string | undefined;
 }): Promise<{ success: boolean; resolvedCount: number; status: string }> => {
-  const res = await api.post("/admin/moderation/bulk-resolve", data);
+  const res = await typedApiRequest("post", "/api/v1/admin/moderation/bulk-resolve", { body: data });
   notifyAdminOverviewUpdated();
-  return res.data;
+  return res;
 };
 
 export const deleteAdminPost = async (
   postId: number,
 ): Promise<{ success: boolean; postId: number; tombstonePropagated: boolean }> => {
-  const { data } = await api.delete(`/admin/posts/${postId}`);
+  const data = await typedApiRequest("delete", "/api/v1/admin/posts/{id}", {
+    params: { id: String(postId) },
+  });
   notifyAdminOverviewUpdated();
-  return data;
+  return data as unknown as { success: boolean; postId: number; tombstonePropagated: boolean };
 };
 
 export const getAdminUsers = async (options?: {
@@ -459,8 +468,13 @@ export const getAdminUsers = async (options?: {
   count: number;
   statusBreakdown?: AdminUsersStatusBreakdown | undefined;
 }> => {
-  const { data } = await api.get("/admin/users", { params: options });
-  return data;
+  const query: TypedApiOptions<"/api/v1/admin/users", "get">["query"] = {};
+  if (options?.q !== undefined) query.q = options.q;
+  if (options?.status !== undefined) query.status = options.status;
+  if (options?.role !== undefined) query.role = options.role;
+  if (options?.limit !== undefined) query.limit = String(options.limit);
+  if (options?.offset !== undefined) query.offset = String(options.offset);
+  return typedApiRequest("get", "/api/v1/admin/users", { query });
 };
 
 export const createAdminUser = async (payload: {
@@ -475,9 +489,9 @@ export const createAdminUser = async (payload: {
   success: boolean;
   user: AdminUserSummary;
 }> => {
-  const { data } = await api.post("/admin/users", payload);
+  const data = await typedApiRequest("post", "/api/v1/admin/users", { body: payload });
   notifyAdminOverviewUpdated();
-  return data;
+  return data as unknown as { success: boolean; user: AdminUserSummary };
 };
 
 export const moderateAdminUser = async (
@@ -501,9 +515,12 @@ export const moderateAdminUser = async (
   sessionsRevoked: boolean;
   purgedPostCount: number;
 }> => {
-  const res = await api.patch(`/admin/users/${userId}`, data);
+  const res = await typedApiRequest("patch", "/api/v1/admin/users/{id}", {
+    params: { id: String(userId) },
+    body: data,
+  });
   notifyAdminOverviewUpdated();
-  return res.data;
+  return res;
 };
 
 export const adjustAdminUserCredits = async (
@@ -517,13 +534,21 @@ export const adjustAdminUserCredits = async (
   newBalance: number;
   reason: string;
 }> => {
-  const { data } = await api.post(`/admin/users/${userId}/credits`, { amount, reason });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/users/{id}/credits", {
+    params: { id: String(userId) },
+    body: { amount, reason },
+  });
 };
 
 export const getAdminFederationDomains = async (): Promise<{ domains: AdminFederationDomain[]; count: number }> => {
-  const { data } = await api.get("/admin/federation/domains");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/federation/domains");
+  return {
+    ...data,
+    domains: data.domains.map((d) => ({
+      ...d,
+      tier: d.tier as AdminFederationDomain["tier"],
+    })),
+  };
 };
 
 export const setAdminFederationDomainTier = async (
@@ -531,7 +556,9 @@ export const setAdminFederationDomainTier = async (
   tier: "allow" | "silence" | "suspend",
   reason?: string,
 ): Promise<{ success: boolean; domain: string; tier: string; reason?: string | undefined }> => {
-  const { data } = await api.post("/admin/federation/domains", { domain, tier, reason });
+  const data = await typedApiRequest("post", "/api/v1/admin/federation/domains", {
+    body: { domain, tier, reason },
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
@@ -539,7 +566,9 @@ export const setAdminFederationDomainTier = async (
 export const deleteAdminFederationDomainTier = async (
   domain: string,
 ): Promise<{ success: boolean; domain: string }> => {
-  const { data } = await api.delete(`/admin/federation/domains/${encodeURIComponent(domain)}`);
+  const data = await typedApiRequest("delete", "/api/v1/admin/federation/domains/{domain}", {
+    params: { domain },
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
@@ -547,8 +576,9 @@ export const deleteAdminFederationDomainTier = async (
 export const exportAdminFederationDomains = async (
   format: "csv" | "json" = "csv",
 ): Promise<{ format: "csv" | "json"; count: number; content: string }> => {
-  const { data } = await api.get("/admin/federation/domains/export", { params: { format } });
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/federation/domains/export", {
+    query: { format },
+  });
 };
 
 export const importAdminFederationDomains = async (payload: {
@@ -565,7 +595,9 @@ export const importAdminFederationDomains = async (payload: {
   skipped?: number | undefined;
   mode: string;
 }> => {
-  const { data } = await api.post("/admin/federation/domains/import", payload);
+  const data = await typedApiRequest("post", "/api/v1/admin/federation/domains/import", {
+    body: payload,
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
@@ -584,8 +616,9 @@ export const testAdminFederationDomain = async (
   actorInboxUrl: string;
   ready: boolean;
 }> => {
-  const { data } = await api.post("/admin/federation/test-domain", { domain });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/federation/test-domain", {
+    body: { domain },
+  });
 };
 
 export interface IngressVerificationResult {
@@ -603,8 +636,9 @@ export interface IngressVerificationResult {
 }
 
 export const verifyAdminFederationIngress = async (targetUrl?: string): Promise<IngressVerificationResult> => {
-  const { data } = await api.post("/admin/federation/verify-ingress", { targetUrl });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/federation/verify-ingress", {
+    body: { targetUrl },
+  });
 };
 
 export const getAdminFederationQueue = async (
@@ -616,14 +650,17 @@ export const getAdminFederationQueue = async (
   deliveries: AdminFederationDeliveryItem[];
   count: number;
 }> => {
-  const { data } = await api.get("/admin/federation/queue", { params: { status, domain, limit } });
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/federation/queue", {
+    query: { status, domain, limit },
+  });
 };
 
 export const retryAdminFederationQueue = async (
   domain?: string,
 ): Promise<{ success: boolean; retriedCount: number }> => {
-  const { data } = await api.post("/admin/federation/queue/retry", domain ? { domain } : {});
+  const data = await typedApiRequest("post", "/api/v1/admin/federation/queue/retry", {
+    body: domain ? { domain } : {},
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
@@ -632,14 +669,18 @@ export const purgeAdminFederationQueue = async (
   status = "failed",
   domain?: string,
 ): Promise<{ success: boolean; deletedCount: number }> => {
-  const { data } = await api.delete("/admin/federation/queue", { params: { status, domain } });
+  const data = await typedApiRequest("delete", "/api/v1/admin/federation/queue", {
+    query: { status, domain },
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
 
 export const getAdminDmcaNotices = async (status?: string): Promise<{ notices: AdminDmcaNotice[]; count: number }> => {
-  const { data } = await api.get("/admin/dmca/notices", { params: { status } });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/dmca/notices", {
+    query: { status },
+  });
+  return data as unknown as { notices: AdminDmcaNotice[]; count: number };
 };
 
 export const resolveAdminDmcaNotice = async (
@@ -651,7 +692,10 @@ export const resolveAdminDmcaNotice = async (
   },
 ): Promise<{ success: boolean; noticeId: number; status?: string | undefined; actionTaken: string }> => {
   const payload = options ? { actionTaken, ...options } : { actionTaken };
-  const { data } = await api.post(`/admin/dmca/notices/${id}/resolve`, payload);
+  const data = await typedApiRequest("post", "/api/v1/admin/dmca/notices/{id}/resolve", {
+    params: { id: String(id) },
+    body: payload,
+  });
   notifyAdminOverviewUpdated();
   return data;
 };
@@ -665,8 +709,10 @@ export const fileAdminDmcaCounterNotice = async (
   restoreAfter: string;
   restoreEligibleAt?: string | undefined;
 }> => {
-  const { data } = await api.post(`/admin/dmca/notices/${id}/counter-notice`, { counterNoticeText });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/dmca/notices/{id}/counter-notice", {
+    params: { id: String(id) },
+    body: { counterNoticeText },
+  });
 };
 
 export const getAdminQuarantinedResources = async (
@@ -676,16 +722,18 @@ export const getAdminQuarantinedResources = async (
   resources?: AdminQuarantinedResource[] | undefined;
   count: number;
 }> => {
-  const { data } = await api.get("/admin/quarantine", { params: { status } });
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/quarantine", {
+    query: { status },
+  });
 };
 
 export const restoreAdminQuarantinedResource = async (
   resourceType: string,
   resourceId: string,
 ): Promise<{ success: boolean; resourceType: string; resourceId: string }> => {
-  const { data } = await api.post("/admin/quarantine/restore", { resourceType, resourceId });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/quarantine/restore", {
+    body: { resourceType, resourceId },
+  });
 };
 
 export const getAdminAuditLogs = async (
@@ -699,17 +747,21 @@ export const getAdminAuditLogs = async (
   total?: number | undefined;
   totalCount?: number | undefined;
 }> => {
-  const params: Record<string, string | number | undefined> = { limit, offset, action };
+  const query: TypedApiOptions<"/api/v1/admin/audit-logs", "get">["query"] = { limit, offset, action };
   if (resourceType !== undefined) {
-    params.resourceType = resourceType;
+    query.resourceType = resourceType;
   }
-  const { data } = await api.get("/admin/audit-logs", { params });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/audit-logs", { query });
+  return data as unknown as {
+    logs: AdminAuditLog[];
+    count: number;
+    total?: number | undefined;
+    totalCount?: number | undefined;
+  };
 };
 
 export const verifyAdminAuditLogsChain = async (): Promise<AdminAuditChainVerification> => {
-  const { data } = await api.get("/admin/audit-logs/verify");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/audit-logs/verify");
 };
 
 export const redactExpiredAdminAuditLogs = async (
@@ -721,13 +773,22 @@ export const redactExpiredAdminAuditLogs = async (
   redactedAuditIps?: number | undefined;
   chainValid: boolean;
 }> => {
-  const { data } = await api.post("/admin/audit-logs/redact-expired", { retentionDays });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/audit-logs/redact-expired", {
+    body: { retentionDays },
+  });
 };
 
 export const getAdminDbStatus = async (): Promise<AdminDbStatus> => {
-  const { data } = await api.get("/admin/db/status");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/db/status");
+  return {
+    ...data,
+    pending: Array.isArray(data.pending)
+      ? data.pending.map((p) => ({
+          name: p.name,
+          id: typeof p.id === "number" ? p.id : Number.isFinite(Number(p.id)) ? Number(p.id) : undefined,
+        }))
+      : undefined,
+  };
 };
 
 export const runAdminDbUpgrade = async (options?: {
@@ -739,8 +800,7 @@ export const runAdminDbUpgrade = async (options?: {
   dryRun?: boolean | undefined;
   error?: string | undefined;
 }> => {
-  const { data } = await api.post("/admin/db/upgrade", options || {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/db/upgrade", { body: options || {} });
 };
 
 export const verifyAdminDbIntegrity = async (): Promise<{
@@ -749,23 +809,19 @@ export const verifyAdminDbIntegrity = async (): Promise<{
   integrityOk?: boolean | undefined;
   issues?: string[] | undefined;
 }> => {
-  const { data } = await api.get("/admin/db/verify");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/db/verify");
 };
 
 export const getAdminBackups = async (): Promise<{ backups: AdminBackupInfo[]; count: number }> => {
-  const { data } = await api.get("/admin/backups");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/backups");
 };
 
 export const createAdminHotBackup = async (label?: string): Promise<{ success: boolean; backup: AdminBackupInfo }> => {
-  const { data } = await api.post("/admin/backup", label ? { label } : {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/backup", { body: label ? { label } : {} });
 };
 
 export const deleteAdminBackup = async (fileName: string): Promise<{ success: boolean; fileName: string }> => {
-  const { data } = await api.delete(`/admin/backups/${encodeURIComponent(fileName)}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/admin/backups/{fileName}", { params: { fileName } });
 };
 
 export const pruneAdminBackups = async (
@@ -777,8 +833,7 @@ export const pruneAdminBackups = async (
   deletedCount: number;
   deletedFiles: string[];
 }> => {
-  const { data } = await api.post("/admin/backups/prune", { keepCount });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/backups/prune", { body: { keepCount } });
 };
 
 export const restoreAdminBackup = async (
@@ -791,8 +846,7 @@ export const restoreAdminBackup = async (
   tablesRestored: number;
   restoredTables?: number | undefined;
 }> => {
-  const { data } = await api.post(`/admin/backups/${encodeURIComponent(fileName)}/restore`, {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/backups/{fileName}/restore", { params: { fileName } });
 };
 
 export const getAdminBackupDownloadUrl = (fileName: string): string => {
@@ -800,23 +854,25 @@ export const getAdminBackupDownloadUrl = (fileName: string): string => {
 };
 
 export const getAdminInstanceSettings = async (): Promise<{ settings: AdminInstanceSettings }> => {
-  const { data } = await api.get("/admin/settings");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/settings");
+  return data as unknown as { settings: AdminInstanceSettings };
 };
 
 export const patchAdminInstanceSettings = async (
   patch: Partial<AdminInstanceSettings>,
 ): Promise<{ success: boolean; settings: AdminInstanceSettings }> => {
-  const { data } = await api.patch("/admin/settings", patch);
-  return data;
+  const data = await typedApiRequest("patch", "/api/v1/admin/settings", { body: patch });
+  return {
+    success: data.success,
+    settings: data.settings as unknown as AdminInstanceSettings,
+  };
 };
 
-export const getAdminInvites = async (): Promise<{ invites: AdminInstanceInvite[]; count: number }> => {
-  const { data } = await api.get("/admin/invites");
-  return data;
+const getAdminInvites = async (): Promise<{ invites: AdminInstanceInvite[]; count: number }> => {
+  return typedApiRequest("get", "/api/v1/admin/invites");
 };
 
-export const createAdminInvite = async (payload: {
+const createAdminInvite = async (payload: {
   code?: string | undefined;
   maxUses?: number | undefined;
   initialCredits?: number | undefined;
@@ -825,13 +881,12 @@ export const createAdminInvite = async (payload: {
   expiresInDays?: number | undefined;
   recipientEmail?: string | undefined;
 }): Promise<{ success: boolean; invite: AdminInstanceInvite; emailDispatched?: boolean | undefined }> => {
-  const { data } = await api.post("/admin/invites", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/admin/invites", { body: payload });
+  return data as unknown as { success: boolean; invite: AdminInstanceInvite; emailDispatched?: boolean | undefined };
 };
 
-export const revokeAdminInvite = async (id: number): Promise<{ success: boolean; id: number }> => {
-  const { data } = await api.delete(`/admin/invites/${id}`);
-  return data;
+const revokeAdminInvite = async (id: number): Promise<{ success: boolean; id: number }> => {
+  return typedApiRequest("delete", "/api/v1/admin/invites/{id}", { params: { id: String(id) } });
 };
 
 export const getAdminInstanceInvites = getAdminInvites;
@@ -839,8 +894,8 @@ export const createAdminInstanceInvite = createAdminInvite;
 export const revokeAdminInstanceInvite = revokeAdminInvite;
 
 export const getAdminSystemHealth = async (): Promise<AdminSystemDiagnosticsResponse> => {
-  const { data } = await api.get("/admin/system");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/system");
+  return data as unknown as AdminSystemDiagnosticsResponse;
 };
 
 export interface AdminFeatureFlag {
@@ -857,8 +912,7 @@ export interface AdminFeatureFlag {
 }
 
 export const getAdminFeatureFlags = async (): Promise<{ flags: AdminFeatureFlag[] }> => {
-  const { data } = await api.get("/admin/flags");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/flags");
 };
 
 export const patchAdminFeatureFlag = async (
@@ -867,8 +921,10 @@ export const patchAdminFeatureFlag = async (
   allowedRoles?: string,
   rolloutPercentage?: number,
 ): Promise<{ success: boolean; key: string; isEnabled: boolean }> => {
-  const { data } = await api.patch(`/admin/flags/${key}`, { isEnabled, allowedRoles, rolloutPercentage });
-  return data;
+  return typedApiRequest("patch", "/api/v1/admin/flags/{key}", {
+    params: { key },
+    body: { isEnabled, allowedRoles, rolloutPercentage },
+  });
 };
 
 export interface AdminAnalyticsSummary {
@@ -909,8 +965,7 @@ export const getAdminAnalytics = async (
   days = 30,
   surface: "all" | "web" | "docs" = "all",
 ): Promise<AdminAnalyticsSummary> => {
-  const { data } = await api.get("/admin/analytics", { params: { days, surface } });
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/analytics", { query: { days, surface } });
 };
 
 export const pruneAdminAnalytics = async (
@@ -921,8 +976,7 @@ export const pruneAdminAnalytics = async (
   deletedDailyRows: number;
   deletedLocationRows: number;
 }> => {
-  const { data } = await api.post("/admin/analytics/prune", { retainDays });
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/analytics/prune", { body: { retainDays } });
 };
 
 export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "web"): void => {
@@ -937,10 +991,10 @@ export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "we
       return;
     }
   } catch {
-    // Fall back to api.post below
+    // Fall back to typedApiRequest below
   }
 
-  api.post("/analytics/pageview", { path: cleanPath, surface }).catch(() => {});
+  typedApiRequest("post", "/api/v1/analytics/pageview", { body: { path: cleanPath, surface } }).catch(() => {});
 };
 
 export interface AdminUserForensics {
@@ -996,8 +1050,9 @@ export interface AdminUserForensics {
 }
 
 export const getAdminUserForensics = async (userId: number): Promise<AdminUserForensics> => {
-  const { data } = await api.get(`/admin/users/${userId}/forensics`);
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/users/{id}/forensics", {
+    params: { id: String(userId) },
+  });
 };
 
 export interface AdminInstanceBundle {
@@ -1018,8 +1073,8 @@ export interface AdminInstanceBundle {
 }
 
 export const exportAdminInstanceBundle = async (): Promise<AdminInstanceBundle> => {
-  const { data } = await api.get("/admin/bundle/export");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/bundle/export");
+  return data as unknown as AdminInstanceBundle;
 };
 
 export const importAdminInstanceBundle = async (
@@ -1031,8 +1086,9 @@ export const importAdminInstanceBundle = async (
   importedFlags: number;
   importedQuarantines: number;
 }> => {
-  const { data } = await api.post("/admin/bundle/import", bundle);
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/bundle/import", {
+    body: bundle as TypedApiOptions<"/api/v1/admin/bundle/import", "post">["body"],
+  });
 };
 
 export const broadcastAdminActivityPubMove = async (payload: {
@@ -1046,8 +1102,7 @@ export const broadcastAdminActivityPubMove = async (payload: {
   target: string;
   queuedDeliveries: number;
 }> => {
-  const { data } = await api.post("/admin/federation/move", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/federation/move", { body: payload });
 };
 
 export interface PublicInstanceBannerResponse {
@@ -1107,9 +1162,8 @@ let inFlightBannerPromise: Promise<PublicInstanceBannerResponse> | null = null;
 
 export const getPublicInstanceBanner = async (): Promise<PublicInstanceBannerResponse> => {
   if (!inFlightBannerPromise) {
-    inFlightBannerPromise = api
-      .get<PublicInstanceBannerResponse>("/instance/banner")
-      .then((r) => r.data)
+    inFlightBannerPromise = typedApiRequest("get", "/api/v1/instance/banner")
+      .then((data) => data as unknown as PublicInstanceBannerResponse)
       .finally(() => {
         inFlightBannerPromise = null;
       });
@@ -1124,13 +1178,7 @@ export interface PublicDomainBlockItem {
 }
 
 export const getPublicDomainBlocks = async (): Promise<{ domainBlocks: PublicDomainBlockItem[] }> => {
-  const { data } = await api.get("/instance/domain-blocks");
-  return data;
-};
-
-export const getPublicInstanceRules = async (): Promise<{ rules: AdminInstanceRule[] }> => {
-  const { data } = await api.get("/instance/rules");
-  return data;
+  return typedApiRequest("get", "/api/v1/instance/domain-blocks");
 };
 
 export interface SetupTierPreset {
@@ -1151,7 +1199,7 @@ export interface SetupTierPreset {
   academicFastTrackEnabled?: boolean | undefined;
 }
 
-export interface WaitlistApplyPayload {
+interface WaitlistApplyPayload {
   email: string;
   fullName?: string;
   organization?: string;
@@ -1161,7 +1209,7 @@ export interface WaitlistApplyPayload {
 }
 
 export const applyToWaitlist = async (payload: WaitlistApplyPayload) => {
-  const { data } = await api.post("/waitlist/apply", payload);
+  const data = await typedApiRequest("post", "/api/v1/waitlist/apply", { body: payload });
   return data as { success: boolean; message: string; submission: { id: number; email: string; status: string } };
 };
 
@@ -1180,7 +1228,7 @@ export interface AdminWaitlistEntry {
   inviteCode?: string | null | undefined;
 }
 
-export interface WaitlistSubmissionItem {
+interface WaitlistSubmissionItem {
   id: number;
   email: string;
   full_name: string | null;
@@ -1205,8 +1253,8 @@ export interface WaitlistSubmissionItem {
 }
 
 export const getAdminWaitlist = async (params?: { status?: string; limit?: number; offset?: number }) => {
-  const { data } = await api.get("/admin/waitlist", { params });
-  return data as {
+  const data = await typedApiRequest("get", "/api/v1/admin/waitlist", params ? { query: params } : undefined);
+  return data as unknown as {
     submissions?: WaitlistSubmissionItem[];
     waitlist?: (WaitlistSubmissionItem | AdminWaitlistEntry)[];
     count: number;
@@ -1214,16 +1262,21 @@ export const getAdminWaitlist = async (params?: { status?: string; limit?: numbe
 };
 
 export const approveWaitlistSubmission = async (id: number) => {
-  const { data } = await api.post(`/admin/waitlist/${id}/approve`);
-  return data as { success: boolean; submission: WaitlistSubmissionItem; inviteCode: string };
+  const data = await typedApiRequest("post", "/api/v1/admin/waitlist/{id}/approve", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { success: boolean; submission: WaitlistSubmissionItem; inviteCode: string };
 };
 
 export const rejectWaitlistSubmission = async (id: number, reason?: string) => {
-  const { data } = await api.post(`/admin/waitlist/${id}/reject`, reason ? { reason } : {});
+  const data = await typedApiRequest("post", "/api/v1/admin/waitlist/{id}/reject", {
+    params: { id: String(id) },
+    body: reason ? { reason } : {},
+  });
   return data as { success: boolean; id: number };
 };
 
-export interface UserOnboardingStatus {
+interface UserOnboardingStatus {
   completed: boolean;
   persona: string | null;
   invitesRemaining: number;
@@ -1231,42 +1284,35 @@ export interface UserOnboardingStatus {
 }
 
 export const getUserOnboardingStatus = async () => {
-  const { data } = await api.get("/users/me/onboarding");
-  return data as UserOnboardingStatus;
+  return typedApiRequest("get", "/api/v1/users/me/onboarding") as Promise<UserOnboardingStatus>;
 };
 
 export const completeUserOnboarding = async (persona: string) => {
-  const { data } = await api.post("/users/me/onboarding/complete", { persona });
-  return data as { success: boolean; status: UserOnboardingStatus };
+  return typedApiRequest("post", "/api/v1/users/me/onboarding/complete", {
+    body: { persona },
+  }) as Promise<{ success: boolean; status: UserOnboardingStatus }>;
 };
 
 export const getUserInvites = async () => {
-  const { data } = await api.get("/users/me/invites");
-  return data as {
-    invitesEnabled: boolean;
-    invitesRemaining: number;
-    invites: Array<{
-      id: number;
-      code: string;
-      created_at: string;
-      max_uses: number;
-      uses_count: number;
-      initial_credits: number;
-      note: string | null;
-    }>;
-    referrals: Array<{
-      id: number;
-      referee_username: string;
-      reward_granted: boolean;
-      reward_amount: number;
-      created_at: string;
-    }>;
+  const data = await typedApiRequest("get", "/api/v1/users/me/invites");
+  return {
+    ...data,
+    invites: data.invites.map((inv) => ({
+      ...inv,
+      uses_count: inv.uses_count ?? inv.usesCount ?? inv.used_count ?? 0,
+    })),
+    referrals: data.referrals.map((ref) => ({
+      ...ref,
+      referee_username: ref.referee_username ?? "",
+      created_at: ref.created_at ?? "",
+    })),
   };
 };
 
 export const generateUserInvite = async (note?: string, initialCredits?: number) => {
-  const { data } = await api.post("/users/me/invites/generate", { note, initialCredits });
-  return data as { success: boolean; invite: { id: number; code: string }; invitesRemaining: number };
+  return typedApiRequest("post", "/api/v1/users/me/invites/generate", {
+    body: { note, initialCredits },
+  }) as Promise<{ success: boolean; invite: { id: number; code: string }; invitesRemaining: number }>;
 };
 
 export interface InstanceSetupStatus {
@@ -1283,19 +1329,21 @@ export interface InstanceSetupStatus {
 }
 
 export const getInstanceSetupStatus = async (): Promise<InstanceSetupStatus> => {
-  const { data } = await api.get("/setup/status");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/setup/status");
+  return data as unknown as InstanceSetupStatus;
 };
 
 export const resetInstanceSetupWizard = async (): Promise<InstanceSetupStatus & { success: boolean }> => {
-  const { data } = await api.post("/setup/reset", {});
+  const data = (await typedApiRequest("post", "/api/v1/setup/reset")) as unknown as InstanceSetupStatus & {
+    success: boolean;
+  };
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
     window.dispatchEvent(new CustomEvent("modelscript:setup-reset", { detail: data }));
   }
   return data;
 };
 
-export interface SetupCompletePayload {
+interface SetupCompletePayload {
   profileTier?: "local" | "federated" | "enterprise" | "flagship";
   admin?: {
     username: string;
@@ -1346,8 +1394,38 @@ export const completeInstanceSetup = async (
     importedQuarantines: number;
   } | null;
 }> => {
-  const { data } = await api.post("/setup/complete", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/setup/complete", {
+    body: payload as TypedApiOptions<"/api/v1/setup/complete", "post">["body"],
+  });
+  return data as unknown as {
+    success: boolean;
+    setupCompleted: boolean;
+    token: string;
+    user: {
+      id: number;
+      username: string;
+      email: string;
+      display_name: string | null;
+      account_type: string;
+      status: string;
+      credit_balance: number;
+    };
+    settings: AdminInstanceSettings;
+    invites: AdminInstanceInvite[];
+    backupSnapshot: {
+      fileName: string;
+      sizeBytes: number;
+      sha256: string;
+      createdAt: string;
+    } | null;
+    importedBundle: {
+      success: boolean;
+      settingsUpdated: boolean;
+      importedDomains: number;
+      importedFlags: number;
+      importedQuarantines: number;
+    } | null;
+  };
 };
 
 export const uploadAdminBackup = async (payload: {
@@ -1373,8 +1451,26 @@ export const uploadAdminBackup = async (payload: {
     tablesRestored: number;
   } | null;
 }> => {
-  const { data } = await api.post("/admin/backups/upload", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/admin/backups/upload", { body: payload });
+  return data as unknown as {
+    success: boolean;
+    backup: {
+      fileName: string;
+      sizeBytes: number;
+      sha256: string;
+      createdAt: string;
+    };
+    restoreResult?: {
+      restoredFrom: string;
+      preRestoreBackup: string;
+      tablesRestored: number;
+    } | null;
+    restored?: {
+      restoredFrom: string;
+      preRestoreBackup: string;
+      tablesRestored: number;
+    } | null;
+  };
 };
 
 export const exportInstanceEnvConfig = async (): Promise<{
@@ -1382,8 +1478,12 @@ export const exportInstanceEnvConfig = async (): Promise<{
   dockerComposeSnippet: string;
   settings: AdminInstanceSettings;
 }> => {
-  const { data } = await api.get("/admin/settings/export-env");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/settings/export-env");
+  return data as unknown as {
+    envSnippet: string;
+    dockerComposeSnippet: string;
+    settings: AdminInstanceSettings;
+  };
 };
 
 export const verifyAdminSudo = async (
@@ -1396,11 +1496,17 @@ export const verifyAdminSudo = async (
   sudoToken: string;
   mfaVerified?: boolean | undefined;
 }> => {
-  const payload: Record<string, string> = {};
-  if (password) payload["password"] = password;
-  if (totpCode && totpCode.trim()) payload["totpCode"] = totpCode.trim();
-  const { data } = await api.post("/admin/sudo/verify", payload);
-  return data;
+  const payload: { password?: string; totpCode?: string } = {};
+  if (password) payload.password = password;
+  if (totpCode && totpCode.trim()) payload.totpCode = totpCode.trim();
+  const data = await typedApiRequest("post", "/api/v1/admin/sudo/verify", { body: payload });
+  return data as unknown as {
+    success: boolean;
+    verifiedAt: string;
+    expiresAt: string;
+    sudoToken: string;
+    mfaVerified?: boolean | undefined;
+  };
 };
 
 export const sendAdminTestEmail = async (
@@ -1413,11 +1519,10 @@ export const sendAdminTestEmail = async (
   templateId?: string | undefined;
   sentAt: string;
 }> => {
-  const payload: Record<string, string> = {};
-  if (recipientEmail) payload["recipientEmail"] = recipientEmail;
-  if (templateId) payload["templateId"] = templateId;
-  const { data } = await api.post("/admin/system/test-email", payload);
-  return data;
+  const payload: { recipientEmail?: string; templateId?: string } = {};
+  if (recipientEmail) payload.recipientEmail = recipientEmail;
+  if (templateId) payload.templateId = templateId;
+  return typedApiRequest("post", "/api/v1/admin/system/test-email", { body: payload });
 };
 
 export type AdminEmailTemplateId =
@@ -1435,7 +1540,7 @@ export interface AdminEmailTemplateDefinition {
   enabled: boolean;
 }
 
-export interface AdminEmailTemplateOverride {
+interface AdminEmailTemplateOverride {
   subject?: string | undefined;
   heading?: string | undefined;
   body?: string | undefined;
@@ -1443,7 +1548,7 @@ export interface AdminEmailTemplateOverride {
   enabled?: boolean | undefined;
 }
 
-export interface AdminEmailThemeConfig {
+interface AdminEmailThemeConfig {
   headerBgColor: string;
   accentColor: string;
   logoUrl: string;
@@ -1493,7 +1598,7 @@ export interface AdminEmailOutboxItem {
   error?: string | undefined;
 }
 
-export interface AdminEmailConnectionStep {
+interface AdminEmailConnectionStep {
   step: "dns" | "tcp" | "ehlo" | "starttls" | "auth" | "provider_api" | "airgap";
   label: string;
   status: "ok" | "warning" | "error" | "skipped";
@@ -1517,8 +1622,12 @@ export const getAdminEmailConfig = async (): Promise<{
   outbox: AdminEmailOutboxItem[];
   outboxCount: number;
 }> => {
-  const { data } = await api.get("/admin/email/config");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/admin/email/config");
+  return data as unknown as {
+    config: AdminEmailConfig;
+    outbox: AdminEmailOutboxItem[];
+    outboxCount: number;
+  };
 };
 
 export const updateAdminEmailConfig = async (
@@ -1529,15 +1638,22 @@ export const updateAdminEmailConfig = async (
   config: AdminEmailConfig;
 }> => {
   const headers = sudoToken ? { "x-admin-sudo-token": sudoToken } : undefined;
-  const { data } = await api.put("/admin/email/config", patch, headers ? { headers } : undefined);
-  return data;
+  const data = await typedApiRequest("put", "/api/v1/admin/email/config", {
+    body: patch,
+    ...(headers ? { headers } : {}),
+  });
+  return data as unknown as {
+    success: boolean;
+    config: AdminEmailConfig;
+  };
 };
 
 export const testAdminEmailConnection = async (
   overrideConfig?: Record<string, unknown>,
 ): Promise<AdminEmailConnectionDiagnostic> => {
-  const { data } = await api.post("/admin/email/test-connection", overrideConfig || {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/email/test-connection", {
+    body: overrideConfig || {},
+  });
 };
 
 export const previewAdminEmailTemplate = async (payload: {
@@ -1552,16 +1668,7 @@ export const previewAdminEmailTemplate = async (payload: {
   html: string;
   sampleVariables: Record<string, string>;
 }> => {
-  const { data } = await api.post("/admin/email/preview", payload);
-  return data;
-};
-
-export const getAdminEmailOutbox = async (): Promise<{
-  items: AdminEmailOutboxItem[];
-  count: number;
-}> => {
-  const { data } = await api.get("/admin/email/outbox");
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/email/preview", { body: payload });
 };
 
 export const retryAdminEmailOutboxItem = async (
@@ -1572,8 +1679,9 @@ export const retryAdminEmailOutboxItem = async (
   messageId?: string | undefined;
   outbox: AdminEmailOutboxItem[];
 }> => {
-  const { data } = await api.post(`/admin/email/outbox/${encodeURIComponent(id)}/retry`, {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/email/outbox/{id}/retry", {
+    params: { id },
+  });
 };
 
 export const dispatchAdminEmailDigests = async (
@@ -1584,38 +1692,18 @@ export const dispatchAdminEmailDigests = async (
   totalItemsCompiled: number;
   results: { userId: number; username: string; email: string; frequency: "daily" | "weekly"; itemCount: number }[];
 }> => {
-  const { data } = await api.post("/admin/email/dispatch-digests", frequency ? { frequency } : {});
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/email/dispatch-digests", {
+    body: frequency ? { frequency } : {},
+  });
 };
 
 export const downloadAdminSupportBundle = async (): Promise<Record<string, unknown>> => {
-  const { data } = await api.get("/admin/system/support-bundle");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/system/support-bundle");
 };
 
 export const fetchAdminPrometheusMetrics = async (): Promise<string> => {
   const { data } = await api.get<string>("/admin/metrics", { responseType: "text" });
   return typeof data === "string" ? data : JSON.stringify(data);
-};
-
-export interface AdminFederationDomainHealthEntry {
-  domain: string;
-  tier: "allow" | "silence" | "suspend";
-  reason: string | null;
-  pendingCount: number;
-  processingCount: number;
-  completedCount: number;
-  failedCount: number;
-  lastError: string | null;
-  lastUpdatedAt: string | null;
-}
-
-export const getAdminFederationDomainHealth = async (): Promise<{
-  domains: AdminFederationDomainHealthEntry[];
-  count: number;
-}> => {
-  const { data } = await api.get("/admin/federation/health");
-  return data;
 };
 
 export const circuitBreakAdminFederationDomain = async (payload: {
@@ -1628,66 +1716,8 @@ export const circuitBreakAdminFederationDomain = async (payload: {
   tier: "silence" | "suspend";
   purgedDeliveries: number;
 }> => {
-  const { data } = await api.post("/admin/federation/circuit-break", payload);
+  const data = await typedApiRequest("post", "/api/v1/admin/federation/circuit-break", { body: payload });
   notifyAdminOverviewUpdated();
-  return data;
-};
-
-// ── Mastodon-Parity Federation Relays, Rules, Strikes, Notes, Blocks & Pruning ──
-
-export interface AdminFederationRelay {
-  id: number;
-  inbox_url: string;
-  actor_url: string | null;
-  follow_activity_id: string | null;
-  state: "pending" | "accepted" | "rejected" | "paused";
-  last_error: string | null;
-  forwarded_count: number;
-  received_count: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export const getAdminFederationRelays = async (): Promise<{ relays: AdminFederationRelay[] }> => {
-  const { data } = await api.get("/admin/federation/relays");
-  return data;
-};
-
-export const addAdminFederationRelay = async (payload: {
-  inboxUrl: string;
-  actorUrl?: string | undefined;
-  state?: "pending" | "accepted" | "paused" | undefined;
-}): Promise<{ success: boolean; relay: AdminFederationRelay }> => {
-  const { data } = await api.post("/admin/federation/relays", payload);
-  return data;
-};
-
-export const updateAdminFederationRelayState = async (
-  id: number,
-  state: "pending" | "accepted" | "rejected" | "paused",
-): Promise<{ success: boolean; relay: AdminFederationRelay }> => {
-  const { data } = await api.patch(`/admin/federation/relays/${id}`, { state });
-  return data;
-};
-
-export const deleteAdminFederationRelay = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/admin/federation/relays/${id}`);
-  return data;
-};
-
-export const pruneAdminRemoteFederationCache = async (payload?: {
-  remoteContentDays?: number | undefined;
-  mediaCacheDays?: number | undefined;
-  remoteAccountDays?: number | undefined;
-}): Promise<{
-  success: boolean;
-  deletedPosts: number;
-  deletedArtifacts: number;
-  deletedEntries: number;
-  freedBytes: number;
-  deletedAccounts: number;
-}> => {
-  const { data } = await api.post("/admin/federation/prune", payload || {});
   return data;
 };
 
@@ -1702,8 +1732,7 @@ export interface AdminInstanceRule {
 }
 
 export const getAdminInstanceRules = async (): Promise<{ rules: AdminInstanceRule[] }> => {
-  const { data } = await api.get("/admin/rules");
-  return data;
+  return typedApiRequest("get", "/api/v1/admin/rules");
 };
 
 export const createAdminInstanceRule = async (payload: {
@@ -1712,8 +1741,7 @@ export const createAdminInstanceRule = async (payload: {
   position?: number | undefined;
   priority?: number | undefined;
 }): Promise<{ rule: AdminInstanceRule }> => {
-  const { data } = await api.post("/admin/rules", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/admin/rules", { body: payload });
 };
 
 export const updateAdminInstanceRule = async (
@@ -1725,158 +1753,14 @@ export const updateAdminInstanceRule = async (
     priority?: number | undefined;
   },
 ): Promise<{ rule: AdminInstanceRule }> => {
-  const { data } = await api.put(`/admin/rules/${id}`, payload);
-  return data;
+  return typedApiRequest("put", "/api/v1/admin/rules/{id}", {
+    params: { id: String(id) },
+    body: payload,
+  });
 };
 
 export const deleteAdminInstanceRule = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/admin/rules/${id}`);
-  return data;
-};
-
-export interface AdminAccountWarning {
-  id: number;
-  target_user_id: number;
-  moderator_id: number | null;
-  action: "none" | "sensitive" | "delete_posts" | "freeze" | "suspend";
-  text: string;
-  report_id: number | null;
-  rule_ids: string | null;
-  acknowledged_at: string | null;
-  created_at: string;
-  moderator_username?: string | null;
-}
-
-export const getAdminUserWarnings = async (userId: number): Promise<{ warnings: AdminAccountWarning[] }> => {
-  const { data } = await api.get(`/admin/users/${userId}/warnings`);
-  return data;
-};
-
-export const createAdminUserWarning = async (
-  userId: number,
-  payload: {
-    action?: "none" | "sensitive" | "delete_posts" | "freeze" | "suspend" | undefined;
-    text: string;
-    reportId?: number | null | undefined;
-    ruleIds?: number[] | undefined;
-  },
-): Promise<{ warning: AdminAccountWarning }> => {
-  const { data } = await api.post(`/admin/users/${userId}/warnings`, payload);
-  return data;
-};
-
-export interface AdminStaffNote {
-  id: number;
-  target_type: "user" | "domain" | "report";
-  target_id: string;
-  author_id: number;
-  author_username?: string | null;
-  content: string;
-  created_at: string;
-}
-
-export const getAdminStaffNotes = async (
-  targetType: "user" | "domain" | "report",
-  targetId: string,
-): Promise<{ notes: AdminStaffNote[] }> => {
-  const { data } = await api.get("/admin/notes", { params: { targetType, targetId } });
-  return data;
-};
-
-export const createAdminStaffNote = async (payload: {
-  targetType: "user" | "domain" | "report";
-  targetId: string;
-  content: string;
-}): Promise<{ note: AdminStaffNote }> => {
-  const { data } = await api.post("/admin/notes", payload);
-  return data;
-};
-
-export const deleteAdminStaffNote = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/admin/notes/${id}`);
-  return data;
-};
-
-export interface AdminIpBlock {
-  id: number;
-  ip_cidr: string;
-  severity: "sign_up_requires_approval" | "no_sign_up" | "no_access";
-  comment: string | null;
-  expires_at: string | null;
-  created_by: number | null;
-  created_at: string;
-}
-
-export const getAdminIpBlocks = async (): Promise<{ ipBlocks: AdminIpBlock[] }> => {
-  const { data } = await api.get("/admin/ip-blocks");
-  return data;
-};
-
-export const createAdminIpBlock = async (payload: {
-  ipCidr: string;
-  severity?: "sign_up_requires_approval" | "no_sign_up" | "no_access" | undefined;
-  comment?: string | null | undefined;
-  expiresAt?: string | null | undefined;
-}): Promise<{ ipBlock: AdminIpBlock }> => {
-  const { data } = await api.post("/admin/ip-blocks", payload);
-  return data;
-};
-
-export const deleteAdminIpBlock = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/admin/ip-blocks/${id}`);
-  return data;
-};
-
-export interface AdminCanonicalEmailBlock {
-  id: number;
-  canonical_email_hash: string;
-  email_hint: string | null;
-  reason: string | null;
-  created_by: number | null;
-  created_at: string;
-}
-
-export const getAdminEmailBlocks = async (): Promise<{ emailBlocks: AdminCanonicalEmailBlock[] }> => {
-  const { data } = await api.get("/admin/email-blocks");
-  return data;
-};
-
-export const createAdminEmailBlock = async (payload: {
-  email: string;
-  reason?: string | null | undefined;
-}): Promise<{ emailBlock: AdminCanonicalEmailBlock }> => {
-  const { data } = await api.post("/admin/email-blocks", payload);
-  return data;
-};
-
-export const deleteAdminEmailBlock = async (id: number): Promise<{ success: boolean }> => {
-  const { data } = await api.delete(`/admin/email-blocks/${id}`);
-  return data;
-};
-
-export const getAdminTrendingTopics = async (
-  status?: string,
-  limit = 50,
-): Promise<{
-  topics: Array<{
-    id: number;
-    concept: string;
-    display_name: string;
-    score: number;
-    review_status: string;
-    reviewed_by: number | null;
-    reviewed_at: string | null;
-    last_updated: string;
-  }>;
-}> => {
-  const { data } = await api.get("/admin/trending", { params: { status, limit } });
-  return data;
-};
-
-export const reviewAdminTrendingTopic = async (
-  id: number,
-  status: "approved" | "rejected" | "pending",
-): Promise<{ success: boolean; topicId: number; status: string }> => {
-  const { data } = await api.patch(`/admin/trending/${id}`, { status });
-  return data;
+  return typedApiRequest("delete", "/api/v1/admin/rules/{id}", {
+    params: { id: String(id) },
+  });
 };

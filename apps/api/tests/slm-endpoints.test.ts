@@ -92,11 +92,13 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
   const alice = db.createUser("slm_alice", "slm-alice@modelscript.test", "hash_pw", "Alice SLM");
   const bob = db.createUser("slm_bob", "slm-bob@modelscript.test", "hash_pw", "Bob SLM");
   const carol = db.createUser("slm_carol", "slm-carol@modelscript.test", "hash_pw", "Carol SLM");
-  assert.ok(alice && bob && carol);
+  const admin = db.createUser("slm_admin", "slm-admin@modelscript.test", "hash_pw", { accountType: "admin" });
+  assert.ok(alice && bob && carol && admin);
 
   const aliceAuth = makeAuthHeader(alice);
   const bobAuth = makeAuthHeader(bob);
   const carolAuth = makeAuthHeader(carol);
+  const adminAuth = makeAuthHeader(admin);
 
   await t.test("GET /api/v1/rlhf/sft-pack returns empty examples gracefully when database has no records", async () => {
     const res = await request(app).get("/api/v1/rlhf/sft-pack").expect(200);
@@ -283,7 +285,12 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
     "POST /api/v1/runs/slm-recipe/dispatch validates SlmTrainingRecipeV1 and returns Slurm dispatch plan",
     async () => {
       const validRecipe = makeValidSlmRecipe({ id: "recipe/nano.v1" });
-      const res = await request(app).post("/api/v1/runs/slm-recipe/dispatch").send(validRecipe).expect(201);
+      await request(app).post("/api/v1/runs/slm-recipe/dispatch").send(validRecipe).expect(401);
+      const res = await request(app)
+        .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", aliceAuth)
+        .send(validRecipe)
+        .expect(201);
 
       assert.equal(typeof res.body.runUid, "string");
       assert.match(res.body.runUid, /^slm_recipe_nano_v1_[0-9a-f]{8}$/);
@@ -327,6 +334,7 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
     const validRecipe = makeValidSlmRecipe({ id: "recipe/wrapped.v1" });
     const res = await request(app)
       .post("/api/v1/runs/slm-recipe/dispatch")
+      .set("Authorization", aliceAuth)
       .send({ recipe: validRecipe, submitSlurm: false })
       .expect(201);
 
@@ -351,12 +359,20 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
     assert.equal(inserted.backend, "slurm");
     assert.equal(inserted.status, "queued");
 
+    // Non-admin user cannot pass submitSlurm: true
+    await request(app)
+      .post("/api/v1/runs/slm-recipe/dispatch")
+      .set("Authorization", aliceAuth)
+      .send({ recipe: validRecipe, submitSlurm: true })
+      .expect(403);
+
     // submitSlurm: true still falls back to script-only when MODELSCRIPT_SLURM_SUBMIT_ENABLED !== "1"
     const prevEnabled = process.env["MODELSCRIPT_SLURM_SUBMIT_ENABLED"];
     delete process.env["MODELSCRIPT_SLURM_SUBMIT_ENABLED"];
     try {
       const disabledRes = await request(app)
         .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", adminAuth)
         .send({ recipe: validRecipe, submitSlurm: true })
         .expect(201);
       assert.equal(disabledRes.body.submissionMode, "script-only");
@@ -378,6 +394,7 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
     try {
       const submittedRes = await request(app)
         .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", adminAuth)
         .send({ recipe: validRecipe, submitSlurm: true })
         .expect(201);
       assert.equal(submittedRes.body.submissionMode, "sbatch-submitted");
@@ -418,7 +435,11 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
         },
       });
 
-      const invalidRes = await request(app).post("/api/v1/runs/slm-recipe/dispatch").send(invalidRecipe).expect(400);
+      const invalidRes = await request(app)
+        .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", aliceAuth)
+        .send(invalidRecipe)
+        .expect(400);
       assert.equal(invalidRes.body.error, "Invalid SlmTrainingRecipeV1");
       assert.ok(Array.isArray(invalidRes.body.errors));
       assert.ok(invalidRes.body.errors.length >= 4);
@@ -427,6 +448,7 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
 
       const invalidWrappedRes = await request(app)
         .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", aliceAuth)
         .send({ recipe: invalidRecipe })
         .expect(400);
       assert.equal(invalidWrappedRes.body.error, "Invalid SlmTrainingRecipeV1");
@@ -438,6 +460,7 @@ test("Stream 3 SLM Endpoints: GET /api/v1/rlhf/sft-pack & POST /api/v1/runs/slm-
       // Missing model object must also return 400 cleanly (not 500)
       const missingModelRes = await request(app)
         .post("/api/v1/runs/slm-recipe/dispatch")
+        .set("Authorization", aliceAuth)
         .send({ schema: "modelscript.slm-recipe.v1", id: "x", name: "x" })
         .expect(400);
       assert.equal(missingModelRes.body.error, "Invalid SlmTrainingRecipeV1");

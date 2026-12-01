@@ -682,9 +682,11 @@ interface DiagramNodeLike {
   ports?: DiagramPortLike[] | { items?: DiagramPortLike[] | undefined } | undefined;
 }
 
+type DiagramEndpointLike = { cell?: string | undefined; port?: string | undefined } | { x: number; y: number };
+
 interface DiagramEdgeLike {
-  source?: { cell?: string | undefined; port?: string | undefined } | undefined;
-  target?: { cell?: string | undefined; port?: string | undefined } | undefined;
+  source?: DiagramEndpointLike | undefined;
+  target?: DiagramEndpointLike | undefined;
   vertices?: { x: number; y: number }[] | undefined;
   data?: { points?: { x: number; y: number }[] | undefined } | undefined;
   attrs?:
@@ -769,15 +771,17 @@ export function renderModelicaDiagramThumbnailSvg(
     if (Array.isArray(edge?.data?.points) && edge.data.points.length >= 2) {
       pts = edge.data.points;
     } else {
-      const srcNode = nodes.find((n) => n.id === edge?.source?.cell);
+      const srcCellEndpoint = edge?.source && "cell" in edge.source ? edge.source : undefined;
+      const tgtCellEndpoint = edge?.target && "cell" in edge.target ? edge.target : undefined;
+      const srcNode = srcCellEndpoint ? nodes.find((n) => n.id === srcCellEndpoint.cell) : undefined;
 
-      const tgtNode = nodes.find((n) => n.id === edge?.target?.cell);
+      const tgtNode = tgtCellEndpoint ? nodes.find((n) => n.id === tgtCellEndpoint.cell) : undefined;
       const srcPorts = Array.isArray(srcNode?.ports) ? srcNode.ports : srcNode?.ports?.items;
       const tgtPorts = Array.isArray(tgtNode?.ports) ? tgtNode.ports : tgtNode?.ports?.items;
 
-      const srcPort = srcPorts?.find((p) => p.id === edge?.source?.port);
+      const srcPort = srcCellEndpoint ? srcPorts?.find((p) => p.id === srcCellEndpoint.port) : undefined;
 
-      const tgtPort = tgtPorts?.find((p) => p.id === edge?.target?.port);
+      const tgtPort = tgtCellEndpoint ? tgtPorts?.find((p) => p.id === tgtCellEndpoint.port) : undefined;
 
       const p1 =
         srcNode && typeof srcPort?.args?.x === "number" && typeof srcPort?.args?.y === "number"
@@ -787,13 +791,17 @@ export function renderModelicaDiagramThumbnailSvg(
                 x: Number(srcNode.x ?? 0) + Number(srcNode.width ?? 20),
                 y: Number(srcNode.y ?? 0) + Number(srcNode.height ?? 20) / 2,
               }
-            : null;
+            : edge?.source && "x" in edge.source
+              ? { x: edge.source.x, y: edge.source.y }
+              : null;
       const p2 =
         tgtNode && typeof tgtPort?.args?.x === "number" && typeof tgtPort?.args?.y === "number"
           ? resolvePortPoint(tgtNode, tgtPort.args.x, tgtPort.args.y)
           : tgtNode
             ? { x: Number(tgtNode.x ?? 0), y: Number(tgtNode.y ?? 0) + Number(tgtNode.height ?? 20) / 2 }
-            : null;
+            : edge?.target && "x" in edge.target
+              ? { x: edge.target.x, y: edge.target.y }
+              : null;
 
       if (p1 && p2) {
         const verts = Array.isArray(edge?.vertices) ? edge.vertices : [];

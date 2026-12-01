@@ -52,7 +52,7 @@ Beyond standard Modelica 3.x, `@modelscript/modelica` includes first-class compi
 
 ## Semantic Linter (`languages/modelica/src/lints/`)
 
-ModelScript enforces 306 OpenModelica-compatible diagnostic rules across six modular analyzers:
+ModelScript enforces {{metrics.modelicaLintRules}} OpenModelica-compatible diagnostic rules across six modular analyzers:
 
 | Module                             | Representative Checks                                                                                             |
 | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
@@ -76,7 +76,7 @@ The `@modelscript/mcp` server and `@modelscript/modelica` MCP adapter expose 10 
 | `modelica_load`           | Loads `.mo` files or Modelica Standard Library packages into the persistent workspace session                            |
 | `modelica_parse`          | Parses Modelica source code with the WASM GLR parser and returns CST nodes and syntax diagnostics                        |
 | `modelica_flatten`        | Flattens a Modelica class via `ModelicaFlattener` and returns the flat Modelica DAE representation                       |
-| `modelica_lint`           | Runs all 306 semantic and structural lint rules on a Modelica file or package                                            |
+| `modelica_lint`           | Runs all {{metrics.modelicaLintRules}} semantic and structural lint rules on a Modelica file or package                  |
 | `modelica_simulate`       | Flattens, runs BLT/index reduction, integrates the DAE over $[t_0, t_{\text{stop}}]$, and returns trajectory time-series |
 | `hybrid_simulate`         | Executes a hybrid continuous Modelica DAE + discrete-event DEVS simulation                                               |
 | `modelica_doe`            | Executes a multi-parameter Design of Experiments (Full Factorial / Latin Hypercube) batch sweep                          |

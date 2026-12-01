@@ -22,6 +22,7 @@ concurrency:
 jobs:
   build-daemon-and-wheel:
     name: Build RLVR Daemon & Python Wheel
+    environment: production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -80,6 +81,7 @@ jobs:
   build-push-ghcr:
     name: Build & Push RLVR Daemon Container (GHCR)
     environment: production
+    needs: [build-daemon-and-wheel]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { cleanroomSchemasToLibraryPayloads } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { runLanguageWasmBuild } from "./build-language-wasm.js";
 
 /**
@@ -17,6 +19,31 @@ import { runLanguageWasmBuild } from "./build-language-wasm.js";
  * @property {string} [version] - Library version (default: "0.1.0")
  * @property {string} [license] - SPDX license (default: "AGPL-3.0-or-later")
  */
+
+/**
+ * @typedef {Object} CleanroomStdLibRunnerOptions
+ * @property {string} langName - Language identifier (e.g. "adams", "pslf")
+ * @property {string} importMetaUrl - Caller script `import.meta.url` (under `languages/<lang>/scripts/`)
+ * @property {() => Parameters<typeof cleanroomSchemasToLibraryPayloads>[0]} buildSchemas - Declarative schema builder
+ * @property {string | ((schemaCount: number) => string)} description - Description string or formatter receiving `schemas.length`
+ * @property {string} [packageName] - Library package name (default: `@modelscript/${langName}-std-lib`)
+ * @property {string} [entryFile] - Relative AssemblyScript entry file inside `stdLibDir` (default: "src/models.ts")
+ * @property {string} [constPrefix] - Exported constant prefix (default: `${langName.replace(/-/g, "_").toUpperCase()}_STD_LIB`)
+ * @property {string} [wasmGetterName] - Exported WASM getter name (default: `get${PascalLang}StdLibWasmBytes`)
+ * @property {string} [version] - Library version (default: "0.1.0")
+ * @property {string} [license] - SPDX license (default: "AGPL-3.0-or-later")
+ */
+
+/**
+ * @param {string} slug
+ * @returns {string}
+ */
+function toPascalCase(slug) {
+  return slug
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+}
 
 /**
  * Formats generated TypeScript with the repository's Prettier config (when available)
@@ -249,5 +276,52 @@ export async function buildCleanroomStdLib(options) {
   ].join("\n");
 
   await writeFormattedTsIfChanged(outTsPath, content);
+}
+
+/**
+ * Materializes `symbols.json` and `diagrams.json` from declarative cleanroom schemas,
+ * then builds the cleanroom standard library package (`modelscript.yaml`, `dist/runtime.wasm`,
+ * and zero-I/O TypeScript catalog bundle).
+ *
+ * @param {CleanroomStdLibRunnerOptions} options
+ */
+export async function runCleanroomStdLibBuild(options) {
+  const {
+    langName,
+    importMetaUrl,
+    buildSchemas,
+    description,
+    packageName = `@modelscript/${langName}-std-lib`,
+    entryFile = "src/models.ts",
+    constPrefix = `${langName.replace(/-/g, "_").toUpperCase()}_STD_LIB`,
+    wasmGetterName = `get${toPascalCase(langName)}StdLibWasmBytes`,
+    version,
+    license,
+  } = options;
+
+  const langDir = fileURLToPath(new URL("..", importMetaUrl));
+  const stdLibDir = path.join(langDir, "assets", `${langName}-std-lib`);
+  const stdLibSrc = path.join(stdLibDir, "src");
+  fs.mkdirSync(stdLibSrc, { recursive: true });
+
+  // 1. Materialize symbols.json and diagrams.json (with cleanroom SVG block icons) from declarative schemas
+  const schemas = buildSchemas();
+  const { symbols, diagrams } = cleanroomSchemasToLibraryPayloads(schemas);
+  fs.writeFileSync(path.join(stdLibSrc, "symbols.json"), JSON.stringify(symbols, null, 2) + "\n", "utf-8");
+  fs.writeFileSync(path.join(stdLibSrc, "diagrams.json"), JSON.stringify(diagrams, null, 2) + "\n", "utf-8");
+
+  // 2. Build modelscript.yaml + AssemblyScript runtime.wasm + zero-I/O TS bundle
+  await buildCleanroomStdLib({
+    langName,
+    packageName,
+    description: typeof description === "function" ? description(schemas.length) : description,
+    stdLibDir,
+    entryFile,
+    outTsPath: path.join(langDir, "src", "catalog", `${langName}-std-lib-data.ts`),
+    constPrefix,
+    wasmGetterName,
+    version,
+    license,
+  });
 }
 

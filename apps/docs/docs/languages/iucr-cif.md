@@ -57,9 +57,13 @@ Native **IUCr Crystallographic Information File (CIF / STAR 1.1)** crystal-struc
 # Validate and lint IUCr Crystallographic CIF files
 msx lint sample.mcif
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/iucr-cif test
+# Inspect parsed symbols and model summary
+msx inspect sample.mcif
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="iucr-cif" />
 
 ---
 

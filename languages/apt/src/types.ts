@@ -12,10 +12,29 @@ export type AptSurfaceRelation = "TO" | "ON" | "PAST" | "TANTO";
 export type AptMotionKeyword =
   "FROM" | "GOTO" | "GODLTA" | "GO" | "GOLFT" | "GORGT" | "GOFWD" | "GOBACK" | "GOUP" | "GODOWN";
 
-export type AptGeometryKind = "POINT" | "LINE" | "CIRCLE" | "PLANE" | "PATERN";
+export type AptGeometryKind = "POINT" | "LINE" | "CIRCLE" | "PLANE" | "PATERN" | "MATRIX";
 
 export type AptPostProcessorKeyword =
-  "PARTNO" | "MACHIN" | "UNITS" | "INTOL" | "OUTTOL" | "CUTTER" | "SPINDL" | "FEDRAT" | "COOLNT" | "RAPID" | "FINI";
+  | "PARTNO"
+  | "MACHIN"
+  | "UNITS"
+  | "INTOL"
+  | "OUTTOL"
+  | "CUTTER"
+  | "SPINDL"
+  | "FEDRAT"
+  | "COOLNT"
+  | "RAPID"
+  | "FINI"
+  | "CLPRNT"
+  | "PRINT"
+  | "TRACUT"
+  | "INDEX"
+  | "CLRSRF"
+  | "COPY"
+  | "TLLFT"
+  | "TLRGT"
+  | "TLON";
 
 export interface SourceSpan {
   line: number;
@@ -39,10 +58,18 @@ export interface AptGeometryDef extends SourceSpan {
   raw: string;
 }
 
+export interface AptScalarAssignStmt extends SourceSpan {
+  stmtKind: "scalar";
+  label: string;
+  expr: string;
+  raw: string;
+}
+
 export interface AptMotionStmt extends SourceSpan {
   stmtKind: "motion";
   keyword: AptMotionKeyword;
   args: string[];
+  modifiers?: string[] | undefined;
   raw: string;
 }
 
@@ -53,7 +80,7 @@ export interface AptPostProcessorStmt extends SourceSpan {
   raw: string;
 }
 
-export type AptStatement = AptGeometryDef | AptMotionStmt | AptPostProcessorStmt;
+export type AptStatement = AptGeometryDef | AptScalarAssignStmt | AptMotionStmt | AptPostProcessorStmt;
 
 export interface AptProgram {
   partno: string;
@@ -64,6 +91,7 @@ export interface AptProgram {
   hasFini: boolean;
   geometries: Map<string, AptGeometryDef>;
   geometryList: AptGeometryDef[];
+  scalars: Map<string, AptScalarAssignStmt>;
   statements: AptStatement[];
   parseErrors: AptParseError[];
 }
@@ -124,7 +152,14 @@ export interface PaternResolved {
   points: Array<{ x: number; y: number; z: number }>;
 }
 
-export type ResolvedGeometry = Point3D | Line2D | Circle2D | Plane3D | PaternResolved;
+export interface Matrix3D {
+  kind: "MATRIX";
+  label: string;
+  /** Row-major 3x4 affine transformation matrix [m00..m03, m10..m13, m20..m23] */
+  elements: readonly [number, number, number, number, number, number, number, number, number, number, number, number];
+}
+
+export type ResolvedGeometry = Point3D | Line2D | Circle2D | Plane3D | PaternResolved | Matrix3D;
 
 // ---------------------------------------------------------------------------
 // CLDATA (Cutter Location Data) Toolpath Representation

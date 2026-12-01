@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { formatBytes } from "@modelscript/editor/internal/format";
 import {
   CheckCircleIcon,
   CopyIcon,
@@ -22,20 +24,7 @@ import {
   type OpenAlexS3PartitionDto,
   type OpenAlexS3SyncStatusDto,
 } from "../../../api/references";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, Input, Select, StatCard, StatGrid, Table } from "../styles";
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let idx = 0;
-  let val = bytes;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx++;
-  }
-  return `${val.toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`;
-}
 
 function getErrorMessage(err: unknown, fallback: string): string {
   const errObj = err as { response?: { data?: { error?: string } }; message?: string } | null | undefined;
@@ -273,7 +262,7 @@ export const AdminOpenAlexTab: React.FC = () => {
                 OpenAlex S3 Partition Manager &amp; Dedicated FTS5 Database
               </span>
               <Badge $variant="success">Dedicated openalex.db</Badge>
-              <Badge $variant="info">SQLite FTS5 (BM25 + Porter)</Badge>
+              <Badge $variant="neutral">SQLite FTS5 (BM25 + Porter)</Badge>
               <Badge $variant={status?.paidRestApiForwarded ? "warning" : "success"}>
                 {status?.paidRestApiForwarded ? "Live REST API Enabled" : "Zero Paid API Calls (100% Self-Hosted S3)"}
               </Badge>
@@ -694,10 +683,10 @@ export const AdminOpenAlexTab: React.FC = () => {
                             part.status === "loaded"
                               ? "success"
                               : part.status === "loading"
-                                ? "info"
+                                ? "neutral"
                                 : part.status === "error"
                                   ? "danger"
-                                  : "default"
+                                  : "neutral"
                           }
                         >
                           {part.status.toUpperCase()}

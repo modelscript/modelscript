@@ -109,6 +109,20 @@ Solves multi-objective engineering trade-offs (e.g. simultaneously minimizing el
 
 ---
 
+## 6. Constrained NLP, Many-Objective & Game-Theoretic Solvers
+
+Beyond derivative-free black-box search, `packages/simulate/src/optimizer/solvers/` provides gradient-based interior-point, many-objective, mixed-integer, and market-clearing engines:
+
+| Solver Module         | Algorithm & Capabilities                                                                                                   |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `coinor-wasm.ts`      | Emscripten WebAssembly wrapper for **COIN-OR** (**IPOPT**, **CLP**, **CBC**) with callback pointer bridging                |
+| `ipopt-solver.ts`     | `IpoptSolver` nonlinear interior-point wrapper with deterministic TypeScript augmented-Lagrangian and L-BFGS-B fallbacks   |
+| `nsga3.ts`            | Reference-point many-objective **NSGA-III** (Das–Dennis simplex points, hyperplane normalization, niche preservation, TEP) |
+| `game-equilibria.ts`  | Exact support-enumeration bimatrix **Nash Equilibrium** solver (`solveBimatrixNash`) and LMP double-auction clearing       |
+| `global-optimizer.ts` | Spatial Branch-and-Bound (sBB) with McCormick relaxations (`solveSBB`) and MINLP equilibrium bridge over `DAEBuilder`      |
+
+---
+
 ## Upstream & Downstream Pipeline Connections
 
 - **Upstream Inputs**:

@@ -41,46 +41,166 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
   // Category 1: Untrusted Execution & Sandboxing
   // ==========================================
   {
-    let bwrapPath: string | null = null;
-    try {
-      bwrapPath = execFileSync("which", ["bwrap"], { encoding: "utf-8" }).trim();
-    } catch {
-      bwrapPath = null;
-    }
+    const hpcBackend = (process.env["HPC_BACKEND"] || process.env["HPC_DRIVER"] || "local").trim().toLowerCase();
+    const isContainer = process.env["MSX_PREFLIGHT_CONTAINER"] === "true";
+    const sandboxEnabled = process.env["HPC_SANDBOX_ENABLED"] !== "false";
+    const remoteBackends = new Set(["slurm", "slurm-rest", "kuberay", "pbs", "sidecar", "remote"]);
 
-    if (!bwrapPath) {
-      checks.push({
-        id: "SANDBOX_BWRAP_INSTALLED",
-        name: "Bubblewrap (bwrap) Binary Presence",
-        category: "sandbox",
-        level: "P0",
-        passed: false,
-        message: "bwrap binary not found in PATH.",
-        detail: "Install bubblewrap (apt-get install -y bubblewrap) for rootless, unprivileged Linux sandboxing.",
-      });
-    } else {
-      let bwrapWorks = false;
-      let bwrapErr = "";
+    const isValidHttpUrl = (raw: string): boolean => {
       try {
-        execFileSync(bwrapPath, ["--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "true"], {
-          stdio: "pipe",
-        });
-        bwrapWorks = true;
-      } catch (err: unknown) {
-        bwrapErr = err instanceof Error ? err.message : String(err);
+        const parsed = new URL(raw);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    };
+
+    const findExecutable = (bin: string): string | null => {
+      try {
+        return execFileSync("which", [bin], { encoding: "utf-8" }).trim() || null;
+      } catch {
+        return null;
+      }
+    };
+
+    if (remoteBackends.has(hpcBackend)) {
+      let remoteValid = false;
+      let remoteMessage = "";
+      let remoteDetail: string | undefined;
+
+      if (hpcBackend === "slurm" || hpcBackend === "slurm-rest") {
+        const slurmRestUrl = (process.env["SLURM_REST_URL"] || "").trim();
+        if (slurmRestUrl) {
+          remoteValid = isValidHttpUrl(slurmRestUrl);
+          remoteMessage = remoteValid
+            ? `Remote Slurm REST API configured (${slurmRestUrl}).`
+            : `SLURM_REST_URL must be a valid http:// or https:// URL (got '${slurmRestUrl}').`;
+        } else if (hpcBackend === "slurm") {
+          const sbatchPath = findExecutable("sbatch");
+          remoteValid = Boolean(sbatchPath);
+          remoteMessage = remoteValid
+            ? `Slurm CLI (sbatch) detected at ${sbatchPath}.`
+            : "HPC_BACKEND=slurm requires either SLURM_REST_URL or sbatch in PATH.";
+        } else {
+          remoteValid = false;
+          remoteMessage = "HPC_BACKEND=slurm-rest requires SLURM_REST_URL to be set.";
+        }
+      } else if (hpcBackend === "kuberay") {
+        const rayUrl = (process.env["RAY_DASHBOARD_URL"] || "").trim();
+        remoteValid = Boolean(rayUrl) && isValidHttpUrl(rayUrl);
+        remoteMessage = remoteValid
+          ? `Remote KubeRay dashboard configured (${rayUrl}).`
+          : "HPC_BACKEND=kuberay requires RAY_DASHBOARD_URL to be a valid http:// or https:// URL.";
+      } else if (hpcBackend === "pbs") {
+        const qsubPath = findExecutable("qsub");
+        remoteValid = Boolean(qsubPath);
+        remoteMessage = remoteValid
+          ? `PBS CLI (qsub) detected at ${qsubPath}.`
+          : "HPC_BACKEND=pbs requires qsub in PATH.";
+      } else if (hpcBackend === "sidecar") {
+        const sidecarUrl = (process.env["SIM_SIDECAR_URL"] || "").trim();
+        const sidecarToken = (process.env["SIM_SIDECAR_TOKEN"] || "").trim();
+        const urlValid = Boolean(sidecarUrl) && isValidHttpUrl(sidecarUrl);
+        const tokenValid = sidecarToken.length >= 32 && !isPlaceholderSecret(sidecarToken);
+        remoteValid = urlValid && tokenValid;
+        if (!urlValid) {
+          remoteMessage = "HPC_BACKEND=sidecar requires SIM_SIDECAR_URL to be a valid http:// or https:// URL.";
+        } else if (!tokenValid) {
+          remoteMessage =
+            "HPC_BACKEND=sidecar requires SIM_SIDECAR_TOKEN to be non-empty, >= 32 chars, and not a placeholder.";
+        } else {
+          remoteMessage = `Simulation sandbox sidecar configured (${sidecarUrl}).`;
+        }
+      } else {
+        const remoteCandidates = [
+          process.env["HPC_REMOTE_URL"],
+          process.env["SLURM_REST_URL"],
+          process.env["RAY_DASHBOARD_URL"],
+          process.env["HPC_WORKER_URL"],
+          process.env["DOCKER_HOST"],
+        ]
+          .map((v) => (v || "").trim())
+          .filter(Boolean);
+        remoteValid = remoteCandidates.length > 0;
+        remoteMessage = remoteValid
+          ? `Remote HPC backend configured (${remoteCandidates[0]}).`
+          : "HPC_BACKEND=remote requires a remote endpoint (HPC_REMOTE_URL, SLURM_REST_URL, RAY_DASHBOARD_URL, HPC_WORKER_URL, or DOCKER_HOST).";
+        remoteDetail = remoteValid
+          ? undefined
+          : "Set a valid remote compute endpoint so jobs are not executed unsandboxed locally.";
       }
 
       checks.push({
-        id: "SANDBOX_BWRAP_UNSHARE_NET",
-        name: "Bubblewrap Unprivileged User Namespaces & Network Isolation",
+        id: "SANDBOX_REMOTE_HPC",
+        name: `Remote HPC Execution Backend (${hpcBackend})`,
         category: "sandbox",
         level: "P0",
-        passed: bwrapWorks,
-        message: bwrapWorks
-          ? `Bubblewrap rootless isolation verified at ${bwrapPath}.`
-          : "Bubblewrap failed to isolate network/namespaces.",
-        detail: bwrapErr || undefined,
+        passed: remoteValid,
+        message: remoteMessage,
+        detail: remoteDetail,
       });
+    } else if (hpcBackend !== "local") {
+      checks.push({
+        id: "SANDBOX_HPC_BACKEND_VALID",
+        name: "HPC Execution Backend Configuration",
+        category: "sandbox",
+        level: "P0",
+        passed: false,
+        message: `Unknown HPC_BACKEND '${hpcBackend}'. Expected one of: local, slurm, slurm-rest, pbs, kuberay, sidecar, remote.`,
+      });
+    } else if (!sandboxEnabled) {
+      checks.push({
+        id: "SANDBOX_LOCAL_UNSANDBOXED",
+        name: "Local HPC Sandbox Mode (HPC_SANDBOX_ENABLED)",
+        category: "sandbox",
+        level: "P1",
+        passed: false,
+        message: "HPC_BACKEND=local is running with HPC_SANDBOX_ENABLED=false (unsandboxed local execution).",
+        detail:
+          "Enable Bubblewrap sandboxing (HPC_SANDBOX_ENABLED=true) or configure a remote HPC_BACKEND (slurm/kuberay) for untrusted user code.",
+      });
+    } else {
+      const bwrapPath = findExecutable("bwrap");
+      if (!bwrapPath) {
+        checks.push({
+          id: "SANDBOX_BWRAP_INSTALLED",
+          name: "Bubblewrap (bwrap) Binary Presence",
+          category: "sandbox",
+          level: isContainer ? "P1" : "P0",
+          passed: false,
+          message: isContainer
+            ? "bwrap binary not found in unprivileged container with HPC_BACKEND=local."
+            : "bwrap binary not found in PATH.",
+          detail: isContainer
+            ? "Use a remote HPC_BACKEND (slurm, kuberay, remote) for containerized deployments, or run sandboxed worker hosts."
+            : "Install bubblewrap (apt-get install -y bubblewrap) for rootless, unprivileged Linux sandboxing.",
+        });
+      } else {
+        let bwrapWorks = false;
+        let bwrapErr = "";
+        try {
+          execFileSync(bwrapPath, ["--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "true"], {
+            stdio: "pipe",
+          });
+          bwrapWorks = true;
+        } catch (err: unknown) {
+          bwrapErr = err instanceof Error ? err.message : String(err);
+        }
+
+        checks.push({
+          id: "SANDBOX_BWRAP_UNSHARE_NET",
+          name: "Bubblewrap Unprivileged User Namespaces & Network Isolation",
+          category: "sandbox",
+          level: isContainer && !bwrapWorks ? "P1" : "P0",
+          passed: bwrapWorks,
+          message: bwrapWorks
+            ? `Bubblewrap rootless isolation verified at ${bwrapPath}.`
+            : isContainer
+              ? "Bubblewrap cannot isolate namespaces inside unprivileged container with HPC_BACKEND=local."
+              : "Bubblewrap failed to isolate network/namespaces.",
+          detail: bwrapErr || undefined,
+        });
+      }
     }
   }
 
@@ -121,6 +241,7 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
       });
     }
 
+    const isProd = process.env["NODE_ENV"] === "production";
     const auditHmacSecret = (process.env["AUDIT_HMAC_SECRET"] || "").trim();
     const auditHasPlaceholder = Boolean(auditHmacSecret) && isPlaceholderSecret(auditHmacSecret);
     const auditValid = auditHmacSecret.length >= 32 && !auditHasPlaceholder;
@@ -128,13 +249,15 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
       id: "SEC_AUDIT_HMAC_SECRET",
       name: "Tamper-Proof Audit Log HMAC Key",
       category: "secrets",
-      level: auditHasPlaceholder || (Boolean(auditHmacSecret) && auditHmacSecret.length < 32) ? "P0" : "P1",
+      level: isProd || auditHasPlaceholder || (Boolean(auditHmacSecret) && auditHmacSecret.length < 32) ? "P0" : "P1",
       passed: auditValid,
       message: auditValid
         ? "AUDIT_HMAC_SECRET configured for cryptographic audit log sealing."
         : auditHasPlaceholder
           ? "AUDIT_HMAC_SECRET contains a placeholder value and must be replaced with a random secret."
-          : "AUDIT_HMAC_SECRET is recommended (>= 32 chars) to prevent tampering with historical audit ledgers.",
+          : isProd && !auditHmacSecret
+            ? "AUDIT_HMAC_SECRET must be explicitly configured (>= 32 chars) in production mode."
+            : "AUDIT_HMAC_SECRET is recommended (>= 32 chars) to prevent tampering with historical audit ledgers.",
     });
 
     const totpEncryptionKey = (process.env["TOTP_ENCRYPTION_KEY"] || "").trim();
@@ -152,6 +275,45 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
           ? "TOTP_ENCRYPTION_KEY contains a placeholder value and must be replaced with a random secret."
           : "TOTP_ENCRYPTION_KEY is recommended (>= 32 chars) for dedicated MFA vault key separation.",
     });
+
+    const placeholderCheckedSecrets: Array<{ envKey: string; id: string; name: string }> = [
+      {
+        envKey: "ADMIN_INIT_PASSWORD",
+        id: "SEC_ADMIN_INIT_PASSWORD_PLACEHOLDER",
+        name: "Initial Admin Password Placeholder Check",
+      },
+      {
+        envKey: "TIMESCALE_PASSWORD",
+        id: "SEC_TIMESCALE_PASSWORD_PLACEHOLDER",
+        name: "TimescaleDB Password Placeholder Check",
+      },
+      {
+        envKey: "STRIPE_SECRET_KEY",
+        id: "SEC_STRIPE_SECRET_KEY_PLACEHOLDER",
+        name: "Stripe Secret Key Placeholder Check",
+      },
+      {
+        envKey: "BOT_SECRET_ENCRYPTION_KEY",
+        id: "SEC_BOT_SECRET_ENCRYPTION_KEY_PLACEHOLDER",
+        name: "Bot Secret Encryption Key Placeholder Check",
+      },
+    ];
+    for (const { envKey, id, name } of placeholderCheckedSecrets) {
+      const value = (process.env[envKey] || "").trim();
+      if (value) {
+        const hasPlaceholder = isPlaceholderSecret(value);
+        checks.push({
+          id,
+          name,
+          category: "secrets",
+          level: "P0",
+          passed: !hasPlaceholder,
+          message: hasPlaceholder
+            ? `${envKey} contains a placeholder value and must be replaced with a real secret.`
+            : `${envKey} does not contain a placeholder value.`,
+        });
+      }
+    }
   }
 
   // ==========================================

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   BeakerIcon,
   CheckCircleFillIcon,
@@ -25,8 +27,6 @@ import {
   type StudyDefinitionPayload,
   type StudyStandardFormat,
 } from "../../../api/compute";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 import { GlassCard, SectionTitle, timeAgo } from "../types";
 
 const STANDARD_BADGE_META: Record<
@@ -163,7 +163,11 @@ export const PackageStudiesTab: React.FC<PackageStudiesTabProps> = ({
     setToastMessage(null);
     try {
       const res = await rerunStudyJob(job.id);
-      setToastMessage(`Re-executed "${job.name}" as Job #${res.jobId}`);
+      const rerunJobId =
+        typeof res === "object" && res !== null && "jobId" in res
+          ? (res as { jobId?: string | number | undefined }).jobId
+          : undefined;
+      setToastMessage(`Re-executed "${job.name}" as Job #${rerunJobId ?? ""}`);
       if (onRefresh) onRefresh();
     } catch (err) {
       console.error("Failed to re-run study instance:", err);

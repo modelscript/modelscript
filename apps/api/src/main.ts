@@ -23,6 +23,7 @@ import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { attachCanvasWebSocket, defaultCanvasRoomManager } from "./services/canvas-collab-service.js";
+import { shutdownSharedSimWorkerPool } from "./services/simulation/sim-worker-pool.js";
 import { twinManager } from "./services/twin/index.js";
 
 const port = parseInt(process.env["PORT"] ?? "3001", 10);
@@ -136,7 +137,7 @@ const server = app.listen(port, () => {
     console.log(
       `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
     );
-    console.log(`└── Engine:     44 Polyglot Languages & WebAssembly Linear DAE Arena`);
+    console.log(`└── Engine:     170 Polyglot Languages & WebAssembly Linear DAE Arena`);
     console.log(`========================================================================`);
   } else {
     console.log(`▲ ModelScript Network API Server (powered by ModelScript)`);
@@ -146,7 +147,7 @@ const server = app.listen(port, () => {
       `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
     );
     console.log(`├── Endpoints:  REST (/api/v1), GraphQL (/graphql), SPARQL (/sparql)`);
-    console.log(`└── Engine:     44 Polyglot Languages & WebAssembly Linear DAE Arena`);
+    console.log(`└── Engine:     170 Polyglot Languages & WebAssembly Linear DAE Arena`);
   }
 });
 
@@ -191,22 +192,6 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     }
   }
 
-  if (app.locals["decayWorkerInterval"]) {
-    clearInterval(app.locals["decayWorkerInterval"]);
-  }
-
-  if (app.locals["rssWorkerInterval"]) {
-    clearInterval(app.locals["rssWorkerInterval"]);
-  }
-
-  if (app.locals["logPurgeInterval"]) {
-    clearInterval(app.locals["logPurgeInterval"]);
-  }
-
-  if (app.locals["autoBackupInterval"]) {
-    clearInterval(app.locals["autoBackupInterval"]);
-  }
-
   if (app.locals["federationWorker"]) {
     app.locals["federationWorker"].stop();
   }
@@ -233,6 +218,12 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
       resolve();
     });
   });
+
+  try {
+    await shutdownSharedSimWorkerPool();
+  } catch {
+    // Best-effort
+  }
 
   try {
     defaultCanvasRoomManager.shutdown?.();

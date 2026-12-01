@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckCircleIcon, XCircleIcon } from "@primer/octicons-react";
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { resendVerificationEmail, verifyEmail } from "../api";
 import { useAuth } from "../AuthContext";
 import { BrandMark } from "../components/BrandLogo";
-import Spinner from "../components/Spinner";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";

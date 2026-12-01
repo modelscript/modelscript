@@ -10,16 +10,16 @@
  * - `msx landgem to-dae <file>`
  */
 
-import {
-  lintLandgem,
-  lowerLandgemToDae,
-  parseLandgem,
-  solveBiogas,
-} from "@modelscript/landgem";
+import { lintLandgem, lowerLandgemToDae, parseLandgem, solveBiogas } from "@modelscript/landgem";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const LandgemCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "landgem <action> [files...]",
@@ -46,22 +46,15 @@ export const LandgemCommand: CommandModule<Record<string, unknown>, Record<strin
   },
   handler: async (argv) => {
     const action = argv["action"] as string;
-    const files = (argv["files"] as string[]) ?? [];
+    const files = (argv["files"] as string[] | undefined) ?? [];
     const out = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[landgem] No LandGEM biogas model file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[landgem] No LandGEM biogas model file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[landgem] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[landgem] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, content: text } of inputs) {
       const model = parseLandgem(text);
 
       switch (action) {
@@ -72,11 +65,9 @@ export const LandgemCommand: CommandModule<Record<string, unknown>, Record<strin
             console.log("  ✔ No decay kinetic, digester, or mass balance diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
-              console.log(`  ${tag} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
+              console.log(`  ${formatLintSeverity(d.severity, "icon")} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -126,9 +117,9 @@ export const LandgemCommand: CommandModule<Record<string, unknown>, Record<strin
           console.log(`  Variables: ${arena.getVarCount()}`);
           console.log(`  Equations: ${arena.getEqCount()}`);
           if (out) {
-            const daeText = printArenaDAE(arena);
-            fs.writeFileSync(path.resolve(process.cwd(), out), daeText, "utf-8");
-            console.log(`[landgem] Saved DAE representation to ${out}`);
+            writeOrPreviewTextOutput(printArenaDAE(arena), out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[landgem] Saved DAE representation to ${rawOut}`,
+            });
           }
           break;
         }

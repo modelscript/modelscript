@@ -24,7 +24,7 @@ import {
   TutorialGuideDockPane,
   type TutorialGuideDockPaneProps,
 } from "../pages/post-detail/components/TutorialGuideDockPane";
-import CloudSimulationModal from "./CloudSimulationModal";
+import CloudSimulationModal from "./cloud-sim";
 import {
   AiSearchHeader,
   AuthPromptCard,
@@ -55,7 +55,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
   const hasBilling = useFeatureFlag("billing_stripe_live");
   const hasCloudSolver = useFeatureFlag("cae_cloud_solver");
   const hasPackages = useFeatureFlag("package_browser");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
   const [suggestions, setSuggestions] = useState<SocialUserRecord[]>([]);
   const [trending, setTrending] = useState<SocialTopicRecord[]>([]);
   const [popularPackages, setPopularPackages] = useState<LibraryListItem[]>([]);

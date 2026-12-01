@@ -174,31 +174,6 @@ export const sdfSphere =
   (x, y, z) =>
     Math.hypot(x - cx, y - cy, z - cz) - r;
 
-export const sdfBox =
-  (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number): SdfFn =>
-  (x, y, z) => {
-    const qx = Math.abs(x - cx) - hx;
-    const qy = Math.abs(y - cy) - hy;
-    const qz = Math.abs(z - cz) - hz;
-    const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0));
-    const inside = Math.min(Math.max(qx, Math.max(qy, qz)), 0);
-    return out + inside;
-  };
-
-export const sdfSmoothUnion =
-  (a: SdfFn, b: SdfFn, k = 0.2): SdfFn =>
-  (x, y, z) => {
-    const d1 = a(x, y, z);
-    const d2 = b(x, y, z);
-    const h = Math.max(k - Math.abs(d1 - d2), 0) / k;
-    return Math.min(d1, d2) - h * h * k * 0.25;
-  };
-
-export const sdfSubtract =
-  (a: SdfFn, b: SdfFn): SdfFn =>
-  (x, y, z) =>
-    Math.max(a(x, y, z), -b(x, y, z));
-
 export interface IsoMesh {
   readonly vertices: Point3D[];
   readonly triangles: Array<[number, number, number]>;

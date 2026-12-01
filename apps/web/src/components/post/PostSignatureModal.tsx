@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import { Button, Dialog, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import type { AccountSigningKeyInfo } from "../../types/api";
 import { canonicalizeJson } from "../../util/crypto/jcs";
 import { asRecord } from "../../util/error";
-import Box from "../Box";
 
 export interface PostSignatureModalProps {
   onClose: () => void;

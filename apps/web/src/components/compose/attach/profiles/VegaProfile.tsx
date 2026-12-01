@@ -6,8 +6,8 @@
  * live preview as every other language.
  */
 
+import type { TabularColumn } from "@modelscript/editor/internal/tabular-data-parser";
 import React, { lazy, Suspense, useMemo, useState } from "react";
-import type { TabularColumn } from "../../../../util/tabular-data-parser";
 import {
   VEGA_COLOR_SCHEMES,
   VEGA_LITE_TEMPLATES,

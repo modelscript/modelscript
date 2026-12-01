@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export interface ParsedHandle {
+interface ParsedHandle {
   localUsername: string;
   remoteDomain: string | null;
   isFederated: boolean;
@@ -36,18 +36,6 @@ export function parseFederatedHandle(rawHandle: string | undefined | null): Pars
     isFederated: false,
     fullHandle: `@${clean}`,
   };
-}
-
-/**
- * Builds the canonical WebFinger / ActivityPub resource handle (acct:user@domain).
- */
-export function getAcctUri(
-  username: string,
-  localDomain = typeof window !== "undefined" && window.location?.host ? window.location.host : "localhost:3000",
-): string {
-  const parsed = parseFederatedHandle(username);
-  const domain = parsed.remoteDomain || localDomain;
-  return `acct:${parsed.localUsername}@${domain}`;
 }
 
 function stripTrailingSlashes(str: string): string {

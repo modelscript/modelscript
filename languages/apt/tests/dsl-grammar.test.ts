@@ -62,6 +62,30 @@ test("APT WASM GLR Parser: parses complete APT part program without syntax error
   assert.equal(tree.rootNode.hasError, false, "Expected zero GLR syntax errors for valid APT program");
   assert.ok(tree.rootNode.text.includes("PARTNO"));
   assert.ok(tree.rootNode.text.includes("FINI"));
+
+  const apt360Lowercase = [
+    "partno a square profile",
+    "machin/pmill",
+    "clprnt",
+    "print/on",
+    "d3=.75",
+    "d4=2.5",
+    "mat1=matrix/xyrot,45",
+    "l1=line/xaxis",
+    "l5=line/parlel,l1,ysmall,(d4-d3/2)",
+    "clrsrf/(plane/0,0,1,.1)",
+    "index/1",
+    "tracut/mat1",
+    "tllft,golft/l5,to,l1",
+    "rapid,goto/0,0,.3",
+    "tracut/nomore",
+    "index/1,nomore",
+    "copy/1,transl,6,0,0,2",
+    "fini",
+  ].join("\n");
+  const tree360 = parser.parse(apt360Lowercase);
+  assert.ok(tree360);
+  assert.equal(tree360.rootNode.hasError, false, "Expected zero GLR syntax errors for lowercase APT360 program");
 });
 
 test("APT Indexing: canIndex and UnifiedWorkspace symbol extraction", () => {

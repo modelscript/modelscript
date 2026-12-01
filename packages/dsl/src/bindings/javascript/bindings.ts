@@ -6867,12 +6867,7 @@ export function registerPreloadedWasmParser(
 export function getPreloadedWasmParser(langId: string): TreeSitterParser | undefined {
   const norm = langId.trim().toLowerCase();
   if (!norm) return undefined;
-  const fromMap = getGlobalParserMap().get(norm);
-  if (fromMap) return fromMap;
-  const camel = norm.replace(/-([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
-  const g = globalThis as Record<string, unknown>;
-  const legacy = (g[`${camel}Parser`] ?? g[`${norm}Parser`]) as TreeSitterParser | undefined;
-  return legacy && typeof legacy.parse === "function" ? legacy : undefined;
+  return getGlobalParserMap().get(norm);
 }
 
 /**

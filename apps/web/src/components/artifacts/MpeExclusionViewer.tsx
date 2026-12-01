@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import styled from "styled-components";
-import Box from "../Box";
 
 export interface MpeEmitterViewData {
   id: string;
@@ -152,10 +152,7 @@ const SignageBadge = styled.span<{ $type: string }>`
   border: 1px solid rgba(0, 0, 0, 0.15);
 `;
 
-export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
-  viewConfig,
-  isFullScreen = false,
-}) => {
+export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({ viewConfig, isFullScreen = false }) => {
   const [activeTab, setActiveTab] = useState<"planar" | "emitters" | "compliance">("planar");
   const [copied, setCopied] = useState(false);
 
@@ -215,7 +212,9 @@ export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
 
   const maxTerGenPop = viewConfig.maxTerGeneralPop ?? 2.45;
   const maxTerOcc = viewConfig.maxTerOccupational ?? 0.85;
-  const signage = viewConfig.requiredSignage ?? (maxTerGenPop > 5.0 ? "Danger (Red)" : maxTerGenPop > 1.0 ? "Caution (Yellow)" : "Notice (Blue)");
+  const signage =
+    viewConfig.requiredSignage ??
+    (maxTerGenPop > 5.0 ? "Danger (Red)" : maxTerGenPop > 1.0 ? "Caution (Yellow)" : "Notice (Blue)");
 
   // 2D SVG canvas bounds (-25m to +25m)
   const svgWidth = 600;
@@ -271,12 +270,22 @@ export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
       <ContentArea>
         {activeTab === "planar" && (
           <Box display="flex" flexDirection="column" gap={12}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", color: "var(--color-fg-muted)" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                fontSize: "12px",
+                color: "var(--color-fg-muted)",
+              }}
+            >
               <span>
-                Site Geometry: <strong>{siteType.toUpperCase()}</strong> | Elevation Plane: <strong>z = 2.0m (Walking Height)</strong>
+                Site Geometry: <strong>{siteType.toUpperCase()}</strong> | Elevation Plane:{" "}
+                <strong>z = 2.0m (Walking Height)</strong>
               </span>
               <span>
-                Max TER (General Population): <strong style={{ color: maxTerGenPop > 1.0 ? "#cf222e" : "#1a7f37" }}>{maxTerGenPop.toFixed(2)}</strong> (Limit: 1.0)
+                Max TER (General Population):{" "}
+                <strong style={{ color: maxTerGenPop > 1.0 ? "#cf222e" : "#1a7f37" }}>{maxTerGenPop.toFixed(2)}</strong>{" "}
+                (Limit: 1.0)
               </span>
             </div>
 
@@ -293,15 +302,27 @@ export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
               {/* Distance grid circles: 5m, 10m, 15m, 20m */}
               {[5, 10, 15, 20].map((r) => (
                 <g key={r}>
-                  <circle cx={cx} cy={cy} r={r * scale} fill="none" stroke="var(--color-border-muted)" strokeWidth="1" strokeDasharray="3 3" />
-                  <text x={cx + r * scale + 2} y={cy - 2} fontSize="9" fill="var(--color-fg-muted)">{r}m</text>
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={r * scale}
+                    fill="none"
+                    stroke="var(--color-border-muted)"
+                    strokeWidth="1"
+                    strokeDasharray="3 3"
+                  />
+                  <text x={cx + r * scale + 2} y={cy - 2} fontSize="9" fill="var(--color-fg-muted)">
+                    {r}m
+                  </text>
                 </g>
               ))}
 
               {/* Axes */}
               <line x1={cx} y1={10} x2={cx} y2={svgHeight - 10} stroke="var(--color-border-muted)" strokeWidth="1" />
               <line x1={10} y1={cy} x2={svgWidth - 10} y2={cy} stroke="var(--color-border-muted)" strokeWidth="1" />
-              <text x={cx + 4} y={20} fontSize="10" fill="var(--color-fg-muted)" fontWeight="600">N (0°)</text>
+              <text x={cx + 4} y={20} fontSize="10" fill="var(--color-fg-muted)" fontWeight="600">
+                N (0°)
+              </text>
 
               {/* Emitter sectors and exclusion zones */}
               {emitters.map((e) => {
@@ -362,17 +383,43 @@ export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
               })}
             </svg>
 
-            <div style={{ display: "flex", gap: "16px", fontSize: "11px", color: "var(--color-fg-muted)", alignItems: "center" }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "16px",
+                fontSize: "11px",
+                color: "var(--color-fg-muted)",
+                alignItems: "center",
+              }}
+            >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <span style={{ width: 12, height: 12, background: "rgba(207, 34, 46, 0.5)", border: "1px solid #cf222e", display: "inline-block" }} />
+                <span
+                  style={{
+                    width: 12,
+                    height: 12,
+                    background: "rgba(207, 34, 46, 0.5)",
+                    border: "1px solid #cf222e",
+                    display: "inline-block",
+                  }}
+                />
                 Occupational Boundary (&gt; 100% Occ MPE)
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <span style={{ width: 12, height: 12, background: "rgba(240, 180, 0, 0.35)", border: "1px solid #d97706", display: "inline-block" }} />
+                <span
+                  style={{
+                    width: 12,
+                    height: 12,
+                    background: "rgba(240, 180, 0, 0.35)",
+                    border: "1px solid #d97706",
+                    display: "inline-block",
+                  }}
+                />
                 General Population Boundary (&gt; 100% Gen Pop MPE)
               </span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#0969da", display: "inline-block" }} />
+                <span
+                  style={{ width: 8, height: 8, borderRadius: "50%", background: "#0969da", display: "inline-block" }}
+                />
                 Antenna Emitter Location & Boresight
               </span>
             </div>
@@ -397,14 +444,20 @@ export const MpeExclusionViewer: React.FC<MpeExclusionViewerProps> = ({
               <tbody>
                 {emitters.map((e) => (
                   <tr key={e.id}>
-                    <td><strong>{e.name ?? e.id}</strong></td>
+                    <td>
+                      <strong>{e.name ?? e.id}</strong>
+                    </td>
                     <td>{e.frequencyMhz} MHz</td>
                     <td>{e.powerWatts} W</td>
                     <td>{e.gainDbi} dBi</td>
                     <td>{e.azimuthDeg}°</td>
                     <td>{e.tiltDeg}°</td>
-                    <td><strong style={{ color: "#d97706" }}>{e.exclusionGenPopMeters.toFixed(1)} m</strong></td>
-                    <td><strong style={{ color: "#cf222e" }}>{e.exclusionOccMeters.toFixed(1)} m</strong></td>
+                    <td>
+                      <strong style={{ color: "#d97706" }}>{e.exclusionGenPopMeters.toFixed(1)} m</strong>
+                    </td>
+                    <td>
+                      <strong style={{ color: "#cf222e" }}>{e.exclusionOccMeters.toFixed(1)} m</strong>
+                    </td>
                   </tr>
                 ))}
               </tbody>

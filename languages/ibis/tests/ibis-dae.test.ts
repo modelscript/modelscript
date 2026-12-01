@@ -23,10 +23,10 @@ C_comp 1.5pF 1.0pF 2.0pF
  0.4  0.015  0.010  0.020
  3.3  0.045  0.030  0.060
 [Pullup]
--3.3 -0.050 -0.030 -0.070
+-3.3  0.050  0.030  0.070
  0.0  0.000  0.000  0.000
- 0.4  0.015  0.010  0.020
- 3.3  0.045  0.030  0.060
+ 0.4 -0.015 -0.010 -0.020
+ 3.3 -0.045 -0.030 -0.060
 [Ramp]
 dV/dt_r 1.0V/1.0ns 0.8V/1.2ns 1.2V/0.8ns
 dV/dt_f 1.0V/1.0ns 0.8V/1.2ns 1.2V/0.8ns
@@ -42,11 +42,7 @@ test("IBIS DAE: lowers package parasitics and buffer equations into square DAEBu
   const eqs = dae.equations();
 
   assert.ok(vars.length >= 4, `Expected >= 4 variables, got ${vars.length}`);
-  assert.equal(
-    vars.length,
-    eqs.length,
-    `DAE must be square: vars=${vars.length}, eqs=${eqs.length}`,
-  );
+  assert.equal(vars.length, eqs.length, `DAE must be square: vars=${vars.length}, eqs=${eqs.length}`);
   assert.notEqual(dae.lookupVariable("v_pin_DAE_CHIP_1"), -1);
   assert.notEqual(dae.lookupVariable("v_die_DAE_CHIP_1"), -1);
   assert.notEqual(dae.lookupVariable("i_pkg_DAE_CHIP_1"), -1);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — OpenIGTLink & PLUS Toolkit Surgical Navigation SE(3) Transform Tree SVG Builder.
  *
@@ -108,15 +110,6 @@ export interface IgtlNavigationResultLike {
   orthogonalityErrorFrobenius?: number | undefined;
   pivotCalibration?: IgtlPivotCalibrationResultLike | undefined;
   fitzpatrickTre?: IgtlFitzpatrickTreResultLike | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function computeDet3x3(m: Matrix4x4Like): number {

@@ -27,9 +27,13 @@ MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Forma
 # Validate and lint MDL Molfile / SDF models
 msx lint model.mol
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/molfile test
+# Inspect parsed symbols and model summary
+msx inspect model.mol
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="molfile" />
 
 ---
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckIcon,
   ClockIcon,
@@ -8,13 +9,26 @@ import {
   HistoryIcon,
   KeyIcon,
   ShieldCheckIcon,
-  XIcon,
 } from "@primer/octicons-react";
 import { Button, Dialog, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
+import styled from "styled-components";
 import { getPostRevisions, type SocialPostRevisionRecord } from "../../api/social";
-import Box from "../Box";
 import { computeSimpleLineDiff } from "./diff";
+
+const RevisionSidebar = styled(Box)`
+  width: 100%;
+  border-bottom: 1px solid var(--color-border-default, #30363d);
+  background-color: var(--color-canvas-subtle, #161b22);
+  overflow-y: auto;
+  flex-shrink: 0;
+
+  @media (min-width: 640px) {
+    width: 240px;
+    border-bottom: none;
+    border-right: 1px solid var(--color-border-default, #30363d);
+  }
+`;
 
 export interface PostRevisionItem extends SocialPostRevisionRecord {
   post_id?: string | number | undefined;
@@ -113,33 +127,7 @@ export const PostRevisionHistoryModal: React.FC<PostRevisionHistoryModalProps> =
 
   return (
     <Dialog
-      isOpen
-      onClose={onClose}
-      aria-label="Post Revision History"
-      sx={{
-        width: ["95vw", "85vw", "760px"],
-        maxWidth: "760px",
-        maxHeight: "88vh",
-        backgroundColor: "var(--color-canvas-default, #0d1117)",
-        color: "var(--color-fg-default, #c9d1d9)",
-        borderRadius: "12px",
-        overflow: "hidden",
-        display: "flex",
-        flexDirection: "column",
-        p: 0,
-      }}
-    >
-      {/* Header */}
-      <Box
-        p={3}
-        borderBottom="1px solid var(--color-border-default, #30363d)"
-        display="flex"
-        justifyContent="space-between"
-        alignItems="center"
-        style={{
-          background: "var(--ms-brand-soft, var(--color-canvas-subtle, #161b22))",
-        }}
-      >
+      title={
         <Box display="flex" alignItems="center" gap={2}>
           <HistoryIcon size={18} fill="var(--ms-brand, #0e7490)" />
           <Text style={{ fontWeight: 700, fontSize: "16px" }}>Post Revision History</Text>
@@ -156,24 +144,10 @@ export const PostRevisionHistoryModal: React.FC<PostRevisionHistoryModalProps> =
             Post #{postId}
           </span>
         </Box>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          style={{
-            background: "none",
-            border: "none",
-            color: "var(--color-fg-muted)",
-            cursor: "pointer",
-            padding: "4px",
-            display: "inline-flex",
-            alignItems: "center",
-          }}
-        >
-          <XIcon size={16} />
-        </button>
-      </Box>
-
+      }
+      width="xlarge"
+      onClose={onClose}
+    >
       {/* Main Body */}
       <Box
         display="flex"
@@ -181,17 +155,7 @@ export const PostRevisionHistoryModal: React.FC<PostRevisionHistoryModalProps> =
         style={{ minHeight: "360px", maxHeight: "calc(88vh - 120px)", overflow: "hidden" }}
       >
         {/* Revision Sidebar / List */}
-        <Box
-          width={["100%", "240px"]}
-          borderRight={["none", "1px solid var(--color-border-default, #30363d)"]}
-          borderBottom={["1px solid var(--color-border-default, #30363d)", "none"]}
-          p={2}
-          style={{
-            backgroundColor: "var(--color-canvas-subtle, #161b22)",
-            overflowY: "auto",
-            flexShrink: 0,
-          }}
-        >
+        <RevisionSidebar p={2}>
           <Text
             style={{
               fontSize: "11px",
@@ -290,7 +254,7 @@ export const PostRevisionHistoryModal: React.FC<PostRevisionHistoryModalProps> =
                 </button>
               );
             })}
-        </Box>
+        </RevisionSidebar>
 
         {/* Revision Details & Diff Panel */}
         <Box flex={1} p={3} style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: "12px" }}>

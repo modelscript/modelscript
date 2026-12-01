@@ -67,7 +67,7 @@ Add `@modelscript/mcp` to `.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.js
 
 ### Hosted Enterprise Hub (`SSE`)
 
-For cloud agents, CI review bots, and multi-tenant teams, connect to the ModelScript Hub's authenticated SSE gateway (`/api/v1/mcp/sse`) using a user JWT or scoped `ms_bot_*` service token:
+For cloud agents, CI review bots, and multi-tenant teams running **Enterprise Edition** with `FEATURE_FLAG_MCP_GATEWAY_SSE=true` (disabled by default in open-core/default compose stacks), connect to the ModelScript Hub's authenticated SSE gateway (`/api/v1/mcp/sse`) using a user JWT or scoped `ms_bot_*` service token (locally, `@modelscript/mcp` also installs the `modelscript-mcp` binary alias):
 
 ```json
 {
@@ -95,7 +95,7 @@ sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
     participant MCP as @modelscript/mcp ({{metrics.mcpTools}} Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
-    participant Verify as 13 Theory Oracles & Solvers
+    participant Verify as 22 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
     MCP->>Core: Parse CST & evaluate {{metrics.lintRules}} static lint rules
@@ -167,7 +167,7 @@ After calibration converges, ask the agent to invoke **`modelica_sensitivity`** 
 
 When a systems engineer adds a port or updates a mass budget in `.sysml` while a controls engineer edits equations in `.mo`, the digital thread can diverge. AI agents resolve cross-domain drift deterministically using three TGG & Theory Coordinator tools:
 
-1. **`validate_system_consistency`**: Cross-checks `.sysml` and `.mo` models (or runs the 13 Nelson-Oppen Domain Theory Oracles) to detect port topology mismatches, unit conflicts, and divergent shared parameter slots.
+1. **`validate_system_consistency`**: Cross-checks `.sysml` and `.mo` models (or runs the 22 Nelson-Oppen Domain Theory Oracles) to detect port topology mismatches, unit conflicts, and divergent shared parameter slots.
 2. **`tgg_diagnose_conflict`**: Runs static Critical Pair Analysis (CPA) and inspects concurrent edits on Triple Graph Grammar correspondence nodes.
 3. **`tgg_reconcile_slot`**: Applies a formal resolution policy (`source-wins`, `target-wins`, `physics-simplex`, or `interval_intersection`) and rewrites both ASTs losslessly.
 

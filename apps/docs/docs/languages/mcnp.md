@@ -27,9 +27,13 @@ ModelScript **Alpha**-tier language frontend, CSG geometry engine, cleanroom Mon
 # Validate and lint MCNP models
 msx lint model.mcnp
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/mcnp test
+# Inspect parsed symbols and model summary
+msx inspect model.mcnp
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="mcnp" />
 
 ---
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Dirent, FileSystem, Stats } from "@modelscript/dsl/utils";
 import { inflateSync, unzipSync } from "fflate";
-import type { Dirent, FileSystem, Stats } from "../utils/filesystem.js";
 
 export interface MemFile {
   content?: string | undefined;

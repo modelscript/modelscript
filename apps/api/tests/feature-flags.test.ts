@@ -68,9 +68,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
 
     // Gated flags must be false for guest
     assert.strictEqual(guestRes.body.git_repositories, false);
-    assert.strictEqual(guestRes.body.repositories, false);
     assert.strictEqual(guestRes.body.references, false);
-    assert.strictEqual(guestRes.body.scientific_references, false);
     assert.strictEqual(guestRes.body.cae_cloud_solver, false);
     assert.strictEqual(guestRes.body.billing_stripe_live, false);
     assert.strictEqual(guestRes.body.digital_twins, false);
@@ -82,22 +80,15 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(guestRes.body.composer_ai_polish, false);
     assert.strictEqual(guestRes.body.modelscript_ai, false);
     assert.strictEqual(guestRes.body.ml_arena, false);
-    assert.strictEqual(guestRes.body.ai_studio, false);
-    assert.strictEqual(guestRes.body.rlhf_arena, false);
     assert.strictEqual(guestRes.body.vr_rotunda, false);
-    assert.strictEqual(guestRes.body.vr, false);
-    assert.strictEqual(guestRes.body.webxr_vr, false);
     assert.strictEqual(guestRes.body.inspector_calibration, false);
     assert.strictEqual(guestRes.body.inspector_rtm_contracts, false);
     assert.strictEqual(guestRes.body.inspector_opt_uq, false);
     assert.strictEqual(guestRes.body.inspector_repl, false);
     assert.strictEqual(guestRes.body.inspector_modelica_diagram, false);
     assert.strictEqual(guestRes.body.feeds_page, false);
-    assert.strictEqual(guestRes.body.rss_feeds, false);
     assert.strictEqual(guestRes.body.spaces_hub, false);
-    assert.strictEqual(guestRes.body.spaces, false);
     assert.strictEqual(guestRes.body.space_chat, false);
-    assert.strictEqual(guestRes.body.chat, false);
 
     // Regular user evaluation
     const userRes = await request(app).get("/api/v1/flags").set("Authorization", `Bearer ${regularToken}`).expect(200);
@@ -107,11 +98,8 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(userRes.body.billing_stripe_live, false);
     assert.strictEqual(userRes.body.composer_ai_polish, false);
     assert.strictEqual(userRes.body.feeds_page, false);
-    assert.strictEqual(userRes.body.rss_feeds, false);
     assert.strictEqual(userRes.body.spaces_hub, false);
-    assert.strictEqual(userRes.body.spaces, false);
     assert.strictEqual(userRes.body.space_chat, false);
-    assert.strictEqual(userRes.body.chat, false);
 
     // Admin user evaluation (default-disabled flags must be false for everyone including admin)
     const adminRes = await request(app).get("/api/v1/flags").set("Authorization", `Bearer ${adminToken}`).expect(200);
@@ -120,11 +108,8 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(adminRes.body.cae_cloud_solver, false);
     assert.strictEqual(adminRes.body.billing_stripe_live, false);
     assert.strictEqual(adminRes.body.feeds_page, false);
-    assert.strictEqual(adminRes.body.rss_feeds, false);
     assert.strictEqual(adminRes.body.spaces_hub, false);
-    assert.strictEqual(adminRes.body.spaces, false);
     assert.strictEqual(adminRes.body.space_chat, false);
-    assert.strictEqual(adminRes.body.chat, false);
   });
 
   await t.test("Gated endpoints return 404 when disabled (including for admin)", async () => {
@@ -187,7 +172,6 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
         process.env["FEATURE_FLAG_VR_ROTUNDA"] = "false";
         const overrideRes = await request(app).get("/api/v1/flags").expect(200);
         assert.strictEqual(overrideRes.body.vr_rotunda, false);
-        assert.strictEqual(overrideRes.body.vr, false);
         assert.strictEqual(overrideRes.body.modelscript_ai, true);
       } finally {
         if (prevEnableAll === undefined) delete process.env["FEATURE_FLAGS_ENABLE_ALL"];

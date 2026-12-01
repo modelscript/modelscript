@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **ACSL** (Advanced Continuous Simula
 # Validate and lint ACSL models
 msx lint model.csl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/acsl test
+# Inspect parsed symbols and model summary
+msx inspect model.csl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="acsl" />
 
 ---
 

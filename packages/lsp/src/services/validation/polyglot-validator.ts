@@ -616,7 +616,8 @@ export async function syncDocumentForDiagramImpl(
       const activeFacade = (plugin?.facade ??
         oldTree?.facade ??
         oldTree?.rootNode?.tree?.facade ??
-        ctx.parserService.facade) as { lastAstRoot?: number; loadSource?: (text: string) => void } | undefined;
+        ctx.parserService?.getFacade?.(langId)) as
+        { lastAstRoot?: number; loadSource?: (text: string) => void } | undefined;
       const isOldTreeActiveInWasm = isWasmTreeActiveInFacade(cached?.tree, activeFacade, uri);
 
       if (cached?.tree && cached.text !== text && isOldTreeActiveInWasm && parser) {

@@ -1,15 +1,15 @@
-# Caddy configuration for ModelScript (modelscript.org) & ModelScript Network (modelscript.net)
+# Caddy configuration for ModelScript ({$DOCS_DOMAIN:modelscript.org}) & ModelScript Network ({$PUBLIC_DOMAIN:ansatz.social})
 # Automatically provisions and renews Let's Encrypt / ZeroSSL TLS certificates
 
 # Canonical 301 redirects from www. subdomains to apex domains
-www.modelscript.org {
-    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    redir https://modelscript.org{uri} permanent
+www.{$DOCS_DOMAIN:modelscript.org} {
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    redir https://{$DOCS_DOMAIN:modelscript.org}{uri} permanent
 }
 
-www.modelscript.net {
-    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    redir https://modelscript.net{uri} permanent
+www.{$PUBLIC_DOMAIN:ansatz.social} {
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    redir https://{$PUBLIC_DOMAIN:ansatz.social}{uri} permanent
 }
 
 {$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:modelscript.org} {
@@ -23,11 +23,14 @@ www.modelscript.net {
 
     # Enforce HSTS and baseline browser security headers
     header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "strict-origin-when-cross-origin"
-        X-Frame-Options "SAMEORIGIN"
     }
+    @non_embed {
+        not path /embed/* /render-artifact/*
+    }
+    header @non_embed X-Frame-Options "SAMEORIGIN"
 
     # Route ActivityPub, Git Smart HTTP, npm Registry, SysML v2 REST API, and API traffic to backend API
     handle /api/* {

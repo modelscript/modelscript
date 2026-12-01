@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateWebGPUEmitter } from "@modelscript/dsl/codegen/emit_webgpu";
+import { generateWebGPUEmitter } from "@modelscript/dsl/codegen/emitters/emit_webgpu.js";
 
 describe("WebGPU WGSL Shader Emitter", () => {
   it("should generate valid WGSL shader code and host glue", () => {

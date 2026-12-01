@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CheckIcon, CopyIcon, PlayIcon, SearchIcon, ZapIcon } from "@primer/octicons-react";
 import { Button, Heading, Text, TextInput } from "@primer/react";
@@ -8,9 +10,7 @@ import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import api from "../../api";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 
 export interface FmuScalarVariable {
   name: string;

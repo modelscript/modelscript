@@ -7,6 +7,9 @@
 .prettierignore
 .prettierrc.json
 .editorconfig
+.DS_Store
+docker-compose*.yml
+Dockerfile*
 .env
 .env.*
 !.env.example
@@ -24,6 +27,12 @@
 *.pem
 *.key
 *.p12
+*.crt
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+config/mosquitto.passwd
 *.db*
 *.log
 *.tsbuildinfo
@@ -64,6 +73,8 @@ scripts/*.zip
 # Package-specific runtime data
 apps/api/data
 apps/api/uploads
+apps/api/storage
+apps/api/public/thumbnails
 
 # Exclude all dist/build directories by default...
 dist

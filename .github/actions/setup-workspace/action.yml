@@ -44,8 +44,9 @@ runs:
       shell: bash
       env:
         CXXFLAGS: ${{ inputs.cxxflags }}
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
       run: |
-        if [ "${{ inputs.ignore-scripts }}" = "true" ]; then
+        if [ "$IGNORE_SCRIPTS" = "true" ]; then
           pnpm install --frozen-lockfile --ignore-scripts
         else
           pnpm install --frozen-lockfile

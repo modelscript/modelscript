@@ -13,7 +13,7 @@ Unlike traditional compilers that construct linked expression trees using heap-a
 
 ## Arena Struct-of-Arrays (SoA) Layout
 
-The arena maintains three primary contiguous arrays:
+The arena maintains four primary contiguous arrays:
 
 ```
 ┌───────────────────────────────────────────────────────────────────┐
@@ -21,22 +21,26 @@ The arena maintains three primary contiguous arrays:
 ├─────────────────┬──────────────────┬──────────────────────────────┤
 │ Buffer          │ Element Size     │ Contents                     │
 ├─────────────────┼──────────────────┼──────────────────────────────┤
-│ varData         │ 32 bytes         │ Name, type, variability,     │
+│ varData         │ 32 bytes (8×i32) │ Name, type, variability,     │
 │                 │                  │ causality, start value, flags│
 ├─────────────────┼──────────────────┼──────────────────────────────┤
-│ exprData        │ 16 bytes         │ OpKind, data1, leftExprId,   │
+│ exprData        │ 16 bytes (4×i32) │ OpKind, data1, leftExprId,   │
 │                 │                  │ rightExprId                  │
 ├─────────────────┼──────────────────┼──────────────────────────────┤
-│ eqData          │ 24 bytes         │ EqKind, lhsExprId,           │
-│                 │                  │ rhsExprId, flags             │
+│ eqData          │ 16 bytes (4×i32) │ EqKind, lhsExprId,           │
+│                 │                  │ rhsExprId, aux/flags         │
+├─────────────────┼──────────────────┼──────────────────────────────┤
+│ stmtData        │ 16 bytes (4×i32) │ StmtKind, target, value,     │
+│                 │                  │ next/body StmtId             │
 └─────────────────┴──────────────────┴──────────────────────────────┘
 ```
 
-Every variable, expression, and equation is assigned a persistent 32-bit integer handle:
+Every variable, expression, equation, and algorithm statement is assigned a persistent 32-bit integer handle:
 
 - `VarId`: Handle to a variable in `varData`
 - `ExprId`: Handle to an expression node in `exprData`
 - `EqId`: Handle to an equation in `eqData`
+- `StmtId`: Handle to an algorithm statement in `stmtData`
 
 ---
 

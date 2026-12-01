@@ -81,9 +81,13 @@ console.log(bytesToHex(der)); // 30 0D 06 09 2A 86 48 86 F7 0D 01 01 01 05 00
 # Validate and lint ASN.1 (X.208 / X.680) files
 msx lint sample.asn1
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/asn1 test
+# Inspect parsed symbols and model summary
+msx inspect sample.asn1
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="asn1" />
 
 ---
 

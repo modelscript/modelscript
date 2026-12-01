@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createInitialZonotopeWorkbenchState } from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { runLocalModalityCertification } from "../src/workbench/panels/ModelScriptLifecycleStudioSections.js";
 import { EdgeOpfsMiniDiskAnn } from "../src/workbench/util/opfs-mini-diskann.js";
-import { createInitialZonotopeWorkbenchState } from "../src/workbench/util/zonotope-workbench-state.js";
 
 describe("Editor AI Lifecycle Studio — Local Certification & OPFS Edge Cache", () => {
   it("certifies a valid Modelica model and produces a renaming-invariant physical fingerprint", () => {

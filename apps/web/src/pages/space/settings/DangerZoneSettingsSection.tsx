@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, Heading, Text, TextInput } from "@primer/react";
 import React from "react";
 import type { Organization, SpaceOwnerType, SpaceRecord, SpaceVisibility } from "../../../api";
-import Box from "../../../components/Box";
 import { DangerCard, DangerRow, FieldLabel, FormRow } from "./styles";
 import { VISIBILITY_OPTIONS } from "./types";
 

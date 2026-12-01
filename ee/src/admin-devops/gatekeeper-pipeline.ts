@@ -42,7 +42,24 @@ export interface GatekeeperSubmissionPackage {
   lvrtPass?: boolean | undefined;
   hvrtPass?: boolean | undefined;
   emtRmsNrmse?: number | undefined;
+
+  // Optional raw source model contents for live compiler/simulation evaluation
+  rawPowerFlowContent?: string | undefined;
+  dyrDynamicsContent?: string | undefined;
+  pscadModelContent?: string | undefined;
 }
+
+export interface GatekeeperLiveMetrics {
+  staticDiagnosticCount?: { errors: number; warnings: number } | undefined;
+  flatStartMaxDriftPercent?: number | undefined;
+  lowestStableScr?: number | undefined;
+  lvrtPass?: boolean | undefined;
+  hvrtPass?: boolean | undefined;
+  emtRmsNrmse?: number | undefined;
+  diagnostics?: string[] | undefined;
+}
+
+export type GatekeeperLiveEvaluator = (pkg: GatekeeperSubmissionPackage) => Promise<GatekeeperLiveMetrics>;
 
 export interface GatekeeperScorecard {
   submissionId: string;
@@ -375,4 +392,54 @@ export function runGatekeeperScreeningPipeline(pkg: GatekeeperSubmissionPackage)
     rejectionReasons,
     summaryMarkdown: lines.join("\n"),
   };
+}
+
+/**
+ * Executes the 5-stage ISO Grid Code Gatekeeper screening pipeline asynchronously,
+ * inferring file presence from raw source contents and optionally invoking a
+ * host-supplied live evaluator (`@modelscript/psse` + `@modelscript/pscad`) to
+ * populate any missing telemetry metrics before delegating to the synchronous
+ * screening pipeline.
+ */
+export async function runGatekeeperScreeningPipelineAsync(
+  pkg: GatekeeperSubmissionPackage,
+  liveEvaluator?: GatekeeperLiveEvaluator,
+): Promise<GatekeeperScorecard> {
+  const hasRawPowerFlow = Boolean(pkg.hasRawPowerFlow || pkg.rawPowerFlowContent?.trim());
+  const hasDyrDynamics = Boolean(pkg.hasDyrDynamics || pkg.dyrDynamicsContent?.trim());
+  const hasPscadModel = Boolean(pkg.hasPscadModel || pkg.pscadModelContent?.trim());
+
+  const enrichedPkg: GatekeeperSubmissionPackage = {
+    ...pkg,
+    hasRawPowerFlow,
+    hasDyrDynamics,
+    hasPscadModel,
+  };
+
+  const hasAnyRawContent = Boolean(
+    pkg.rawPowerFlowContent?.trim() || pkg.dyrDynamicsContent?.trim() || pkg.pscadModelContent?.trim(),
+  );
+  const hasMissingMetric =
+    pkg.staticDiagnosticCount === undefined ||
+    pkg.flatStartMaxDriftPercent === undefined ||
+    pkg.lowestStableScr === undefined ||
+    pkg.lvrtPass === undefined ||
+    pkg.hvrtPass === undefined ||
+    pkg.emtRmsNrmse === undefined;
+
+  if (liveEvaluator && hasAnyRawContent && hasMissingMetric) {
+    const liveMetrics = await liveEvaluator(enrichedPkg);
+    const mergedPkg: GatekeeperSubmissionPackage = {
+      ...enrichedPkg,
+      staticDiagnosticCount: pkg.staticDiagnosticCount ?? liveMetrics.staticDiagnosticCount,
+      flatStartMaxDriftPercent: pkg.flatStartMaxDriftPercent ?? liveMetrics.flatStartMaxDriftPercent,
+      lowestStableScr: pkg.lowestStableScr ?? liveMetrics.lowestStableScr,
+      lvrtPass: pkg.lvrtPass ?? liveMetrics.lvrtPass,
+      hvrtPass: pkg.hvrtPass ?? liveMetrics.hvrtPass,
+      emtRmsNrmse: pkg.emtRmsNrmse ?? liveMetrics.emtRmsNrmse,
+    };
+    return runGatekeeperScreeningPipeline(mergedPkg);
+  }
+
+  return runGatekeeperScreeningPipeline(enrichedPkg);
 }

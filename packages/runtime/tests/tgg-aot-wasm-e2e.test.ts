@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { tggEq, tggInvertible, tggRule } from "@modelscript/dsl";
-import { compileTGGRules } from "@modelscript/dsl/codegen/compile_tgg.js";
+import { compileTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import assert from "node:assert";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

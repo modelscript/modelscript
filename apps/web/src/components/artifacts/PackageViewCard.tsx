@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, CopyIcon, PackageIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React, { useState } from "react";
@@ -7,7 +8,6 @@ import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { buildCitationFromPackage } from "../../util/citations";
 import { encodePackagePath } from "../../util/url";
-import Box from "../Box";
 import { CiteButton } from "../citations/CiteButton";
 
 interface PackageViewCardProps {

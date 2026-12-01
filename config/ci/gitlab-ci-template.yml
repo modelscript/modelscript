@@ -11,7 +11,7 @@
 
 variables:
   # The Docker image containing the ModelScript CLI and co-simulation engine.
-  MODELSCRIPT_IMAGE: "ghcr.io/modelscript/cli-ee:latest"
+  MODELSCRIPT_IMAGE: "ghcr.io/modelscript/cli-ee:0.1.0"
 
 stages:
   - lint
@@ -19,7 +19,9 @@ stages:
   - publish
 
 .modelscript-base:
-  image: $MODELSCRIPT_IMAGE
+  image:
+    name: $MODELSCRIPT_IMAGE
+    entrypoint: [""]
   tags:
     - docker
 
@@ -41,7 +43,7 @@ simulate_models:
   script:
     - echo "Running simulation sweeps..."
     # The CLI command parses experiment annotations and runs the DAE solver
-    - node /app/apps/cli/dist/main.js simulate --output=artifacts/trajectories/
+    - node /app/apps/cli/dist/main.js simulate Model.mo --output=artifacts/trajectories/
   artifacts:
     name: "simulation-trajectories-$CI_COMMIT_SHORT_SHA"
     paths:
@@ -62,6 +64,6 @@ publish_registry:
     # Configure npm to use GitLab's registry
     - echo "@${CI_PROJECT_ROOT_NAMESPACE}:registry=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/" > .npmrc
     - echo "//${CI_SERVER_HOST}/api/v4/projects/${CI_PROJECT_ID}/packages/npm/:_authToken=${CI_JOB_TOKEN}" >> .npmrc
-    - node /app/apps/cli/dist/main.js publish
+    - node /app/apps/cli/dist/main.js publish .
   rules:
     - if: $CI_COMMIT_TAG

@@ -62,6 +62,8 @@ export function lintSbol(doc: SbolDocument): DiagnosticItem[] {
     }
   };
 
+  const interactionScope = new Map<(typeof doc.interactions)[number], string>();
+
   for (const seq of doc.sequences) {
     checkDuplicateTopId(seq.displayId, seq.namespace ?? doc.namespace, seq.range);
     seqById.set(seq.displayId, seq);
@@ -69,7 +71,8 @@ export function lintSbol(doc: SbolDocument): DiagnosticItem[] {
   }
 
   for (const comp of doc.components) {
-    checkDuplicateTopId(comp.displayId, comp.namespace ?? doc.namespace, comp.range);
+    const compNs = comp.namespace ?? doc.namespace;
+    checkDuplicateTopId(comp.displayId, compNs, comp.range);
     compById.set(comp.displayId, comp);
     allKnownIds.add(comp.displayId);
     for (const sub of comp.subComponents) {
@@ -78,11 +81,28 @@ export function lintSbol(doc: SbolDocument): DiagnosticItem[] {
     for (const feat of comp.features) {
       if (feat.displayId) allKnownIds.add(feat.displayId);
     }
+    const sep = compNs.endsWith("/") || compNs.endsWith("#") ? "" : "/";
+    const compScopeNs = comp.displayId ? `${compNs}${sep}${comp.displayId}` : compNs;
+    for (const inter of comp.interactions) {
+      interactionScope.set(inter, compScopeNs);
+    }
   }
 
+  const checkedInteractions = new Set<(typeof doc.interactions)[number]>();
   for (const inter of doc.interactions) {
-    // Top-level interactions may also exist in comp.interactions; only check once per object reference
-    checkDuplicateTopId(inter.displayId, doc.namespace, inter.range);
+    // Component-owned interactions are scoped to their parent Component URI/namespace
+    const scopeNs = interactionScope.get(inter) ?? doc.namespace;
+    checkDuplicateTopId(inter.displayId, scopeNs, inter.range);
+    checkedInteractions.add(inter);
+  }
+  for (const comp of doc.components) {
+    for (const inter of comp.interactions) {
+      if (!checkedInteractions.has(inter)) {
+        const scopeNs = interactionScope.get(inter) ?? comp.namespace ?? doc.namespace;
+        checkDuplicateTopId(inter.displayId, scopeNs, inter.range);
+        checkedInteractions.add(inter);
+      }
+    }
   }
 
   // M9501: Invalid nucleotide sequence

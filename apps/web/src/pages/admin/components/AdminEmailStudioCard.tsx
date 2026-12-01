@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckCircleIcon,
   EyeIcon,
@@ -24,7 +25,6 @@ import {
   type AdminEmailTemplateDefinition,
   type AdminEmailTemplateId,
 } from "../../../api/admin";
-import Box from "../../../components/Box";
 import { getApiErrorMessage } from "../../../util/error";
 import { ActionButton, Badge, Card, FilterPill, Input, Select, Table, Textarea } from "../styles";
 

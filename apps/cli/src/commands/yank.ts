@@ -1,13 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 
 export interface YankArgs {
   package: string;
   reason?: string | undefined;
   undo?: boolean | undefined;
   json?: boolean | undefined;
+}
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  if (pkgName.startsWith("@")) {
+    const slashIdx = pkgName.indexOf("/");
+    if (slashIdx > 0 && slashIdx < pkgName.length - 1) {
+      return {
+        scope: pkgName.slice(0, slashIdx),
+        name: pkgName.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: pkgName };
 }
 
 export const Yank: CommandModule<{}, YankArgs> = {
@@ -63,35 +77,46 @@ export const Yank: CommandModule<{}, YankArgs> = {
       process.exit(1);
     }
 
-    const API_URL = getApiUrl();
+    const API_URL = normalizeApiUrl();
     const isUndo = Boolean(args.undo || process.argv.includes("unyank"));
-    const packagePath = name.startsWith("@")
-      ? name.split("/").map(encodeURIComponent).join("/")
-      : encodeURIComponent(name);
-
+    const parsedPkg = splitPackageName(name);
     const action = isUndo ? "unyank" : "yank";
-    const url = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(version)}/${action}`;
-    const body = isUndo
-      ? undefined
-      : JSON.stringify({ reason: args.reason || "This release has been yanked by the maintainer." });
 
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body } : {}),
-    });
-
-    if (!res.ok) {
-      let errMsg = res.statusText;
-      try {
-        const data = (await res.json()) as { error?: string };
-        if (data.error) errMsg = data.error;
-      } catch {}
-      console.error(`\n❌ Failed to ${action} ${name}@${version}: ${errMsg}\n`);
-      process.exit(1);
+    try {
+      if (isUndo) {
+        if (parsedPkg.scope) {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{scope}/{name}/{version}/unyank", {
+            params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+            token,
+          });
+        } else {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{name}/{version}/unyank", {
+            params: { scope: "", name: parsedPkg.name, version },
+            token,
+          });
+        }
+      } else {
+        const reason = args.reason || "This release has been yanked by the maintainer.";
+        if (parsedPkg.scope) {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{scope}/{name}/{version}/yank", {
+            params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+            body: { reason },
+            token,
+          });
+        } else {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{name}/{version}/yank", {
+            params: { scope: "", name: parsedPkg.name, version },
+            body: { reason },
+            token,
+          });
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        console.error(`\n❌ Failed to ${action} ${name}@${version}: ${err.message}\n`);
+        process.exit(1);
+      }
+      throw err;
     }
 
     if (args.json) {

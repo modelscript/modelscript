@@ -534,6 +534,8 @@ export default defineConfig({
         trademark: { name: "Trademark Policy", link: "https://modelscript.org/trademark" },
         terms: { name: "Terms of Service", link: "https://modelscript.org/terms" },
         privacy: { name: "Privacy Policy", link: "https://modelscript.org/privacy" },
+        cookies: { name: "Cookie Policy", link: "https://modelscript.org/cookies" },
+        security: { name: "Security Policy", link: "https://modelscript.org/security" },
       };
 
       const items: { "@type": string; position: number; name: string; item: string }[] = [
@@ -677,9 +679,13 @@ export default defineConfig({
           text: "Guides & Operations",
           items: [
             { text: "AI Agents & MCP Workflows", link: "/guide/ai-agents" },
+            { text: "RLVR & Compact SLMs", link: "/guide/rlvr-and-slm" },
+            { text: "Digital EDA & Open PDKs", link: "/guide/digital-eda-and-pdks" },
+            { text: "Spatial Canvas, 3D & WebXR", link: "/guide/spatial-canvas-and-xr" },
             { text: "CI/CD & GitHub Actions", link: "/guide/ci-cd" },
             { text: "ALM & API Integration", link: "/guide/alm-integration" },
             { text: "Embedding Artifacts", link: "/guide/embedding" },
+            { text: "Programmatic SDKs & Examples", link: "/guide/sdk-and-examples" },
             { text: "Enterprise Administration", link: "/guide/administration" },
             ...(isPricingEnabled ? [{ text: "Pricing & Licensing", link: "/pricing" }] : []),
             { text: "About ModelScript", link: "/about" },
@@ -687,6 +693,8 @@ export default defineConfig({
             { text: "Trademark Policy", link: "/trademark" },
             { text: "Terms of Service", link: "/terms" },
             { text: "Privacy Policy", link: "/privacy" },
+            { text: "Cookie Policy", link: "/cookies" },
+            { text: "Security Policy", link: "/security" },
           ],
         },
         {
@@ -756,6 +764,7 @@ export default defineConfig({
             { text: "Triple Graph Grammars", link: "/architecture/tgg" },
             { text: "Nelson-Oppen Coordinator", link: "/architecture/theory-coordinator" },
             { text: "Simulation Solvers", link: "/architecture/simulation-solvers" },
+            { text: "Native Acceleration (@modelscript/native)", link: "/architecture/native-acceleration" },
             { text: "SIL & Real-Time HIL", link: "/architecture/hil-wasm-runtime" },
           ],
         },
@@ -793,6 +802,8 @@ export default defineConfig({
         "/trademark": docsSidebar,
         "/terms": docsSidebar,
         "/privacy": docsSidebar,
+        "/cookies": docsSidebar,
+        "/security": docsSidebar,
         "/architecture/": engineSidebar,
         "/algorithms/": engineSidebar,
         "/languages/": languagesSidebar(),

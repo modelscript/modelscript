@@ -7,7 +7,7 @@ description: "Flood hydrograph SCS CN, unit hydrograph & Muskingum routing"
 
 **Package:** `@modelscript/hec1` · **Maturity:** `Alpha` · **Extensions:** `.hc1`
 
-USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementation for ModelScript at **Beta** tier.
+USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementation for ModelScript at **Alpha** tier.
 
 ## Features
 
@@ -31,9 +31,13 @@ USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementati
 # Validate and lint USACE HEC-1 models
 msx lint model.hc1
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/hec1 test
+# Inspect parsed symbols and model summary
+msx inspect model.hc1
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="hec1" />
 
 ---
 

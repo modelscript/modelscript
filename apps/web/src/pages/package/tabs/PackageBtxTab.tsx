@@ -4,6 +4,7 @@ import { CheckCircleFillIcon, ClockIcon, CpuIcon, LockIcon, PlayIcon, XCircleFil
 import { Button } from "@primer/react";
 import React, { useCallback, useEffect, useState } from "react";
 import styledImport from "styled-components";
+import { getCsrfHeaders } from "../../../api/client";
 
 const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;
@@ -171,7 +172,7 @@ export const PackageBtxTab: React.FC<PackageBtxTabProps> = ({ name, version }) =
       const res = await fetch("/api/v1/btx/derivations", {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           packageName: name,
           packageVersion: version,

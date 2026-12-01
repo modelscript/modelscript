@@ -10,6 +10,7 @@
 import { Router, type Request, type Response } from "express";
 import { SupplyChainOrchestrator } from "../services/supply-chain/orchestrator.js";
 import type { BOMComponentInput } from "../services/supply-chain/types.js";
+import { publicErrorMessage } from "../util/http-error.js";
 
 export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Router {
   const router = Router();
@@ -35,8 +36,8 @@ export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Route
       const result = await scm.scrubBOM(components, qty);
       res.json(result);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `BOM scrub failed: ${msg}` });
+      console.error("[SupplyChain] POST /scrub-bom error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "BOM scrub failed") });
     }
   });
 
@@ -60,8 +61,8 @@ export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Route
         quotes,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: `Part lookup failed: ${msg}` });
+      console.error("[SupplyChain] GET /part/:mpn error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Part lookup failed") });
     }
   });
 

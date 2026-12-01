@@ -2,7 +2,9 @@
 
 import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
-import { getApiUrl, saveApiUrl, saveHostAuth, saveToken } from "../util/auth.js";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { saveApiUrl, saveHostAuth, saveToken } from "../util/auth.js";
 
 interface LoginArgs {
   email?: string | undefined;
@@ -12,19 +14,6 @@ interface LoginArgs {
   apiUrl?: string | undefined;
   registry?: string | undefined;
   host?: string | undefined;
-}
-
-interface AuthResponsePayload {
-  error?: string | undefined;
-  token?: string | undefined;
-  requires2FA?: boolean | undefined;
-  tempToken?: string | undefined;
-  user?:
-    | {
-        username?: string | undefined;
-        email?: string | undefined;
-      }
-    | undefined;
 }
 
 function prompt(question: string, hidden = false): Promise<string> {
@@ -83,7 +72,7 @@ export const Login: CommandModule<{}, LoginArgs> = {
       })
       .option("email", {
         alias: "e",
-        description: "Email address or username",
+        description: "Email address",
         type: "string",
       })
       .option("password", {
@@ -129,7 +118,7 @@ export const Login: CommandModule<{}, LoginArgs> = {
     }
 
     const resolvedApiArg = args.apiUrl || args.registry;
-    const apiUrl = (resolvedApiArg || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = normalizeApiUrl(resolvedApiArg);
     if (resolvedApiArg) {
       saveApiUrl(apiUrl);
     }
@@ -137,24 +126,18 @@ export const Login: CommandModule<{}, LoginArgs> = {
     // Direct token authentication
     if (args.token) {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/auth/me`, {
-          headers: {
-            Authorization: `Bearer ${args.token}`,
-            Accept: "application/json",
-          },
+        const data = await apiRequest(apiUrl, "get", "/api/v1/auth/me", {
+          token: args.token,
         });
-
-        if (!res.ok) {
-          console.error(`Invalid token: ${res.statusText}`);
-          process.exit(1);
-        }
-
-        const data = (await res.json()) as AuthResponsePayload;
         saveToken(args.token);
         console.log(`✅ Logged in as ${data.user?.username} (${data.user?.email})`);
         console.log(`🌐 Registry: ${apiUrl}`);
         return;
       } catch (e) {
+        if (e instanceof ApiError) {
+          console.error(`Invalid token: ${e.message}`);
+          process.exit(1);
+        }
         console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
         process.exit(1);
       }
@@ -169,55 +152,51 @@ export const Login: CommandModule<{}, LoginArgs> = {
       process.exit(1);
     }
 
+    let data: ApiPaths["/api/v1/auth/login"]["post"]["responses"][200];
     try {
-      const res = await fetch(`${apiUrl}/api/v1/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+      data = await apiRequest(apiUrl, "post", "/api/v1/auth/login", {
+        token: "",
+        body: { email, password },
       });
+    } catch (e) {
+      if (e instanceof ApiError) {
+        console.error(`Login failed: ${e.message}`);
+        process.exit(1);
+      }
+      console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
+      process.exit(1);
+    }
 
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as AuthResponsePayload;
-        console.error(`Login failed: ${data.error || res.statusText}`);
+    // Handle 2FA challenge if required
+    if (data.requires2FA) {
+      console.log("🔐 Two-Factor Authentication required.");
+      const code = args.otp || (await prompt("Enter 6-digit authenticator or backup recovery code: "));
+      if (!code) {
+        console.error("Authentication code required.");
         process.exit(1);
       }
 
-      const data = (await res.json()) as AuthResponsePayload;
-
-      // Handle 2FA challenge if required
-      if (data.requires2FA) {
-        console.log("🔐 Two-Factor Authentication required.");
-        const code = args.otp || (await prompt("Enter 6-digit authenticator or backup recovery code: "));
-        if (!code) {
-          console.error("Authentication code required.");
-          process.exit(1);
-        }
-
-        const challengeRes = await fetch(`${apiUrl}/api/v1/auth/2fa/challenge`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tempToken: data.tempToken, code }),
+      try {
+        const sessionData = await apiRequest(apiUrl, "post", "/api/v1/auth/2fa/challenge", {
+          token: "",
+          body: { tempToken: data.tempToken ?? "", code },
         });
-
-        if (!challengeRes.ok) {
-          const challengeData = (await challengeRes.json().catch(() => ({}))) as AuthResponsePayload;
-          console.error(`Verification failed: ${challengeData.error || challengeRes.statusText}`);
-          process.exit(1);
-        }
-
-        const sessionData = (await challengeRes.json()) as AuthResponsePayload;
         saveToken(sessionData.token ?? "");
         console.log(`✅ Logged in as ${sessionData.user?.username} (${sessionData.user?.email})`);
         console.log(`🌐 Registry: ${apiUrl}`);
         return;
+      } catch (e) {
+        if (e instanceof ApiError) {
+          console.error(`Verification failed: ${e.message}`);
+          process.exit(1);
+        }
+        console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
+        process.exit(1);
       }
-
-      saveToken(data.token ?? "");
-      console.log(`✅ Logged in as ${data.user?.username} (${data.user?.email})`);
-      console.log(`🌐 Registry: ${apiUrl}`);
-    } catch (e) {
-      console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
-      process.exit(1);
     }
+
+    saveToken(data.token ?? "");
+    console.log(`✅ Logged in as ${data.user?.username} (${data.user?.email})`);
+    console.log(`🌐 Registry: ${apiUrl}`);
   },
 };

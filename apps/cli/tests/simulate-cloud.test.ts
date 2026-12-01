@@ -12,23 +12,35 @@ import type { SimulateArgs } from "../src/commands/simulate.js";
 describe("CLI Cloud Bursting (msx simulate --cloud)", () => {
   let origLog: typeof console.log;
   let origError: typeof console.error;
-  let origWrite: typeof process.stdout.write;
+  let origRcPath: string | undefined;
+  let origApiToken: string | undefined;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-cloud-test-"));
 
   before(() => {
     origLog = console.log;
     origError = console.error;
-    origWrite = process.stdout.write;
+    origRcPath = process.env.MODELSCRIPT_RC_PATH;
+    origApiToken = process.env.MODELSCRIPT_API_TOKEN;
     console.log = () => {};
     console.error = () => {};
-    (process.stdout as any).write = () => true;
+    process.env.MODELSCRIPT_RC_PATH = path.join(tempDir, ".modelscriptrc");
   });
 
   after(() => {
     console.log = origLog;
     console.error = origError;
-    process.stdout.write = origWrite;
+    if (origRcPath !== undefined) {
+      process.env.MODELSCRIPT_RC_PATH = origRcPath;
+    } else {
+      delete process.env.MODELSCRIPT_RC_PATH;
+    }
+    if (origApiToken !== undefined) {
+      process.env.MODELSCRIPT_API_TOKEN = origApiToken;
+    } else {
+      delete process.env.MODELSCRIPT_API_TOKEN;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
   });
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-cloud-test-"));
   const modelFile = path.join(tempDir, "SimpleRLC.mo");
   fs.writeFileSync(
     modelFile,
@@ -128,7 +140,7 @@ end SimpleRLC;
           JSON.stringify({
             error: "Payment Required: Insufficient Compute Credits",
             message: "User wallet has 0.10 credits, but profile 'hpc-mpi-64' requires 15.00 credits.",
-            balance: 0.1,
+            creditBalance: 0.1,
             required: 15.0,
             profile: "hpc-mpi-64",
           }),

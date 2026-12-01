@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookIcon,
   CodeIcon,
@@ -20,7 +21,6 @@ import React, { useContext, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { createRepo } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { ComposeContext } from "../../../components/ComposeContext";
 import { useToast } from "../../../components/ToastContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
@@ -270,7 +270,7 @@ export const WorkspaceHeader: React.FC<WorkspaceHeaderProps> = ({
         }}
       >
         <Box maxWidth="1280px" mx="auto" px={4}>
-          <UnderlineNav aria-label="Repository" sx={{ borderBottom: "none" }}>
+          <UnderlineNav aria-label="Repository">
             <UnderlineNav.Item
               as={Link}
               to={basePath}

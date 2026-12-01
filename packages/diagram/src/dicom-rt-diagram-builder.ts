@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — DICOM-RT Clinical Beam's Eye View (BEV) & Cumulative DVH SVG Diagram Builder.
  *
@@ -12,15 +14,7 @@
  */
 
 export type RoiInterpretedTypeLike =
-  | "PTV"
-  | "CTV"
-  | "GTV"
-  | "ORGAN"
-  | "EXTERNAL"
-  | "AVOIDANCE"
-  | "BOLUS"
-  | "MARKER"
-  | string;
+  "PTV" | "CTV" | "GTV" | "ORGAN" | "EXTERNAL" | "AVOIDANCE" | "BOLUS" | "MARKER" | string;
 
 export interface RtContourSliceLike {
   z: number;
@@ -96,15 +90,6 @@ export interface DicomRtDocumentLike {
   structures: RtRoiStructureLike[];
   beams: RtBeamLike[];
   dvhs: RtRoiDvhLike[];
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function roiColor(struct?: RtRoiStructureLike, fallbackIdx = 0): string {

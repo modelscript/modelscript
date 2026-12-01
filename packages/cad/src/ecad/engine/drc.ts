@@ -72,10 +72,23 @@ export interface DesignRules {
   checkReflowShadowing?: boolean;
 }
 
+/** Pad record accepted by DRC, extending `RenderPad` with optional manufacturing metadata. */
+export interface DRCPad extends RenderPad {
+  type?: string | undefined;
+  solderMaskMargin?: number | undefined;
+  layers?: string[] | undefined;
+  plated?: boolean | undefined;
+}
+
+/** Canonical symmetric lookup key for pairwise net rules. */
+export function pairwiseNetKey(netA: string, netB: string): string {
+  return [netA, netB].sort().join("|");
+}
+
 /** Input data for DRC checks. */
 export interface DRCInput {
   traces: RenderTrace[];
-  pads: RenderPad[];
+  pads: DRCPad[];
   vias: RenderVia[];
   boardOutline: Point2D[];
   rules: DesignRules;
@@ -85,6 +98,37 @@ export interface DRCInput {
   components?: DfaComponentInfo[] | undefined;
   /** Optional testpoint pad locations for DFT */
   testpoints?: Point2D[] | undefined;
+  /** Optional per-net design rule overrides (keyed by netId). */
+  perNetRules?: Map<string, Partial<DesignRules>> | undefined;
+  /** Optional pairwise net clearance overrides (keyed via `pairwiseNetKey(netA, netB)`). */
+  pairwiseClearances?: Map<string, number> | undefined;
+  /** Optional silkscreen stroke segments for silkscreen-over-pad checks. */
+  silkscreenSegments?: Array<{ layer: string; start: Point2D; end: Point2D; width: number }> | undefined;
+  /** Optional minimum solder mask web/bridge width between adjacent same-layer pads (mm). */
+  solderMaskMinBridgeMm?: number | undefined;
+  /** Optional keepout zones (routing/via exclusion polygons). */
+  keepoutZones?:
+    | Array<{
+        layer?: string | undefined;
+        layers?: string[] | undefined;
+        vertices: Point2D[];
+        noTracks?: boolean | undefined;
+        noVias?: boolean | undefined;
+      }>
+    | undefined;
+  /** Optional component courtyard AABBs for overlap detection. */
+  courtyards?:
+    | Array<{
+        component: string;
+        layer: string;
+        minX: number;
+        minY: number;
+        maxX: number;
+        maxY: number;
+      }>
+    | undefined;
+  /** Optional interior cutout / hole polygons in the board outline. */
+  outlineHoles?: Point2D[][] | undefined;
 }
 
 /** Result of a DRC run. */
@@ -147,16 +191,42 @@ export function runDRC(input: DRCInput): DRCResult {
 
   const nextId = (): string => `DRC-${violationCounter++}`;
 
+  const effectiveTraceWidth = (netId: string): number =>
+    input.perNetRules?.get(netId)?.minTraceWidth ?? input.rules.minTraceWidth;
+
+  const lookupPairwiseClearance = (netA: string, netB: string): number | undefined => {
+    const map = input.pairwiseClearances;
+    if (!map || map.size === 0) return undefined;
+    return (
+      map.get(pairwiseNetKey(netA, netB)) ??
+      map.get(`${netA}|${netB}`) ??
+      map.get(`${netB}|${netA}`) ??
+      map.get(`${netA}\0${netB}`) ??
+      map.get(`${netB}\0${netA}`)
+    );
+  };
+
+  const effectiveClearance = (netA: string, netB: string): number => {
+    const perNetReq = Math.max(
+      input.rules.minClearance,
+      input.perNetRules?.get(netA)?.minClearance ?? 0,
+      input.perNetRules?.get(netB)?.minClearance ?? 0,
+    );
+    const pairwiseReq = lookupPairwiseClearance(netA, netB);
+    return Math.max(perNetReq, pairwiseReq ?? 0);
+  };
+
   // 1. Minimum trace width check
   for (const trace of input.traces) {
     totalChecks++;
-    if (trace.width < input.rules.minTraceWidth) {
+    const minWidth = effectiveTraceWidth(trace.netId);
+    if (trace.width < minWidth) {
       const mid = traceCenter(trace);
       violations.push({
         id: nextId(),
         rule: "min-trace-width",
         severity: "error",
-        message: `Trace width ${trace.width.toFixed(3)}mm is below minimum ${input.rules.minTraceWidth.toFixed(3)}mm`,
+        message: `Trace width ${trace.width.toFixed(3)}mm is below minimum ${minWidth.toFixed(3)}mm`,
         position: mid,
         affectedObjects: [trace.netId],
       });
@@ -190,23 +260,24 @@ export function runDRC(input: DRCInput): DRCResult {
       if (t1.layer !== t2.layer) continue;
       if (t1.netId === t2.netId) continue;
       totalChecks++;
+      const pairClr = effectiveClearance(t1.netId, t2.netId);
       const b2 = traceBoxes[j]!;
       if (
-        b1.maxX + minClr < b2.minX ||
-        b2.maxX + minClr < b1.minX ||
-        b1.maxY + minClr < b2.minY ||
-        b2.maxY + minClr < b1.minY
+        b1.maxX + pairClr < b2.minX ||
+        b2.maxX + pairClr < b1.minX ||
+        b1.maxY + pairClr < b2.minY ||
+        b2.maxY + pairClr < b1.minY
       ) {
         continue;
       }
 
       const clearance = minTraceToTraceClearance(t1, t2);
-      if (clearance < minClr) {
+      if (clearance < pairClr) {
         violations.push({
           id: nextId(),
           rule: "copper-clearance",
           severity: "error",
-          message: `Trace-to-trace clearance ${clearance.toFixed(3)}mm < ${minClr.toFixed(3)}mm`,
+          message: `Trace-to-trace clearance ${clearance.toFixed(3)}mm < ${pairClr.toFixed(3)}mm`,
           position: traceCenter(t1),
           affectedObjects: [t1.netId, t2.netId],
         });
@@ -223,7 +294,8 @@ export function runDRC(input: DRCInput): DRCResult {
       if (trace.layer !== pad.layer) continue;
       if (trace.netId === pad.netId) continue;
       totalChecks++;
-      const pr = padRadii[j]! + minClr;
+      const pairClr = effectiveClearance(trace.netId, pad.netId);
+      const pr = padRadii[j]! + pairClr;
       if (
         pad.center.x + pr < tb.minX ||
         pad.center.x - pr > tb.maxX ||
@@ -234,12 +306,12 @@ export function runDRC(input: DRCInput): DRCResult {
       }
 
       const clearance = minTraceToPadClearance(trace, pad);
-      if (clearance < minClr) {
+      if (clearance < pairClr) {
         violations.push({
           id: nextId(),
           rule: "copper-clearance",
           severity: "error",
-          message: `Trace-to-pad clearance ${clearance.toFixed(3)}mm < ${minClr.toFixed(3)}mm`,
+          message: `Trace-to-pad clearance ${clearance.toFixed(3)}mm < ${pairClr.toFixed(3)}mm`,
           position: pad.center,
           affectedObjects: [trace.netId, pad.netId, pad.component],
         });
@@ -256,18 +328,19 @@ export function runDRC(input: DRCInput): DRCResult {
       if (p1.layer !== p2.layer) continue;
       if (p1.netId === p2.netId) continue;
       totalChecks++;
-      const reach = r1 + padRadii[j]! + minClr;
+      const pairClr = effectiveClearance(p1.netId, p2.netId);
+      const reach = r1 + padRadii[j]! + pairClr;
       if (Math.abs(p1.center.x - p2.center.x) > reach || Math.abs(p1.center.y - p2.center.y) > reach) {
         continue;
       }
 
       const clearance = padToPadClearance(p1, p2);
-      if (clearance < minClr) {
+      if (clearance < pairClr) {
         violations.push({
           id: nextId(),
           rule: "copper-clearance",
           severity: "error",
-          message: `Pad-to-pad clearance ${clearance.toFixed(3)}mm < ${minClr.toFixed(3)}mm`,
+          message: `Pad-to-pad clearance ${clearance.toFixed(3)}mm < ${pairClr.toFixed(3)}mm`,
           position: midpoint(p1.center, p2.center),
           affectedObjects: [p1.component, p2.component],
         });
@@ -412,6 +485,43 @@ export function runDRC(input: DRCInput): DRCResult {
           position: via.center,
           affectedObjects: [via.netId],
         });
+      }
+    }
+  }
+
+  // 6b. Board cutout / interior hole edge clearance
+  if (input.outlineHoles && input.outlineHoles.length > 0) {
+    for (const hole of input.outlineHoles) {
+      if (hole.length < 3) continue;
+      for (const trace of input.traces) {
+        if (trace.points.length === 0) continue;
+        totalChecks++;
+        const edgeDist = minTraceToPolygonDist(trace, hole);
+        if (edgeDist < input.rules.boardEdgeClearance) {
+          violations.push({
+            id: nextId(),
+            rule: "board-edge-clearance",
+            severity: "error",
+            message: `Trace on net ${trace.netId} is ${edgeDist.toFixed(3)}mm from board cutout edge (min: ${input.rules.boardEdgeClearance.toFixed(3)}mm)`,
+            position: traceCenter(trace),
+            affectedObjects: [trace.netId],
+          });
+        }
+      }
+
+      for (const via of input.vias) {
+        totalChecks++;
+        const edgeDist = minDistToPolygon(via.center, hole);
+        if (edgeDist < input.rules.boardEdgeClearance) {
+          violations.push({
+            id: nextId(),
+            rule: "board-edge-clearance",
+            severity: "error",
+            message: `Via on net ${via.netId} is ${edgeDist.toFixed(3)}mm from board cutout edge (min: ${input.rules.boardEdgeClearance.toFixed(3)}mm)`,
+            position: via.center,
+            affectedObjects: [via.netId],
+          });
+        }
       }
     }
   }
@@ -651,6 +761,165 @@ export function runDRC(input: DRCInput): DRCResult {
     }
   }
 
+  // 13. Keepout zone check
+  if (input.keepoutZones && input.keepoutZones.length > 0) {
+    const matchesKeepoutLayer = (zone: NonNullable<DRCInput["keepoutZones"]>[number], traceLayer: string): boolean => {
+      const hasLayer = zone.layer !== undefined && zone.layer !== "";
+      const hasLayers = zone.layers !== undefined && zone.layers.length > 0;
+      if (!hasLayer && !hasLayers) return true;
+      if (hasLayer && (zone.layer === traceLayer || zone.layer === "ALL")) return true;
+      if (hasLayers && (zone.layers!.includes(traceLayer) || zone.layers!.includes("ALL"))) return true;
+      return false;
+    };
+
+    for (const zone of input.keepoutZones) {
+      if (zone.vertices.length < 3) continue;
+      if (zone.noVias !== false) {
+        for (const via of input.vias) {
+          totalChecks++;
+          if (pointInPolygon(via.center, zone.vertices)) {
+            violations.push({
+              id: nextId(),
+              rule: "keepout-violation",
+              severity: "error",
+              message: `Via on net ${via.netId} is inside keepout zone`,
+              position: via.center,
+              affectedObjects: [via.netId],
+            });
+          }
+        }
+      }
+
+      if (zone.noTracks !== false) {
+        for (const trace of input.traces) {
+          if (!matchesKeepoutLayer(zone, trace.layer)) continue;
+          totalChecks++;
+          let hit: Point2D | null = null;
+          for (const pt of trace.points) {
+            if (pointInPolygon(pt, zone.vertices)) {
+              hit = pt;
+              break;
+            }
+          }
+          if (!hit) {
+            for (let k = 0; k < trace.points.length - 1; k++) {
+              const mid = midpoint(trace.points[k]!, trace.points[k + 1]!);
+              if (pointInPolygon(mid, zone.vertices)) {
+                hit = mid;
+                break;
+              }
+            }
+          }
+          if (hit) {
+            violations.push({
+              id: nextId(),
+              rule: "keepout-violation",
+              severity: "error",
+              message: `Trace on net ${trace.netId} (${trace.layer}) enters keepout zone`,
+              position: hit,
+              affectedObjects: [trace.netId],
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 14. Component courtyard overlap check
+  if (input.courtyards && input.courtyards.length >= 2) {
+    for (let i = 0; i < input.courtyards.length; i++) {
+      const a = input.courtyards[i]!;
+      for (let j = i + 1; j < input.courtyards.length; j++) {
+        const b = input.courtyards[j]!;
+        if (a.layer !== b.layer) continue;
+        totalChecks++;
+        if (a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY) {
+          const overlapX = (Math.max(a.minX, b.minX) + Math.min(a.maxX, b.maxX)) * 0.5;
+          const overlapY = (Math.max(a.minY, b.minY) + Math.min(a.maxY, b.maxY)) * 0.5;
+          violations.push({
+            id: nextId(),
+            rule: "courtyard-overlap",
+            severity: "warning",
+            message: `Courtyard overlap between ${a.component} and ${b.component} on ${a.layer}`,
+            position: { x: overlapX, y: overlapY },
+            affectedObjects: [a.component, b.component],
+          });
+        }
+      }
+    }
+  }
+
+  // 15. Silkscreen-over-pad check
+  if (input.silkscreenSegments && input.silkscreenSegments.length > 0) {
+    for (const seg of input.silkscreenSegments) {
+      const silkSide = drcLayerSide(seg.layer);
+      if (silkSide !== "top" && silkSide !== "bottom") continue;
+      const halfW = Math.max(0, seg.width) * 0.5;
+      const segMinX = Math.min(seg.start.x, seg.end.x) - halfW;
+      const segMaxX = Math.max(seg.start.x, seg.end.x) + halfW;
+      const segMinY = Math.min(seg.start.y, seg.end.y) - halfW;
+      const segMaxY = Math.max(seg.start.y, seg.end.y) + halfW;
+
+      for (let j = 0; j < input.pads.length; j++) {
+        const pad = input.pads[j]!;
+        if (!isPadExposedOnSide(pad, silkSide)) continue;
+        totalChecks++;
+        const padReachX = pad.width * 0.5;
+        const padReachY = pad.height * 0.5;
+        if (
+          pad.center.x + padReachX < segMinX ||
+          pad.center.x - padReachX > segMaxX ||
+          pad.center.y + padReachY < segMinY ||
+          pad.center.y - padReachY > segMaxY
+        ) {
+          continue;
+        }
+        if (segmentIntersectsPad(seg.start, seg.end, halfW, pad)) {
+          violations.push({
+            id: nextId(),
+            rule: "silkscreen-over-pad",
+            severity: "warning",
+            message: `Silkscreen segment on ${seg.layer} overlaps pad ${pad.component}.${pad.pinName}`,
+            position: pad.center,
+            affectedObjects: [pad.component, pad.pinName, seg.layer],
+          });
+        }
+      }
+    }
+  }
+
+  // 16. Solder mask bridge check (same-layer pad-to-pad web spacing)
+  if (input.solderMaskMinBridgeMm !== undefined && input.solderMaskMinBridgeMm > 0) {
+    const minBridge = input.solderMaskMinBridgeMm;
+    for (let i = 0; i < input.pads.length; i++) {
+      const p1 = input.pads[i]!;
+      const m1 = p1.solderMaskMargin ?? 0.05;
+      const r1 = padRadii[i]!;
+      for (let j = i + 1; j < input.pads.length; j++) {
+        const p2 = input.pads[j]!;
+        if (p1.layer !== p2.layer) continue;
+        totalChecks++;
+        const m2 = p2.solderMaskMargin ?? 0.05;
+        const reach = r1 + padRadii[j]! + minBridge + m1 + m2;
+        if (Math.abs(p1.center.x - p2.center.x) > reach || Math.abs(p1.center.y - p2.center.y) > reach) {
+          continue;
+        }
+        const edgeDistance = padToPadClearance(p1, p2);
+        const bridgeMm = edgeDistance - (m1 + m2);
+        if (bridgeMm < minBridge) {
+          violations.push({
+            id: nextId(),
+            rule: "solder-mask-bridge",
+            severity: "warning",
+            message: `Solder mask bridge ${bridgeMm.toFixed(3)}mm between ${p1.component}.${p1.pinName} and ${p2.component}.${p2.pinName} < minimum ${minBridge.toFixed(3)}mm`,
+            position: midpoint(p1.center, p2.center),
+            affectedObjects: [p1.component, p2.component],
+          });
+        }
+      }
+    }
+  }
+
   const passedChecks = Math.max(0, totalChecks - violations.length);
 
   return {
@@ -845,4 +1114,88 @@ function pointToSegmentDist(p: Point2D, a: Point2D, b: Point2D): number {
 
   const proj = { x: a.x + t * dx, y: a.y + t * dy };
   return distance(p, proj);
+}
+
+/** Minimum distance from a polyline trace's segments to a polygon's edges. */
+function minTraceToPolygonDist(trace: RenderTrace, polygon: Point2D[]): number {
+  if (trace.points.length === 0 || polygon.length < 3) return Infinity;
+  if (trace.points.length === 1) {
+    return minDistToPolygon(trace.points[0]!, polygon);
+  }
+  let minDist = Infinity;
+  for (let k = 0; k < trace.points.length - 1; k++) {
+    const a = trace.points[k]!;
+    const b = trace.points[k + 1]!;
+    for (let m = 0; m < polygon.length; m++) {
+      const p1 = polygon[m]!;
+      const p2 = polygon[(m + 1) % polygon.length]!;
+      const d = segmentToSegmentDist(a, b, p1, p2);
+      if (d < minDist) minDist = d;
+    }
+  }
+  return minDist;
+}
+
+/** Ray-casting point-in-polygon check. */
+function pointInPolygon(pt: Point2D, polygon: Point2D[]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i]!.x;
+    const yi = polygon[i]!.y;
+    const xj = polygon[j]!.x;
+    const yj = polygon[j]!.y;
+    const intersect = yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function drcLayerSide(layer: string): "top" | "bottom" | "both" | "other" {
+  const l = layer.trim().toLowerCase();
+  if (l === "*.cu" || l === "*.silks" || l === "*.silkscreen" || l === "all") return "both";
+  if (l.startsWith("top") || l.startsWith("f.")) return "top";
+  if (l.startsWith("bottom") || l.startsWith("b.")) return "bottom";
+  return "other";
+}
+
+function isPadExposedOnSide(pad: DRCPad, side: "top" | "bottom"): boolean {
+  if (pad.type === "np_thru" || pad.type === "np_thru_hole" || pad.plated === false) {
+    return false;
+  }
+  if (pad.type === "thru_hole") {
+    return true;
+  }
+  if (pad.layers && pad.layers.length > 0) {
+    for (const lyr of pad.layers) {
+      const ls = drcLayerSide(lyr);
+      if (ls === "both" || ls === side) return true;
+    }
+    return false;
+  }
+  const ls = drcLayerSide(pad.layer);
+  return ls === "both" || ls === side;
+}
+
+function segmentIntersectsPad(a: Point2D, b: Point2D, halfWidth: number, pad: DRCPad): boolean {
+  if (pad.shape === "circle") {
+    return pointToSegmentDist(pad.center, a, b) <= pad.width * 0.5 + halfWidth;
+  }
+  if (pointToPadDist(a, pad) <= halfWidth || pointToPadDist(b, pad) <= halfWidth) {
+    return true;
+  }
+  const hx = pad.width * 0.5;
+  const hy = pad.height * 0.5;
+  const corners: [Point2D, Point2D, Point2D, Point2D] = [
+    { x: pad.center.x - hx, y: pad.center.y - hy },
+    { x: pad.center.x + hx, y: pad.center.y - hy },
+    { x: pad.center.x + hx, y: pad.center.y + hy },
+    { x: pad.center.x - hx, y: pad.center.y + hy },
+  ];
+  for (let e = 0; e < 4; e++) {
+    if (segmentToSegmentDist(a, b, corners[e]!, corners[(e + 1) % 4]!) <= halfWidth) {
+      return true;
+    }
+  }
+  return false;
 }

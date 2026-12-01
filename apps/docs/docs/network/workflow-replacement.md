@@ -7,7 +7,7 @@ description: "ModelScript Network replaces desktop-bound Dymola, Cameo, MATLAB/S
 
 **ModelScript Network** (`modelscript.net`) is designed to displace the fragmented, desktop-bound workflows of legacy first-party engineering tools—including Dassault Systèmes Dymola, Cameo / MagicDraw, MathWorks MATLAB/Simulink, Manitoba Hydro PSCAD, and SLB OLGA.
 
-Rather than functioning as a generic consumer social network, ModelScript Network serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for 90 physical and mathematical engineering domains.
+Rather than functioning as a generic consumer social network, ModelScript Network serves as the **Collaborative Systems Engineering Cloud**: uniting the zero-install accessibility of web-native CAD/vector tools, the branching and review rigor of modern software version control, and the model distribution capabilities of contemporary package registries for {{metrics.languages}} physical and mathematical engineering domains.
 
 ---
 

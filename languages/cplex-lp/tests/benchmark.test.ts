@@ -119,4 +119,89 @@ End
 `);
     assert.strictEqual(solveCplexLp(unboundedModel).status, "unbounded");
   });
+
+  it("enforces SOS1 and SOS2 constraints via Beale-Tomlin branching when enforceSos is enabled", () => {
+    const sos1Model = parseCplexLp(`
+Maximize
+  10 x1 + 9 x2 + 8 x3
+Subject To
+  s1: S1:: x1:1 x2:2 x3:3
+Bounds
+  0 <= x1 <= 1
+  0 <= x2 <= 1
+  0 <= x3 <= 1
+End
+`);
+    assert.strictEqual(sos1Model.parseErrors.length, 0);
+    // Without SOS enforcement, pure LP sets all three to 1 -> 27
+    assert.ok(relErr(solveCplexLp(sos1Model).objectiveValue, 27) <= 1e-6);
+    // With SOS1 enforcement, at most one variable can be nonzero -> x1=1, obj=10
+    const sos1Sol = solveCplexLp(sos1Model, { enforceSos: true });
+    assert.strictEqual(sos1Sol.status, "optimal");
+    assert.ok(relErr(sos1Sol.objectiveValue, 10) <= 1e-6);
+    assert.ok(relErr(sos1Sol.values["x1"] ?? 0, 1) <= 1e-6);
+    assert.ok(Math.abs(sos1Sol.values["x2"] ?? 0) <= 1e-6);
+    assert.ok(Math.abs(sos1Sol.values["x3"] ?? 0) <= 1e-6);
+
+    const sos2Model = parseCplexLp(`
+Maximize
+  10 x1 + 1 x2 + 9 x3
+Subject To
+  sum: x1 + x2 + x3 = 2
+  s2: S2:: x1:1 x2:2 x3:3
+Bounds
+  0 <= x1 <= 1
+  0 <= x2 <= 1
+  0 <= x3 <= 1
+End
+`);
+    assert.strictEqual(sos2Model.parseErrors.length, 0);
+    // Without SOS2 enforcement: x1=1, x3=1 -> 19 (non-adjacent!)
+    assert.ok(relErr(solveCplexLp(sos2Model).objectiveValue, 19) <= 1e-6);
+    // With SOS2 enforcement: adjacent pair (x1, x2) -> 11 vs (x2, x3) -> 10
+    const sos2Sol = solveCplexLp(sos2Model, { enforceSos: true });
+    assert.strictEqual(sos2Sol.status, "optimal");
+    assert.ok(relErr(sos2Sol.objectiveValue, 11) <= 1e-6);
+    assert.ok(relErr(sos2Sol.values["x1"] ?? 0, 1) <= 1e-6);
+    assert.ok(relErr(sos2Sol.values["x2"] ?? 0, 1) <= 1e-6);
+    assert.ok(Math.abs(sos2Sol.values["x3"] ?? 0) <= 1e-6);
+
+    // MOI model1.lp MILP (-5.0) vs MILP+SOS2 (-6.0, since csos2 forces V5=0 when V4>=6, V2>=2)
+    const moiModel1 = parseCplexLp(`
+Maximize
+obj: -1 V4 + 1 V5
+Subject To
+CON1: 1 V1 >= 0.0
+CON2: 1 V2 >= 2.0
+CON3: 1 V3 <= 2.5
+CON4: 1 V5 + 1 V6 + 1 V7 <= 1.0
+csos1: S1:: V1:1 V3:2 V5:3
+csos2: S2:: V2:2 V4:1 V5:2.5
+Bounds
+-inf <= V1 <= 3
+-inf <= V2 <= 3
+-inf <= V3 <= 3
+5.5 <= V4 <= +inf
+0 <= V5 <= 1
+0 <= V6 <= 1
+0 <= V7 <= 1
+0 <= V8 <= 1
+General
+V4
+Binary
+V8
+End
+`);
+    assert.strictEqual(moiModel1.parseErrors.length, 0);
+    assert.strictEqual(moiModel1.sos.length, 2);
+    const milpOnly = solveCplexLp(moiModel1);
+    assert.strictEqual(milpOnly.status, "optimal");
+    assert.ok(relErr(milpOnly.objectiveValue, -5.0) <= 1e-6);
+
+    const milpWithSos = solveCplexLp(moiModel1, { enforceSos: true });
+    assert.strictEqual(milpWithSos.status, "optimal");
+    assert.ok(relErr(milpWithSos.objectiveValue, -6.0) <= 1e-6);
+    assert.strictEqual(milpWithSos.values["V4"], 6);
+    assert.ok(Math.abs(milpWithSos.values["V5"] ?? 0) <= 1e-6);
+  });
 });

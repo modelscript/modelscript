@@ -123,23 +123,24 @@ model ArrayLogicTest
 end ArrayLogicTest;
 `;
       const tree = parser.parse(src);
-      function findComp(node: any): any {
-        if (node.type === "component_declaration" && node.text?.includes("arr")) return node;
+      function findCompByName(node: any, targetName: string): any {
+        if (node.type === "component_declaration" && node.text?.includes(targetName)) return node;
         for (const c of node.children) {
-          const f = findComp(c);
+          const f = findCompByName(c, targetName);
           if (f) return f;
         }
         return null;
       }
-      const comp = findComp(tree.rootNode);
+      const comp = findCompByName(tree.rootNode, "arr");
+      const flagComp = findCompByName(tree.rootNode, "flag");
       const modExpr = comp.children
         .find((c: any) => c.type === "declaration")
         ?.children.find((c: any) => c.type === "modification")
         ?.children.find((c: any) => c.type === "modification_expression");
 
       const scope = {
-        flag: true,
-        resolveSimpleName: (name: string) => (name === "flag" ? true : undefined),
+        name: "ArrayLogicTest",
+        components: [{ name: "flag", cstNode: flagComp }],
       };
 
       const result = evaluateCSTExpression(modExpr, scope);
@@ -247,6 +248,71 @@ end FastPathTest;
       const evaluator = new AnnotationEvaluator();
       const res = evaluator.evaluate(eq, "diffusion");
       assert.strictEqual(res, null);
+    });
+  });
+
+  describe("7. Replaceable Constrainedby Element-Level Annotations", () => {
+    it("evaluates Placement and Dialog annotations attached after constrainedby on replaceable components", () => {
+      const src = `
+block ReplaceableConstrainedTest
+  replaceable Modelica.Blocks.Interfaces.PartialBooleanMISO combinator
+    constrainedby Modelica.Blocks.Interfaces.PartialBooleanMISO(nu = 2)
+    "Replaceable logical combinator"
+    annotation (Placement(transformation(extent = {{20,-10},{40,10}})));
+  replaceable UniformNoise noise if noisy
+    constrainedby PartialNoise "Noise model"
+    annotation (
+      choicesAllMatching = true,
+      Dialog(enable = noisy, group = "Sampling"),
+      Placement(transformation(extent = {{-54,-6},{-42,6}})));
+  Real x, y annotation (Placement(transformation(extent = {{0,0},{10,10}})));
+end ReplaceableConstrainedTest;
+`;
+      const tree = parser.parse(src);
+      const findNode = (node: any, pred: (n: any) => boolean): any => {
+        if (pred(node)) return node;
+        for (const c of node.children ?? []) {
+          const found = findNode(c, pred);
+          if (found) return found;
+        }
+        return null;
+      };
+      const evaluator = new AnnotationEvaluator();
+
+      // 1. Leaf token inside declaration (matches SymbolIndex pointer for combinator)
+      const combToken = findNode(tree.rootNode, (n) => (n.children?.length ?? 0) === 0 && n.text === "combinator");
+      assert.ok(combToken, "Should find combinator leaf token");
+      const combPlacement = evaluator.evaluate(combToken, "Placement") as any;
+      assert.ok(combPlacement, "Should resolve Placement on replaceable constrainedby component from leaf token");
+      assert.deepStrictEqual(combPlacement.transformation?.extent, [
+        [20, -10],
+        [40, 10],
+      ]);
+
+      // 2. component_declaration node (matches noise if noisy)
+      const noiseCompDecl = findNode(
+        tree.rootNode,
+        (n) => n.type === "component_declaration" && typeof n.text === "string" && n.text.startsWith("noise"),
+      );
+      assert.ok(noiseCompDecl, "Should find noise component_declaration");
+      const noisePlacement = evaluator.evaluate(noiseCompDecl, "Placement") as any;
+      assert.ok(noisePlacement, "Should resolve Placement on replaceable conditional constrainedby component");
+      assert.deepStrictEqual(noisePlacement.transformation?.extent, [
+        [-54, -6],
+        [-42, 6],
+      ]);
+      const noiseDialog = evaluator.evaluate(noiseCompDecl, "Dialog") as any;
+      assert.ok(noiseDialog, "Should also resolve Dialog annotation on replaceable constrainedby component");
+      assert.strictEqual(noiseDialog.group, "Sampling");
+
+      // 3. Multi-declarator clause must NOT bleed y's annotation onto x
+      const xCompDecl = findNode(tree.rootNode, (n) => n.type === "component_declaration" && n.text === "x");
+      assert.ok(xCompDecl, "Should find x component_declaration");
+      assert.strictEqual(
+        evaluator.evaluate(xCompDecl, "Placement"),
+        null,
+        "Sibling declarator x must not inherit y's Placement annotation",
+      );
     });
   });
 });

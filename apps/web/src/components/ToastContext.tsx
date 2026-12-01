@@ -397,8 +397,8 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                         e.preventDefault();
                         if (t.action?.onClick) {
                           t.action.onClick();
-                        } else if (typeof window !== "undefined") {
-                          window.location.assign(t.action.href!);
+                        } else if (typeof window !== "undefined" && t.action?.href) {
+                          window.location.assign(t.action.href);
                         }
                       } else {
                         t.action?.onClick?.();

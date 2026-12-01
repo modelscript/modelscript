@@ -19,9 +19,13 @@ import {
   writeOneLinerDxt,
 } from "@modelscript/oneliner";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const OnelinerCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "oneliner <action> [files...]",
@@ -54,20 +58,13 @@ export const OnelinerCommand: CommandModule<Record<string, unknown>, Record<stri
     const action = String(argv["action"] ?? "summary");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one OneLiner file (.olx, .dxt) is required.");
-      process.exit(1);
-    }
+    const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one OneLiner file (.olx, .dxt) is required.",
+    });
 
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, absPath: filePath, baseName, content } of inputs) {
       const oneCase = parseOneLiner(content);
 
       if (action === "lint") {
@@ -77,8 +74,7 @@ export const OnelinerCommand: CommandModule<Record<string, unknown>, Record<stri
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
-            console.log(`  [${sev}] [${d.code}] ${d.message}`);
+            console.log(`  ${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}`);
           }
         }
         continue;
@@ -120,24 +116,21 @@ export const OnelinerCommand: CommandModule<Record<string, unknown>, Record<stri
 
       if (action === "to-dxt") {
         const dxtText = writeOneLinerDxt(oneCase);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.dxt`);
-        fs.writeFileSync(outPath, dxtText, "utf-8");
-        console.log(`Successfully exported OneLiner DXT text to:\n  ${outPath}`);
+        const outTarget = outArg ?? path.join(path.dirname(filePath), `${baseName}.dxt`);
+        writeOrPreviewTextOutput(dxtText, outTarget, {
+          writtenMessage: (outPath) => `Successfully exported OneLiner DXT text to:\n  ${outPath}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerOneLinerToDae(oneCase);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered OneLiner case to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (outPath) => `Successfully lowered OneLiner case to DAE arena:\n  ${outPath}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

@@ -31,7 +31,6 @@ async function main() {
   const queryDB = (context as any).queryEngine.toQueryDB();
   const flattener = new ModelicaFlattener(queryDB, {
     backend: "hybrid",
-    useWasmKernel: true,
   });
 
   const histogram = new Map<string, number>();

@@ -75,7 +75,7 @@ export function registerReplEndpoints(context: LspContext) {
       }
 
       // 2. Check workspace classes
-      const queryEngine = context.workspaceManager.globalModelicaQueryEngine;
+      const queryEngine = context.workspaceManager.getQueryEngine("modelica");
       if (queryEngine) {
         const shortName = prefix.includes(".") ? (prefix.split(".").pop() ?? "") : prefix;
         for (const name of queryEngine.index.byName.keys()) {

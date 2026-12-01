@@ -4,6 +4,7 @@
  * Formats an ISO date string into an accurate, human-readable relative time
  * (e.g., "just now", "12 minutes ago", "3 hours ago", "2 days ago", "last month").
  */
+import { formatBytes as formatBytesShared } from "@modelscript/editor/internal/format";
 import { parseUtcDate } from "../../util/date";
 
 export function getRelativeTime(dateString?: string | null): string {
@@ -37,12 +38,7 @@ export function getRelativeTime(dateString?: string | null): string {
 }
 
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb >= 10 ? 1 : 2)} KB`;
-  const mb = kb / 1024;
-  return `${mb.toFixed(2)} MB`;
+  return formatBytesShared(bytes, { decimals: "adaptive" });
 }
 
 export function getLanguageFromFileName(fileName: string): string {
@@ -543,6 +539,7 @@ export function buildFileTree(files: { path: string; name?: string; type?: strin
 
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
+      if (!part) continue;
       currentPath = currentPath ? `${currentPath}/${part}` : part;
       const isFile = i === parts.length - 1 && (f.type === "blob" || !f.type);
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArchiveIcon, BookmarkFillIcon, StarFillIcon, StarIcon } from "@primer/octicons-react";
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import Box from "../../../components/Box";
 import ProfileHoverCard from "../../../components/ProfileHoverCard";
 import { safeJsonParse } from "../../../util/json";
 import { formatPostContent, formatRelativeTime, getActionVerbForType, getMicroBadgeConfig } from "../formatters";

@@ -9,14 +9,14 @@
  * parameter sweeps, and response surface methodology directly from Modelica models.
  */
 
-import { DAEBuilder } from "@modelscript/runtime";
+import { DAEBuilder, getDefaultWasmExports } from "@modelscript/runtime";
 import {
   simulateArena,
   simulateArenaAsync,
   type ArenaSimulateOptions,
   type ArenaSimulationResult,
 } from "../core/simulate-arena.js";
-import { SobolSequence, Xoshiro256pp } from "./monte-carlo.js";
+import { Xoshiro256pp } from "./monte-carlo.js";
 
 // ─────────────────────────────────────────────────────────────────────
 // Public Interfaces
@@ -84,43 +84,155 @@ export interface ArenaDoEResult {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// WASM DoE Sampling Bridge
+// ─────────────────────────────────────────────────────────────────────
+
+const STRATEGY_FULL_FACTORIAL = 0;
+const STRATEGY_LATIN_HYPERCUBE = 1;
+const STRATEGY_SOBOL = 2;
+const STRATEGY_CENTRAL_COMPOSITE = 3;
+const DOE_INPUT_RANGE_BYTES = 24;
+const MASK_64 = 0xffffffffffffffffn;
+
+interface DoeWasmExports {
+  memory: WebAssembly.Memory;
+  alloc: (size: number) => number;
+  free: (ptr: number) => void;
+  doe_calculateTotalSamples: (strategy: number, rangesPtr: number, nInputs: number, numSamples: number) => number;
+  doe_generateSamples: (
+    strategy: number,
+    rangesPtr: number,
+    nInputs: number,
+    numSamples: number,
+    seed: bigint,
+    outSamplesPtr: number,
+  ) => number;
+}
+
+function getDoeWasm(): DoeWasmExports {
+  const raw = getDefaultWasmExports() as Partial<DoeWasmExports> | null;
+  if (
+    !raw ||
+    !(raw.memory instanceof WebAssembly.Memory) ||
+    typeof raw.alloc !== "function" ||
+    typeof raw.free !== "function" ||
+    typeof raw.doe_calculateTotalSamples !== "function" ||
+    typeof raw.doe_generateSamples !== "function"
+  ) {
+    throw new Error(
+      "DoE WASM kernel is not initialized. Ensure @modelscript/runtime release.wasm is loaded (e.g. await initBltWasm()).",
+    );
+  }
+  return raw as DoeWasmExports;
+}
+
+function toWasmSeed(seedOrRng?: number | bigint | Xoshiro256pp): bigint {
+  if (seedOrRng instanceof Xoshiro256pp) {
+    return seedOrRng.nextInt64() & MASK_64;
+  }
+  if (typeof seedOrRng === "bigint") {
+    return seedOrRng & MASK_64;
+  }
+  const num = seedOrRng ?? Date.now();
+  if (!Number.isFinite(num)) {
+    return BigInt(Date.now()) & MASK_64;
+  }
+  return BigInt(Math.trunc(num)) & MASK_64;
+}
+
+function generateDoESamplesWasm(
+  strategyCode: number,
+  inputNames: string[],
+  ranges: Map<string, ArenaDoEInputRange>,
+  numSamples: number,
+  seed: bigint,
+): number[][] {
+  const nInputs = inputNames.length;
+  if (nInputs <= 0) return [];
+
+  const requestedSamples = Number.isFinite(numSamples) ? Math.trunc(numSamples) : 0;
+  if ((strategyCode === STRATEGY_LATIN_HYPERCUBE || strategyCode === STRATEGY_SOBOL) && requestedSamples <= 0) {
+    return [];
+  }
+
+  const wasm = getDoeWasm();
+  const rangesPtr = wasm.alloc(nInputs * DOE_INPUT_RANGE_BYTES);
+  if (rangesPtr === 0) {
+    throw new Error("Failed to allocate WASM memory for DoE input ranges");
+  }
+
+  let outSamplesPtr = 0;
+  try {
+    const view = new DataView(wasm.memory.buffer, rangesPtr, nInputs * DOE_INPUT_RANGE_BYTES);
+    for (let d = 0; d < nInputs; d++) {
+      const name = inputNames[d] ?? "";
+      const range = ranges.get(name);
+      if (strategyCode === STRATEGY_FULL_FACTORIAL && range?.levels !== undefined && range.levels <= 0) {
+        return [];
+      }
+      const min = range ? range.min : strategyCode === STRATEGY_CENTRAL_COMPOSITE ? -1 : 0;
+      const max = range ? range.max : strategyCode === STRATEGY_CENTRAL_COMPOSITE ? 1 : 0;
+      const levels = range?.levels !== undefined ? Math.max(1, Math.trunc(range.levels)) : 5;
+      const byteOffset = d * DOE_INPUT_RANGE_BYTES;
+      view.setFloat64(byteOffset, min, true);
+      view.setFloat64(byteOffset + 8, max, true);
+      view.setUint32(byteOffset + 16, levels >>> 0, true);
+      view.setUint32(byteOffset + 20, 0, true);
+    }
+
+    const totalSamples = wasm.doe_calculateTotalSamples(
+      strategyCode,
+      rangesPtr,
+      nInputs >>> 0,
+      Math.max(0, requestedSamples) >>> 0,
+    );
+    if (totalSamples <= 0) {
+      return [];
+    }
+
+    outSamplesPtr = wasm.alloc(totalSamples * nInputs * 8);
+    if (outSamplesPtr === 0) {
+      throw new Error("Failed to allocate WASM memory for DoE output samples");
+    }
+
+    const generated = wasm.doe_generateSamples(
+      strategyCode,
+      rangesPtr,
+      nInputs >>> 0,
+      Math.max(0, requestedSamples) >>> 0,
+      seed,
+      outSamplesPtr,
+    );
+    if (generated <= 0) {
+      return [];
+    }
+
+    const outView = new Float64Array(wasm.memory.buffer, outSamplesPtr, generated * nInputs);
+    const samples: number[][] = new Array(generated);
+    for (let s = 0; s < generated; s++) {
+      const row = new Array<number>(nInputs);
+      const rowOffset = s * nInputs;
+      for (let d = 0; d < nInputs; d++) {
+        row[d] = outView[rowOffset + d]!;
+      }
+      samples[s] = row;
+    }
+    return samples;
+  } finally {
+    if (outSamplesPtr !== 0) {
+      wasm.free(outSamplesPtr);
+    }
+    wasm.free(rangesPtr);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────
 // Sampling Generators
 // ─────────────────────────────────────────────────────────────────────
 
 /** Generate full-factorial sample points: all combinations of N levels per factor. */
 export function generateFullFactorial(inputNames: string[], ranges: Map<string, ArenaDoEInputRange>): number[][] {
-  const nInputs = inputNames.length;
-  const levels: number[][] = [];
-  const levelCounts: number[] = [];
-
-  for (const name of inputNames) {
-    const range = ranges.get(name);
-    if (!range) continue;
-    const nLevels = range.levels ?? 5;
-    levelCounts.push(nLevels);
-    const vals: number[] = [];
-    for (let i = 0; i < nLevels; i++) {
-      vals.push(
-        nLevels === 1 ? (range.min + range.max) / 2 : range.min + (i / (nLevels - 1)) * (range.max - range.min),
-      );
-    }
-    levels.push(vals);
-  }
-
-  const totalSamples = levelCounts.reduce((a, b) => a * b, 1);
-  const samples: number[][] = [];
-  for (let s = 0; s < totalSamples; s++) {
-    const point = new Array<number>(nInputs);
-    let idx = s;
-    for (let d = nInputs - 1; d >= 0; d--) {
-      const nL = levelCounts[d] ?? 1;
-      point[d] = levels[d]?.[idx % nL] ?? 0;
-      idx = Math.floor(idx / nL);
-    }
-    samples.push(point);
-  }
-
-  return samples;
+  return generateDoESamplesWasm(STRATEGY_FULL_FACTORIAL, inputNames, ranges, 0, 0n);
 }
 
 /** Generate Latin Hypercube sample points with stratified intervals. */
@@ -128,42 +240,9 @@ export function generateLatinHypercube(
   inputNames: string[],
   ranges: Map<string, ArenaDoEInputRange>,
   numSamples: number,
-  rng: Xoshiro256pp,
+  seedOrRng: number | bigint | Xoshiro256pp = Date.now(),
 ): number[][] {
-  const nInputs = inputNames.length;
-  const samples: number[][] = [];
-
-  const uniformSamples: number[][] = [];
-  for (let d = 0; d < nInputs; d++) {
-    const strata: number[] = [];
-    for (let i = 0; i < numSamples; i++) {
-      strata.push((i + rng.random()) / numSamples);
-    }
-    for (let i = numSamples - 1; i > 0; i--) {
-      const k = Math.floor(rng.random() * (i + 1));
-      const tmp = strata[i] ?? 0;
-      strata[i] = strata[k] ?? 0;
-      strata[k] = tmp;
-    }
-    uniformSamples.push(strata);
-  }
-
-  for (let s = 0; s < numSamples; s++) {
-    const point = new Array<number>(nInputs);
-    for (let d = 0; d < nInputs; d++) {
-      const name = inputNames[d] ?? "";
-      const range = ranges.get(name);
-      if (!range) {
-        point[d] = 0;
-        continue;
-      }
-      const u = uniformSamples[d]?.[s] ?? 0.5;
-      point[d] = range.min + u * (range.max - range.min);
-    }
-    samples.push(point);
-  }
-
-  return samples;
+  return generateDoESamplesWasm(STRATEGY_LATIN_HYPERCUBE, inputNames, ranges, numSamples, toWasmSeed(seedOrRng));
 }
 
 /**
@@ -175,30 +254,7 @@ export function generateSobolPoints(
   ranges: Map<string, ArenaDoEInputRange>,
   numSamples: number,
 ): number[][] {
-  const nInputs = inputNames.length;
-  const sobol = new SobolSequence(nInputs);
-  const samples: number[][] = [];
-
-  // Skip origin point
-  sobol.skip(1);
-
-  for (let s = 0; s < numSamples; s++) {
-    const raw = sobol.next();
-    const point = new Array<number>(nInputs);
-    for (let d = 0; d < nInputs; d++) {
-      const name = inputNames[d] ?? "";
-      const range = ranges.get(name);
-      if (!range) {
-        point[d] = 0;
-        continue;
-      }
-      const u = raw[d] ?? 0.5;
-      point[d] = range.min + u * (range.max - range.min);
-    }
-    samples.push(point);
-  }
-
-  return samples;
+  return generateDoESamplesWasm(STRATEGY_SOBOL, inputNames, ranges, numSamples, 0n);
 }
 
 /**
@@ -206,53 +262,7 @@ export function generateSobolPoints(
  * Combines: 2^k factorial corners + 2k axial (star) points (±alpha) + 1 center point.
  */
 export function generateCentralComposite(inputNames: string[], ranges: Map<string, ArenaDoEInputRange>): number[][] {
-  const k = inputNames.length;
-  const alpha = Math.pow(2, k / 4);
-  const samples: number[][] = [];
-
-  const centers: number[] = [];
-  const halfRanges: number[] = [];
-  for (const name of inputNames) {
-    const range = ranges.get(name);
-    if (!range) {
-      centers.push(0);
-      halfRanges.push(1);
-      continue;
-    }
-    centers.push((range.min + range.max) / 2);
-    halfRanges.push((range.max - range.min) / 2);
-  }
-
-  // Factorial corners (2^k)
-  const nFactorial = 1 << k;
-  for (let i = 0; i < nFactorial; i++) {
-    const point = new Array<number>(k);
-    for (let d = 0; d < k; d++) {
-      const coded = (i >> d) & 1 ? 1 : -1;
-      point[d] = (centers[d] ?? 0) + coded * (halfRanges[d] ?? 1);
-    }
-    samples.push(point);
-  }
-
-  // Axial (star) points at ±alpha
-  for (let d = 0; d < k; d++) {
-    const pointPlus = centers.slice();
-    const pointMinus = centers.slice();
-    pointPlus[d] = (centers[d] ?? 0) + alpha * (halfRanges[d] ?? 1);
-    pointMinus[d] = (centers[d] ?? 0) - alpha * (halfRanges[d] ?? 1);
-    const range = ranges.get(inputNames[d] ?? "");
-    if (range) {
-      pointPlus[d] = Math.min(range.max, pointPlus[d] ?? 0);
-      pointMinus[d] = Math.max(range.min, pointMinus[d] ?? 0);
-    }
-    samples.push(pointPlus);
-    samples.push(pointMinus);
-  }
-
-  // Center point
-  samples.push(centers.slice());
-
-  return samples;
+  return generateDoESamplesWasm(STRATEGY_CENTRAL_COMPOSITE, inputNames, ranges, 0, 0n);
 }
 
 /**
@@ -263,14 +273,13 @@ export function generateDoESamplePoints(
   inputNames: string[],
   ranges: Map<string, ArenaDoEInputRange>,
   numSamples: number = 50,
-  seed: number = Date.now(),
+  seed: number | bigint | Xoshiro256pp = Date.now(),
 ): number[][] {
-  const rng = new Xoshiro256pp(seed);
   switch (strategy) {
     case "full-factorial":
       return generateFullFactorial(inputNames, ranges);
     case "latin-hypercube":
-      return generateLatinHypercube(inputNames, ranges, numSamples, rng);
+      return generateLatinHypercube(inputNames, ranges, numSamples, seed);
     case "sobol":
       return generateSobolPoints(inputNames, ranges, numSamples);
     case "central-composite":

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { bundleExtension, type ExtensionGeneratedFile } from "@modelscript/ide-packager";
-import { exec, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -227,16 +227,20 @@ export async function startVscodeExtension(
     }
     args.push(workspaceFolder);
 
-    const serverProcess = spawn("npx", args, {
+    const serverProcess = spawn(process.platform === "win32" ? "npx.cmd" : "npx", args, {
       cwd: extDir,
       stdio: "inherit",
-      shell: true,
+      shell: false,
     });
 
     if (openBrowser) {
       setTimeout(() => {
-        const startCmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-        exec(`${startCmd} http://localhost:3000`).on("error", () => {
+        const browserUrl = "http://localhost:3000";
+        const browserProc =
+          process.platform === "win32"
+            ? execFile("cmd", ["/c", "start", "", browserUrl], { shell: false })
+            : execFile(process.platform === "darwin" ? "open" : "xdg-open", [browserUrl], { shell: false });
+        browserProc.on("error", () => {
           console.log("Could not open browser automatically. Please navigate to http://localhost:3000");
         });
       }, 2500);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — AUTOSAR Classic & Adaptive ARXML Software Architecture Diagram Builder.
  *
@@ -152,15 +154,6 @@ export interface AutosarRenderOptions {
 function toArray<T>(mapOrArr: Map<string, T> | T[] | undefined): T[] {
   if (!mapOrArr) return [];
   return Array.isArray(mapOrArr) ? mapOrArr : Array.from(mapOrArr.values());
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function shortRefName(ref: string | undefined): string {

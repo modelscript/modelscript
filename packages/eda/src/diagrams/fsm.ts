@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { DigitalFsm } from "../ir/types.js";
+import { escapeXml } from "../utils/xml.js";
 import type { EdaDiagramData, EdaDiagramEdge, EdaDiagramNode } from "./schematic.js";
 
 export interface FsmDiagramOptions {
@@ -8,10 +9,6 @@ export interface FsmDiagramOptions {
   activeState?: string | undefined;
   /** IC3 counterexample state sequence to highlight in red. */
   counterexamplePath?: readonly string[] | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /**

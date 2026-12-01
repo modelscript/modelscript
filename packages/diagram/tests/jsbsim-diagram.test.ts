@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildJsbsimDiagram, renderJsbsimSvg, type JsbsimFdmLike } from "../src/jsbsim-diagram-builder.js";
+import { renderCellsSvg, type RawGraphCell } from "../src/svg-renderer.js";
 
 const sampleFdm: JsbsimFdmLike = {
   name: "C172P",
@@ -104,4 +105,133 @@ test("JSBSim Diagram & SVG: Normalizes JsbsimDocument/JsbsimModel with SI units,
   assert.ok(svg.includes("b = 8.5 m, c̄ = 0.75 m"));
   assert.ok(svg.includes("2.1 m") || svg.includes("2.12 m"));
   assert.ok(svg.includes("AERORP (2.2 m)"));
+});
+
+function rectsOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+  margin = 0,
+): boolean {
+  return !(
+    a.x + a.width + margin <= b.x ||
+    b.x + b.width + margin <= a.x ||
+    a.y + a.height + margin <= b.y ||
+    b.y + b.height + margin <= a.y
+  );
+}
+
+test("JSBSim Diagram: Multi-channel FCS nodes use concise labels, clean bounds, and do not overlap airframe nodes", () => {
+  const c172Like: JsbsimFdmLike = {
+    name: "c172",
+    metrics: {
+      wingarea: 174,
+      wingspan: 35.8,
+      chord: 4.9,
+      htailarea: 21.9,
+      vtailarea: 16.5,
+      aerorp: { x: 43.1, y: 0, z: 0 },
+      lengthUnit: "ft",
+      locationUnit: "in",
+    },
+    massBalance: {
+      emptywt: 1500,
+      cg: { x: 41.0, y: 0, z: 0 },
+      locationUnit: "in",
+    },
+    groundReactions: [
+      { name: "NOSE", type: "BOGEY", x: -6.8, y: 0, z: -20 },
+      { name: "LEFT_TIP", type: "STRUCTURE", x: 43.1, y: -215, z: 0 },
+      { name: "RIGHT_TIP", type: "STRUCTURE", x: 43.1, y: 215, z: 0 },
+    ],
+    propulsion: [{ name: "eng_io320", x: -19.7, y: 0, z: 26.6 }],
+    fcsChannels: [
+      {
+        name: "Pitch",
+        inputs: ["fcs/elevator-cmd-norm", "fcs/pitch-trim-cmd-norm", "fcs/pitch-trim-sum", "fcs/elevator-pos-deg"],
+        output: "fcs/pitch-pos-rad",
+      },
+      {
+        name: "Roll",
+        inputs: [
+          "fcs/aileron-cmd-norm",
+          "fcs/roll-trim-cmd-norm",
+          "fcs/roll-trim-sum",
+          "fcs/left-aileron-pos-deg",
+          "fcs/roll-trim-sum",
+          "fcs/right-aileron-pos-deg",
+        ],
+        output: "fcs/roll-pos-rad",
+      },
+      {
+        name: "Yaw",
+        inputs: ["fcs/rudder-cmd-norm", "fcs/yaw-trim-cmd-norm", "fcs/yaw-trim-sum", "fcs/rudder-pos-deg"],
+        output: "fcs/yaw-pos-rad",
+      },
+      {
+        name: "Flaps",
+        inputs: ["fcs/flap-cmd-norm", "fcs/flap-pos-deg"],
+        output: "fcs/flaps-pos-rad",
+      },
+    ],
+  };
+
+  const diag = buildJsbsimDiagram(c172Like);
+  const fcsNodes = diag.cells.filter((c) => c.id.startsWith("fcs_") && c.x !== undefined);
+  const airframeNodes = diag.cells.filter(
+    (c) =>
+      c.x !== undefined &&
+      !c.id.startsWith("fcs_") &&
+      (c.id === "fuselage" ||
+        c.id === "wing_main" ||
+        c.id === "tail_horizontal" ||
+        c.id.startsWith("gear_") ||
+        c.id.startsWith("engine_")),
+  );
+
+  assert.equal(fcsNodes.length, 4);
+  assert.ok(airframeNodes.length >= 6);
+
+  for (const fcs of fcsNodes) {
+    assert.ok(fcs.label && !fcs.label.includes("\n"), "FCS label should be concise single-line summary");
+    assert.ok(fcs.label.length <= 32, `FCS label '${fcs.label}' should stay compact`);
+    assert.ok((fcs.width ?? 0) >= 176 && (fcs.width ?? 0) <= 240, "FCS width should be cleanly bounded");
+    assert.ok(Array.isArray(fcs.data?.["inputs"]) && (fcs.data["inputs"] as string[]).length >= 2);
+
+    const fcsBox = { x: fcs.x!, y: fcs.y!, width: fcs.width!, height: fcs.height! };
+    for (const af of airframeNodes) {
+      const afBox = { x: af.x!, y: af.y!, width: af.width!, height: af.height! };
+      assert.equal(
+        rectsOverlap(fcsBox, afBox, 12),
+        false,
+        `FCS node '${fcs.id}' must not overlap airframe node '${af.id}'`,
+      );
+    }
+  }
+
+  for (let i = 0; i < fcsNodes.length; i++) {
+    for (let j = i + 1; j < fcsNodes.length; j++) {
+      const a = fcsNodes[i]!;
+      const b = fcsNodes[j]!;
+      assert.equal(
+        rectsOverlap(
+          { x: a.x!, y: a.y!, width: a.width!, height: a.height! },
+          { x: b.x!, y: b.y!, width: b.width!, height: b.height! },
+          10,
+        ),
+        false,
+        `FCS nodes '${a.id}' and '${b.id}' must have clean vertical separation`,
+      );
+    }
+  }
+
+  const fcsEdges = diag.cells.filter((c) => c.shape === "edge" && c.id.startsWith("edge_fcs_"));
+  assert.equal(fcsEdges.length, 4);
+  const labelMidYs = fcsEdges.map((e) => e.vertices?.[1]?.y ?? 0).sort((a, b) => a - b);
+  for (let i = 1; i < labelMidYs.length; i++) {
+    assert.ok(labelMidYs[i]! - labelMidYs[i - 1]! >= 18, "FCS edge label lanes must not overlap");
+  }
+
+  const cellsSvg = renderCellsSvg({ cells: diag.cells as unknown as RawGraphCell[] }, { theme: "light" });
+  assert.ok(!cellsSvg.includes("fcs/aileron-cmd-norm"), "Verbose input lists must not overflow into SVG");
+  assert.ok(cellsSvg.includes("FCS: Roll (6 in)"));
 });

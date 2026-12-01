@@ -61,7 +61,7 @@ export type ComputeQuotaChecker = (params: { toolName: string; profile?: string 
   /** Human-readable explanation when execution is denied. */
   reason?: string | undefined;
   /** Caller's current remaining credit balance. */
-  balance?: number | undefined;
+  creditBalance?: number | undefined;
   /** Minimum credits required to run the requested tool. */
   required?: number | undefined;
   /** Resolved compute profile identifier. */

@@ -11,18 +11,16 @@
  * - `msx cgmes solve <files...> [--alg=nr|helm|dc-opf|ac-opf]`
  */
 
-import {
-  cgmesToModelica,
-  cgmesToPsse,
-  lintCgmesModel,
-  parseCgmesFiles,
-  processTopology,
-} from "@modelscript/cgmes";
+import { cgmesToModelica, cgmesToPsse, lintCgmesModel, parseCgmesFiles, processTopology } from "@modelscript/cgmes";
 import { formatPowerFlowReport, solveHelmPowerFlow, solvePowerFlow } from "@modelscript/psse";
 import { solveAcOpf, solveDcOpf } from "@modelscript/simulate/opf";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const CgmesCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "cgmes <action> [files...]",
@@ -55,21 +53,11 @@ export const CgmesCommand: CommandModule<Record<string, unknown>, Record<string,
     const action = String(argv["action"]);
     const files = (argv["files"] as string[]) || [];
 
-    if (files.length === 0) {
-      console.error("Error: No CGMES profile files specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No CGMES profile files specified.",
+    });
 
-    const xmlSources: string[] = [];
-    for (const f of files) {
-      const resolved = path.resolve(process.cwd(), f);
-      if (!fs.existsSync(resolved)) {
-        console.error(`Error: File not found: ${resolved}`);
-        process.exit(1);
-      }
-      xmlSources.push(fs.readFileSync(resolved, "utf8"));
-    }
-
+    const xmlSources = inputs.map((input) => input.content);
     const model = parseCgmesFiles(xmlSources);
 
     switch (action) {
@@ -99,10 +87,11 @@ export const CgmesCommand: CommandModule<Record<string, unknown>, Record<string,
         const diags = lintCgmesModel(model);
         console.log(`Analyzed CGMES dataset. Found ${diags.length} diagnostic(s).`);
         for (const d of diags) {
-          const prefix = d.severity === "error" ? "ERROR" : d.severity === "warning" ? "WARN" : "INFO";
-          console.log(`[${prefix}] [${d.code}] ${d.message}${d.mRID ? ` (mRID: ${d.mRID})` : ""}`);
+          console.log(
+            `${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}${d.mRID ? ` (mRID: ${d.mRID})` : ""}`,
+          );
         }
-        if (diags.some((d: { severity: string }) => d.severity === "error")) {
+        if (hasErrorDiagnostics(diags)) {
           process.exitCode = 1;
         }
         break;
@@ -122,13 +111,10 @@ export const CgmesCommand: CommandModule<Record<string, unknown>, Record<string,
 
       case "to-modelica": {
         const moCode = cgmesToModelica(model);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, moCode, "utf8");
-          console.log(`Exported Modelica model to: ${outPath}`);
-        } else {
-          console.log(moCode);
-        }
+        const outArg = argv["out"] ? String(argv["out"]) : undefined;
+        writeOrPreviewTextOutput(moCode, outArg, {
+          writtenMessage: (resolvedPath) => `Exported Modelica model to: ${resolvedPath}`,
+        });
         break;
       }
 

@@ -137,6 +137,75 @@ export interface CanteraReactorResult {
   stepsCount: number;
 }
 
+interface CompiledReactionMeta {
+  type: "elementary" | "three-body" | "falloff" | "plog";
+  reversible: boolean;
+  rateConstant: ArrheniusRate;
+  lowRateConstant?: ArrheniusRate | undefined;
+  troe?: TroeFalloff | undefined;
+  reactIdx: Int32Array;
+  reactStoich: Float64Array;
+  reactOrder: Float64Array;
+  prodIdx: Int32Array;
+  prodStoich: Float64Array;
+  effArr: Float64Array;
+}
+
+/**
+ * In-place partial-pivoted LU factorization for an n x n row-major dense matrix.
+ */
+function luFactor(lu: Float64Array, piv: Int32Array, n: number): boolean {
+  for (let i = 0; i < n; i++) piv[i] = i;
+  for (let k = 0; k < n; k++) {
+    let maxRow = k;
+    let maxVal = Math.abs(lu[k * n + k] ?? 0);
+    for (let i = k + 1; i < n; i++) {
+      const v = Math.abs(lu[i * n + k] ?? 0);
+      if (v > maxVal) {
+        maxVal = v;
+        maxRow = i;
+      }
+    }
+    if (maxVal < 1e-30 || !Number.isFinite(maxVal)) return false;
+    if (maxRow !== k) {
+      for (let j = 0; j < n; j++) {
+        const tmp = lu[k * n + j] ?? 0;
+        lu[k * n + j] = lu[maxRow * n + j] ?? 0;
+        lu[maxRow * n + j] = tmp;
+      }
+      const tp = piv[k] ?? k;
+      piv[k] = piv[maxRow] ?? maxRow;
+      piv[maxRow] = tp;
+    }
+    const diag = lu[k * n + k] ?? 0;
+    for (let i = k + 1; i < n; i++) {
+      const f = (lu[i * n + k] ?? 0) / diag;
+      lu[i * n + k] = f;
+      for (let j = k + 1; j < n; j++) {
+        lu[i * n + j] = (lu[i * n + j] ?? 0) - f * (lu[k * n + j] ?? 0);
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Forward/backward substitution using factors produced by `luFactor`.
+ */
+function luSolve(lu: Float64Array, piv: Int32Array, rhs: Float64Array, out: Float64Array, n: number): void {
+  for (let i = 0; i < n; i++) out[i] = rhs[piv[i] ?? i] ?? 0;
+  for (let i = 0; i < n; i++) {
+    let sum = out[i] ?? 0;
+    for (let j = 0; j < i; j++) sum -= (lu[i * n + j] ?? 0) * (out[j] ?? 0);
+    out[i] = sum;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = out[i] ?? 0;
+    for (let j = i + 1; j < n; j++) sum -= (lu[i * n + j] ?? 0) * (out[j] ?? 0);
+    out[i] = sum / (lu[i * n + i] ?? 1);
+  }
+}
+
 export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReactorOptions): CanteraReactorResult {
   const mech = doc.mechanism;
   const firstPhase = mech.phases.values().next().value;
@@ -229,196 +298,377 @@ export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReact
 
   let currentT = T0;
   let currentP = P0;
+  const isAdiabatic = energyMode === "adiabatic";
+  const isConstantVolume = reactorType === "constant-volume";
+  const odeDim = isAdiabatic ? nSpecies + 1 : nSpecies;
 
-  // Helper to evaluate reaction rates of progress q_r [mol/(m^3 * s)]
-  const computeReactionRatesOfProgress = (cVec: Float64Array, T: number): Float64Array => {
-    const nRxn = mech.reactions.length;
-    const q = new Float64Array(nRxn);
+  // Precompile species thermo and reaction index tables for allocation-free RHS evaluation
+  const speciesThermos: Array<Nasa7Polynomial | undefined> = speciesNames.map((s) => mech.species.get(s)?.thermo);
+  const compiledRxns: CompiledReactionMeta[] = mech.reactions.map((rxn) => {
+    const reactIdx = new Int32Array(rxn.reactants.length);
+    const reactStoich = new Float64Array(rxn.reactants.length);
+    const reactOrder = new Float64Array(rxn.reactants.length);
+    for (let k = 0; k < rxn.reactants.length; k++) {
+      const r = rxn.reactants[k]!;
+      reactIdx[k] = spIndex.get(r.species) ?? -1;
+      reactStoich[k] = r.stoichiometry;
+      reactOrder[k] = rxn.orders?.[r.species] ?? r.stoichiometry;
+    }
 
-    // Precompute species Gibbs free energy G^0(T) [J/mol] if needed
-    const speciesG0 = new Float64Array(nSpecies);
-    const hasThermo = new Uint8Array(nSpecies);
-    for (let i = 0; i < nSpecies; i++) {
-      const spDef = mech.species.get(speciesNames[i]!);
-      if (spDef?.thermo) {
-        const th = evaluateNasa7Thermo(spDef.thermo, T);
-        speciesG0[i] = th.g_J_mol;
-        hasThermo[i] = 1;
+    const prodIdx = new Int32Array(rxn.products.length);
+    const prodStoich = new Float64Array(rxn.products.length);
+    for (let k = 0; k < rxn.products.length; k++) {
+      const p = rxn.products[k]!;
+      prodIdx[k] = spIndex.get(p.species) ?? -1;
+      prodStoich[k] = p.stoichiometry;
+    }
+
+    const effArr = new Float64Array(nSpecies);
+    effArr.fill(1.0);
+    if (rxn.efficiencies) {
+      for (let i = 0; i < nSpecies; i++) {
+        effArr[i] = rxn.efficiencies[speciesNames[i]!] ?? 1.0;
       }
     }
 
-    for (let rIdx = 0; rIdx < nRxn; rIdx++) {
-      const rxn = mech.reactions[rIdx]!;
+    return {
+      type: rxn.type,
+      reversible: rxn.reversible,
+      rateConstant: rxn.rateConstant,
+      lowRateConstant: rxn.lowRateConstant,
+      troe: rxn.troe,
+      reactIdx,
+      reactStoich,
+      reactOrder,
+      prodIdx,
+      prodStoich,
+      effArr,
+    };
+  });
 
-      // Compute third-body effective concentration [M]_eff if needed
+  const speciesG0 = new Float64Array(nSpecies);
+  const speciesH = new Float64Array(nSpecies);
+  const speciesCp = new Float64Array(nSpecies);
+  const hasThermo = new Uint8Array(nSpecies);
+
+  const evalRhs = (stateVec: Float64Array, dydt: Float64Array): void => {
+    const T = Math.max(100.0, Math.min(10000.0, isAdiabatic ? (stateVec[nSpecies] ?? T0) : T0));
+    dydt.fill(0);
+
+    for (let i = 0; i < nSpecies; i++) {
+      const thDef = speciesThermos[i];
+      if (thDef) {
+        const th = evaluateNasa7Thermo(thDef, T);
+        speciesG0[i] = th.g_J_mol;
+        speciesH[i] = th.h_J_mol;
+        speciesCp[i] = th.cp_J_molK;
+        hasThermo[i] = 1;
+      } else {
+        hasThermo[i] = 0;
+      }
+    }
+
+    const invRT = 1.0 / (GAS_CONSTANT_R * T);
+    const stdConc = STANDARD_PRESSURE_PA * invRT; // mol/m^3
+
+    for (let rIdx = 0; rIdx < compiledRxns.length; rIdx++) {
+      const rxn = compiledRxns[rIdx]!;
+
       let mEff = 1.0;
       if (rxn.type === "three-body" || rxn.type === "falloff") {
         mEff = 0.0;
+        const effArr = rxn.effArr;
         for (let i = 0; i < nSpecies; i++) {
-          const spName = speciesNames[i]!;
-          const eff = rxn.efficiencies?.[spName] ?? 1.0;
-          mEff += eff * Math.max(0, cVec[i] ?? 0);
+          const ci = stateVec[i] ?? 0;
+          if (ci > 0) mEff += (effArr[i] ?? 1.0) * ci;
         }
       }
 
-      // Forward rate constant k_f
-      let kf = evaluateArrheniusRate(rxn.rateConstant, T);
+      const rc = rxn.rateConstant;
+      let kf = rc.A * Math.pow(T, rc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -rc.Ea * invRT)));
       if (rxn.type === "three-body") {
         kf *= mEff;
       } else if (rxn.type === "falloff") {
         const kInf = kf;
-        const k0 = rxn.lowRateConstant ? evaluateArrheniusRate(rxn.lowRateConstant, T) : kInf;
+        const lrc = rxn.lowRateConstant;
+        const k0 = lrc
+          ? lrc.A * Math.pow(T, lrc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -lrc.Ea * invRT)))
+          : kInf;
         const Pr = kInf > 0 ? (k0 * mEff) / kInf : 0.0;
-        const fLindemann = Pr / (1.0 + Pr);
         const fBroad = rxn.troe ? evaluateTroeBroadeningFactor(rxn.troe, T, Pr) : 1.0;
-        kf = kInf * fLindemann * fBroad;
+        kf = kInf * (Pr / (1.0 + Pr)) * fBroad;
       }
 
-      // Forward rate of progress
-      let ropForward = kf;
-      for (const react of rxn.reactants) {
-        const sIdx = spIndex.get(react.species);
-        const cVal = sIdx !== undefined ? Math.max(0, cVec[sIdx] ?? 0) : 0;
-        const order = rxn.orders?.[react.species] ?? react.stoichiometry;
-        ropForward *= Math.pow(cVal, order);
+      let ropFwd = kf;
+      for (let k = 0; k < rxn.reactIdx.length; k++) {
+        const idx = rxn.reactIdx[k]!;
+        const cVal = idx >= 0 ? Math.max(0, stateVec[idx] ?? 0) : 0;
+        const ord = rxn.reactOrder[k]!;
+        ropFwd *= ord === 1 ? cVal : ord === 2 ? cVal * cVal : Math.pow(cVal, ord);
       }
 
-      // Reverse rate of progress
-      let ropReverse = 0.0;
-      if (rxn.reversible && useEqRev && rxn.products.length > 0) {
+      let ropRev = 0.0;
+      if (rxn.reversible && useEqRev && rxn.prodIdx.length > 0) {
         let allHaveThermo = true;
         let deltaG0 = 0.0;
         let deltaNu = 0.0;
 
-        for (const prod of rxn.products) {
-          const sIdx = spIndex.get(prod.species);
-          if (sIdx === undefined || !hasThermo[sIdx]) {
+        for (let k = 0; k < rxn.prodIdx.length; k++) {
+          const idx = rxn.prodIdx[k]!;
+          if (idx < 0 || !hasThermo[idx]) {
             allHaveThermo = false;
             break;
           }
-          deltaG0 += prod.stoichiometry * (speciesG0[sIdx] ?? 0);
-          deltaNu += prod.stoichiometry;
+          const st = rxn.prodStoich[k]!;
+          deltaG0 += st * (speciesG0[idx] ?? 0);
+          deltaNu += st;
         }
         if (allHaveThermo) {
-          for (const react of rxn.reactants) {
-            const sIdx = spIndex.get(react.species);
-            if (sIdx === undefined || !hasThermo[sIdx]) {
+          for (let k = 0; k < rxn.reactIdx.length; k++) {
+            const idx = rxn.reactIdx[k]!;
+            if (idx < 0 || !hasThermo[idx]) {
               allHaveThermo = false;
               break;
             }
-            deltaG0 -= react.stoichiometry * (speciesG0[sIdx] ?? 0);
-            deltaNu -= react.stoichiometry;
+            const st = rxn.reactStoich[k]!;
+            deltaG0 -= st * (speciesG0[idx] ?? 0);
+            deltaNu -= st;
           }
         }
 
         if (allHaveThermo) {
-          const expArg = Math.max(-700.0, Math.min(700.0, -deltaG0 / (GAS_CONSTANT_R * T)));
-          const Kp = Math.exp(expArg);
-          const stdConc = STANDARD_PRESSURE_PA / (GAS_CONSTANT_R * T); // mol/m^3
-          const Kc = Math.max(1e-300, Kp * Math.pow(stdConc, deltaNu));
-          const kr = kf / Kc;
-
-          ropReverse = kr;
-          for (const prod of rxn.products) {
-            const sIdx = spIndex.get(prod.species);
-            const cVal = sIdx !== undefined ? Math.max(0, cVec[sIdx] ?? 0) : 0;
-            ropReverse *= Math.pow(cVal, prod.stoichiometry);
+          const Kp = Math.exp(Math.max(-700.0, Math.min(700.0, -deltaG0 * invRT)));
+          const stdPow =
+            deltaNu === 0 ? 1.0 : deltaNu === 1 ? stdConc : deltaNu === -1 ? 1.0 / stdConc : Math.pow(stdConc, deltaNu);
+          const Kc = Math.max(1e-300, Kp * stdPow);
+          ropRev = kf / Kc;
+          for (let k = 0; k < rxn.prodIdx.length; k++) {
+            const idx = rxn.prodIdx[k]!;
+            const cVal = idx >= 0 ? Math.max(0, stateVec[idx] ?? 0) : 0;
+            const st = rxn.prodStoich[k]!;
+            ropRev *= st === 1 ? cVal : st === 2 ? cVal * cVal : Math.pow(cVal, st);
           }
         }
       }
 
-      q[rIdx] = ropForward - ropReverse;
+      const q = ropFwd - ropRev;
+      for (let k = 0; k < rxn.reactIdx.length; k++) {
+        const idx = rxn.reactIdx[k]!;
+        if (idx >= 0) dydt[idx] = (dydt[idx] ?? 0) - rxn.reactStoich[k]! * q;
+      }
+      for (let k = 0; k < rxn.prodIdx.length; k++) {
+        const idx = rxn.prodIdx[k]!;
+        if (idx >= 0) dydt[idx] = (dydt[idx] ?? 0) + rxn.prodStoich[k]! * q;
+      }
     }
 
-    return q;
+    if (isAdiabatic) {
+      let num = 0.0;
+      let den = 0.0;
+      for (let i = 0; i < nSpecies; i++) {
+        if (!hasThermo[i]) continue;
+        const cp = speciesCp[i] ?? 0;
+        const heatCap = isConstantVolume ? Math.max(1.0, cp - GAS_CONSTANT_R) : Math.max(1.0, cp);
+        const molarEnergy = isConstantVolume ? (speciesH[i] ?? 0) - GAS_CONSTANT_R * T : (speciesH[i] ?? 0);
+        num -= molarEnergy * (dydt[i] ?? 0);
+        den += Math.max(0, stateVec[i] ?? 0) * heatCap;
+      }
+      dydt[nSpecies] = den > 1e-12 ? num / den : 0.0;
+    }
   };
 
-  // Advance step-by-step using positivity-preserving stoichiometric extent integration
-  const nSubsteps = 10;
-  const subDt = dt / nSubsteps;
+  // Adaptive stiff-capable 2-stage L-stable Rosenbrock (ROS2) ODE integration
+  const ROS2_GAMMA = 1.0 - Math.SQRT1_2;
+  const rtol = 1e-4;
+  const atolC = 1e-10;
+  const atolT = 1e-4;
+
+  const y = new Float64Array(odeDim);
+  for (let i = 0; i < nSpecies; i++) y[i] = conc[i] ?? 0;
+  if (isAdiabatic) y[nSpecies] = currentT;
+
+  const f0 = new Float64Array(odeDim);
+  const f1 = new Float64Array(odeDim);
+  const fp = new Float64Array(odeDim);
+  const yp = new Float64Array(odeDim);
+  const jac = new Float64Array(odeDim * odeDim);
+  const lu = new Float64Array(odeDim * odeDim);
+  const piv = new Int32Array(odeDim);
+  const rhs = new Float64Array(odeDim);
+  const k1 = new Float64Array(odeDim);
+  const k2 = new Float64Array(odeDim);
+  const y1 = new Float64Array(odeDim);
+  const yNew = new Float64Array(odeDim);
+
+  let hNext = Math.min(dt, Math.max(1e-10, dt * 0.01));
+  const hMin = Math.max(1e-16, dt * 1e-12);
+  let totalSubsteps = 0;
+  const maxTotalSubsteps = 250000;
 
   for (let step = 1; step <= stepsCount; step++) {
-    for (let sub = 0; sub < nSubsteps; sub++) {
-      const q = computeReactionRatesOfProgress(conc, currentT);
-      const nRxn = mech.reactions.length;
-      const dXi = new Float64Array(nRxn);
-      for (let r = 0; r < nRxn; r++) {
-        dXi[r] = (q[r] ?? 0) * subDt;
+    const tTarget = step * dt;
+    let t = (step - 1) * dt;
+
+    while (t < tTarget - 1e-15 * dt && odeDim > 0 && compiledRxns.length > 0 && totalSubsteps < maxTotalSubsteps) {
+      evalRhs(y, f0);
+
+      // Skip integration over this interval if system is already stationary
+      let maxDeriv = 0.0;
+      for (let i = 0; i < odeDim; i++) {
+        const av = Math.abs(f0[i] ?? 0);
+        if (av > maxDeriv) maxDeriv = av;
+      }
+      if (maxDeriv === 0.0) {
+        t = tTarget;
+        break;
       }
 
-      // Compute proposed species change dC_i = sum_r nu_{i,r} * dXi_r
-      const dC = new Float64Array(nSpecies);
-      for (let r = 0; r < nRxn; r++) {
-        const rxn = mech.reactions[r]!;
-        const xi = dXi[r] ?? 0;
-        for (const react of rxn.reactants) {
-          const idx = spIndex.get(react.species);
-          if (idx !== undefined) dC[idx] = (dC[idx] ?? 0) - react.stoichiometry * xi;
-        }
-        for (const prod of rxn.products) {
-          const idx = spIndex.get(prod.species);
-          if (idx !== undefined) dC[idx] = (dC[idx] ?? 0) + prod.stoichiometry * xi;
+      // Numerical Jacobian J = df/dy at current state y
+      for (let j = 0; j < odeDim; j++) {
+        yp.set(y);
+        const yj = y[j] ?? 0;
+        const scale = isAdiabatic && j === nSpecies ? Math.max(1.0, Math.abs(yj)) : Math.max(1e-8, Math.abs(yj));
+        const eps = 1e-7 * scale;
+        yp[j] = yj + eps;
+        evalRhs(yp, fp);
+        for (let i = 0; i < odeDim; i++) {
+          jac[i * odeDim + j] = ((fp[i] ?? 0) - (f0[i] ?? 0)) / eps;
         }
       }
 
-      // Positivity limiter: scale uniform step factor alpha in (0, 1] so conc + alpha * dC >= 0
-      // Because alpha scales the entire vector dC = N * dXi uniformly, element conservation is exact!
-      let alpha = 1.0;
-      for (let i = 0; i < nSpecies; i++) {
-        const delta = dC[i] ?? 0;
-        const curr = conc[i] ?? 0;
-        if (delta < 0 && curr + delta < 0) {
-          const maxFrac = (0.99 * curr) / -delta;
-          if (maxFrac < alpha) {
-            alpha = maxFrac;
+      let h = Math.min(hNext, tTarget - t);
+      const clippedToTarget = h < hNext * (1.0 - 1e-12);
+
+      while (totalSubsteps < maxTotalSubsteps) {
+        totalSubsteps++;
+        if (h <= hMin) {
+          // Positivity-limited explicit fallback at minimum step size with time-consistent advancement
+          let alpha = 1.0;
+          for (let i = 0; i < nSpecies; i++) {
+            const delta = (f0[i] ?? 0) * h;
+            const curr = y[i] ?? 0;
+            if (delta < 0 && curr + delta < 0) {
+              const frac = (0.99 * curr) / -delta;
+              if (frac < alpha) alpha = frac;
+            }
+          }
+          const effH = Math.max(hMin * 1e-3, alpha * h);
+          for (let i = 0; i < nSpecies; i++) {
+            y[i] = Math.max(0, (y[i] ?? 0) + effH * (f0[i] ?? 0));
+          }
+          if (isAdiabatic) {
+            y[nSpecies] = Math.max(150.0, Math.min(8000.0, (y[nSpecies] ?? T0) + effH * (f0[nSpecies] ?? 0)));
+          }
+          t += effH;
+          hNext = Math.min(dt, Math.max(hMin, effH * 2.0));
+          break;
+        }
+
+        for (let i = 0; i < odeDim; i++) {
+          const rowOff = i * odeDim;
+          for (let j = 0; j < odeDim; j++) {
+            lu[rowOff + j] = (i === j ? 1.0 : 0.0) - ROS2_GAMMA * h * (jac[rowOff + j] ?? 0);
+          }
+          rhs[i] = h * (f0[i] ?? 0);
+        }
+
+        if (!luFactor(lu, piv, odeDim)) {
+          h *= 0.25;
+          continue;
+        }
+        luSolve(lu, piv, rhs, k1, odeDim);
+
+        let stage1Bad = false;
+        for (let i = 0; i < nSpecies; i++) {
+          const val = (y[i] ?? 0) + (k1[i] ?? 0);
+          if (!Number.isFinite(val) || val < -1e-15) {
+            stage1Bad = true;
+            break;
+          }
+          y1[i] = val < 0 ? 0 : val;
+        }
+        if (!stage1Bad && isAdiabatic) {
+          const t1 = (y[nSpecies] ?? T0) + (k1[nSpecies] ?? 0);
+          if (!Number.isFinite(t1) || t1 < 150.0 || t1 > 8000.0) {
+            stage1Bad = true;
+          } else {
+            y1[nSpecies] = t1;
           }
         }
-      }
-
-      for (let i = 0; i < nSpecies; i++) {
-        conc[i] = Math.max(0, (conc[i] ?? 0) + alpha * (dC[i] ?? 0));
-      }
-
-      // Adiabatic temperature evolution if enabled
-      if (energyMode === "adiabatic") {
-        let heatReleaseRate = 0.0; // J/m^3
-        let totalHeatCapacity = 0.0; // J/(m^3 * K)
-        for (let i = 0; i < nSpecies; i++) {
-          const spDef = mech.species.get(speciesNames[i]!);
-          if (!spDef?.thermo) continue;
-          const th = evaluateNasa7Thermo(spDef.thermo, currentT);
-          const dCi = alpha * (dC[i] ?? 0);
-          const cp = th.cp_J_molK;
-          const cv = Math.max(1.0, cp - GAS_CONSTANT_R);
-          const molarEnergy = reactorType === "constant-pressure" ? th.h_J_mol : th.h_J_mol - GAS_CONSTANT_R * currentT;
-          heatReleaseRate -= molarEnergy * dCi;
-          totalHeatCapacity += (conc[i] ?? 0) * (reactorType === "constant-pressure" ? cp : cv);
+        if (stage1Bad) {
+          h *= 0.25;
+          continue;
         }
-        if (totalHeatCapacity > 1e-12) {
-          const dT = Math.max(-200.0, Math.min(200.0, heatReleaseRate / totalHeatCapacity));
-          currentT = Math.max(200.0, Math.min(5000.0, currentT + dT));
-        }
-      }
 
-      // Update pressure for constant-volume ideal gas: P = sum(C_i) * R * T
-      let sumC = 0;
-      for (let i = 0; i < nSpecies; i++) sumC += conc[i] ?? 0;
-      if (reactorType === "constant-volume") {
-        currentP = sumC * GAS_CONSTANT_R * currentT;
-      } else {
-        currentP = P0;
+        evalRhs(y1, f1);
+        for (let i = 0; i < odeDim; i++) {
+          rhs[i] = h * (f1[i] ?? 0) - 2.0 * (k1[i] ?? 0);
+        }
+        luSolve(lu, piv, rhs, k2, odeDim);
+
+        let stage2Bad = false;
+        let errSq = 0.0;
+        for (let i = 0; i < odeDim; i++) {
+          const val = (y[i] ?? 0) + 1.5 * (k1[i] ?? 0) + 0.5 * (k2[i] ?? 0);
+          if (!Number.isFinite(val)) {
+            stage2Bad = true;
+            break;
+          }
+          if (i < nSpecies && val < -1e-15) {
+            stage2Bad = true;
+            break;
+          }
+          if (isAdiabatic && i === nSpecies && (val < 150.0 || val > 8000.0)) {
+            stage2Bad = true;
+            break;
+          }
+          yNew[i] = val;
+          const atol = isAdiabatic && i === nSpecies ? atolT : atolC;
+          const sc = atol + rtol * Math.max(Math.abs(y[i] ?? 0), Math.abs(val));
+          const err = 0.5 * ((k1[i] ?? 0) + (k2[i] ?? 0));
+          errSq += (err / sc) * (err / sc);
+        }
+
+        if (stage2Bad) {
+          h *= 0.25;
+          continue;
+        }
+
+        const errNorm = Math.sqrt(errSq / odeDim);
+        if (errNorm <= 1.0) {
+          for (let i = 0; i < nSpecies; i++) {
+            const v = yNew[i] ?? 0;
+            y[i] = v < 0 ? 0 : v;
+          }
+          if (isAdiabatic) {
+            y[nSpecies] = yNew[nSpecies] ?? currentT;
+          }
+          t += h;
+          const fac = errNorm > 0 ? Math.min(4.0, Math.max(0.2, 0.9 / Math.sqrt(errNorm))) : 4.0;
+          if (!clippedToTarget || fac < 1.0) {
+            hNext = Math.min(duration, Math.max(hMin, h * fac));
+          }
+          break;
+        } else {
+          const fac = Math.max(0.1, Math.min(0.5, 0.9 / Math.sqrt(errNorm)));
+          h *= fac;
+        }
       }
     }
+
+    for (let i = 0; i < nSpecies; i++) conc[i] = y[i] ?? 0;
+    if (isAdiabatic) currentT = y[nSpecies] ?? currentT;
+
+    let sumC = 0;
+    for (let i = 0; i < nSpecies; i++) sumC += conc[i] ?? 0;
+    currentP = isConstantVolume ? sumC * GAS_CONSTANT_R * currentT : P0;
 
     const tNow = Number((step * dt).toPrecision(12));
     timePoints.push(tNow);
     temperatureTrajectory.push(currentT);
     pressureTrajectory.push(currentP);
 
-    let totalC = 0;
-    for (let i = 0; i < nSpecies; i++) totalC += conc[i] ?? 0;
-    const safeTotalC = totalC > 0 ? totalC : 1.0;
-
+    const safeTotalC = sumC > 0 ? sumC : 1.0;
     for (let i = 0; i < nSpecies; i++) {
       const name = speciesNames[i]!;
       const cVal = conc[i] ?? 0;

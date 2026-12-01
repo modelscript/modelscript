@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { FileCodeIcon } from "@primer/octicons-react";
 import type React from "react";
 import type { SpaceEcoDiffResult, SpaceEcoProposalRecord } from "../../../api";
-import Spinner from "../../../components/Spinner";
 import { PrSectionCard, PrSectionHeader } from "./styles";
 import type { DiffStudioMode } from "./types";
 

@@ -44,6 +44,7 @@ import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 const PSCAD_ACTIONS = [
   "inspect",
@@ -254,8 +255,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
             const vals = [timeVec[i]!.toFixed(6), ...traces.map((t) => t.values[i]?.toFixed(6) ?? "0.0")];
             rows.push(vals.join(","));
           }
-          fs.writeFileSync(resolvedOut, rows.join("\n"), "utf-8");
-          console.log(`✓ Exported ${traces.length} trace channels (${nSamples} samples) to CSV: ${outArg}`);
+          writeOrPreviewTextOutput(rows.join("\n"), outArg, {
+            writtenMessage: (_resolvedPath, rawOut) =>
+              `✓ Exported ${traces.length} trace channels (${nSamples} samples) to CSV: ${rawOut}`,
+          });
         } else if (outArg.endsWith(".cfg") || outArg.endsWith(".dat") || args["format"] === "comtrade") {
           // Convert to COMTRADE
           const base = resolvedOut.replace(/\.(cfg|dat)$/i, "");
@@ -365,16 +368,16 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
           return;
         }
 
-        let hasErrors = false;
         for (const d of diags) {
           const color = d.severity === "error" ? "\x1b[31m" : "\x1b[33m";
           const reset = "\x1b[0m";
-          console.log(`  ${color}[${d.severity.toUpperCase()}] ${d.code} (${d.rule})${reset}: ${d.message}`);
-          if (d.severity === "error") hasErrors = true;
+          console.log(
+            `  ${color}${formatLintSeverity(d.severity, "bracket")} ${d.code} (${d.rule})${reset}: ${d.message}`,
+          );
         }
 
         console.log(`\nFound ${diags.length} diagnostic(s).`);
-        if (hasErrors) {
+        if (hasErrorDiagnostics(diags)) {
           process.exit(1);
         }
         break;
@@ -384,8 +387,9 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`Generating diagram for: ${project.name}...`);
         const svg = renderPscadSvg(project);
         const outPath = (args["out"] as string) ?? `${path.parse(firstFilePath).name}.svg`;
-        fs.writeFileSync(path.resolve(process.cwd(), outPath), svg, "utf-8");
-        console.log(`✓ Standalone SVG written to: ${outPath} (${svg.length} bytes)`);
+        writeOrPreviewTextOutput(svg, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `✓ Standalone SVG written to: ${rawOut} (${svg.length} bytes)`,
+        });
         break;
       }
 
@@ -586,10 +590,9 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log("\n" + report.summary + "\n");
         const outArg = args["out"] as string | undefined;
         if (outArg) {
-          const outPath = path.resolve(process.cwd(), outArg);
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          fs.writeFileSync(outPath, JSON.stringify(report, null, 2), "utf-8");
-          console.log(`✓ Report written to: ${outArg}`);
+          writeOrPreviewTextOutput(JSON.stringify(report, null, 2), outArg, {
+            writtenMessage: (_resolvedPath, rawOut) => `✓ Report written to: ${rawOut}`,
+          });
         }
         if (report.overallStatus === "FAIL") {
           process.exit(1);
@@ -601,8 +604,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`Translating PSCAD project ${project.name} to Modelica model...`);
         const modelicaCode = pscadToModelica(project);
         const outPath = (args["out"] as string) ?? `${project.name.replace(/[^a-zA-Z0-9_]/g, "_")}.mo`;
-        fs.writeFileSync(path.resolve(process.cwd(), outPath), modelicaCode, "utf-8");
-        console.log(`✓ Modelica model written to: ${outPath} (${modelicaCode.length} bytes)`);
+        writeOrPreviewTextOutput(modelicaCode, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) =>
+            `✓ Modelica model written to: ${rawOut} (${modelicaCode.length} bytes)`,
+        });
         break;
       }
 
@@ -610,8 +615,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(`Translating PSCAD project ${project.name} to SSP SystemStructure.ssd...`);
         const ssdXml = pscadToSsd(project);
         const outPath = (args["out"] as string) ?? `${project.name.replace(/[^a-zA-Z0-9_]/g, "_")}.ssd`;
-        fs.writeFileSync(path.resolve(process.cwd(), outPath), ssdXml, "utf-8");
-        console.log(`✓ SSP SystemStructure written to: ${outPath} (${ssdXml.length} bytes)`);
+        writeOrPreviewTextOutput(ssdXml, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) =>
+            `✓ SSP SystemStructure written to: ${rawOut} (${ssdXml.length} bytes)`,
+        });
         break;
       }
 
@@ -621,14 +628,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(report.summary);
         const outArg = args["out"] as string | undefined;
         if (outArg) {
-          const outPath = path.resolve(process.cwd(), outArg);
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          fs.writeFileSync(
-            outPath,
-            outArg.endsWith(".html") ? formatInsulationStudyHtml(report) : JSON.stringify(report, null, 2),
-            "utf-8",
-          );
-          console.log(`✓ Insulation study report written to: ${outArg}`);
+          const text = outArg.endsWith(".html") ? formatInsulationStudyHtml(report) : JSON.stringify(report, null, 2);
+          writeOrPreviewTextOutput(text, outArg, {
+            writtenMessage: (_resolvedPath, rawOut) => `✓ Insulation study report written to: ${rawOut}`,
+          });
         }
         break;
       }
@@ -639,14 +642,10 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(report.summary);
         const outArg = args["out"] as string | undefined;
         if (outArg) {
-          const outPath = path.resolve(process.cwd(), outArg);
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          fs.writeFileSync(
-            outPath,
-            outArg.endsWith(".html") ? formatHarmonicsStudyHtml(report) : JSON.stringify(report, null, 2),
-            "utf-8",
-          );
-          console.log(`✓ Harmonics study report written to: ${outArg}`);
+          const text = outArg.endsWith(".html") ? formatHarmonicsStudyHtml(report) : JSON.stringify(report, null, 2);
+          writeOrPreviewTextOutput(text, outArg, {
+            writtenMessage: (_resolvedPath, rawOut) => `✓ Harmonics study report written to: ${rawOut}`,
+          });
         }
         break;
       }
@@ -657,10 +656,9 @@ export const PscadCommand: CommandModule<Record<string, unknown>, Record<string,
         console.log(report.summary);
         const outArg = args["out"] as string | undefined;
         if (outArg) {
-          const outPath = path.resolve(process.cwd(), outArg);
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          fs.writeFileSync(outPath, JSON.stringify(report, null, 2), "utf-8");
-          console.log(`✓ SSCI screening report written to: ${outArg}`);
+          writeOrPreviewTextOutput(JSON.stringify(report, null, 2), outArg, {
+            writtenMessage: (_resolvedPath, rawOut) => `✓ SSCI screening report written to: ${rawOut}`,
+          });
         }
         break;
       }

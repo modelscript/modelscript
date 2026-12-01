@@ -18,7 +18,7 @@ import {
   tggTypeMap,
   verifyRuleLosslessness,
 } from "@modelscript/dsl";
-import { compileTGGRules } from "@modelscript/dsl/codegen/compile_tgg.js";
+import { compileTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 
@@ -314,7 +314,7 @@ describe("AOT TGG Compiler", () => {
   });
 
   it("checks schemaRegistry attributes in verifySuiteLosslessness", async () => {
-    const { verifySuiteLosslessness } = await import("@modelscript/dsl/codegen/compile_tgg.js");
+    const { verifySuiteLosslessness } = await import("@modelscript/dsl/codegen/rewriting/compile_tgg.js");
     const rule = tggRule({
       name: "BlockToClass",
       source: ($, v) => $.Block({ name: v("n") }),

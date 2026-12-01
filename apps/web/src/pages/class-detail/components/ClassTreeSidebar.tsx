@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ChevronDownIcon, ChevronRightIcon, PackageIcon, SearchIcon, XIcon } from "@primer/octicons-react";
 import { Text, TextInput } from "@primer/react";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { getIconUrl } from "../../../api";
-import Box from "../../../components/Box";
 import { ClassTreeNode } from "../../../components/ClassTree";
 import type { ClassDomain, ClassTreeNode as ClassTreeNodeType } from "../../../components/classTreeUtils";
 import InvertedSvg from "../../../components/InvertedSvg";

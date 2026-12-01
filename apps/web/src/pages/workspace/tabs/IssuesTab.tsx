@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CommentIcon,
   IssueClosedIcon,
@@ -15,8 +17,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { GitlabIssue } from "../../../api";
 import { addGitlabIssueComment, createGitlabIssue, getGitlabIssues, updateGitlabIssueState } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
-import Spinner from "../../../components/Spinner";
 import { useToast } from "../../../components/ToastContext";
 import { getAvatarUrl } from "../../../util/avatar";
 import { CommitRow, MarkdownBody, StyledBox } from "../styles";

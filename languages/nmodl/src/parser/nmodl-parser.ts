@@ -161,15 +161,17 @@ export function parseNmodl(source: string): NmodlDocument {
             .replace(/;$/, "")
             .trim();
 
-          const numMatch = rest.match(/^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/);
-          const val = numMatch ? parseFloat(numMatch[0]) : 1.0;
+          const numMatch = rest.match(/^[+-]?\s*(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/);
+          const val = numMatch ? parseFloat(numMatch[0].replace(/\s+/g, "")) : 1.0;
 
           const unitMatch = rest.match(/\(([^)]+)\)/);
           const units = unitMatch ? unitMatch[1] : undefined;
 
           const boundMatch = rest.match(/<([^,]+),([^>]+)>/);
-          const min = boundMatch ? parseFloat(boundMatch[1]!) : undefined;
-          const max = boundMatch ? parseFloat(boundMatch[2]!) : undefined;
+          const minRaw = boundMatch ? parseFloat(boundMatch[1]!.replace(/\s+/g, "")) : undefined;
+          const maxRaw = boundMatch ? parseFloat(boundMatch[2]!.replace(/\s+/g, "")) : undefined;
+          const min = minRaw !== undefined && !Number.isNaN(minRaw) ? minRaw : undefined;
+          const max = maxRaw !== undefined && !Number.isNaN(maxRaw) ? maxRaw : undefined;
 
           parameters.push({
             name: pName,

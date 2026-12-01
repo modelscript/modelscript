@@ -8,6 +8,7 @@
  * operating directly on flat `Float64Array` buffers with WASM LU factorization.
  */
 
+import { dotFloat64 } from "../utils/math.js";
 import { jfnkSolve } from "./krylov.js";
 import { luFactorFlat, luSolveFlat } from "./wasm_gaussian.js";
 
@@ -39,12 +40,6 @@ function norm2(v: Float64Array): number {
   let s = 0;
   for (let i = 0; i < v.length; i++) s += v[i]! * v[i]!;
   return Math.sqrt(s);
-}
-
-function dot(a: Float64Array, b: Float64Array): number {
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!;
-  return s;
 }
 
 function computeFdJacobian(
@@ -126,7 +121,7 @@ export function trustRegionSolve(
         g[j] = g[j]! + J[rowOff + j]! * fi;
       }
     }
-    const gNormSq = dot(g, g);
+    const gNormSq = dotFloat64(g, g);
     if (gNormSq < 1e-30) break;
 
     // Cauchy step: pC = -(||g||^2 / ||J g||^2) * g
@@ -136,7 +131,7 @@ export function trustRegionSolve(
       for (let j = 0; j < n; j++) s += J[rowOff + j]! * g[j]!;
       Jg[i] = s;
     }
-    const JgNormSq = dot(Jg, Jg);
+    const JgNormSq = dotFloat64(Jg, Jg);
     const alphaC = JgNormSq > 1e-30 ? gNormSq / JgNormSq : 1.0;
     const gNorm = Math.sqrt(gNormSq);
     const pCNormUnclamped = alphaC * gNorm;
@@ -210,7 +205,7 @@ export function trustRegionSolve(
       for (let j = 0; j < n; j++) s += J[rowOff + j]! * pStep[j]!;
       Jp[i] = s;
     }
-    const predRed = 0.5 * (resNorm * resNorm - dot(Jp, Jp));
+    const predRed = 0.5 * (resNorm * resNorm - dotFloat64(Jp, Jp));
     const actRed = 0.5 * (resNorm * resNorm - nextNorm * nextNorm);
     const rho = predRed > 1e-30 ? actRed / predRed : actRed > 0 ? 1.0 : 0.0;
 
@@ -330,7 +325,7 @@ export function broydenSolve(
       for (let j = 0; j < n; j++) acc += Binv[rowOff + j]! * y[j]!;
       BinvY[i] = acc;
     }
-    const denom = dot(s, BinvY);
+    const denom = dotFloat64(s, BinvY);
     if (Math.abs(denom) > 1e-18) {
       for (let j = 0; j < n; j++) {
         let acc = 0;

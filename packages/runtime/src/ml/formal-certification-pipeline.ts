@@ -10,8 +10,9 @@
 
 import { ConstrainedZonotope } from "../analysis/wasm_constrained_zonotope.js";
 import { StlMonitor, type StlFormula, type TrajectoryTrace } from "../formal/stl_monitor.js";
+import { fnv1a32 } from "../utils/hash.js";
 import { extractNumericParameters } from "./dataset-geometry.js";
-import { compileRelationalHypergraph, fnv1a32 } from "./hypergraph-compiler.js";
+import { compileRelationalHypergraph } from "./hypergraph-compiler.js";
 import type { FormalCertificateSummary } from "./schemas.js";
 
 export type CertificationModality = "code" | "cad" | "wam";

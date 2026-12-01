@@ -412,7 +412,7 @@ Image-guided surgery relies on **$SE(3)$ rigid-body coordinate chains**, **instr
 
 1. **Least-Squares Stylus Pivot Calibration**
 
-   When a tracked pointer stylus is pivoted in a fixed spherical divot across $M$ poses $(\mathbf{R}_i, \mathbf{t}_i)$, the physical pivot point $\mathbf{p}_{\text{pivot}}$ remains stationary in tracker coordinates while the stylus tip $\mathbf{p}_{\text{tip}}$ remains fixed in the stylus's local sensor frame ($\mathbf{R}_i \mathbf{p}_{\text{tip}} + \mathbf{t}_i = \mathbf{p}_{\text{pivot}}$). Stacking all $M$ poses yields an overdetermined linear least-squares system solved via pseudoinverse or SVD:
+   When a tracked pointer stylus is pivoted in a fixed spherical divot across $M$ poses $(\mathbf{R}_i, \mathbf{t}*i)$, the physical pivot point $\mathbf{p}*{\text{pivot}}$ remains stationary in tracker coordinates while the stylus tip $\mathbf{p}_{\text{tip}}$ remains fixed in the stylus's local sensor frame ($\mathbf{R}_i \mathbf{p}_{\text{tip}} + \mathbf{t}_i = \mathbf{p}_{\text{pivot}}$). Stacking all $M$ poses yields an overdetermined linear least-squares system solved via pseudoinverse or SVD:
 
    $$\begin{bmatrix} \mathbf{R}_1 & -\mathbf{I}_3 \\ \vdots & \vdots \\ \mathbf{R}_M & -\mathbf{I}_3 \end{bmatrix} \begin{bmatrix} \mathbf{p}_{\text{tip}} \\ \mathbf{p}_{\text{pivot}} \end{bmatrix} = \begin{bmatrix} -\mathbf{t}_1 \\ \vdots \\ -\mathbf{t}_M \end{bmatrix}$$
 
@@ -505,47 +505,47 @@ OntoSPM surgical safety verification combines **directed graph acyclicity/reacha
 
 ```bash
 # 1. OpenSim Musculoskeletal Biomechanics
-npx msx opensim validate Arm26.osim
-npx msx opensim simulate Arm26.osim
-npx msx opensim to-modelica Arm26.osim > Arm26.mo
-npx msx opensim to-urdf Arm26.osim > Arm26.urdf
+msx opensim validate Arm26.osim
+msx opensim simulate Arm26.osim
+msx opensim to-modelica Arm26.osim > Arm26.mo
+msx opensim to-urdf Arm26.osim > Arm26.urdf
 
 # 2. DICOM-RT Radiation Oncology & Dosimetry
-npx msx dicom-rt validate ProstateVMAT.rtplan
-npx msx dicom-rt dosimetry ProstateVMAT.rtplan
-npx msx dicom-rt to-scad ProstateVMAT.rtplan > ProstateVMAT.scad
-npx msx dicom-rt to-sysml ProstateVMAT.rtplan > ProstateVMAT.sysml
+msx dicom-rt validate ProstateVMAT.rtplan
+msx dicom-rt dosimetry ProstateVMAT.rtplan
+msx dicom-rt to-scad ProstateVMAT.rtplan > ProstateVMAT.scad
+msx dicom-rt to-sysml ProstateVMAT.rtplan > ProstateVMAT.sysml
 
 # 3. CellML Electrophysiology & Microvascular Perfusion
-npx msx cellml validate HodgkinHuxley.cellml
-npx msx cellml simulate HodgkinHuxley.cellml
-npx msx cellml to-modelica HodgkinHuxley.cellml > HodgkinHuxley.mo
-npx msx cellml to-sbml HodgkinHuxley.cellml > HodgkinHuxley.sbml
+msx cellml validate HodgkinHuxley.cellml
+msx cellml simulate HodgkinHuxley.cellml
+msx cellml to-modelica HodgkinHuxley.cellml > HodgkinHuxley.mo
+msx cellml to-sbml HodgkinHuxley.cellml > HodgkinHuxley.sbml
 
 # 4. FEBio & SOFA Soft-Tissue Biomechanics
-npx msx febio validate LiverHyperelastic.feb
-npx msx febio solve LiverHyperelastic.feb
-npx msx febio to-inp LiverHyperelastic.feb > LiverHyperelastic.inp
+msx febio validate LiverHyperelastic.feb
+msx febio solve LiverHyperelastic.feb
+msx febio to-inp LiverHyperelastic.feb > LiverHyperelastic.inp
 
 # 5. NIfTI & NRRD Volumetric Medical Imaging
-npx msx nifti validate BrainAtlas.nii
-npx msx nifti mesh BrainAtlas.nii
-npx msx nifti to-step BrainAtlas.nii > BrainAtlas.stp
+msx nifti validate BrainAtlas.nii
+msx nifti mesh BrainAtlas.nii
+msx nifti to-step BrainAtlas.nii > BrainAtlas.stp
 
 # 6. TOPAS & GATE Hadrontherapy Monte Carlo
-npx msx topas validate ProtonNozzle.topas
-npx msx topas bragg-peak ProtonNozzle.topas
-npx msx topas to-scad ProtonNozzle.topas > ProtonNozzle.scad
+msx topas validate ProtonNozzle.topas
+msx topas bragg-peak ProtonNozzle.topas
+msx topas to-scad ProtonNozzle.topas > ProtonNozzle.scad
 
 # 7. 3MF Medical Surgical Guides & Implants
-npx msx three-mf validate MandibleOsteotomyGuide.3mf
-npx msx three-mf topology MandibleOsteotomyGuide.3mf
-npx msx three-mf to-step MandibleOsteotomyGuide.3mf > MandibleOsteotomyGuide.stp
+msx three-mf validate MandibleOsteotomyGuide.3mf
+msx three-mf topology MandibleOsteotomyGuide.3mf
+msx three-mf to-step MandibleOsteotomyGuide.3mf > MandibleOsteotomyGuide.stp
 
 # 8. OpenIGTLink & PLUS Surgical Navigation
-npx msx igtl validate LaparoscopicTracker.plus.xml
-npx msx igtl calibrate LaparoscopicTracker.plus.xml
-npx msx igtl to-urdf LaparoscopicTracker.plus.xml > SurgicalTracker.urdf
+msx igtl validate LaparoscopicTracker.plus.xml
+msx igtl calibrate LaparoscopicTracker.plus.xml
+msx igtl to-urdf LaparoscopicTracker.plus.xml > SurgicalTracker.urdf
 ```
 
 ---

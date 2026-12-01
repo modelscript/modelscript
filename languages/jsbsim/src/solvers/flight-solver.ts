@@ -125,7 +125,7 @@ export function evaluateAeroTable(table: JsbsimAeroTable, props: Record<string, 
     table.independentVars.find((v) => v.lookup === "row")?.property ??
     table.independentVars[0]?.property ??
     "aero/alpha-rad";
-  const xRow = props[rowVar] ?? 0.0;
+  const xRow = props[rowVar] ?? props[rowVar.toLowerCase()] ?? 0.0;
 
   if (!table.breakpointsCol || table.breakpointsCol.length === 0) {
     const rowVals = table.values[0] ?? [];
@@ -137,7 +137,7 @@ export function evaluateAeroTable(table: JsbsimAeroTable, props: Record<string, 
     table.independentVars.find((v) => v.lookup === "column")?.property ??
     table.independentVars[1]?.property ??
     "fcs/elevator-pos-rad";
-  const xCol = props[colVar] ?? 0.0;
+  const xCol = props[colVar] ?? props[colVar.toLowerCase()] ?? 0.0;
 
   const rLen = table.breakpointsRow.length;
   const cLen = table.breakpointsCol.length;
@@ -239,41 +239,400 @@ export function getStandardAtmosphere(altFt: number): { rho: number; soundSpeedF
   return { rho, soundSpeedFps };
 }
 
-function extractAeroParameters(model: JsbsimModel) {
+function getAeroShortName(name: string): string {
+  const lower = name.toLowerCase();
+  const slash = lower.lastIndexOf("/");
+  return slash >= 0 ? lower.slice(slash + 1) : lower;
+}
+
+function collectDirectExprProps(expr: JsbsimAeroExpr | undefined, out: string[]): void {
+  if (!expr) return;
+  if (expr.kind === "property") {
+    if (expr.property) out.push(expr.property.toLowerCase());
+    return;
+  }
+  if (expr.kind === "table") return;
+  if ("children" in expr) {
+    for (const child of expr.children) {
+      collectDirectExprProps(child, out);
+    }
+  }
+}
+
+function getTableRowVarLower(table: JsbsimAeroTable): string {
+  const prop =
+    table.independentVars.find((v) => v.lookup === "row")?.property ??
+    table.independentVars[0]?.property ??
+    "aero/alpha-rad";
+  return prop.toLowerCase();
+}
+
+function evaluateAlphaCurveSlope(table: JsbsimAeroTable): { valAt0: number; slope: number } {
+  const rowVar = getTableRowVarLower(table);
+  const isDeg = rowVar.includes("deg");
+  const radToDeg = 180.0 / Math.PI;
+  const minR = table.breakpointsRow[0] ?? 0.0;
+  const maxR = table.breakpointsRow[table.breakpointsRow.length - 1] ?? 0.1;
+
+  const minRad = isDeg ? minR / radToDeg : minR;
+  const maxRad = isDeg ? maxR / radToDeg : maxR;
+  const x0 = minRad <= 0.0 && maxRad >= 0.1 ? 0.0 : Math.max(minRad, Math.min(0.0, maxRad - 0.02));
+  const x1 = minRad <= 0.0 && maxRad >= 0.1 ? 0.1 : Math.min(maxRad, x0 + 0.1);
+  const dx = x1 - x0;
+
+  const valAt0 = evaluateAeroTable(table, { "aero/alpha-rad": 0.0, "aero/alpha-deg": 0.0 });
+  if (Math.abs(dx) < 1e-6) return { valAt0, slope: 0.0 };
+
+  const v0 = x0 === 0.0 ? valAt0 : evaluateAeroTable(table, { "aero/alpha-rad": x0, "aero/alpha-deg": x0 * radToDeg });
+  const v1 = evaluateAeroTable(table, { "aero/alpha-rad": x1, "aero/alpha-deg": x1 * radToDeg });
+  return { valAt0, slope: (v1 - v0) / dx };
+}
+
+function evaluateBetaSlope(table: JsbsimAeroTable): number {
+  const radToDeg = 180.0 / Math.PI;
+  const vMinus = evaluateAeroTable(table, { "aero/beta-rad": -0.1, "aero/beta-deg": -0.1 * radToDeg });
+  const vPlus = evaluateAeroTable(table, { "aero/beta-rad": 0.1, "aero/beta-deg": 0.1 * radToDeg });
+  return (vPlus - vMinus) / 0.2;
+}
+
+/**
+ * Extracts longitudinal and lateral-directional aerodynamic stability & control derivatives
+ * from a JSBSim aerodynamic deck without overwriting base coefficients with secondary/control functions.
+ */
+export function extractAeroParameters(model: JsbsimModel) {
   let cl0 = 0.35;
   let clAlpha = 4.8;
+  let clDe = 0.35;
+  let clq = 3.0;
   let cd0 = 0.027;
-  const cdInduced = 0.045;
+  let cdInduced = 0.045;
   let cm0 = 0.05;
   let cmAlpha = -0.75;
-  const cmq = -12.0;
-  const cmDe = -1.1;
+  let cmq = -12.0;
+  let cmDe = -1.1;
+  let cyBeta = -0.3;
+  let clBeta = -0.1;
+  let clp = -0.4;
+  let cnBeta = 0.08;
+  let cnr = -0.1;
+
+  let foundCl0 = false;
+  let foundClAlpha = false;
+  let foundClAlphaTable = false;
+  let foundClDe = false;
+  let foundClq = false;
+  let foundCd0 = false;
+  let foundCdInduced = false;
+  let cd0TableFallback: number | undefined;
+  let foundCm0 = false;
+  let foundCmAlpha = false;
+  let foundCmAlphaTable = false;
+  let foundCmq = false;
+  let foundCmDe = false;
+  let foundCyBeta = false;
+  let foundClBeta = false;
+  let foundClp = false;
+  let foundCnBeta = false;
+  let foundCnr = false;
+
+  const radToDeg = 180.0 / Math.PI;
 
   for (const c of model.aeroCoefficients) {
-    const n = c.name.toLowerCase();
+    const shortName = getAeroShortName(c.name);
+    const directProps: string[] = [];
+    if (c.expr) {
+      collectDirectExprProps(c.expr, directProps);
+    } else {
+      for (const t of c.terms) directProps.push(t.property.toLowerCase());
+    }
+
+    const hasDirect = (sub: string): boolean => directProps.some((p) => p.includes(sub));
+    const isControlOrRateExceptBeta =
+      hasDirect("elevator") ||
+      hasDirect("aileron") ||
+      hasDirect("rudder") ||
+      hasDirect("flap") ||
+      hasDirect("gear") ||
+      hasDirect("speedbrake") ||
+      hasDirect("spoiler") ||
+      hasDirect("alphadot") ||
+      hasDirect("alpha-dot") ||
+      hasDirect("q-aero") ||
+      hasDirect("p-aero") ||
+      hasDirect("r-aero") ||
+      hasDirect("velocities/q") ||
+      hasDirect("velocities/p") ||
+      hasDirect("velocities/r") ||
+      hasDirect("mag-");
+    const isControlOrRateOrBeta = isControlOrRateExceptBeta || hasDirect("beta");
+
     if (c.axis === "LIFT") {
       if (c.table && c.table.breakpointsRow.length >= 2) {
-        const valAt0 = evaluateAeroTable(c.table, { "aero/alpha-rad": 0.0, "aero/alpha-deg": 0.0 });
-        const valAt01 = evaluateAeroTable(c.table, { "aero/alpha-rad": 0.1, "aero/alpha-deg": 5.729578 });
-        const slope = (valAt01 - valAt0) / 0.1;
-        if (Math.abs(slope) > 0.1) {
-          cl0 = valAt0;
-          clAlpha = slope;
+        const rowVar = getTableRowVarLower(c.table);
+        const isLiftControlName =
+          shortName.includes("df") ||
+          shortName.includes("flap") ||
+          shortName.includes("de") ||
+          shortName.includes("elev") ||
+          shortName.includes("gear") ||
+          shortName.includes("adot");
+        if (!isControlOrRateOrBeta && !isLiftControlName && rowVar.includes("alpha")) {
+          const { valAt0, slope } = evaluateAlphaCurveSlope(c.table);
+          if (Math.abs(slope) > 0.1 && !foundClAlphaTable) {
+            if (!foundCl0 || Math.abs(valAt0) > 1e-6) {
+              cl0 = valAt0;
+            }
+            clAlpha = slope;
+            foundClAlphaTable = true;
+            foundClAlpha = true;
+          }
         }
       } else if (Math.abs(c.baseValue) > 0) {
-        clAlpha = c.baseValue;
+        if (hasDirect("elevator") || shortName === "clde" || shortName === "cl_de") {
+          if (!foundClDe) {
+            clDe = c.baseValue;
+            foundClDe = true;
+          }
+        } else if (hasDirect("q-aero") || hasDirect("velocities/q") || shortName === "clq" || shortName === "cl_q") {
+          if (!foundClq) {
+            clq = c.baseValue;
+            foundClq = true;
+          }
+        } else if (
+          !isControlOrRateOrBeta &&
+          !hasDirect("alpha") &&
+          (shortName === "cl0" || shortName === "clo" || shortName === "cl_0" || shortName === "cl_o")
+        ) {
+          if (!foundCl0 && (!foundClAlphaTable || Math.abs(cl0) < 1e-6)) {
+            cl0 = c.baseValue;
+          }
+          foundCl0 = true;
+        } else if (
+          !isControlOrRateOrBeta &&
+          !foundClAlphaTable &&
+          (hasDirect("alpha-rad") ||
+            hasDirect("alpha-deg") ||
+            shortName === "clalpha" ||
+            shortName === "cl_alpha" ||
+            shortName === "cla" ||
+            shortName === "cl")
+        ) {
+          if (!foundClAlpha) {
+            const scale = hasDirect("alpha-deg") && !hasDirect("alpha-rad") ? radToDeg : 1.0;
+            clAlpha = c.baseValue * scale;
+            foundClAlpha = true;
+          }
+        }
       }
-    }
-    if (c.axis === "DRAG" && Math.abs(c.baseValue) > 0) {
-      cd0 = c.baseValue;
-    }
-    if (c.axis === "PITCH") {
-      if (n.includes("0") && c.baseValue !== 0) cm0 = c.baseValue;
-      else if (c.baseValue !== 0) cmAlpha = c.baseValue;
+    } else if (c.axis === "DRAG") {
+      const isIncrementalDragName =
+        shortName.includes("de") ||
+        shortName.includes("df") ||
+        shortName.includes("da") ||
+        shortName.includes("dr") ||
+        shortName.includes("beta") ||
+        shortName.includes("gear") ||
+        shortName.includes("flap") ||
+        shortName.includes("elev") ||
+        shortName.includes("speedbrake") ||
+        shortName.includes("spoiler") ||
+        shortName.includes("mach") ||
+        shortName.includes("adot") ||
+        shortName === "cdq" ||
+        shortName === "cd_q" ||
+        shortName === "cdi" ||
+        shortName === "cd_i";
+
+      if (
+        (shortName === "cdi" || shortName === "cd_i" || hasDirect("aero/cl") || hasDirect("cl-")) &&
+        !isControlOrRateOrBeta &&
+        c.baseValue > 0 &&
+        c.baseValue < 0.5 &&
+        !foundCdInduced
+      ) {
+        cdInduced = c.baseValue;
+        foundCdInduced = true;
+      } else if (!isControlOrRateOrBeta && !isIncrementalDragName && !hasDirect("alpha") && !hasDirect("aero/cl")) {
+        const isExplicitCd0 =
+          shortName === "cd0" ||
+          shortName === "cdo" ||
+          shortName === "cd_0" ||
+          shortName === "cd_o" ||
+          shortName === "cdmin" ||
+          shortName === "cd_min" ||
+          shortName === "cdbasic" ||
+          shortName === "cd" ||
+          shortName === "cd_zero";
+        if ((isExplicitCd0 || !c.table) && c.baseValue > 0 && !foundCd0) {
+          cd0 = c.baseValue;
+          foundCd0 = true;
+        }
+      } else if (
+        c.table &&
+        c.table.breakpointsRow.length >= 2 &&
+        !isControlOrRateOrBeta &&
+        !isIncrementalDragName &&
+        getTableRowVarLower(c.table).includes("alpha") &&
+        cd0TableFallback === undefined
+      ) {
+        const valAt0 = evaluateAeroTable(c.table, { "aero/alpha-rad": 0.0, "aero/alpha-deg": 0.0 });
+        if (valAt0 > 0) cd0TableFallback = valAt0;
+      }
+    } else if (c.axis === "PITCH") {
+      const isControlPitchName =
+        shortName === "cmde" ||
+        shortName === "cm_de" ||
+        shortName === "cmdf" ||
+        shortName === "cm_df" ||
+        shortName === "cmq" ||
+        shortName === "cm_q" ||
+        shortName.includes("adot") ||
+        shortName.includes("gear") ||
+        shortName.includes("flap") ||
+        shortName.includes("beta") ||
+        shortName.includes("mach") ||
+        shortName.includes("speedbrake") ||
+        shortName.includes("spoiler") ||
+        shortName.includes("thrust");
+
+      if (c.table && c.table.breakpointsRow.length >= 2) {
+        if (!isControlOrRateOrBeta && !isControlPitchName && getTableRowVarLower(c.table).includes("alpha")) {
+          const { valAt0, slope } = evaluateAlphaCurveSlope(c.table);
+          if (Math.abs(slope) > 1e-4 && !foundCmAlphaTable) {
+            if (!foundCm0) cm0 = valAt0;
+            cmAlpha = slope;
+            foundCmAlphaTable = true;
+            foundCmAlpha = true;
+          }
+        }
+      } else if (hasDirect("q-aero") || hasDirect("velocities/q") || shortName === "cmq" || shortName === "cm_q") {
+        if (c.baseValue !== 0 && !foundCmq) {
+          cmq = c.baseValue;
+          foundCmq = true;
+        }
+      } else if (hasDirect("elevator") || shortName === "cmde" || shortName === "cm_de" || shortName === "cmdelev") {
+        if (c.baseValue !== 0 && !foundCmDe) {
+          cmDe = c.baseValue;
+          foundCmDe = true;
+        }
+      } else if (isControlOrRateOrBeta || isControlPitchName) {
+        // Ignore alpha-dot, flap, gear, sideslip, and other secondary increments for cm0/cmAlpha
+      } else if (
+        !hasDirect("alpha") &&
+        (shortName === "cm0" ||
+          shortName === "cmo" ||
+          shortName === "cm_0" ||
+          shortName === "cm_o" ||
+          shortName === "cm_zero")
+      ) {
+        if (!foundCm0) {
+          cm0 = c.baseValue;
+          foundCm0 = true;
+        }
+      } else if (
+        !foundCmAlphaTable &&
+        (hasDirect("alpha-rad") ||
+          hasDirect("alpha-deg") ||
+          shortName === "cmalpha" ||
+          shortName === "cm_alpha" ||
+          shortName === "cma" ||
+          shortName === "cm" ||
+          shortName === "cmwbh")
+      ) {
+        if (c.baseValue !== 0 && !foundCmAlpha) {
+          const scale = hasDirect("alpha-deg") && !hasDirect("alpha-rad") ? radToDeg : 1.0;
+          cmAlpha = c.baseValue * scale;
+          foundCmAlpha = true;
+        }
+      }
+    } else if (c.axis === "SIDE") {
+      const isCyBeta =
+        !isControlOrRateExceptBeta &&
+        (hasDirect("beta") || shortName === "cyb" || shortName === "cybeta" || shortName === "cy_beta");
+      if (isCyBeta && !foundCyBeta) {
+        if (c.table && c.table.breakpointsRow.length >= 2 && getTableRowVarLower(c.table).includes("beta")) {
+          const slope = evaluateBetaSlope(c.table);
+          if (Math.abs(slope) > 1e-4) {
+            cyBeta = slope;
+            foundCyBeta = true;
+          }
+        } else if (c.baseValue !== 0) {
+          cyBeta = c.baseValue;
+          foundCyBeta = true;
+        }
+      }
+    } else if (c.axis === "ROLL") {
+      const isClBeta =
+        !isControlOrRateExceptBeta &&
+        (hasDirect("beta") || shortName === "clb" || shortName === "clbeta" || shortName === "cl_beta");
+      const isClp =
+        (hasDirect("p-aero") || hasDirect("velocities/p") || shortName === "clp" || shortName === "cl_p") &&
+        !hasDirect("rudder") &&
+        !hasDirect("aileron") &&
+        !hasDirect("flap");
+      if (isClBeta && !foundClBeta) {
+        if (c.table && c.table.breakpointsRow.length >= 2 && getTableRowVarLower(c.table).includes("beta")) {
+          const slope = evaluateBetaSlope(c.table);
+          if (Math.abs(slope) > 1e-4) {
+            clBeta = slope;
+            foundClBeta = true;
+          }
+        } else if (c.baseValue !== 0) {
+          clBeta = c.baseValue;
+          foundClBeta = true;
+        }
+      } else if (isClp && c.baseValue !== 0 && !foundClp) {
+        clp = c.baseValue;
+        foundClp = true;
+      }
+    } else if (c.axis === "YAW") {
+      const isCnBeta =
+        !isControlOrRateExceptBeta &&
+        (hasDirect("beta") || shortName === "cnb" || shortName === "cnbeta" || shortName === "cn_beta");
+      const isCnr =
+        (hasDirect("r-aero") || hasDirect("velocities/r") || shortName === "cnr" || shortName === "cn_r") &&
+        !hasDirect("rudder") &&
+        !hasDirect("aileron") &&
+        !hasDirect("flap");
+      if (isCnBeta && !foundCnBeta) {
+        if (c.table && c.table.breakpointsRow.length >= 2 && getTableRowVarLower(c.table).includes("beta")) {
+          const slope = evaluateBetaSlope(c.table);
+          if (Math.abs(slope) > 1e-4) {
+            cnBeta = slope;
+            foundCnBeta = true;
+          }
+        } else if (c.baseValue !== 0) {
+          cnBeta = c.baseValue;
+          foundCnBeta = true;
+        }
+      } else if (isCnr && c.baseValue !== 0 && !foundCnr) {
+        cnr = c.baseValue;
+        foundCnr = true;
+      }
     }
   }
 
-  return { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmq, cmDe };
+  if (!foundCd0 && cd0TableFallback !== undefined) {
+    cd0 = cd0TableFallback;
+  }
+
+  return {
+    cl0,
+    clAlpha,
+    clDe,
+    clq,
+    cd0,
+    cdInduced,
+    cm0,
+    cmAlpha,
+    cmq,
+    cmDe,
+    cyBeta,
+    clBeta,
+    clp,
+    cnBeta,
+    cnr,
+  };
 }
 
 function extractImperialMassAndMetrics(model: JsbsimModel) {
@@ -327,27 +686,8 @@ export function solveFlightDynamics(doc: JsbsimDocument, options?: FlightSolverO
   const throttle = Math.max(0.0, Math.min(1.0, options?.throttle ?? 0.7));
   const elevatorRad = ((options?.elevatorDeg ?? 0.0) * Math.PI) / 180.0;
 
-  const { cl0, clAlpha, cd0, cdInduced, cmAlpha, cmq, cmDe } = extractAeroParameters(model);
-
-  // Lateral-directional aerodynamic baseline derivatives
-  let cyBeta = -0.3;
-  let clBeta = -0.1;
-  let clp = -0.4;
-  let cnBeta = 0.08;
-  let cnr = -0.1;
-
-  for (const c of model.aeroCoefficients) {
-    const nameLower = c.name.toLowerCase();
-    if (c.axis === "SIDE" && (nameLower.includes("beta") || Math.abs(c.baseValue) > 0)) {
-      cyBeta = c.baseValue !== 0 ? c.baseValue : cyBeta;
-    } else if (c.axis === "ROLL") {
-      if (nameLower.includes("beta")) clBeta = c.baseValue !== 0 ? c.baseValue : clBeta;
-      else if (nameLower.includes("p")) clp = c.baseValue !== 0 ? c.baseValue : clp;
-    } else if (c.axis === "YAW") {
-      if (nameLower.includes("beta")) cnBeta = c.baseValue !== 0 ? c.baseValue : cnBeta;
-      else if (nameLower.includes("r")) cnr = c.baseValue !== 0 ? c.baseValue : cnr;
-    }
-  }
+  const { cl0, clAlpha, clDe, cd0, cdInduced, cmAlpha, cmq, cmDe, cyBeta, clBeta, clp, cnBeta, cnr } =
+    extractAeroParameters(model);
 
   // Initial State Vector: [u, v, w, p, q, r, phi, theta, psi, h]
   let h = options?.initialAltitudeFt ?? 5000.0;
@@ -398,7 +738,7 @@ export function solveFlightDynamics(doc: JsbsimDocument, options?: FlightSolverO
     const beta = Math.asin(Math.max(-1.0, Math.min(1.0, sv / vt))); // rad
 
     // Aerodynamic Coefficients
-    const cl = cl0 + clAlpha * alpha;
+    const cl = cl0 + clAlpha * alpha + clDe * elevatorRad;
     const cd = cd0 + cdInduced * cl * cl;
     const cy = cyBeta * beta;
 
@@ -612,7 +952,7 @@ export function trimFlightCondition(
   const cChord = Math.max(0.5, imp.chordFt);
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0) || 400.0;
 
-  const { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmDe } = extractAeroParameters(model);
+  const { cl0, clAlpha, clDe, cd0, cdInduced, cm0, cmAlpha, cmDe } = extractAeroParameters(model);
   const { rho } = getStandardAtmosphere(altFt);
   const qbar = 0.5 * rho * vt * vt;
 
@@ -620,14 +960,14 @@ export function trimFlightCondition(
   let alpha = Math.max(-0.25, Math.min(0.25, ((mass * g * Math.cos(gamma)) / (qbar * sRef) - cl0) / clAlpha));
   let theta = alpha + gamma;
   let elevator = -(cm0 + cmAlpha * alpha) / cmDe;
-  const clInit = cl0 + clAlpha * alpha;
+  const clInit = cl0 + clAlpha * alpha + clDe * elevator;
   const cdInit = cd0 + cdInduced * clInit * clInit;
   let throttle = Math.max(0.0, Math.min(1.0, (qbar * sRef * cdInit + mass * g * Math.sin(gamma)) / maxThrust));
 
   const evalResidual = (a: number, th: number, de: number, thr: number): [number, number, number, number] => {
     const u = vt * Math.cos(a);
     const w = vt * Math.sin(a);
-    const cl = cl0 + clAlpha * a + 0.35 * de;
+    const cl = cl0 + clAlpha * a + clDe * de;
     const cd = cd0 + cdInduced * cl * cl;
     const cm = cm0 + cmAlpha * a + cmDe * de;
 
@@ -685,7 +1025,7 @@ export function trimFlightCondition(
   }
 
   const toDeg = 180.0 / Math.PI;
-  const clFinal = cl0 + clAlpha * alpha + 0.35 * elevator;
+  const clFinal = cl0 + clAlpha * alpha + clDe * elevator;
   const cdFinal = cd0 + cdInduced * clFinal * clFinal;
 
   return {
@@ -822,7 +1162,7 @@ export function linearizeFlightDynamics(
   const cChord = Math.max(0.5, imp.chordFt);
   const maxThrust = model.engines.reduce((acc, e) => acc + (e.maxThrust > 0 ? e.maxThrust : 400.0), 0) || 400.0;
 
-  const { cl0, clAlpha, cd0, cdInduced, cm0, cmAlpha, cmq, cmDe } = extractAeroParameters(model);
+  const { cl0, clAlpha, clDe, clq, cd0, cdInduced, cm0, cmAlpha, cmq, cmDe } = extractAeroParameters(model);
   const { rho } = getStandardAtmosphere(altFt);
 
   const evalLongitudinalDot = (
@@ -837,7 +1177,7 @@ export function linearizeFlightDynamics(
     const qbar = 0.5 * rho * vt * vt;
     const alpha = Math.atan2(w, Math.max(1.0, u));
 
-    const cl = cl0 + clAlpha * alpha + 0.35 * de + 3.0 * ((q * cChord) / (2.0 * vt));
+    const cl = cl0 + clAlpha * alpha + clDe * de + clq * ((q * cChord) / (2.0 * vt));
     const cd = cd0 + cdInduced * cl * cl;
     const cm = cm0 + cmAlpha * alpha + cmq * ((q * cChord) / (2.0 * vt)) + cmDe * de;
 

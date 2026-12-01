@@ -72,11 +72,11 @@ describe("DSL to X6 Diagram Adapter", () => {
     };
 
     const diagramConfig = {
-      views: {
+      projections: {
         Schematic: { label: "Schematic View" },
         IBD: { label: "Internal Block Diagram" },
       },
-      nodes: {
+      entities: {
         ModelDef: {
           shape: "subsystem",
           style: { fill: "#1e293b", stroke: "#38bdf8", strokeWidth: 2, rx: 8, ry: 8 },
@@ -94,7 +94,7 @@ describe("DSL to X6 Diagram Adapter", () => {
           },
         },
       },
-      edges: {
+      connections: {
         Equation: {
           source: "lhs",
           target: "rhs",

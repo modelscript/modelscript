@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Dialog, Heading } from "@primer/react";
 import React from "react";
-import Box from "../Box";
 
 export interface ReplyToPostLike {
   username?: string | null | undefined;

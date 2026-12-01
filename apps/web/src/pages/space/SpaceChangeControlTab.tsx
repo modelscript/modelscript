@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
 import { DiffEditor } from "@monaco-editor/react";
 import type React from "react";
 import { useCallback } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ModelScriptSemanticDiffStudio } from "../../components/diff/ModelScriptSemanticDiffStudio";
 import { useTheme } from "../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { applyParameterConflictResolution } from "./change-control/badges";
 import { EcoBlastRadiusCard } from "./change-control/EcoBlastRadiusCard";
 import { EcoBomCard } from "./change-control/EcoBomCard";
@@ -356,7 +356,7 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                             scrollBeyondLastLine: false,
                             fontSize: 13,
                             lineHeight: 20,
-                            "semanticHighlighting.enabled": true,
+                            ...({ "semanticHighlighting.enabled": true } as Record<string, unknown>),
                           }}
                         />
                       </div>

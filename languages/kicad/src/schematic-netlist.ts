@@ -8,7 +8,46 @@
  */
 
 import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/cad/ecad";
-import type { KiCadPinElectricalType, KiCadSchematic, KiCadSymbolInstance } from "./types.js";
+import type { KiCadBusAlias, KiCadPinElectricalType, KiCadSchematic, KiCadSymbolInstance } from "./types.js";
+
+/**
+ * Expands a KiCad schematic bus label into individual member net names,
+ * supporting vector ranges (`DATA[0..7]`, `ADDR[7..0]`) and `{ALIAS}` definitions.
+ */
+export function expandBusLabel(name: string, busAliases?: readonly KiCadBusAlias[]): string[] {
+  const trimmed = name.trim();
+  if (!trimmed) return [];
+
+  const aliasMatch = /^\{([^}]+)\}$/.exec(trimmed);
+  if (aliasMatch) {
+    const aliasName = aliasMatch[1]!.trim();
+    const alias = busAliases?.find((a) => a.name === aliasName);
+    if (!alias) return [trimmed];
+    const out: string[] = [];
+    for (const m of alias.members) {
+      for (const expanded of expandBusLabel(m, busAliases)) out.push(expanded);
+    }
+    return out;
+  }
+
+  const vecMatch = /^(.*)\[(\d+)\.\.(\d+)\](.*)$/.exec(trimmed);
+  if (vecMatch) {
+    const prefix = vecMatch[1]!;
+    const start = Number.parseInt(vecMatch[2]!, 10);
+    const end = Number.parseInt(vecMatch[3]!, 10);
+    const suffix = vecMatch[4]!;
+    const step = start <= end ? 1 : -1;
+    const out: string[] = [];
+    const maxCount = 1024;
+    for (let i = start; out.length < maxCount; i += step) {
+      out.push(`${prefix}${i}${suffix}`);
+      if (i === end) break;
+    }
+    return out;
+  }
+
+  return [trimmed];
+}
 
 export interface SchematicPinMeta {
   component: string;
@@ -28,6 +67,8 @@ export interface SchematicNetlistResult {
   pinDetails: SchematicPinMeta[];
   /** Power-flag nets explicitly driven by `power:PWR_FLAG`. */
   powerFlagNets: Set<string>;
+  /** Expanded bus-label member nets (e.g. `"DATA[0..3]" -> ["DATA0", ...]`). */
+  busNets?: Record<string, string[]>;
 }
 
 function ptKey(p: [number, number]): string {
@@ -86,16 +127,22 @@ export function extractSchematicNetlist(sch: KiCadSchematic): SchematicNetlistRe
     if (ra !== rb) parent.set(ra, rb);
   };
 
-  // 1. Register and union all wire endpoints
+  // 1. Register and union all wire endpoints and individual bus_entry bridges
   for (const w of sch.wires) {
     union(ptKey(w.start), ptKey(w.end));
   }
+  for (const be of sch.busEntries ?? []) {
+    union(ptKey(be.at), ptKey([be.at[0] + be.size[0], be.at[1] + be.size[1]]));
+  }
 
-  // 2. Collect all interactive points (junctions, labels, symbol pins) and attach
+  // 2. Collect all interactive points (junctions, labels, bus_entries, symbol pins) and attach
   //    any point that lands on the interior of a wire segment (e.g. T-junctions).
   const candidatePoints: [number, number][] = [];
   for (const j of sch.junctions) candidatePoints.push(j.at);
   for (const lbl of sch.labels) candidatePoints.push(lbl.at);
+  for (const be of sch.busEntries ?? []) {
+    candidatePoints.push(be.at, [be.at[0] + be.size[0], be.at[1] + be.size[1]]);
+  }
   for (const sym of sch.symbols) {
     for (const pin of sym.pins) candidatePoints.push(pin.sheetPos);
   }
@@ -256,6 +303,15 @@ export function extractSchematicNetlist(sch: KiCadSchematic): SchematicNetlistRe
     if (name) powerFlagNets.add(name);
   }
 
+  const busNets: Record<string, string[]> = {};
+  for (const lbl of sch.labels) {
+    if (!lbl.name) continue;
+    const expanded = expandBusLabel(lbl.name, sch.busAliases);
+    if (expanded.length > 1) {
+      busNets[lbl.name] = expanded;
+    }
+  }
+
   return {
     netlist: {
       nets,
@@ -266,5 +322,6 @@ export function extractSchematicNetlist(sch: KiCadSchematic): SchematicNetlistRe
     pinNetMap,
     pinDetails,
     powerFlagNets,
+    ...(Object.keys(busNets).length > 0 ? { busNets } : {}),
   };
 }

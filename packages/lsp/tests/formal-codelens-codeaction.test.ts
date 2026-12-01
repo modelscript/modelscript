@@ -66,8 +66,7 @@ package AutopilotSystem {
         connection: mockConnection,
         documents: mockDocuments,
         workspaceManager: {
-          globalWorkspaceIndex: { getFileIndex: () => undefined },
-          sysml2WorkspaceIndex: { getFileIndex: () => undefined },
+          getWorkspaceIndex: () => ({ getFileIndex: () => undefined }),
         },
       };
 
@@ -232,8 +231,7 @@ end AnnotatedTwin;
         get: (uri: string) => (uri === plainUri ? plainDoc : uri === annotatedUri ? annotatedDoc : undefined),
       },
       workspaceManager: {
-        globalWorkspaceIndex: { getFileIndex: () => undefined },
-        sysml2WorkspaceIndex: { getFileIndex: () => undefined },
+        getWorkspaceIndex: () => ({ getFileIndex: () => undefined }),
       },
       settings: {
         features: { channel: "experimental" },

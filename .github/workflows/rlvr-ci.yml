@@ -3,6 +3,7 @@ name: RLVR CI
 on:
   push:
     paths:
+      - "packages/rlvr-core/**"
       - "packages/runtime/src/ml/rlvr-*"
       - "packages/rlvr-py/**"
       - "packages/examples/rlvr-*/**"
@@ -14,6 +15,7 @@ on:
       - ".github/workflows/rlvr-ci.yml"
   pull_request:
     paths:
+      - "packages/rlvr-core/**"
       - "packages/runtime/src/ml/rlvr-*"
       - "packages/rlvr-py/**"
       - "packages/examples/rlvr-*/**"

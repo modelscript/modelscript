@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseModflow } from "../src/index.js";
+import { parseModflow, parseModflowPackages } from "../src/index.js";
 
 const SAMPLE_MODFLOW_DECK = `
 # MODFLOW 6 Simulation Model
@@ -64,4 +64,86 @@ test("MODFLOW Parser — parses DIS, NPF, WEL, RIV, CHD blocks", () => {
   assert.strictEqual(model.rivers[0]?.rbot, 45.0);
 
   assert.strictEqual(model.chds.length, 2);
+});
+
+test("MODFLOW Parser — parses official USGS MF6 multi-package DIS/NPF/IC/CHD/WEL syntax", () => {
+  const dis = `
+# DIS8 input file
+BEGIN Options
+  LENGTH_UNITS METERS
+END Options
+BEGIN Dimensions
+  NLAY 2
+  NROW 1
+  NCOL 4
+END Dimensions
+BEGIN GRIDDATA
+  DELR
+    CONSTANT 100.0
+  DELC
+    CONSTANT 1000.0
+  TOP LAYERED
+    CONSTANT 10.0
+  BOTM LAYERED
+    CONSTANT 0.0
+    CONSTANT -20.0
+END GRIDDATA
+`;
+  const npf = `
+BEGIN Options
+  SAVE_FLOWS
+END Options
+BEGIN GRIDDATA
+  ICELLTYPE LAYERED
+    CONSTANT 1
+    CONSTANT 0
+  K LAYERED
+    CONSTANT 10.0
+    CONSTANT 5.0
+END GRIDDATA
+`;
+  const ic = `
+BEGIN GRIDDATA
+  STRT LAYERED
+    INTERNAL FACTOR 1.0 IPRN -1
+    10.0 5.0 2.0 0.0
+    CONSTANT 4.0
+END GRIDDATA
+`;
+  const chd = `
+BEGIN Dimensions
+  MAXBOUND 2
+END Dimensions
+BEGIN Period 1
+  1 1 1 1D1
+  1 1 4 0.0
+END Period
+`;
+  const wel = `
+BEGIN Dimensions
+  MAXBOUND 1
+END Dimensions
+BEGIN PERIOD 1
+  2, 1, 2, -25.0 # pumping
+END PERIOD
+`;
+
+  const model = parseModflowPackages({ dis, npf, ic, chd, wel }, "mf6_official");
+  assert.strictEqual(model.dis.nlay, 2);
+  assert.strictEqual(model.dis.nrow, 1);
+  assert.strictEqual(model.dis.ncol, 4);
+  assert.strictEqual(model.dis.delr[0], 100.0);
+  assert.strictEqual(model.dis.delc[0], 1000.0);
+  assert.strictEqual(model.dis.top, 10.0);
+  assert.deepStrictEqual(model.dis.botm, [0.0, -20.0]);
+  assert.strictEqual(model.npf.k, 10.0);
+  assert.deepStrictEqual(model.npf.kLayers, [10.0, 5.0]);
+  assert.deepStrictEqual(model.npf.icelltypeLayers, [1, 0]);
+  assert.deepStrictEqual(model.initialHeads?.[0]?.[0], [10.0, 5.0, 2.0, 0.0]);
+  assert.deepStrictEqual(model.initialHeads?.[1]?.[0], [4.0, 4.0, 4.0, 4.0]);
+  assert.strictEqual(model.chds.length, 2);
+  assert.strictEqual(model.chds[0]?.head, 10.0);
+  assert.strictEqual(model.chds[1]?.head, 0.0);
+  assert.strictEqual(model.wells.length, 1);
+  assert.strictEqual(model.wells[0]?.q, -25.0);
 });

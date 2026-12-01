@@ -249,6 +249,16 @@ interface XmlNode {
   endOffset: number;
 }
 
+function extractXmlElementRef(el: XmlNode): string | undefined {
+  const res = el.attributes.get("resource") ?? el.attributes.get("rdf:resource");
+  if (res !== undefined && res.trim()) return res.trim();
+  const about = el.attributes.get("about") ?? el.attributes.get("rdf:about");
+  if (about !== undefined && about.trim()) return about.trim();
+  const id = getXmlField(el, "displayId") ?? getXmlField(el, "id");
+  if (id !== undefined && id.trim()) return id.trim();
+  return undefined;
+}
+
 function getXmlField(node: XmlNode, fieldName: string): string | undefined {
   const target = fieldName.toLowerCase();
   for (const [k, v] of node.attributes) {
@@ -258,6 +268,12 @@ function getXmlField(node: XmlNode, fieldName: string): string | undefined {
     if (child.localName.toLowerCase() === target) {
       const res = child.attributes.get("resource") ?? child.attributes.get("rdf:resource");
       if (res !== undefined) return res;
+      if (child.children.length > 0) {
+        for (const grand of child.children) {
+          const nested = extractXmlElementRef(grand);
+          if (nested !== undefined) return nested;
+        }
+      }
       return child.text.trim();
     }
   }
@@ -280,6 +296,18 @@ function getXmlFields(node: XmlNode, fieldName: string): string[] {
       const res = child.attributes.get("resource") ?? child.attributes.get("rdf:resource");
       if (res !== undefined && res.trim()) {
         results.push(res.trim());
+      } else if (child.children.length > 0) {
+        let foundNested = false;
+        for (const grand of child.children) {
+          const nested = extractXmlElementRef(grand);
+          if (nested !== undefined) {
+            results.push(nested);
+            foundNested = true;
+          }
+        }
+        if (!foundNested && child.text.trim()) {
+          results.push(child.text.trim());
+        }
       } else if (child.text.trim()) {
         results.push(child.text.trim());
       }
@@ -296,7 +324,11 @@ function extractDisplayIdFromNode(node: XmlNode): string {
   return "";
 }
 
-function parseXmlInteraction(node: XmlNode, source: string): SbolInteraction {
+function parseXmlInteraction(
+  node: XmlNode,
+  source: string,
+  resolveAboutNode?: (uri: string) => XmlNode | undefined,
+): SbolInteraction {
   const displayId = extractDisplayIdFromNode(node) || "interaction";
   const name = getXmlField(node, "name");
   const rawType = getXmlField(node, "type") ?? "genetic_production";
@@ -348,9 +380,17 @@ function parseXmlInteraction(node: XmlNode, source: string): SbolInteraction {
     if (ln === "participation") {
       collectParticipation(child);
     } else if (ln === "hasparticipation" || ln === "participations") {
-      for (const grand of child.children) {
-        if (grand.localName.toLowerCase() === "participation") {
-          collectParticipation(grand);
+      if (child.children.length > 0) {
+        for (const grand of child.children) {
+          if (grand.localName.toLowerCase() === "participation") {
+            collectParticipation(grand);
+          }
+        }
+      } else if (resolveAboutNode) {
+        const refUri = child.attributes.get("resource") ?? child.attributes.get("rdf:resource");
+        const resolved = refUri ? resolveAboutNode(refUri) : undefined;
+        if (resolved && resolved.localName.toLowerCase() === "participation") {
+          collectParticipation(resolved);
         }
       }
     }
@@ -405,6 +445,41 @@ function parseXmlSbol(source: string, sourceFile?: string, cstTree?: { rootNode?
     root.attributes.get("xml:base") ??
     root.attributes.get("base") ??
     "http://sbols.org/v3#";
+
+  const aboutDefinitions = new Map<string, XmlNode>();
+  const indexAboutNodes = (node: XmlNode): void => {
+    const about = node.attributes.get("about") ?? node.attributes.get("rdf:about");
+    if (about) {
+      const prev = aboutDefinitions.get(about);
+      const isRicher =
+        !prev ||
+        (prev.children.length === 0 && node.children.length > 0) ||
+        (prev.children.length === 0 && prev.text.trim().length === 0 && node.text.trim().length > 0);
+      if (isRicher) {
+        aboutDefinitions.set(about, node);
+      }
+    }
+    for (const child of node.children) {
+      indexAboutNodes(child);
+    }
+  };
+  for (const r of roots) {
+    indexAboutNodes(r);
+  }
+
+  const resolveAboutNode = (refUri: string): XmlNode | undefined => {
+    const direct = aboutDefinitions.get(refUri);
+    if (direct) return direct;
+    if (namespace) {
+      if (refUri.startsWith(namespace)) {
+        return aboutDefinitions.get(refUri.slice(namespace.length));
+      }
+      if (!refUri.includes("://")) {
+        return aboutDefinitions.get(`${namespace}${refUri}`);
+      }
+    }
+    return undefined;
+  };
 
   const components: SbolComponent[] = [];
   const sequences: SbolSequence[] = [];
@@ -485,7 +560,7 @@ function parseXmlSbol(source: string, sourceFile?: string, cstTree?: { rootNode?
     }
 
     if (ln === "interaction") {
-      interactions.push(parseXmlInteraction(node, source));
+      interactions.push(parseXmlInteraction(node, source, resolveAboutNode));
       return;
     }
 
@@ -502,8 +577,11 @@ function parseXmlSbol(source: string, sourceFile?: string, cstTree?: { rootNode?
       const subComponents: SbolSubComponent[] = [];
       const constraints: SbolConstraint[] = [];
       const compInteractions: SbolInteraction[] = [];
+      const seenFeatureNodes = new Set<XmlNode>();
 
       const handleFeatureOrSub = (fNode: XmlNode): void => {
+        if (seenFeatureNodes.has(fNode)) return;
+        seenFeatureNodes.add(fNode);
         const fln = fNode.localName.toLowerCase();
         if (fln === "sequencefeature" || fln === "feature") {
           const fId = extractDisplayIdFromNode(fNode);
@@ -547,7 +625,7 @@ function parseXmlSbol(source: string, sourceFile?: string, cstTree?: { rootNode?
             range: computeLineColRange(source, fNode.startOffset, fNode.endOffset),
           });
         } else if (fln === "interaction") {
-          const parsedInt = parseXmlInteraction(fNode, source);
+          const parsedInt = parseXmlInteraction(fNode, source, resolveAboutNode);
           compInteractions.push(parsedInt);
           interactions.push(parsedInt);
         }
@@ -564,8 +642,18 @@ function parseXmlSbol(source: string, sourceFile?: string, cstTree?: { rootNode?
           cln === "hasinteraction" ||
           cln === "interactions"
         ) {
-          for (const grand of child.children) {
-            handleFeatureOrSub(grand);
+          if (child.children.length > 0) {
+            for (const grand of child.children) {
+              handleFeatureOrSub(grand);
+            }
+          } else {
+            const refUri = child.attributes.get("resource") ?? child.attributes.get("rdf:resource");
+            if (refUri) {
+              const resolved = resolveAboutNode(refUri);
+              if (resolved) {
+                handleFeatureOrSub(resolved);
+              }
+            }
           }
         } else {
           handleFeatureOrSub(child);
@@ -669,6 +757,36 @@ function tokenizeTurtle(source: string): TurtleToken[] {
         i++;
       }
       if (source[i] === quote) i++;
+      // Skip optional Turtle datatype (^^xsd:string / ^^<...>) or language tag (@en)
+      if (source[i] === "^" && source[i + 1] === "^") {
+        i += 2;
+        if (source[i] === "<") {
+          while (i < n && source[i] !== ">") i++;
+          if (source[i] === ">") i++;
+        } else {
+          while (
+            i < n &&
+            !isWhitespace(source[i] ?? "") &&
+            source[i] !== ";" &&
+            source[i] !== "," &&
+            source[i] !== "." &&
+            source[i] !== "]"
+          ) {
+            i++;
+          }
+        }
+      } else if (source[i] === "@") {
+        while (
+          i < n &&
+          !isWhitespace(source[i] ?? "") &&
+          source[i] !== ";" &&
+          source[i] !== "," &&
+          source[i] !== "." &&
+          source[i] !== "]"
+        ) {
+          i++;
+        }
+      }
       tokens.push({ kind: "string", value: strVal, offset: start });
       continue;
     }
@@ -714,6 +832,7 @@ function tokenizeTurtle(source: string): TurtleToken[] {
 
 interface TurtleBlankOrResource {
   id: string;
+  uri: string;
   predicates: Map<string, Array<string | TurtleBlankOrResource>>;
   startOffset: number;
   endOffset: number;
@@ -723,10 +842,28 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
   const tokens = tokenizeTurtle(source);
   let pos = 0;
   let namespace = "http://sbols.org/v3#";
+  let baseUri = "";
+  const prefixes = new Map<string, string>();
   const subjects: TurtleBlankOrResource[] = [];
 
   const peek = (): TurtleToken | undefined => tokens[pos];
   const consume = (): TurtleToken | undefined => tokens[pos++];
+
+  const resolveTurtleUri = (raw: string): string => {
+    if (!raw || raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("blank_")) {
+      return raw;
+    }
+    const colonIdx = raw.indexOf(":");
+    if (colonIdx >= 0) {
+      const pfx = raw.slice(0, colonIdx + 1);
+      const mapped = prefixes.get(pfx);
+      if (mapped !== undefined) {
+        return `${mapped}${raw.slice(colonIdx + 1)}`;
+      }
+      return raw;
+    }
+    return baseUri ? `${baseUri}${raw}` : raw;
+  };
 
   const parsePredicateObjectList = (target: TurtleBlankOrResource, stopSymbol: string): void => {
     while (pos < tokens.length) {
@@ -758,6 +895,7 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
           consume(); // '['
           const blank: TurtleBlankOrResource = {
             id: `blank_${bStart}`,
+            uri: `blank_${bStart}`,
             predicates: new Map(),
             startOffset: bStart,
             endOffset: bStart + 1,
@@ -789,8 +927,11 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
       consume();
       const prefixLabel = consume();
       const uriTok = consume();
-      if (prefixLabel && uriTok && (prefixLabel.value === ":" || prefixLabel.value === "ex:")) {
-        namespace = uriTok.value;
+      if (prefixLabel && uriTok) {
+        prefixes.set(prefixLabel.value, uriTok.value);
+        if (prefixLabel.value === ":" || prefixLabel.value === "ex:") {
+          namespace = uriTok.value;
+        }
       }
       const dotCheck = peek();
       if (dotCheck && dotCheck.kind === "symbol" && dotCheck.value === ".") {
@@ -802,7 +943,10 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
     if (tok.kind === "word" && (tok.value === "@base" || tok.value.toLowerCase() === "base")) {
       consume();
       const uriTok = consume();
-      if (uriTok) namespace = uriTok.value;
+      if (uriTok) {
+        namespace = uriTok.value;
+        baseUri = uriTok.value;
+      }
       const dotCheck = peek();
       if (dotCheck && dotCheck.kind === "symbol" && dotCheck.value === ".") {
         consume();
@@ -814,6 +958,7 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
     if (!subjTok) break;
     const subj: TurtleBlankOrResource = {
       id: stripLocalName(subjTok.value),
+      uri: resolveTurtleUri(subjTok.value),
       predicates: new Map(),
       startOffset: subjTok.offset,
       endOffset: subjTok.offset + subjTok.value.length,
@@ -822,9 +967,13 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
     subjects.push(subj);
   }
 
+  const subjectByUri = new Map<string, TurtleBlankOrResource>();
   const subjectById = new Map<string, TurtleBlankOrResource>();
   for (const s of subjects) {
-    subjectById.set(s.id, s);
+    subjectByUri.set(s.uri, s);
+    if (!subjectById.has(s.id)) {
+      subjectById.set(s.id, s);
+    }
   }
 
   const getFirstString = (res: TurtleBlankOrResource, key: string): string | undefined => {
@@ -857,7 +1006,8 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
           if (typeof v === "object") {
             out.push(v);
           } else {
-            const ref = subjectById.get(stripLocalName(v));
+            const ref =
+              subjectByUri.get(resolveTurtleUri(v)) ?? subjectByUri.get(v) ?? subjectById.get(stripLocalName(v));
             if (ref) out.push(ref);
           }
         }
@@ -869,7 +1019,7 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
   const components: SbolComponent[] = [];
   const sequences: SbolSequence[] = [];
   const interactions: SbolInteraction[] = [];
-  const handledInteractions = new Set<string>();
+  const interactionByRes = new Map<TurtleBlankOrResource, SbolInteraction>();
 
   const buildTurtleInteraction = (res: TurtleBlankOrResource): SbolInteraction => {
     const displayId = getFirstString(res, "displayId") ?? res.id;
@@ -926,9 +1076,11 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
         range: computeLineColRange(source, subj.startOffset, subj.endOffset),
       });
     } else if (rdfTypes.includes("interaction")) {
-      const built = buildTurtleInteraction(subj);
-      handledInteractions.add(subj.id);
-      interactions.push(built);
+      if (!interactionByRes.has(subj)) {
+        const built = buildTurtleInteraction(subj);
+        interactionByRes.set(subj, built);
+        interactions.push(built);
+      }
     } else if (rdfTypes.includes("component")) {
       const displayId = stripLocalName(getFirstString(subj, "displayId") ?? subj.id);
       const name = getFirstString(subj, "name");
@@ -965,7 +1117,7 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
             sequenceId: seqIdRaw ? stripLocalName(seqIdRaw) : undefined,
             range: computeLineColRange(source, fRes.startOffset, fRes.endOffset),
           });
-        } else {
+        } else if (!fTypes.includes("componentreference")) {
           features.push({
             displayId: fDisplayId,
             name: getFirstString(fRes, "name"),
@@ -989,12 +1141,13 @@ function parseTurtleSbol(source: string, sourceFile?: string): SbolDocument {
       }
 
       for (const iRes of getAllResources(subj, "hasInteraction")) {
-        const built = buildTurtleInteraction(iRes);
-        compInteractions.push(built);
-        if (!handledInteractions.has(iRes.id)) {
-          handledInteractions.add(iRes.id);
+        let built = interactionByRes.get(iRes);
+        if (!built) {
+          built = buildTurtleInteraction(iRes);
+          interactionByRes.set(iRes, built);
           interactions.push(built);
         }
+        compInteractions.push(built);
       }
 
       const initConcStr = getFirstString(subj, "initialConcentration");

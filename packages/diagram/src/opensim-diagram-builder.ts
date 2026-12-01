@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — OpenSim Musculoskeletal Kinematic Tree & Hill-Type Force-Length SVG Diagram Builder.
  *
@@ -122,15 +124,6 @@ export interface OpenSimSimulationLike {
         muscles?: Record<string, { activation: number; fiberLength: number; tendonForce: number }> | undefined;
       }
     | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 function canonicalBodyFrame(raw: string): string {

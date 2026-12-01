@@ -14,8 +14,7 @@
  *   - Transmission branch shadow prices / congestion rents
  */
 
-import { getDefaultWasmExports } from "@modelscript/runtime";
-import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
+import { getDefaultWasmExports, invertDenseMatrix } from "@modelscript/runtime";
 import { WasmScratchPool, type WasmMemoryHost } from "@modelscript/solve";
 import { solveDirectDcOpf } from "./direct-dc-opf.js";
 import { formatOpfReport } from "./format-report.js";
@@ -143,24 +142,7 @@ export function invertDense(A: Float64Array, n: number): Float64Array | null {
     }
   }
 
-  const work = new Float64Array(A.subarray(0, n * n));
-  const lu = luFactorFlat(work, n);
-  for (let i = 0; i < n; i++) {
-    const diag = work[i * n + i]!;
-    if (!Number.isFinite(diag) || Math.abs(diag) < 1e-12) return null;
-  }
-
-  const inv = new Float64Array(n * n);
-  const col = new Float64Array(n);
-  for (let j = 0; j < n; j++) {
-    col.fill(0);
-    col[j] = 1.0;
-    luSolveFlat(lu, col);
-    for (let i = 0; i < n; i++) {
-      inv[i * n + j] = col[i]!;
-    }
-  }
-  return inv;
+  return invertDenseMatrix(A, n, 1e-12);
 }
 
 /**

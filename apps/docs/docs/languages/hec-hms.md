@@ -84,6 +84,10 @@ AI agents connect to `@modelscript/hec-hms` through dedicated MCP tools:
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="hec-hms" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="hec-hms" />

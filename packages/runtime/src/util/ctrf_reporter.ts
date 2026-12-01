@@ -8,6 +8,7 @@
  */
 
 import type { VerificationResult } from "../simulation/wasm_verifier.js";
+import { escapeXml } from "../utils/xml.js";
 
 export interface CtrfTest {
   name: string;
@@ -133,18 +134,6 @@ export function generateCtrfReport(
       },
     },
   };
-}
-
-/**
- * Escapes text for XML entities.
- */
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

@@ -16,7 +16,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
 import { DependencySolver, type PackageVersionProvider } from "../solver/solver.js";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 import {
   computeBufferIntegrity,
   LOCKFILE_NAME,
@@ -28,6 +29,47 @@ import { parsePackageUses } from "../util/package-mo.js";
 import { defaultPackageStore } from "../util/store.js";
 import { syncPullRemoteSpecs } from "./sync.js";
 import type { VendorManifest } from "./vendor.js";
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  if (pkgName.startsWith("@")) {
+    const slashIdx = pkgName.indexOf("/");
+    if (slashIdx > 0 && slashIdx < pkgName.length - 1) {
+      return {
+        scope: pkgName.slice(0, slashIdx),
+        name: pkgName.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: pkgName };
+}
+
+async function fetchPackageMetadata(apiUrl: string, pkgName: string, token: string) {
+  const parsed = splitPackageName(pkgName);
+  if (parsed.scope) {
+    return apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}", {
+      params: { scope: parsed.scope, name: parsed.name },
+      token,
+    });
+  }
+  return apiRequest(apiUrl, "get", "/api/v1/packages/{name}", {
+    params: { scope: "", name: parsed.name },
+    token,
+  });
+}
+
+async function fetchPackageVersionMetadata(apiUrl: string, pkgName: string, version: string, token: string) {
+  const parsed = splitPackageName(pkgName);
+  if (parsed.scope) {
+    return apiRequest(apiUrl, "get", "/api/v1/packages/{scope}/{name}/{version}", {
+      params: { scope: parsed.scope, name: parsed.name, version },
+      token,
+    });
+  }
+  return apiRequest(apiUrl, "get", "/api/v1/packages/{name}/{version}", {
+    params: { scope: "", name: parsed.name, version },
+    token,
+  });
+}
 
 interface InstallArgs {
   package?: string | undefined;
@@ -362,7 +404,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
       }) as unknown as Argv<InstallArgs>;
   },
   handler: async (args) => {
-    const API_URL = getApiUrl();
+    const API_URL = normalizeApiUrl();
     const cwd = process.cwd();
     const isFrozen = Boolean(args.frozenLockfile || args.frozen || args.ci);
     const lockfile = readLockfile(cwd);
@@ -490,10 +532,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
     }
 
     const token = getToken();
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+    const headers = buildApiHeaders({ token: token ?? "" });
 
     // Check for Modelica package.mo annotation(uses(...)) dependencies in workspace
     const rootUsesPath = path.join(cwd, "package.mo");
@@ -540,16 +579,11 @@ export const Install: CommandModule<{}, InstallArgs> = {
         }
 
         // 3. Query remote registry
-        const pPath = pkgName.startsWith("@")
-          ? pkgName.split("/").map(encodeURIComponent).join("/")
-          : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
-          if (!res.ok) return localVersions;
-          const data = (await res.json()) as {
-            versions?: (string | { version: string })[] | undefined;
+          const data: {
+            versions?: Array<string | { version: string }> | undefined;
             version?: string | undefined;
-          };
+          } = await fetchPackageMetadata(API_URL, pkgName, token ?? "");
           const remoteVersions: string[] = [];
           if (Array.isArray(data.versions)) {
             remoteVersions.push(...data.versions.map((v) => (typeof v === "string" ? v : v.version)));
@@ -610,25 +644,15 @@ export const Install: CommandModule<{}, InstallArgs> = {
         }
 
         // 3. Query remote registry
-        const pPath = pkgName.startsWith("@")
-          ? pkgName.split("/").map(encodeURIComponent).join("/")
-          : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}/${encodeURIComponent(ver)}`, { headers });
-          if (!res.ok) return null;
-          return (await res.json()) as Awaited<ReturnType<PackageVersionProvider["getManifest"]>>;
+          return await fetchPackageVersionMetadata(API_URL, pkgName, ver, token ?? "");
         } catch {
           return null;
         }
       },
       async getReleases(pkgName: string): Promise<import("../solver/solver.js").PackageReleaseMetadata[]> {
-        const pPath = pkgName.startsWith("@")
-          ? pkgName.split("/").map(encodeURIComponent).join("/")
-          : encodeURIComponent(pkgName);
         try {
-          const res = await fetch(`${API_URL}/api/v1/packages/${pPath}`, { headers });
-          if (!res.ok) return [];
-          const data = (await res.json()) as { releases?: import("../solver/solver.js").PackageReleaseMetadata[] };
+          const data = await fetchPackageMetadata(API_URL, pkgName, token ?? "");
           return Array.isArray(data.releases) ? data.releases : [];
         } catch {
           return [];

@@ -87,9 +87,13 @@ Native **WMO GRIB Edition 1 (FM 92-VIII Ext. GRIB, 1985)** Gridded Binary Meteor
 # Validate and lint WMO GRIB Ed. 1 files
 msx lint sample.grb
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/grib test
+# Inspect parsed symbols and model summary
+msx inspect sample.grb
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="grib" />
 
 ---
 

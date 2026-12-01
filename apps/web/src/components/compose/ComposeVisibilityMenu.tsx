@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookIcon,
   CheckCircleIcon,
@@ -15,7 +16,6 @@ import {
 import { Text } from "@primer/react";
 import React, { useRef } from "react";
 import { useClickOutside } from "../../hooks/useClickOutside";
-import Box from "../Box";
 import { CommandPill } from "./styles";
 
 export interface ComposeVisibilityMenuProps {

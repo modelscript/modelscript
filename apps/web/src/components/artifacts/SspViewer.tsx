@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import {
   CheckIcon,
@@ -18,9 +20,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { adaptSvgMarkupForTheme, highlightPolyglotLine } from "./PolyglotArtifactViewer";
 import { useWheelZoom, ZoomHintBadge } from "./useArtifactZoom";
 
@@ -817,12 +817,6 @@ export const SspViewer: React.FC<SspViewerProps> = ({ viewConfig, isFullScreen =
     return undefined;
   }, [viewConfig.code, viewConfig.url]);
 
-  useEffect(() => {
-    if (!loading && typeof window !== "undefined") {
-      window.__ARTIFACT_READY = true;
-    }
-  }, [loading, rawText, sanitizedSvg]);
-
   const ssdModel = useMemo(() => parseSsdClientModel(rawText, viewConfig), [rawText, viewConfig]);
 
   const sanitizedSvg = useMemo(() => {
@@ -837,6 +831,12 @@ export const SspViewer: React.FC<SspViewerProps> = ({ viewConfig, isFullScreen =
       ADD_ATTR: ["target", "marker-end", "marker-start", "data-fmu"],
     });
   }, [viewConfig.svg, ssdModel, isDark]);
+
+  useEffect(() => {
+    if (!loading && typeof window !== "undefined") {
+      window.__ARTIFACT_READY = true;
+    }
+  }, [loading, rawText, sanitizedSvg]);
 
   const selectedFmu = useMemo(
     () => ssdModel.fmus.find((f) => f.name === selectedFmuName) ?? null,

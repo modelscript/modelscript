@@ -128,30 +128,11 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  repositories: {
-    key: "repositories",
-    name: "Repositories [Alias]",
-    description: "Alias for git_repositories — enable repository hosting and catalog exploration.",
-    defaultValue: false,
-    category: "developer",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   references: {
     key: "references",
     name: "Scholarly References & Citations",
     description:
       "Scientific literature exploration, OpenAlex indexing, BibTeX/CSL citation manager, and /references library.",
-    defaultValue: false,
-    category: "developer",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  scientific_references: {
-    key: "scientific_references",
-    name: "Scientific References [Alias]",
-    description:
-      "Alias for references — enable scientific literature explorer, citation manager, and /references library.",
     defaultValue: false,
     category: "developer",
     maturity: "beta",
@@ -192,29 +173,11 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  spaces: {
-    key: "spaces",
-    name: "Spaces [Alias]",
-    description: "Alias for spaces_hub — enable ModelScript Spaces & Organization Portals.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   space_chat: {
     key: "space_chat",
     name: "Real-Time Space Chat & Sidenav",
     description:
       "Slack/Discord-style real-time engineering channels, sidenav dock, inline WASM execution, and thread promotion to Living Docs / ECOs.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  chat: {
-    key: "chat",
-    name: "Space Chat [Alias]",
-    description: "Alias for space_chat — enable real-time Space Chat & Sidenav.",
     defaultValue: false,
     category: "social",
     maturity: "beta",
@@ -230,15 +193,6 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  orgs: {
-    key: "orgs",
-    name: "Organizations [Alias]",
-    description: "Alias for organizations — enable organization workspaces and team management.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   invites: {
     key: "invites",
     name: "Registration & User Invites",
@@ -247,25 +201,6 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     category: "social",
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
-  },
-  user_invites: {
-    key: "user_invites",
-    name: "User Invites [Alias]",
-    description: "Alias for invites — enable peer invite codes and referral links.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  space_plm_workflows: {
-    key: "space_plm_workflows",
-    name: "Space PDM & PLM Engineering Change Orders",
-    description:
-      "Git-backed Engineering Change Orders (ECOs), 3D CAD semantic diffs, simulation regression gates, and cryptographic approval sign-offs.",
-    defaultValue: true,
-    category: "developer",
-    maturity: "production",
-    allowedRoles: ["admin", "beta_tester", "user", "guest"],
   },
 
   // ── High-Liability / Heavy Subsystems (Disabled by default for launch) ──
@@ -282,15 +217,6 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     key: "billing_stripe_live",
     name: "Stripe Billing & Paid Credits",
     description: "Live Stripe payment intents, credit wallet deduction, and 3DS authentication.",
-    defaultValue: false,
-    category: "financial",
-    maturity: "alpha",
-    allowedRoles: ["admin"],
-  },
-  billing: {
-    key: "billing",
-    name: "Billing & Compute Credits [Alias]",
-    description: "Alias for billing_stripe_live — enable billing ledger, subscriptions, and credit wallet.",
     defaultValue: false,
     category: "financial",
     maturity: "alpha",
@@ -404,24 +330,6 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester", "user"],
   },
-  ai_bots: {
-    key: "ai_bots",
-    name: "AI Bots & Agents [Alias]",
-    description: "Alias for bot_accounts — enable autonomous AI bot accounts and agent tokens.",
-    defaultValue: false,
-    category: "developer",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester", "user"],
-  },
-  bots: {
-    key: "bots",
-    name: "Bots [Alias]",
-    description: "Alias for bot_accounts — enable autonomous bot tokens and agents.",
-    defaultValue: false,
-    category: "developer",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester", "user"],
-  },
   sparql_rdf_endpoints: {
     key: "sparql_rdf_endpoints",
     name: "SPARQL & RDF Endpoints",
@@ -449,15 +357,6 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  ai_polish: {
-    key: "ai_polish",
-    name: "AI Polish [Alias]",
-    description: "Alias for composer_ai_polish — enable AI text polishing in the composer.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   modelscript_ai: {
     key: "modelscript_ai",
     name: "ModelScript AI Assistant",
@@ -478,47 +377,11 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "alpha",
     allowedRoles: ["admin", "beta_tester"],
   },
-  ai_studio: {
-    key: "ai_studio",
-    name: "AI Studio [Alias]",
-    description: "Alias for ml_arena — enable AI Training Studio, RLHF Arena, Datasets, Models, and Runs.",
-    defaultValue: false,
-    category: "experimental",
-    maturity: "alpha",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  rlhf_arena: {
-    key: "rlhf_arena",
-    name: "RLHF Arena [Alias]",
-    description: "Alias for ml_arena — enable RLHF Arena and ML training workflows.",
-    defaultValue: false,
-    category: "experimental",
-    maturity: "alpha",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   vr_rotunda: {
     key: "vr_rotunda",
     name: "Engineering VR Rotunda & WebXR",
     description:
       "Enable the 3D Engineering VR Rotunda, WebXR immersive VR/AR sessions, and spatial VR handoff controls.",
-    defaultValue: false,
-    category: "experimental",
-    maturity: "alpha",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  vr: {
-    key: "vr",
-    name: "VR & WebXR [Alias]",
-    description: "Alias for vr_rotunda — enable Engineering VR Rotunda and WebXR controls.",
-    defaultValue: false,
-    category: "experimental",
-    maturity: "alpha",
-    allowedRoles: ["admin", "beta_tester"],
-  },
-  webxr_vr: {
-    key: "webxr_vr",
-    name: "WebXR VR [Alias]",
-    description: "Alias for vr_rotunda — enable WebXR immersive VR/AR mode and Engineering Rotunda.",
     defaultValue: false,
     category: "experimental",
     maturity: "alpha",
@@ -581,28 +444,10 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "beta",
     allowedRoles: ["admin", "beta_tester"],
   },
-  rss_feeds: {
-    key: "rss_feeds",
-    name: "RSS Feeds [Alias]",
-    description: "Alias for feeds_page — enable external RSS feed subscriptions and reader view.",
-    defaultValue: false,
-    category: "social",
-    maturity: "beta",
-    allowedRoles: ["admin", "beta_tester"],
-  },
   topic_dismissal: {
     key: "topic_dismissal",
     name: "Trending Topic Dismissal Menu",
     description: "Enable the three-dot kebab action menu on trending topics in the sidebar to dismiss/hide topics.",
-    defaultValue: true,
-    category: "social",
-    maturity: "production",
-    allowedRoles: ["admin", "beta_tester", "user"],
-  },
-  trending_topic_dismissal: {
-    key: "trending_topic_dismissal",
-    name: "Trending Topic Dismissal Menu [Alias]",
-    description: "Alias for topic_dismissal — enable the three-dot kebab action menu on trending topics.",
     defaultValue: true,
     category: "social",
     maturity: "production",
@@ -619,19 +464,8 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "internal",
   },
 
-  // ── Generic Per-Language Feature Flags (All 44 Languages) ──
+  // ── Generic Per-Language Feature Flags (All 170 Languages) ──
   ...GENERATED_LANGUAGE_FLAGS,
-
-  // Alias for backwards compatibility with lang_modelscript_msx
-  lang_modelscript_msx: {
-    key: "lang_modelscript_msx",
-    name: "Language: ModelScript (.msx) [Alias]",
-    description:
-      "Expose the experimental native ModelScript (.msx) language in modelscript, composer, and IDE language pickers.",
-    defaultValue: false,
-    category: "languages",
-    maturity: "alpha",
-  },
 };
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAGS;

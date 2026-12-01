@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — QIF (ISO 23952) MBD GD&T Callout, CMM Deviation Heatmap & SPC Diagram Builder.
  *
@@ -91,15 +93,6 @@ export interface QifSpcSummaryLike {
   metrics: QifSpcCharacteristicMetricLike[];
   overallPassRate: number;
   minCpk: number;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

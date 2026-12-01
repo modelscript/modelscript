@@ -40,7 +40,7 @@ The monorepo maintains a clear boundary between the engine and the platform:
 │   • packages/runtime: SoA DAE arena, BLT, Salsa query engine           │
 │   • packages/simulate: SUNDIALS CVODE/IDA, WebGPU solver               │
 │   • packages/dsl: WASM GLR parser compiler, TGG graph rewriting        │
-│   • languages/*: 92 engineering & scientific domain language parsers   │
+│   • languages/*: {{metrics.languages}} engineering & scientific domain parsers  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 

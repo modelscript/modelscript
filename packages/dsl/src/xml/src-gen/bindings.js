@@ -6833,12 +6833,7 @@ export function registerPreloadedWasmParser(langId, parser, facade) {
 export function getPreloadedWasmParser(langId) {
   const norm = langId.trim().toLowerCase();
   if (!norm) return undefined;
-  const fromMap = getGlobalParserMap().get(norm);
-  if (fromMap) return fromMap;
-  const camel = norm.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
-  const g = globalThis;
-  const legacy = g[`${camel}Parser`] ?? g[`${norm}Parser`];
-  return legacy && typeof legacy.parse === "function" ? legacy : undefined;
+  return getGlobalParserMap().get(norm);
 }
 /**
  * Resolves the filesystem path or URL to a language package's `parser.wasm` without `node:module`.

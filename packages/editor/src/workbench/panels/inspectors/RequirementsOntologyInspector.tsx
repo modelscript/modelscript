@@ -17,12 +17,6 @@ import React, { useMemo, useState } from "react";
 import { InspectorTabs } from "./InspectorTabs.js";
 import { collectComparatorPowerFlowSnapshots } from "./powerflow-adapters.js";
 
-let latestSeasonalVerificationMatrix: SeasonalVerificationMatrix | null = null;
-
-export function getLatestSeasonalVerificationMatrix(): SeasonalVerificationMatrix | null {
-  return latestSeasonalVerificationMatrix;
-}
-
 export interface RequirementsOntologyInspectorProps {
   code: string;
   lines: string[];
@@ -334,7 +328,6 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
           metrics,
         };
       });
-      latestSeasonalVerificationMatrix = matrix;
       (
         globalThis as { __MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__?: SeasonalVerificationMatrix | null }
       ).__MODELSCRIPT_LATEST_SEASONAL_VERIFICATION__ = matrix;

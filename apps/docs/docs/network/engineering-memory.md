@@ -51,7 +51,7 @@ flowchart TB
 
 - **ActivityPub Control Plane**: Federates lightweight JSON-LD announcements (`msnet:MemoryShardRelease`, `msnet:DatasetRelease`, `msnet:TrainingRecipeRelease`, `msnet:VerificationAttestation`) signed with `eddsa-jcs-2022`. Heavy Parquet and DiskANN binaries are never pushed over ActivityPub inboxes.
 - **Async CAS / HTTP-Range Data Plane**: Replicates `m_init`-bucketed Parquet shards and DiskANN `memory-shard` bundles asynchronously across subscribed mirrors and OPFS browser caches.
-- **Local / Regional Serving Plane**: Runtime `/api/v1/memory/query` calls always hit a local NVMe or regional flagship DiskANN replica — merging subscribed public commons shards, consortium shards, and private org shards under <15 ms P99.
+- **Local / Regional Serving Plane**: Runtime `/api/v1/memory/query` calls always hit a local NVMe or regional flagship DiskANN replica — merging subscribed public commons shards, consortium shards, and private org shards under <15 ms P99. _(Note: `/api/v1/memory/*`, `/api/v1/rlhf/*`, `/api/v1/recipes/*`, `/api/v1/models/*`, and `/api/v1/runs/*` endpoints require `FEATURE_FLAG_ML_ARENA=true`, which defaults to `false` in standard compose stacks.)_
 
 ---
 

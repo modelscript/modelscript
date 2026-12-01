@@ -13,6 +13,7 @@ import {
   provideNmodlCompletions,
   serializeNmodl,
   solveNmodlActionPotential,
+  tokenizeNmodlExpr,
   validateNmodl,
 } from "../src/index.js";
 
@@ -184,4 +185,123 @@ test("NMODL LSP: validates diagnostics, document symbols, hover, and action exec
   };
   assert.equal(actionRes.isSquare, true);
   assert.ok(actionRes.variableCount >= 8);
+});
+
+test("NMODL Leading-Dot Floats: parses, tokenizes, lints, lowers, and solves S/cm2 HH channels", () => {
+  const LEADING_DOT_HH_MOD = `
+TITLE Leading-Dot Float Hodgkin-Huxley Channel
+
+NEURON {
+  SUFFIX hh_dot
+  USEION na READ ena WRITE ina
+  USEION k READ ek WRITE ik
+  NONSPECIFIC_CURRENT il
+  RANGE gnabar, gkbar, gl, el
+}
+
+PARAMETER {
+  gnabar = .12 (S/cm2) <0, 1e9>
+  gkbar = .036 (S/cm2) <.001, .5>
+  gl = .0003 (S/cm2) <-.05, .5e-3>
+  el = -54.3 (mV)
+  vshift = -.05 (mV)
+  tau0 = .5e-3 (ms)
+  trail = 12. (mV)
+}
+
+STATE {
+  m
+  h
+  n
+}
+
+ASSIGNED {
+  v (mV)
+  ena (mV)
+  ek (mV)
+  ina (mA/cm2)
+  ik (mA/cm2)
+  il (mA/cm2)
+}
+
+INITIAL {
+  m = .12
+  h = .5e-3
+  n = .036
+}
+
+BREAKPOINT {
+  SOLVE states METHOD cnexp
+  ina = .12 * m*m*m*h * (v - ena)
+  ik = .036 * n*n*n*n * (v - ek)
+  il = .0003 * (v - el)
+}
+
+DERIVATIVE states {
+  m' = (.5 - m) / .5e-3
+  h' = (1. - h) / 2.
+  n' = (-.05 + .5 - n) / 1.0
+}
+
+PROCEDURE rates(v(mV)) {
+  alpha = .1 * vtrap(-(v + 40), 10)
+  beta = .07 * exp(-(v + 65) / 20)
+}
+
+FUNCTION vtrap(x, y) {
+  vtrap = .5e-3 * x + -.05
+}
+`;
+
+  const doc = parseNmodl(LEADING_DOT_HH_MOD);
+  const byName = new Map(doc.model.parameters.map((p) => [p.name, p]));
+
+  assert.equal(byName.get("gnabar")?.val, 0.12);
+  assert.equal(byName.get("gnabar")?.units, "S/cm2");
+  assert.equal(byName.get("gkbar")?.val, 0.036);
+  assert.equal(byName.get("gkbar")?.min, 0.001);
+  assert.equal(byName.get("gkbar")?.max, 0.5);
+  assert.equal(byName.get("gl")?.val, 0.0003);
+  assert.equal(byName.get("gl")?.min, -0.05);
+  assert.equal(byName.get("gl")?.max, 0.0005);
+  assert.equal(byName.get("el")?.val, -54.3);
+  assert.equal(byName.get("vshift")?.val, -0.05);
+  assert.equal(byName.get("tau0")?.val, 0.0005);
+  assert.equal(byName.get("trail")?.val, 12);
+
+  assert.deepEqual(tokenizeNmodlExpr(".12 * m + -.05 - .5e-3 + 12."), [
+    ".12",
+    "*",
+    "m",
+    "+",
+    "-",
+    ".05",
+    "-",
+    ".5e-3",
+    "+",
+    "12.",
+  ]);
+
+  const dae = lowerNmodlToDae(doc);
+  assert.equal(dae.varCount, dae.eqCount, "DAE with leading-dot expressions must be square");
+
+  // INITIAL values .12, .5e-3, .036 are all within [0, 1]
+  assert.equal(lintNmodl(doc).length, 0);
+
+  // Negative leading-dot initial value -.05 should trigger M9445
+  const badInitDoc = parseNmodl(LEADING_DOT_HH_MOD.replace("m = .12", "m = -.05"));
+  const badDiags = lintNmodl(badInitDoc);
+  assert.ok(badDiags.some((d) => d.code === 9445));
+
+  // Action potential simulation with S/cm2 units must spike normally
+  const sim = solveNmodlActionPotential(doc, {
+    tEnd: 50.0,
+    dt: 0.025,
+    stimAmp: 10.0,
+    stimStart: 5.0,
+    stimDuration: 35.0,
+  });
+  assert.ok(sim.spikeCount >= 1, `Expected >= 1 spike, got ${sim.spikeCount}`);
+  assert.ok(sim.vPeak > 0 && sim.vPeak < 60, `Expected physiological vPeak in (0, 60), got ${sim.vPeak}`);
+  assert.ok(sim.vRest >= -80 && sim.vRest <= -50, `Expected physiological vRest, got ${sim.vRest}`);
 });

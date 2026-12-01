@@ -184,6 +184,15 @@ export function generateSbatchScript(spec: HpcJobSpec, stagingManifest?: JobStag
     lines.push(`#SBATCH --qos=${sanitizeSlurmToken(r.qos, "normal")}`);
   }
 
+  if (typeof r.arrayRange === "string" && /^\d+(-\d+)?(:\d+)?$/.test(r.arrayRange)) {
+    let arraySpec = r.arrayRange;
+    if (typeof r.arrayThrottle === "number" && Number.isFinite(r.arrayThrottle)) {
+      const throttle = Math.max(1, Math.min(10000, Math.floor(r.arrayThrottle)));
+      arraySpec = `${arraySpec}%${throttle}`;
+    }
+    lines.push(`#SBATCH --array=${arraySpec}`);
+  }
+
   lines.push("");
   lines.push("# --- Environment & Threading Setup ---");
   lines.push(`export OMP_NUM_THREADS=${cpusPerTask}`);

@@ -1,7 +1,7 @@
 {
   "name": "@modelscript/canvas",
   "version": "0.1.0",
-  "description": "Polyglot Infinite Spatial Canvas — zoomable multiplayer whiteboard for all 106 ModelScript languages with live Digital Thread & FMI/SSP visual wiring",
+  "description": "Polyglot Infinite Spatial Canvas — zoomable multiplayer whiteboard for all 170 ModelScript languages with live Digital Thread & FMI/SSP visual wiring",
   "keywords": [
     "modelscript",
     "canvas",

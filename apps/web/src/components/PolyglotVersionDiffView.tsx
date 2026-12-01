@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   AlertIcon,
   CheckIcon,
@@ -17,7 +18,6 @@ import styled from "styled-components";
 import { comparePackageVersions, type VersionComparisonResult } from "../api";
 import { encodePackagePath } from "../util/url";
 import { CadDiffViewer } from "./artifacts/CadDiffViewer";
-import Spinner from "./Spinner";
 
 interface PolyglotVersionDiffViewProps {
   packageName: string;

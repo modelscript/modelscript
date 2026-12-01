@@ -5,13 +5,21 @@
 
 import {
   splitQualifiedPath,
-  UnifiedWorkspace,
   WorkspaceTypeRegistry,
   type QueryDB,
   type SymbolEntry,
   type SymbolId,
 } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../src-gen/bindings.js";
+import { isAsciiIdentContinue, isAsciiIdentifier, isAsciiIdentStart } from "../ascii.js";
+import {
+  containsAsciiWord,
+  findFirstCstNode,
+  getShortClassSpecifierNode,
+  hasOperatorRecordPrefixCst,
+  parseStandaloneMoCst,
+  stripOuterChar,
+} from "../cst-helpers.js";
 import { ModelicaErrorCode } from "../errors.js";
 import type { CstNodeLike } from "../flattener/expressions/cst-utils.js";
 import { collapseSpaceTokens } from "../workspace-hooks.js";
@@ -24,28 +32,14 @@ import {
   type QueryCstNode,
 } from "./types.js";
 
-export function isIdentStartCode(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
-}
-
-export function isIdentCharCode(code: number): boolean {
-  return isIdentStartCode(code) || (code >= 48 && code <= 57);
-}
-
-export function isAsciiIdentStr(text: string): boolean {
-  if (text.length === 0 || !isIdentStartCode(text.charCodeAt(0))) return false;
-  for (let i = 1; i < text.length; i++) {
-    if (!isIdentCharCode(text.charCodeAt(i))) return false;
-  }
-  return true;
-}
-
-export function stripOuterChar(text: string, ch: string): string {
-  let out = text;
-  if (out.startsWith(ch)) out = out.slice(ch.length);
-  if (out.endsWith(ch)) out = out.slice(0, out.length - ch.length);
-  return out;
-}
+export {
+  containsAsciiWord as containsWord,
+  getShortClassSpecifierNode,
+  isAsciiIdentifier as isAsciiIdentStr,
+  isAsciiIdentContinue as isIdentCharCode,
+  isAsciiIdentStart as isIdentStartCode,
+  stripOuterChar,
+};
 
 export function stripTrailingBrackets(text: string): string {
   const trimmed = text.trim();
@@ -128,21 +122,6 @@ export function stripModelicaComments(raw: string): string {
   return out;
 }
 
-export function containsWord(text: string, word: string): boolean {
-  if (!text || !word) return false;
-  let pos = 0;
-  while (pos <= text.length - word.length) {
-    const idx = text.indexOf(word, pos);
-    if (idx < 0) return false;
-    const prevOk = idx === 0 || !isIdentCharCode(text.charCodeAt(idx - 1));
-    const end = idx + word.length;
-    const nextOk = end >= text.length || !isIdentCharCode(text.charCodeAt(end));
-    if (prevOk && nextOk) return true;
-    pos = idx + 1;
-  }
-  return false;
-}
-
 export function hasLeadingEncapsulatedPrefix(text: string): boolean {
   const skipPrefixes = new Set(["final", "inner", "outer", "redeclare", "replaceable"]);
   let i = 0;
@@ -151,7 +130,7 @@ export function hasLeadingEncapsulatedPrefix(text: string): boolean {
     while (i < n && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) i++;
     if (i >= n) return false;
     const start = i;
-    while (i < n && isIdentCharCode(text.charCodeAt(i))) i++;
+    while (i < n && isAsciiIdentContinue(text.charCodeAt(i))) i++;
     const word = text.slice(start, i);
     if (!word) return false;
     if (word === "encapsulated") return true;
@@ -172,9 +151,9 @@ export function findEnumerationSliceRange(cstText: string): { start: number; end
   while (pos < cstText.length) {
     const idx = cstText.indexOf("enumeration", pos);
     if (idx < 0) return null;
-    const prevOk = idx === 0 || !isIdentCharCode(cstText.charCodeAt(idx - 1));
+    const prevOk = idx === 0 || !isAsciiIdentContinue(cstText.charCodeAt(idx - 1));
     let j = idx + "enumeration".length;
-    const afterOk = j < cstText.length && !isIdentCharCode(cstText.charCodeAt(j));
+    const afterOk = j < cstText.length && !isAsciiIdentContinue(cstText.charCodeAt(j));
     if (prevOk && afterOk) {
       while (
         j < cstText.length &&
@@ -245,16 +224,13 @@ export function parseEnumLiteralsFromText(
 ): { name: string; startOffset: number; endOffset: number }[] {
   const sliceRange = findEnumerationSliceRange(cstText);
   if (!sliceRange || sliceRange.isColon) return [];
-  const parser = UnifiedWorkspace.getGlobalParser(".mo") as
-    { parse?: (src: string) => { rootNode?: CstNodeLike } | null | undefined } | undefined;
-  if (!parser || typeof parser.parse !== "function") return [];
   const prefix = "type _E = ";
   const enumSlice = cstText.slice(sliceRange.start, sliceRange.end);
-  const tree = parser.parse(`${prefix}${enumSlice};`);
-  if (!tree?.rootNode) return [];
+  const rootNode = parseStandaloneMoCst(`${prefix}${enumSlice};`) as unknown as CstNodeLike | null;
+  if (!rootNode) return [];
 
   const result: { name: string; startOffset: number; endOffset: number }[] = [];
-  const stack: CstNodeLike[] = [tree.rootNode];
+  const stack: CstNodeLike[] = [rootNode];
   while (stack.length > 0) {
     const cur = stack.pop()!;
     if (cur.type === "enumeration_literal" || cur.type === "EnumerationLiteral") {
@@ -302,7 +278,7 @@ export function hasNodePrefixKeyword(node: CstNodeLike | null | undefined, kw: s
   }
   const raw = node.text ?? "";
   const target = stopAtParen ? (raw.split("(")[0] ?? "") : raw;
-  return containsWord(target, kw);
+  return containsAsciiWord(target, kw);
 }
 
 export function findAnnotationClearanceMin(cst: CstNodeLike | null | undefined): number | null {
@@ -380,7 +356,7 @@ export function isClassExtendsInCst(cst: CstNodeLike | null | undefined): boolea
   const idx = head.indexOf("extends");
   if (idx < 0) return false;
   const after = head.slice(idx + "extends".length).trimStart();
-  return after.length > 0 && (isIdentCharCode(after.charCodeAt(0)) || after[0] === "'");
+  return after.length > 0 && (isAsciiIdentContinue(after.charCodeAt(0)) || after[0] === "'");
 }
 
 export function isOperatorRecordSymbol(db: QueryDB, self: SymbolEntry): boolean {
@@ -390,9 +366,7 @@ export function isOperatorRecordSymbol(db: QueryDB, self: SymbolEntry): boolean 
   if (metaWords.includes("operator") && metaWords.includes("record")) return true;
   const cst = db.cstNode(self.id) as CstNodeLike | null;
   if (cst) {
-    const pfx = Cst.ClassDefinition.classPrefixes(cst as SyntaxNode);
-    const pfxWords = collapseSpaceTokens(stripModelicaComments(pfx?.text ?? ""));
-    if (pfxWords.includes("operator") && pfxWords.includes("record")) return true;
+    if (hasOperatorRecordPrefixCst(cst)) return true;
     const headerWords = collapseSpaceTokens(stripModelicaComments((cst.text ?? "").slice(0, 120)));
     let idx = 0;
     while (idx < headerWords.length && (headerWords[idx] === "encapsulated" || headerWords[idx] === "partial")) {
@@ -428,23 +402,13 @@ export function extractDeclBindingExprText(declOrCompNode: CstNodeLike | null | 
 }
 
 export function parseConnectRefCst(refText: string): CstNodeLike | null {
-  const parser = UnifiedWorkspace.getGlobalParser(".mo") as
-    { parse?: (src: string) => { rootNode?: CstNodeLike } | null | undefined } | undefined;
-  if (!parser || typeof parser.parse !== "function") return null;
-  const tree = parser.parse(`model _ConnectRefCheck equation connect(${refText}, _b); end _ConnectRefCheck;`);
-  if (!tree?.rootNode) return null;
-  const stack: CstNodeLike[] = [tree.rootNode];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    if (cur.type === "connect_equation" || cur.type === "ConnectEquation") {
-      return cur.childForFieldName?.("lhs") ?? cur.children?.find((c) => c.type === "component_reference") ?? cur;
-    }
-    const children = cur.children || [];
-    for (let i = children.length - 1; i >= 0; i--) {
-      if (children[i]) stack.push(children[i]!);
-    }
-  }
-  return null;
+  const rootNode = parseStandaloneMoCst(
+    `model _ConnectRefCheck equation connect(${refText}, _b); end _ConnectRefCheck;`,
+  ) as unknown as CstNodeLike | null;
+  if (!rootNode) return null;
+  const cur = findFirstCstNode(rootNode, (node) => node.type === "connect_equation" || node.type === "ConnectEquation");
+  if (!cur) return null;
+  return cur.childForFieldName?.("lhs") ?? cur.children?.find((c) => c.type === "component_reference") ?? cur;
 }
 
 let _sharedTypeRegistry: WorkspaceTypeRegistry | undefined;
@@ -577,70 +541,6 @@ export function extractSubscriptsFromCst(
     }
   }
   return subs;
-}
-
-/**
- * Extracts the `ShortClassSpecifier` CST node from a class definition or specifier wrapper node, if present.
- *
- * @param cst - CST node for a `class_definition`, `class_specifier`, or `short_class_specifier`.
- * @returns The inner `short_class_specifier` CST node, or `null` if the class is not a short class definition.
- */
-export function getShortClassSpecifierNode<T extends QueryCstNode = SyntaxNode>(
-  cst: T | null | undefined,
-): (unknown extends T ? T : SyntaxNode) | null {
-  if (!cst) return null;
-  if (cst.type === "short_class_specifier" || cst.type === "ShortClassSpecifier") {
-    return asSyntaxNode(cst) as (unknown extends T ? T : SyntaxNode) | null;
-  }
-  if (
-    cst.type === "long_class_specifier" ||
-    cst.type === "LongClassSpecifier" ||
-    cst.type === "composition" ||
-    cst.type === "Composition"
-  ) {
-    return null;
-  }
-  const spec = Cst.ClassDefinition.classSpecifier(asSyntaxNode(cst));
-  if (spec) {
-    if (spec.type === "short_class_specifier" || spec.type === "ShortClassSpecifier") {
-      return spec as (unknown extends T ? T : SyntaxNode) | null;
-    }
-    if (spec.type === "class_specifier" || spec.type === "ClassSpecifier") {
-      const shortChild = spec.children?.find(
-        (c: SyntaxNode) => c.type === "short_class_specifier" || c.type === "ShortClassSpecifier",
-      );
-      if (shortChild) return shortChild as (unknown extends T ? T : SyntaxNode) | null;
-    }
-    return null;
-  }
-  for (const child of cst.children || []) {
-    if (
-      child.type === "long_class_specifier" ||
-      child.type === "LongClassSpecifier" ||
-      child.type === "composition" ||
-      child.type === "Composition"
-    ) {
-      return null;
-    }
-    if (
-      child.type === "short_class_specifier" ||
-      child.type === "ShortClassSpecifier" ||
-      child.type === "short_class_definition" ||
-      child.type === "ShortClassDefinition" ||
-      child.type === "class_definition" ||
-      child.type === "ClassDefinition" ||
-      child.type === "class_specifier" ||
-      child.type === "ClassSpecifier" ||
-      child.type === "element_replaceable" ||
-      child.type === "ElementReplaceable" ||
-      child.type === "element_redeclaration" ||
-      child.type === "ElementRedeclaration"
-    ) {
-      const found = getShortClassSpecifierNode(child);
-      if (found) return found as (unknown extends T ? T : SyntaxNode) | null;
-    }
-  }
-  return null;
 }
 
 /**
@@ -852,7 +752,7 @@ function hasDynamicScopingPrefix(db: QueryDB, self: SymbolEntry, kw: "inner" | "
   if (!self) return false;
   const meta = getSymbolMeta(self);
   const rawPrefixes = meta?.["classPrefixes"] ?? meta?.["prefixes"];
-  if (typeof rawPrefixes === "string" && containsWord(rawPrefixes, kw)) {
+  if (typeof rawPrefixes === "string" && containsAsciiWord(rawPrefixes, kw)) {
     return true;
   }
   let current = db.cstNode(self.id) as SyntaxNode | null;
@@ -874,7 +774,7 @@ function hasDynamicScopingPrefix(db: QueryDB, self: SymbolEntry, kw: "inner" | "
         }
         return false;
       }
-      return containsWord(stripDoubleQuotedStringsAndModTail(current.text ?? ""), kw);
+      return containsAsciiWord(stripDoubleQuotedStringsAndModTail(current.text ?? ""), kw);
     }
     if (current.type === "class_prefixes" || current.type === "prefixes") {
       if (current.children && current.children.length > 0) {
@@ -883,7 +783,7 @@ function hasDynamicScopingPrefix(db: QueryDB, self: SymbolEntry, kw: "inner" | "
         }
         return false;
       }
-      return containsWord(stripDoubleQuotedStringsAndModTail(current.text ?? ""), kw);
+      return containsAsciiWord(stripDoubleQuotedStringsAndModTail(current.text ?? ""), kw);
     }
     if (current.children) {
       for (const ch of current.children) {

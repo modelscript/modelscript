@@ -71,6 +71,99 @@ interface HydraulicLink {
   valveSetting: number;
 }
 
+const FT_TO_M = 0.3048;
+const IN_TO_M = 0.0254;
+const PSI_TO_M = 0.70306957964;
+const HP_TO_KW = 0.745699872;
+const CFS_TO_LPS = 28.316846592;
+const GPM_TO_LPS = 0.0630901964;
+const MGD_TO_LPS = (1e6 * 3.785411784) / 86400.0;
+const IMGD_TO_LPS = (1e6 * 4.54609) / 86400.0;
+const AFD_TO_LPS = (43560.0 * CFS_TO_LPS) / 86400.0;
+
+interface EpanetUnitFactors {
+  isUsCustomary: boolean;
+  flowToLps: number;
+  lengthToM: number;
+  pressureToM: number;
+  powerToKw: number;
+  diameterToM: (d: number) => number;
+  dwRoughnessToM: (eps: number) => number;
+}
+
+function getUnitFactors(units: string | undefined, specificGravity: number): EpanetUnitFactors {
+  const u = (units ?? "LPS").toUpperCase();
+  const sg = specificGravity > 0 ? specificGravity : 1.0;
+
+  let flowToLps = 1.0;
+  let isUsCustomary = false;
+
+  switch (u) {
+    case "LPS":
+      flowToLps = 1.0;
+      break;
+    case "LPM":
+      flowToLps = 1.0 / 60.0;
+      break;
+    case "MLD":
+      flowToLps = 1000.0 / 86.4;
+      break;
+    case "CMH":
+      flowToLps = 1000.0 / 3600.0;
+      break;
+    case "CMD":
+      flowToLps = 1000.0 / 86400.0;
+      break;
+    case "CFS":
+      flowToLps = CFS_TO_LPS;
+      isUsCustomary = true;
+      break;
+    case "GPM":
+      flowToLps = GPM_TO_LPS;
+      isUsCustomary = true;
+      break;
+    case "MGD":
+      flowToLps = MGD_TO_LPS;
+      isUsCustomary = true;
+      break;
+    case "IMGD":
+      flowToLps = IMGD_TO_LPS;
+      isUsCustomary = true;
+      break;
+    case "AFD":
+      flowToLps = AFD_TO_LPS;
+      isUsCustomary = true;
+      break;
+    default:
+      flowToLps = 1.0;
+      break;
+  }
+
+  if (isUsCustomary) {
+    return {
+      isUsCustomary: true,
+      flowToLps,
+      lengthToM: FT_TO_M,
+      pressureToM: PSI_TO_M / sg,
+      powerToKw: HP_TO_KW,
+      diameterToM: (d: number) => Math.max(0.001, d * IN_TO_M),
+      // In EPANET US Customary Darcy-Weisbach, roughness is in millifeet (10^-3 ft)
+      dwRoughnessToM: (eps: number) => Math.max(1e-7, eps * 0.001 * FT_TO_M),
+    };
+  }
+
+  return {
+    isUsCustomary: false,
+    flowToLps,
+    lengthToM: 1.0,
+    pressureToM: 1.0 / sg,
+    powerToKw: 1.0,
+    diameterToM: (d: number) => (d > 5.0 ? d / 1000.0 : Math.max(0.01, d)),
+    // In EPANET SI Darcy-Weisbach, roughness is in mm (when > 0.05) or m
+    dwRoughnessToM: (eps: number) => (eps > 0.05 ? eps / 1000.0 : eps),
+  };
+}
+
 export function solveHydraulics(
   net: EpanetNetwork,
   options?: EpanetSolverOptions | number,
@@ -96,10 +189,14 @@ export function solveHydraulics(
   const pumpSpeedOverrides = typeof options === "object" ? options?.pumpSpeedOverrides : undefined;
   const demandOverrides = typeof options === "object" ? options?.demandOverrides : undefined;
   const tankLevels = typeof options === "object" ? options?.tankLevels : undefined;
+  const uConv = getUnitFactors(net.options?.units, net.options?.specificGravity ?? 1.0);
   const pddOpts = typeof options === "object" ? options?.pdd : undefined;
   const isPdd = pddOpts?.enabled ?? net.options?.demandModel === "PDD";
-  const pddMinP = pddOpts?.pMin ?? net.options?.pddMinPressure ?? 0.0;
-  const pddReqP = pddOpts?.pReq ?? net.options?.pddReqPressure ?? 20.0;
+  const pddMinP =
+    pddOpts?.pMin ?? (net.options?.pddMinPressure !== undefined ? net.options.pddMinPressure * uConv.pressureToM : 0.0);
+  const pddReqP =
+    pddOpts?.pReq ??
+    (net.options?.pddReqPressure !== undefined ? net.options.pddReqPressure * uConv.pressureToM : 20.0);
   const pddExp = pddOpts?.exponent ?? net.options?.pddPressureExponent ?? 0.5;
 
   const getPipeStatus = (p: { id: string; status: string }) =>
@@ -142,8 +239,8 @@ export function solveHydraulics(
   const links: HydraulicLink[] = [];
 
   for (const pipe of openPipes) {
-    const L = Math.max(1.0, pipe.length);
-    const D = pipe.diameter > 5.0 ? pipe.diameter / 1000.0 : Math.max(0.01, pipe.diameter);
+    const L = Math.max(1.0, pipe.length * uConv.lengthToM);
+    const D = uConv.diameterToM(pipe.diameter);
     const C = Math.max(10.0, pipe.roughness);
     const rSI = (10.67 * L) / (Math.pow(C, 1.852) * Math.pow(D, 4.87));
     const rHw = rSI / Math.pow(1000.0, nExp);
@@ -181,19 +278,46 @@ export function solveHydraulics(
     if (pump.headCurveId) {
       const pts = curveMap.get(pump.headCurveId.toLowerCase());
       if (pts && pts.length === 1) {
-        const qDes = Math.max(1.0, pts[0]!.x);
-        const hDes = Math.max(1.0, pts[0]!.y);
+        const qDes = Math.max(1e-6, pts[0]!.x * uConv.flowToLps);
+        const hDes = Math.max(1e-6, pts[0]!.y * uConv.lengthToM);
         h0 = (4.0 / 3.0) * hDes;
         rPump = hDes / (3.0 * qDes * qDes);
       } else if (pts && pts.length >= 2) {
-        const p0 = pts[0]!;
-        const pLast = pts[pts.length - 1]!;
-        if (p0.x === 0 && pLast.x > 0) {
-          h0 = Math.max(1.0, p0.y);
-          rPump = Math.max(1e-6, (h0 - pLast.y) / Math.pow(pLast.x, 2.0));
+        const siPts = pts.map((pt) => ({
+          x: pt.x * uConv.flowToLps,
+          y: pt.y * uConv.lengthToM,
+        }));
+        const p0 = siPts[0]!;
+        const pLast = siPts[siPts.length - 1]!;
+        if (
+          siPts.length === 3 &&
+          p0.x === 0 &&
+          siPts[1]!.x > 0 &&
+          pLast.x > siPts[1]!.x &&
+          p0.y > siPts[1]!.y &&
+          siPts[1]!.y > pLast.y
+        ) {
+          h0 = Math.max(1e-6, p0.y);
+          const q1 = siPts[1]!.x;
+          const h1 = siPts[1]!.y;
+          const q2 = pLast.x;
+          const h2 = pLast.y;
+          const nuFit = Math.log((h0 - h1) / (h0 - h2)) / Math.log(q1 / q2);
+          if (Number.isFinite(nuFit) && nuFit > 0.1 && nuFit < 10.0) {
+            nu = nuFit;
+            rPump = Math.max(1e-9, (h0 - h1) / Math.pow(q1, nu));
+          } else {
+            rPump = Math.max(1e-9, (h0 - pLast.y) / Math.pow(pLast.x, 2.0));
+          }
+        } else if (p0.x === 0 && pLast.x > 0) {
+          h0 = Math.max(1e-6, p0.y);
+          rPump = Math.max(1e-9, (h0 - pLast.y) / Math.pow(pLast.x, 2.0));
+        } else if (siPts.length === 2 && pLast.x > p0.x && p0.y > pLast.y) {
+          rPump = Math.max(1e-9, (p0.y - pLast.y) / (pLast.x * pLast.x - p0.x * p0.x));
+          h0 = Math.max(1e-6, p0.y + rPump * p0.x * p0.x);
         } else {
-          const qMid = Math.max(1.0, p0.x);
-          const hMid = Math.max(1.0, p0.y);
+          const qMid = Math.max(1e-6, p0.x);
+          const hMid = Math.max(1e-6, p0.y);
           h0 = (4.0 / 3.0) * hMid;
           rPump = hMid / (3.0 * qMid * qMid);
         }
@@ -217,16 +341,23 @@ export function solveHydraulics(
       pumpH0: h0,
       pumpR: rPump,
       pumpNu: nu,
-      pumpPowerKw: pump.power ?? 0.0,
+      pumpPowerKw: (pump.power ?? 0.0) * uConv.powerToKw,
       valveType: "",
       valveSetting: 0,
     });
   }
 
   for (const valve of openValves) {
-    const D = valve.diameter > 5.0 ? valve.diameter / 1000.0 : Math.max(0.01, valve.diameter);
+    const D = uConv.diameterToM(valve.diameter);
     const kMin = Math.max(0.0, valve.minorLoss ?? 0.0);
     const rMinor = kMin > 0 ? (8.0 * kMin) / (Math.PI * Math.PI * G_ACCEL * Math.pow(D, 4.0) * 1e6) : 0.0;
+    const vType = valve.type.toUpperCase();
+    let vSetting = valve.setting;
+    if (vType === "PRV" || vType === "PSV" || vType === "PBV") {
+      vSetting = valve.setting * uConv.pressureToM;
+    } else if (vType === "FCV") {
+      vSetting = valve.setting * uConv.flowToLps;
+    }
 
     links.push({
       id: valve.id,
@@ -243,8 +374,8 @@ export function solveHydraulics(
       pumpR: 0,
       pumpNu: 2.0,
       pumpPowerKw: 0,
-      valveType: valve.type.toUpperCase(),
-      valveSetting: valve.setting,
+      valveType: vType,
+      valveSetting: vSetting,
     });
   }
 
@@ -254,24 +385,29 @@ export function solveHydraulics(
   const juncIndex = new Map<string, number>();
   junctions.forEach((j, idx) => juncIndex.set(j.id.toLowerCase(), idx));
 
+  const juncElevM = new Float64Array(numJunctions);
   const juncElevMap = new Map<string, number>();
-  junctions.forEach((j) => juncElevMap.set(j.id.toLowerCase(), j.elevation));
+  junctions.forEach((j, idx) => {
+    const elevM = j.elevation * uConv.lengthToM;
+    juncElevM[idx] = elevM;
+    juncElevMap.set(j.id.toLowerCase(), elevM);
+  });
 
   const resMap = new Map<string, number>();
-  reservoirs.forEach((r) => resMap.set(r.id.toLowerCase(), r.totalHead));
+  reservoirs.forEach((r) => resMap.set(r.id.toLowerCase(), r.totalHead * uConv.lengthToM));
   net.tanks.forEach((t) => {
     const customLvl = tankLevels?.get(t.id.toLowerCase()) ?? tankLevels?.get(t.id) ?? t.initLevel;
-    resMap.set(t.id.toLowerCase(), t.elevation + customLvl);
+    resMap.set(t.id.toLowerCase(), (t.elevation + customLvl) * uConv.lengthToM);
   });
 
   // Determine nominal head for initialization
   let refHead = 100.0;
   if (reservoirs.length > 0) {
-    refHead = reservoirs[0]!.totalHead;
+    refHead = reservoirs[0]!.totalHead * uConv.lengthToM;
   } else if (net.tanks.length > 0) {
     const t0 = net.tanks[0]!;
     const customLvl0 = tankLevels?.get(t0.id.toLowerCase()) ?? tankLevels?.get(t0.id) ?? t0.initLevel;
-    refHead = t0.elevation + customLvl0;
+    refHead = (t0.elevation + customLvl0) * uConv.lengthToM;
   }
 
   // Unknown heads vector H (dimension numJunctions)
@@ -296,7 +432,7 @@ export function solveHydraulics(
   for (let j = 0; j < numJunctions; j++) {
     const junc = junctions[j]!;
     const customDem = demandOverrides?.get(junc.id.toLowerCase()) ?? demandOverrides?.get(junc.id) ?? junc.demand;
-    qDemand[j] = customDem;
+    qDemand[j] = customDem * uConv.flowToLps;
   }
 
   let converged = false;
@@ -387,8 +523,7 @@ export function solveHydraulics(
       const area = (Math.PI * D * D) / 4.0;
       const v = qAbs / 1000.0 / Math.max(1e-6, area);
       const Re = (v * D) / Math.max(1e-9, viscosity);
-      // Roughness epsilon in meters (EPANET D-W roughness is in mm when > 0.05, or m)
-      const epsM = lnk.roughness > 0.05 ? lnk.roughness / 1000.0 : lnk.roughness;
+      const epsM = uConv.dwRoughnessToM(lnk.roughness);
       let fDarcy: number;
       if (Re < 2000.0) {
         fDarcy = 64.0 / Math.max(10.0, Re);
@@ -442,9 +577,8 @@ export function solveHydraulics(
         RHS[j] = -baseDem;
         nodeActualDemandArr[j] = baseDem;
       } else {
-        const junc = junctions[j]!;
         const hCurr = H[j]!;
-        const pCurr = hCurr - junc.elevation;
+        const pCurr = hCurr - juncElevM[j]!;
         if (pCurr >= pddReqP) {
           RHS[j] = -baseDem;
           nodeActualDemandArr[j] = baseDem;
@@ -572,19 +706,21 @@ export function solveHydraulics(
   for (let j = 0; j < numJunctions; j++) {
     const junc = junctions[j]!;
     const head = H[j]!;
-    const press = head - junc.elevation;
+    const press = head - juncElevM[j]!;
     nodeHeads.set(junc.id, head);
     nodePressures.set(junc.id, press);
   }
 
   for (const r of reservoirs) {
-    nodeHeads.set(r.id, r.totalHead);
+    nodeHeads.set(r.id, r.totalHead * uConv.lengthToM);
     nodePressures.set(r.id, 0.0);
   }
   for (const t of net.tanks) {
-    const head = t.elevation + t.initLevel;
+    const customLvl = tankLevels?.get(t.id.toLowerCase()) ?? tankLevels?.get(t.id) ?? t.initLevel;
+    const levelM = customLvl * uConv.lengthToM;
+    const head = t.elevation * uConv.lengthToM + levelM;
     nodeHeads.set(t.id, head);
-    nodePressures.set(t.id, t.initLevel);
+    nodePressures.set(t.id, levelM);
   }
 
   for (let p = 0; p < numLinks; p++) {

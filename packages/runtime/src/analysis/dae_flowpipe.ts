@@ -13,6 +13,7 @@
 
 import { getDefaultWasmExports } from "../dae/wasm_loader.js";
 import type { VerificationVerdict } from "../formal/verdict.js";
+import { invertSquareMatrix2D } from "../utils/math.js";
 import { ivAdd, ivMul, ivSub } from "./outward_rounding.js";
 import { Interval, addMachineEps, subMachineEps } from "./wasm_interval.js";
 import { Zonotope } from "./wasm_zonotope.js";
@@ -177,27 +178,6 @@ export class IntervalKrawczykOperator {
   }
 }
 
-/** Gauss–Jordan inverse with partial pivoting; any approximate inverse is a valid Krawczyk preconditioner. */
-function invertMatrix(A: number[][]): number[][] | null {
-  const n = A.length;
-  const M = A.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(M[r]![c]!) > Math.abs(M[p]![c]!)) p = r;
-    if (!(Math.abs(M[p]![c]!) > 1e-300)) return null;
-    [M[c], M[p]] = [M[p]!, M[c]!];
-    const piv = M[c]![c]!;
-    for (let j = 0; j < 2 * n; j++) M[c]![j] = M[c]![j]! / piv;
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = M[r]![c]!;
-      if (f === 0) continue;
-      for (let j = 0; j < 2 * n; j++) M[r]![j] = M[r]![j]! - f * M[c]![j]!;
-    }
-  }
-  return M.map((row) => row.slice(n));
-}
-
 const pt = (v: number): Interval => new Interval(v, v);
 const hullOf = (a: Interval, b: Interval): Interval => new Interval(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi));
 const isFiniteIv = (a: Interval): boolean => Number.isFinite(a.lo) && Number.isFinite(a.hi);
@@ -231,7 +211,7 @@ export class RigorousKrawczyk {
     const xMid = X.map((x) => pt(x.lo + 0.5 * (x.hi - x.lo)));
     const Jp = dae.jacobianGzInterval(xMid, z0.map(pt));
     const Jmid = Jp.map((row) => row.map((e) => e.lo + 0.5 * (e.hi - e.lo)));
-    const C = invertMatrix(Jmid);
+    const C = invertSquareMatrix2D(Jmid, 1e-300);
     if (!C) return null;
     const G0 = dae.gInterval(X, z0.map(pt));
     const K: Interval[] = [];
@@ -280,7 +260,7 @@ export class RigorousKrawczyk {
     const z = [...z0];
     for (let it = 0; it < 30; it++) {
       const g = dae.g(x, z);
-      const Jinv = invertMatrix(dae.jacobianGz(x, z));
+      const Jinv = invertSquareMatrix2D(dae.jacobianGz(x, z), 1e-300);
       if (!Jinv) return null;
       let step = 0;
       for (let i = 0; i < z.length; i++) {

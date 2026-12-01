@@ -1,25 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CommandModule } from "yargs";
-import { getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 
 interface WhoAmIArgs {
   apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
-}
-
-interface WhoAmIUser {
-  username: string;
-  display_name?: string | undefined;
-  email: string;
-  role?: string | undefined;
-  totp_enabled?: boolean | undefined;
-}
-
-interface WhoAmIResponse {
-  error?: string | undefined;
-  user?: WhoAmIUser | undefined;
 }
 
 export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
@@ -49,18 +38,14 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
       process.exit(1);
     }
 
-    const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
+    let data: ApiPaths["/api/v1/auth/me"]["get"]["responses"][200];
     try {
-      const res = await fetch(`${apiUrl}/api/v1/auth/me`, {
-        headers: {
-          ...getAuthHeaders(),
-          Accept: "application/json",
-        },
-      });
-
-      if (!res.ok) {
-        if (res.status === 401) {
+      data = await apiRequest(apiUrl, "get", "/api/v1/auth/me");
+    } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.status === 401) {
           if (args.json) {
             console.log(JSON.stringify({ authenticated: false, error: "Session expired or invalid token" }, null, 2));
           } else {
@@ -68,44 +53,41 @@ export const WhoAmI: CommandModule<{}, WhoAmIArgs> = {
           }
           process.exit(1);
         }
-        const data = (await res.json().catch(() => ({}))) as WhoAmIResponse;
-        console.error(`Failed to fetch user profile: ${data.error || res.statusText}`);
+        console.error(`Failed to fetch user profile: ${e.message}`);
         process.exit(1);
       }
-
-      const data = (await res.json()) as WhoAmIResponse;
-      const user = data.user;
-      if (!user) {
-        console.error("Failed to fetch user profile: missing user payload");
-        process.exit(1);
-      }
-
-      if (args.json) {
-        console.log(
-          JSON.stringify(
-            {
-              authenticated: true,
-              registry: apiUrl,
-              user,
-            },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-
-      console.log(`👤 Username:    ${user.username}`);
-      if (user.display_name) {
-        console.log(`📛 Name:        ${user.display_name}`);
-      }
-      console.log(`📧 Email:       ${user.email}`);
-      console.log(`🏷️  Role:        ${user.role || "user"}`);
-      console.log(`🔐 2FA:         ${user.totp_enabled ? "Enabled" : "Disabled"}`);
-      console.log(`🌐 Registry:    ${apiUrl}`);
-    } catch (e) {
       console.error(`Error connecting to registry at ${apiUrl}: ${(e as Error).message}`);
       process.exit(1);
     }
+
+    const user = data.user;
+    if (!user) {
+      console.error("Failed to fetch user profile: missing user payload");
+      process.exit(1);
+    }
+
+    if (args.json) {
+      console.log(
+        JSON.stringify(
+          {
+            authenticated: true,
+            registry: apiUrl,
+            user,
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    console.log(`👤 Username:    ${user.username}`);
+    if (user.display_name) {
+      console.log(`📛 Name:        ${user.display_name}`);
+    }
+    console.log(`📧 Email:       ${user.email}`);
+    console.log(`🏷️  Role:        ${user.role || "user"}`);
+    console.log(`🔐 2FA:         ${user.totp_enabled ? "Enabled" : "Disabled"}`);
+    console.log(`🌐 Registry:    ${apiUrl}`);
   },
 };

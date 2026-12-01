@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import express, { type Request, type Response, type Router } from "express";
+import express, { type Router } from "express";
+import { registerTypedRoute, type TypedRouteContext } from "../../middleware/typed-route.js";
 import {
   defaultMailer,
   type EmailTemplateId,
@@ -11,7 +12,166 @@ import {
   type SmtpTlsMode,
 } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { publicErrorMessage } from "../../util/http-error.js";
+import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, type AdminRouteContext } from "./admin-helpers.js";
+
+const EMAIL_TEMPLATE_IDS = [
+  "verification",
+  "password_reset",
+  "invite",
+  "security_alert",
+  "social_notification",
+  "digest",
+] as const;
+
+const EMAIL_TEMPLATE_DEFINITION_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", enum: EMAIL_TEMPLATE_IDS, required: true },
+    name: { type: "string", required: true },
+    description: { type: "string", required: true },
+    availableVariables: { type: "array", required: true, items: { type: "string" } },
+    subject: { type: "string", required: true },
+    heading: { type: "string", required: true },
+    body: { type: "string", required: true },
+    ctaLabel: { type: "string", required: true },
+    enabled: { type: "boolean", required: true },
+  },
+} as const;
+
+const EMAIL_TEMPLATE_OVERRIDE_SCHEMA = {
+  type: "object",
+  properties: {
+    subject: { type: "string" },
+    heading: { type: "string" },
+    body: { type: "string" },
+    ctaLabel: { type: "string" },
+    enabled: { type: "boolean" },
+  },
+} as const;
+
+const EMAIL_CONFIG_VIEW_SCHEMA = {
+  type: "object",
+  properties: {
+    driver: { type: "string", enum: ["auto", "console", "smtp", "sendgrid", "resend"] as const, required: true },
+    activeDriver: { type: "string", enum: ["console", "smtp", "sendgrid", "resend"] as const, required: true },
+    configuredForLiveDelivery: { type: "boolean", required: true },
+    airgapEnforced: { type: "boolean", required: true },
+    fromName: { type: "string", required: true },
+    fromEmail: { type: "string", required: true },
+    replyTo: { type: "string", required: true },
+    smtpHost: { type: "string", required: true },
+    smtpPort: { type: "number", required: true },
+    smtpUser: { type: "string", required: true },
+    smtpPassConfigured: { type: "boolean", required: true },
+    smtpPassMasked: { type: "string", required: true },
+    smtpTlsMode: { type: "string", enum: ["starttls", "implicit", "none"] as const, required: true },
+    smtpTlsRejectUnauthorized: { type: "boolean", required: true },
+    smtpCaCertPath: { type: "string", required: true },
+    sendgridApiKeyConfigured: { type: "boolean", required: true },
+    sendgridApiKeyMasked: { type: "string", required: true },
+    resendApiKeyConfigured: { type: "boolean", required: true },
+    resendApiKeyMasked: { type: "string", required: true },
+    theme: {
+      type: "object",
+      required: true,
+      properties: {
+        headerBgColor: { type: "string" },
+        accentColor: { type: "string" },
+        logoUrl: { type: "string" },
+        footerText: { type: "string" },
+      },
+    },
+    templates: {
+      type: "object",
+      required: true,
+      properties: {
+        verification: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        password_reset: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        invite: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        security_alert: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        social_notification: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        digest: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+      },
+    },
+    defaultTemplates: {
+      type: "object",
+      required: true,
+      properties: {
+        verification: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        password_reset: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        invite: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        security_alert: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        social_notification: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+        digest: { ...EMAIL_TEMPLATE_DEFINITION_SCHEMA, required: true },
+      },
+    },
+    templateOverrides: {
+      type: "object",
+      required: true,
+      properties: {
+        verification: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+        password_reset: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+        invite: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+        security_alert: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+        social_notification: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+        digest: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+      },
+    },
+    lockedByEnv: { type: "array", required: true, items: { type: "string" } },
+  },
+} as const;
+
+const EMAIL_OUTBOX_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", required: true },
+    to: { type: "string", required: true },
+    subject: { type: "string", required: true },
+    text: { type: "string", required: true },
+    html: { type: "string" },
+    from: { type: "string" },
+    replyTo: { type: "string" },
+    templateId: {
+      type: "string",
+      enum: [
+        "verification",
+        "password_reset",
+        "invite",
+        "security_alert",
+        "social_notification",
+        "digest",
+        "custom",
+        "test",
+      ] as const,
+    },
+    timestamp: { type: "string", required: true },
+    status: { type: "string", enum: ["sent", "failed"] as const, required: true },
+    driver: { type: "string", enum: ["console", "smtp", "sendgrid", "resend"] as const, required: true },
+    latencyMs: { type: "number", required: true },
+    error: { type: "string" },
+  },
+} as const;
+
+const EMAIL_CONFIG_UPDATE_BODY_SCHEMA = {
+  type: "object",
+  properties: {},
+  additionalProperties: true,
+} as const;
+
+const EMAIL_CONFIG_UPDATE_RESPONSES = {
+  200: {
+    description: "Updated email configuration",
+    schema: {
+      type: "object",
+      properties: {
+        success: { type: "boolean", required: true },
+        config: { ...EMAIL_CONFIG_VIEW_SCHEMA, required: true },
+      },
+    } as const,
+  },
+} as const;
 
 export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminRouteContext): Router {
   const router = express.Router();
@@ -20,29 +180,52 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
    * POST /api/v1/admin/system/test-email
    * Dispatches a live diagnostic test email using the active MailerService driver (or renders a specific templateId)
    */
-  router.post(
-    "/admin/system/test-email",
-    adminAuth,
-    express.json(),
-    async (req: Request, res: Response): Promise<void> => {
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/admin/system/test-email",
+      summary: "Send a diagnostic test email",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          recipientEmail: { type: "string" },
+          templateId: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Diagnostic test email dispatched",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              driver: { type: "string", required: true },
+              recipient: { type: "string", required: true },
+              templateId: { type: "string", required: true },
+              messageId: { type: "string" },
+              sentAt: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, body, res, send }) => {
       try {
         database.syncMailerFromDatabase();
         const settings = database.getInstanceSettings();
         const recipient =
-          (typeof req.body?.recipientEmail === "string" && req.body.recipientEmail.trim()) ||
+          (typeof body?.recipientEmail === "string" && body.recipientEmail.trim()) ||
           req.user?.email ||
           settings.contactEmail ||
           "admin@modelscript.org";
 
-        const rawTemplateId = typeof req.body?.templateId === "string" ? req.body.templateId.trim() : "";
-        const validTemplateIds: EmailTemplateId[] = [
-          "verification",
-          "password_reset",
-          "invite",
-          "security_alert",
-          "social_notification",
-          "digest",
-        ];
+        const rawTemplateId = typeof body?.templateId === "string" ? body.templateId.trim() : "";
+        const validTemplateIds: EmailTemplateId[] = [...EMAIL_TEMPLATE_IDS];
 
         let mailResult: { success: boolean; messageId?: string | undefined; error?: string | undefined };
         if (validTemplateIds.includes(rawTemplateId as EmailTemplateId)) {
@@ -95,7 +278,7 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           return;
         }
 
-        res.json({
+        send(200, {
           success: true,
           driver: defaultMailer.getDriver(),
           recipient,
@@ -104,7 +287,8 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           sentAt: new Date().toISOString(),
         });
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to dispatch test email" });
+        console.error("[AdminEmail] POST /admin/system/test-email error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch test email") });
       }
     },
   );
@@ -115,27 +299,63 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
    * GET /api/v1/admin/email/config
    * Returns current email transport settings, masked secret state, customizable templates, and recent outbox deliveries
    */
-  router.get("/admin/email/config", adminAuth, (_req: Request, res: Response) => {
-    try {
-      const config = database.getEmailConfig();
-      const outbox = defaultMailer.getSentMails().slice().reverse();
-      res.json({
-        config,
-        outbox,
-        outboxCount: outbox.length,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to load admin email configuration" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/email/config",
+      summary: "Get admin email transport configuration and outbox",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Email transport configuration and outbox",
+          schema: {
+            type: "object",
+            properties: {
+              config: { ...EMAIL_CONFIG_VIEW_SCHEMA, required: true },
+              outbox: { type: "array", required: true, items: EMAIL_OUTBOX_ITEM_SCHEMA },
+              outboxCount: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        const config = database.getEmailConfig();
+        const outbox = defaultMailer.getSentMails().slice().reverse();
+        send(200, {
+          config,
+          outbox,
+          outboxCount: outbox.length,
+        });
+      } catch (err: unknown) {
+        console.error("[AdminEmail] GET /admin/email/config error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to load admin email configuration") });
+      }
+    },
+  );
 
   /**
    * PUT / PATCH /api/v1/admin/email/config
    * Updates email transport settings, encrypts secrets at rest, saves template overrides, and hot-reloads defaultMailer
    */
-  const handleUpdateEmailConfig = (req: Request, res: Response): void => {
+  const handleUpdateEmailConfig = ({
+    req,
+    body,
+    res,
+    send,
+  }: TypedRouteContext<
+    Record<string, string>,
+    Record<string, never>,
+    Record<string, unknown>,
+    typeof EMAIL_CONFIG_UPDATE_RESPONSES
+  >): void => {
     try {
-      const patch = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+      const patch = body && typeof body === "object" ? body : {};
       const config = database.updateEmailConfig(patch, req.user?.id ?? null);
 
       const redactedDetails: Record<string, unknown> = { ...patch };
@@ -152,46 +372,109 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
         details: redactedDetails,
       });
 
-      res.json({
+      send(200, {
         success: true,
         config,
       });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to update email configuration" });
+      console.error("[AdminEmail] Update email config error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to update email configuration") });
     }
   };
 
-  router.put("/admin/email/config", adminAuth, express.json(), verifyAdminSudo, handleUpdateEmailConfig);
-  router.patch("/admin/email/config", adminAuth, express.json(), verifyAdminSudo, handleUpdateEmailConfig);
+  for (const method of ["put", "patch"] as const) {
+    registerTypedRoute(
+      router,
+      {
+        method,
+        mountPath: "/api/v1",
+        path: "/admin/email/config",
+        summary: "Update admin email transport configuration and template overrides",
+        tags: ["admin"],
+        security: AUTH_SECURITY,
+        middleware: [adminAuth, express.json(), verifyAdminSudo],
+        body: EMAIL_CONFIG_UPDATE_BODY_SCHEMA,
+        responses: EMAIL_CONFIG_UPDATE_RESPONSES,
+      },
+      handleUpdateEmailConfig,
+    );
+  }
 
   /**
    * POST /api/v1/admin/email/test-connection
    * Runs step-by-step DNS, TCP, EHLO, STARTTLS, and AUTH diagnostics against the active or candidate SMTP/API configuration
    */
-  router.post(
-    "/admin/email/test-connection",
-    adminAuth,
-    express.json(),
-    async (req: Request, res: Response): Promise<void> => {
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/admin/email/test-connection",
+      summary: "Test SMTP or email provider connection diagnostics",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      body: {
+        type: "object",
+        properties: {},
+        additionalProperties: true,
+      } as const,
+      responses: {
+        200: {
+          description: "Email connection diagnostic report",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              driver: { type: "string", enum: ["console", "smtp", "sendgrid", "resend"] as const, required: true },
+              host: { type: "string" },
+              port: { type: "number" },
+              tlsMode: { type: "string", enum: ["starttls", "implicit", "none"] as const },
+              totalLatencyMs: { type: "number", required: true },
+              steps: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    step: {
+                      type: "string",
+                      enum: ["dns", "tcp", "ehlo", "starttls", "auth", "provider_api", "airgap"] as const,
+                      required: true,
+                    },
+                    label: { type: "string", required: true },
+                    status: { type: "string", enum: ["ok", "warning", "error", "skipped"] as const, required: true },
+                    latencyMs: { type: "number", required: true },
+                    detail: { type: "string", required: true },
+                  },
+                },
+              },
+              testedAt: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, body, res, send }) => {
       try {
         database.syncMailerFromDatabase();
-        const body = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+        const rawBody = body && typeof body === "object" ? body : {};
         const overrideConfig: MailerRuntimeConfig = {
-          ...(typeof body["driver"] === "string" ? { driver: body["driver"] as MailerDriverPreference } : {}),
-          ...(typeof body["smtpHost"] === "string" ? { smtpHost: body["smtpHost"] } : {}),
-          ...(body["smtpPort"] !== undefined ? { smtpPort: Number(body["smtpPort"]) } : {}),
-          ...(typeof body["smtpUser"] === "string" ? { smtpUser: body["smtpUser"] } : {}),
-          ...(typeof body["smtpPass"] === "string" && body["smtpPass"] ? { smtpPass: body["smtpPass"] } : {}),
-          ...(typeof body["smtpTlsMode"] === "string" ? { smtpTlsMode: body["smtpTlsMode"] as SmtpTlsMode } : {}),
-          ...(body["smtpTlsRejectUnauthorized"] !== undefined
-            ? { smtpTlsRejectUnauthorized: Boolean(body["smtpTlsRejectUnauthorized"]) }
+          ...(typeof rawBody["driver"] === "string" ? { driver: rawBody["driver"] as MailerDriverPreference } : {}),
+          ...(typeof rawBody["smtpHost"] === "string" ? { smtpHost: rawBody["smtpHost"] } : {}),
+          ...(rawBody["smtpPort"] !== undefined ? { smtpPort: Number(rawBody["smtpPort"]) } : {}),
+          ...(typeof rawBody["smtpUser"] === "string" ? { smtpUser: rawBody["smtpUser"] } : {}),
+          ...(typeof rawBody["smtpPass"] === "string" && rawBody["smtpPass"] ? { smtpPass: rawBody["smtpPass"] } : {}),
+          ...(typeof rawBody["smtpTlsMode"] === "string" ? { smtpTlsMode: rawBody["smtpTlsMode"] as SmtpTlsMode } : {}),
+          ...(rawBody["smtpTlsRejectUnauthorized"] !== undefined
+            ? { smtpTlsRejectUnauthorized: Boolean(rawBody["smtpTlsRejectUnauthorized"]) }
             : {}),
-          ...(typeof body["smtpCaCertPath"] === "string" ? { smtpCaCertPath: body["smtpCaCertPath"] } : {}),
-          ...(typeof body["sendgridApiKey"] === "string" && body["sendgridApiKey"]
-            ? { sendgridApiKey: body["sendgridApiKey"] }
+          ...(typeof rawBody["smtpCaCertPath"] === "string" ? { smtpCaCertPath: rawBody["smtpCaCertPath"] } : {}),
+          ...(typeof rawBody["sendgridApiKey"] === "string" && rawBody["sendgridApiKey"]
+            ? { sendgridApiKey: rawBody["sendgridApiKey"] }
             : {}),
-          ...(typeof body["resendApiKey"] === "string" && body["resendApiKey"]
-            ? { resendApiKey: body["resendApiKey"] }
+          ...(typeof rawBody["resendApiKey"] === "string" && rawBody["resendApiKey"]
+            ? { resendApiKey: rawBody["resendApiKey"] }
             : {}),
         };
 
@@ -212,9 +495,10 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           },
         });
 
-        res.json(diagnostic);
+        send(200, diagnostic);
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to run connection diagnostics" });
+        console.error("[AdminEmail] POST /admin/email/test-connection error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to run connection diagnostics") });
       }
     },
   );
@@ -223,78 +507,173 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
    * POST /api/v1/admin/email/preview
    * Renders a live HTML and plaintext preview of an email template with sample or custom variables and theme overrides
    */
-  router.post("/admin/email/preview", adminAuth, express.json(), (req: Request, res: Response) => {
-    try {
-      database.syncMailerFromDatabase();
-      const rawTemplateId = typeof req.body?.templateId === "string" ? req.body.templateId.trim() : "verification";
-      const validIds: EmailTemplateId[] = [
-        "verification",
-        "password_reset",
-        "invite",
-        "security_alert",
-        "social_notification",
-        "digest",
-      ];
-      const templateId: EmailTemplateId = validIds.includes(rawTemplateId as EmailTemplateId)
-        ? (rawTemplateId as EmailTemplateId)
-        : "verification";
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/admin/email/preview",
+      summary: "Render a live preview of an email template",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          templateId: { type: "string", required: true },
+          templateOverride: EMAIL_TEMPLATE_OVERRIDE_SCHEMA,
+          themeOverride: {
+            type: "object",
+            properties: {
+              headerBgColor: { type: "string" },
+              accentColor: { type: "string" },
+              logoUrl: { type: "string" },
+              footerText: { type: "string" },
+            },
+          },
+          variables: { type: "object", properties: {}, additionalProperties: { type: "string" } },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Rendered email template preview",
+          schema: {
+            type: "object",
+            properties: {
+              templateId: { type: "string", enum: EMAIL_TEMPLATE_IDS, required: true },
+              subject: { type: "string", required: true },
+              text: { type: "string", required: true },
+              html: { type: "string", required: true },
+              sampleVariables: {
+                type: "object",
+                required: true,
+                properties: {},
+                additionalProperties: { type: "string" },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ body, res, send }) => {
+      try {
+        database.syncMailerFromDatabase();
+        const rawTemplateId = typeof body?.templateId === "string" ? body.templateId.trim() : "verification";
+        const validIds: EmailTemplateId[] = [...EMAIL_TEMPLATE_IDS];
+        const templateId: EmailTemplateId = validIds.includes(rawTemplateId as EmailTemplateId)
+          ? (rawTemplateId as EmailTemplateId)
+          : "verification";
 
-      const templateOverride =
-        req.body?.templateOverride && typeof req.body.templateOverride === "object"
-          ? (req.body.templateOverride as EmailTemplateOverride)
-          : undefined;
-      const themeOverride =
-        req.body?.themeOverride && typeof req.body.themeOverride === "object"
-          ? (req.body.themeOverride as EmailThemeConfig)
-          : undefined;
-      const variables =
-        req.body?.variables && typeof req.body.variables === "object"
-          ? (req.body.variables as Record<string, string>)
-          : undefined;
+        const templateOverride =
+          body?.templateOverride && typeof body.templateOverride === "object"
+            ? (body.templateOverride as EmailTemplateOverride)
+            : undefined;
+        const themeOverride =
+          body?.themeOverride && typeof body.themeOverride === "object"
+            ? (body.themeOverride as EmailThemeConfig)
+            : undefined;
+        const variables =
+          body?.variables && typeof body.variables === "object"
+            ? (body.variables as Record<string, string>)
+            : undefined;
 
-      const preview = defaultMailer.previewTemplate(templateId, {
-        variables,
-        templateOverride,
-        themeOverride,
-      });
+        const preview = defaultMailer.previewTemplate(templateId, {
+          variables,
+          templateOverride,
+          themeOverride,
+        });
 
-      res.json({
-        templateId,
-        ...preview,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to render email template preview" });
-    }
-  });
+        send(200, {
+          templateId,
+          ...preview,
+        });
+      } catch (err: unknown) {
+        console.error("[AdminEmail] POST /admin/email/preview error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to render email template preview") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/admin/email/outbox
    * Returns recent outbound email deliveries and statuses
    */
-  router.get("/admin/email/outbox", adminAuth, (_req: Request, res: Response) => {
-    try {
-      const items = defaultMailer.getSentMails().slice().reverse();
-      res.json({
-        items,
-        count: items.length,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch email outbox" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/email/outbox",
+      summary: "List recent outbound emails from the outbox",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Recent outbound emails",
+          schema: {
+            type: "object",
+            properties: {
+              items: { type: "array", required: true, items: EMAIL_OUTBOX_ITEM_SCHEMA },
+              count: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        const items = defaultMailer.getSentMails().slice().reverse();
+        send(200, {
+          items,
+          count: items.length,
+        });
+      } catch (err: unknown) {
+        console.error("[AdminEmail] GET /admin/email/outbox error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch email outbox") });
+      }
+    },
+  );
 
   /**
    * POST /api/v1/admin/email/outbox/:id/retry
    * Retries a recent outbound email from the outbox
    */
-  router.post(
-    "/admin/email/outbox/:id/retry",
-    adminAuth,
-    express.json(),
-    async (req: Request, res: Response): Promise<void> => {
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/admin/email/outbox/:id/retry",
+      summary: "Retry a failed outbound email from the outbox",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Outbox email retried",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              originalId: { type: "string", required: true },
+              messageId: { type: "string" },
+              outbox: { type: "array", required: true, items: EMAIL_OUTBOX_ITEM_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, params, res, send }) => {
       try {
         database.syncMailerFromDatabase();
-        const id = String(req.params["id"] || "").trim();
+        const id = String(params.id || "").trim();
         const result = await defaultMailer.retryMail(id);
         if (!result.success) {
           res.status(result.error?.includes("not found") ? 404 : 502).json({
@@ -311,14 +690,15 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           ipAddress: getClientIp(req),
           details: { originalId: id, newMessageId: result.messageId },
         });
-        res.json({
+        send(200, {
           success: true,
           originalId: id,
           messageId: result.messageId,
           outbox: defaultMailer.getSentMails().slice().reverse(),
         });
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to retry email" });
+        console.error("[AdminEmail] POST /admin/email/outbox/:id/retry error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to retry email") });
       }
     },
   );
@@ -327,14 +707,54 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
    * POST /api/v1/admin/email/dispatch-digests
    * Compiles and sends pending daily/weekly notification digest emails
    */
-  router.post(
-    "/admin/email/dispatch-digests",
-    adminAuth,
-    express.json(),
-    async (req: Request, res: Response): Promise<void> => {
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/admin/email/dispatch-digests",
+      summary: "Dispatch daily or weekly email notification digests",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          frequency: { type: "string", enum: ["daily", "weekly"] as const },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Email digest dispatch summary",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              dispatchedUsers: { type: "number", required: true },
+              totalItemsCompiled: { type: "number", required: true },
+              results: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    userId: { type: "number", required: true },
+                    username: { type: "string", required: true },
+                    email: { type: "string", required: true },
+                    frequency: { type: "string", enum: ["daily", "weekly"] as const, required: true },
+                    itemCount: { type: "number", required: true },
+                  },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, body, res, send }) => {
       try {
         database.syncMailerFromDatabase();
-        const rawFreq = typeof req.body?.frequency === "string" ? req.body.frequency.trim().toLowerCase() : undefined;
+        const rawFreq = typeof body?.frequency === "string" ? body.frequency.trim().toLowerCase() : undefined;
         const frequency: "daily" | "weekly" | undefined =
           rawFreq === "daily" || rawFreq === "weekly" ? rawFreq : undefined;
 
@@ -353,12 +773,13 @@ export function createEmailAndOutboxRouter({ database, verifyAdminSudo }: AdminR
           },
         });
 
-        res.json({
+        send(200, {
           success: true,
           ...digestResult,
         });
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to dispatch email digests" });
+        console.error("[AdminEmail] POST /admin/email/dispatch-digests error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to dispatch email digests") });
       }
     },
   );

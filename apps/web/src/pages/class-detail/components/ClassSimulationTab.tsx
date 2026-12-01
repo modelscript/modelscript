@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, PlayIcon, PulseIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import React, { Suspense } from "react";
 import styledImport from "styled-components";
-import Box from "../../../components/Box";
 import { useTheme } from "../../../theme";
 import { useClassSimulation } from "../hooks/useClassSimulation";
 import type { ClassDetail } from "../types";

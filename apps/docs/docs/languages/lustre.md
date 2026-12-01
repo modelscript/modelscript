@@ -11,7 +11,7 @@ Lustre (Synchronous Dataflow Language, Caspi, Pilaud, Halbwachs & Plaice, 1984) 
 
 ## Maturity Tier
 
-**Beta** (`modelscript.tier = "beta"`, `fileExtensions: [".lus", ".ec"]`).
+**Alpha** (`modelscript.tier = "alpha"`, `fileExtensions: [".lus", ".ec"]`).
 
 ## Features
 
@@ -40,9 +40,13 @@ npm test --workspace=@modelscript/lustre
 # Validate and lint Lustre models
 msx lint model.lus
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/lustre test
+# Inspect parsed symbols and model summary
+msx inspect model.lus
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="lustre" />
 
 ---
 

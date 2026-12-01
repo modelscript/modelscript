@@ -9,7 +9,14 @@
  */
 
 import { BinOp, type DAEBuilder, ExprKind, UnaryOp } from "@modelscript/runtime";
-import { type SysmlCstNode, lowerSysmlExpr, prefixSysmlExpression } from "./cst-lowerer.js";
+import {
+  findCstDescendants,
+  findFirstDescendant,
+  parseSysmlSource,
+  type SysmlCstNode,
+  trimTrailingSemicolon,
+} from "../cst-utils.js";
+import { lowerStringExprFallback, prefixSysmlExpression } from "./string-expr-parser.js";
 
 /**
  * Resolves a variable or port name by applying the hierarchical instance prefix
@@ -51,10 +58,29 @@ export function unwrapCstNode(node: SysmlCstNode): SysmlCstNode {
       t === "XorExpressionReference" ||
       t === "XorExpressionMember" ||
       t === "EqualityExpressionReference" ||
-      t === "EqualityExpressionMember"
+      t === "EqualityExpressionMember" ||
+      t === "ResultExpressionMember" ||
+      t === "FeatureValue" ||
+      t === "ConnectorEndMember" ||
+      t === "ConnectorEnd" ||
+      t === "OwnedReferenceSubsetting" ||
+      t === "FlowEndMember" ||
+      t === "FlowEnd" ||
+      t === "FlowFeatureMember" ||
+      t === "FlowFeature"
     ) {
       const children = curr.children || [];
-      const child = children.find((c) => c && c.type !== "(" && c.type !== ")" && c.type !== "," && c.type !== ";");
+      const child = children.find(
+        (c) =>
+          c &&
+          c.type !== "(" &&
+          c.type !== ")" &&
+          c.type !== "," &&
+          c.type !== ";" &&
+          c.type !== "=" &&
+          c.type !== ":=" &&
+          c.type !== "default",
+      );
       if (child) {
         curr = child;
         continue;
@@ -182,10 +208,11 @@ export function lowerDirectCstExpression(
     // ── Variable & Feature References ──
     case "FeatureReferenceExpression":
     case "FeatureReferenceMember":
+    case "QualifiedName":
     case "Name":
     case "ID":
     case "UNRESTRICTED_NAME": {
-      const rawName = node.text.trim();
+      const rawName = trimTrailingSemicolon(node.text.trim());
       const resolved = resolvePrefixedName(rawName, prefix, localNames);
       const nameId = arena.interner.intern(resolved);
       return arena.addName(nameId);
@@ -193,9 +220,21 @@ export function lowerDirectCstExpression(
 
     case "PrimaryExpression": {
       // Dotted feature chains like p.v, r1.n.v or array indexing arr[1]
-      const rawText = node.text.trim();
+      const rawText = trimTrailingSemicolon(node.text.trim());
       // If it contains an operator or invocation syntax, parse recursively
-      if (!rawText.includes("(") && !rawText.includes("+") && !rawText.includes("-") && !rawText.includes("*")) {
+      if (
+        rawText &&
+        !rawText.includes("(") &&
+        !rawText.includes("+") &&
+        !rawText.includes("-") &&
+        !rawText.includes("*") &&
+        !rawText.includes("/") &&
+        !rawText.includes("%") &&
+        !rawText.includes("^") &&
+        !rawText.includes("<") &&
+        !rawText.includes(">") &&
+        !rawText.includes("=")
+      ) {
         const resolved = resolvePrefixedName(rawText, prefix, localNames);
         const nameId = arena.interner.intern(resolved);
         return arena.addName(nameId);
@@ -206,6 +245,13 @@ export function lowerDirectCstExpression(
     // ── Invocations & Functions (der, sqrt, sin, cos, etc.) ──
     case "InvocationExpression": {
       const { callee, args } = extractInvocation(node);
+      if (args.length === 0 && !node.text.includes("(")) {
+        if (callee) {
+          const resolved = resolvePrefixedName(callee, prefix, localNames);
+          return arena.addName(arena.interner.intern(resolved));
+        }
+        break;
+      }
       const loweredArgs = args.map((a) => lowerDirectCstExpression(a, arena, prefix, localNames));
 
       if (callee === "der" && loweredArgs.length === 1) {
@@ -263,11 +309,45 @@ export function lowerDirectCstExpression(
   }
 
   // Robust fallback: if node shape is unconventional or grammar contains dynamic constructs,
-  // parse using the zero-dependency Pratt SysmlExprParser.
-  const text = node.text?.trim() || "";
+  // parse using the non-deprecated token expression fallback.
+  const text = trimTrailingSemicolon(node.text?.trim() || "");
   if (!text) return arena.addRealLiteral(0.0);
   const prefixed = prefixSysmlExpression(text, prefix, localNames);
-  return lowerSysmlExpr(prefixed, arena);
+  return lowerStringExprFallback(prefixed, arena);
+}
+
+/**
+ * Lowers a synthetic expression string without an existing CST node.
+ * Parses the snippet via the native WASM GLR parser inside a minimal attribute wrapper
+ * and delegates to `lowerDirectCstExpression` when error-free, falling back to token-based
+ * expression lowering when the parser is unavailable or produces syntax recovery errors.
+ */
+export function lowerSysmlExprSnippet(
+  exprText: string,
+  arena: DAEBuilder,
+  prefix = "",
+  localNames: Set<string> = new Set<string>(),
+): number {
+  const trimmed = trimTrailingSemicolon(exprText.trim());
+  if (!trimmed) return arena.addRealLiteral(0.0);
+
+  if (!trimmed.includes(";") && !trimmed.includes("{") && !trimmed.includes("}")) {
+    const wrapped = `part def __ExprHost { attribute __v = ${trimmed}; }`;
+    const root = parseSysmlSource(wrapped);
+    if (root) {
+      const rootHasErr = typeof root.hasError === "function" ? root.hasError() : Boolean(root.hasError);
+      if (!rootHasErr && findCstDescendants(root, "ERROR").length === 0) {
+        const fv = findFirstDescendant(root, "FeatureValue");
+        const exprNode = fv ? (findFirstDescendant(fv, "OwnedExpression") ?? fv) : null;
+        if (exprNode) {
+          return lowerDirectCstExpression(exprNode, arena, prefix, localNames);
+        }
+      }
+    }
+  }
+
+  const prefixed = prefixSysmlExpression(trimmed, prefix, localNames);
+  return lowerStringExprFallback(prefixed, arena);
 }
 
 /**
@@ -335,17 +415,17 @@ function lowerBinaryChainedExpression(
   }
 
   if (operands.length < 2) {
-    // Fall back to Pratt token parser
+    // Fall back to token parser
     const text = node.text?.trim() || "";
     const prefixed = prefixSysmlExpression(text, prefix, localNames);
-    return lowerSysmlExpr(prefixed, arena);
+    return lowerStringExprFallback(prefixed, arena);
   }
 
   // Detect GLR grammar precedence inversions:
   // In standard mathematical notation, multiplicative operators (*, /, %) have strictly higher
   // precedence than additive operators (+, -). If the GLR parser reduced a MultiplicativeExpression
   // with an unparenthesized Additive child, or an AdditiveExpression with an inverted Multiplicative child,
-  // fall back to the exact Pratt parser which strictly adheres to operator precedence hierarchies.
+  // fall back to the exact token parser which strictly adheres to operator precedence hierarchies.
   if (node.type === "MultiplicativeExpression") {
     const hasUnparenthesizedAdditive = operands.some((op) => {
       const unwrapped = unwrapCstNode(op);
@@ -355,7 +435,7 @@ function lowerBinaryChainedExpression(
     if (hasUnparenthesizedAdditive) {
       const text = node.text?.trim() || "";
       const prefixed = prefixSysmlExpression(text, prefix, localNames);
-      return lowerSysmlExpr(prefixed, arena);
+      return lowerStringExprFallback(prefixed, arena);
     }
   }
 
@@ -375,7 +455,7 @@ function lowerBinaryChainedExpression(
     if (hasInvertedChild) {
       const text = node.text?.trim() || "";
       const prefixed = prefixSysmlExpression(text, prefix, localNames);
-      return lowerSysmlExpr(prefixed, arena);
+      return lowerStringExprFallback(prefixed, arena);
     }
   }
 

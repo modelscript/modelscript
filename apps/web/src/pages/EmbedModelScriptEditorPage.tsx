@@ -7,7 +7,7 @@ import { LinkExternalIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import styled from "styled-components";
-import { getArtifactView } from "../api";
+import { getArtifactView, type ArtifactViewRecord } from "../api";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import {
   buildEditorUrlForArtifact,
@@ -543,10 +543,17 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         try {
           const res = await getArtifactView(fromArtifact, embedToken);
           if (cancelled) return;
-          const art = res?.artifactView || res?.artifact_view || res;
+          const art = (res?.artifactView || res?.artifact_view || res) as ArtifactViewRecord | undefined;
           if (!art) return;
-          const cfg = typeof art.view_config === "string" ? safeJsonParse(art.view_config, {}) : art.view_config || {};
-          let code: string = cfg.code || cfg.modelicaCode || cfg.source || cfg.content || "";
+          const cfg =
+            typeof art.view_config === "string"
+              ? safeJsonParse<Record<string, unknown>>(art.view_config, {})
+              : ((art.view_config as Record<string, unknown> | undefined) ?? {});
+          let code: string =
+            (typeof cfg.code === "string" ? cfg.code : "") ||
+            (typeof cfg.modelicaCode === "string" ? cfg.modelicaCode : "") ||
+            (typeof cfg.source === "string" ? cfg.source : "") ||
+            (typeof cfg.content === "string" ? cfg.content : "");
 
           const artifactFiles =
             cfg.files && typeof cfg.files === "object" && !Array.isArray(cfg.files)
@@ -578,7 +585,12 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           if (cancelled) return;
 
           const resolvedTitle =
-            titleParam || art.title || cfg.title || cfg.modelName || cfg.projectTitle || `Artifact #${fromArtifact}`;
+            titleParam ||
+            art.title ||
+            (typeof cfg.title === "string" ? cfg.title : "") ||
+            (typeof cfg.modelName === "string" ? cfg.modelName : "") ||
+            (typeof cfg.projectTitle === "string" ? cfg.projectTitle : "") ||
+            `Artifact #${fromArtifact}`;
           const dialect = langParam || inferDialectFromArtifact(art, resolvedTitle);
           if (code) {
             setCurrentCode(code);

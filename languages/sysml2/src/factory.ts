@@ -5,7 +5,7 @@
 
 import { buildPolyglotDiagram, type PolyglotDiagramData } from "@modelscript/diagram/builder";
 import { extractGraphicsConfig, extractIndexerHooks, extractQueryHooksMap, extractRefHooks } from "@modelscript/dsl";
-import { QueryEngine, WorkspaceIndex, type VerificationResult } from "@modelscript/runtime";
+import { LanguageWorkspaceIndex, QueryEngine, type VerificationResult } from "@modelscript/runtime";
 import { sysml2Language } from "./language.js";
 import {
   sysml2DefinitionKinds,
@@ -53,25 +53,25 @@ import { fileURLToPath } from "node:url";
 import { KERML_STDLIB_URI, kermlStdlibEntries } from "../src-gen/kerml-snapshot.js";
 
 /**
- * Creates a configured WorkspaceIndex for SysML2.
+ * Creates a configured LanguageWorkspaceIndex for SysML2.
  */
-export function createSysML2WorkspaceIndex(): WorkspaceIndex {
-  return new WorkspaceIndex(allIndexerHooks);
+export function createSysML2WorkspaceIndex(): LanguageWorkspaceIndex {
+  return new LanguageWorkspaceIndex(allIndexerHooks);
 }
 
 /**
  * Loads and registers the embedded KerML standard library stubs (ScalarValues, ISQ)
- * into a SysML2 WorkspaceIndex.
+ * into a SysML2 LanguageWorkspaceIndex.
  *
  * Uses the pre-compiled snapshot for instant 0ms startup without CST parsing,
  * falling back to parser.parse() if the snapshot is unavailable.
  */
 export function loadEmbeddedKerMLStdlib(
-  workspaceIndex: WorkspaceIndex,
+  workspaceIndex: LanguageWorkspaceIndex,
   parser?: {
     parse(
       text: string,
-    ): { rootNode?: ReturnType<NonNullable<Parameters<WorkspaceIndex["register"]>[1]>> } | null | undefined;
+    ): { rootNode?: ReturnType<NonNullable<Parameters<LanguageWorkspaceIndex["register"]>[1]>> } | null | undefined;
   },
 ): string | null {
   // Fast path: Ingest pre-compiled snapshot without parsing (0ms cold start, browser-safe)

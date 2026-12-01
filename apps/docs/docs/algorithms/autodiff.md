@@ -1,6 +1,6 @@
 ---
 title: "Automatic Differentiation & Relaxations"
-description: "Implementation:"
+description: "Forward/reverse automatic differentiation, sparse Jacobian graph coloring, McCormick and affine relaxations, hybrid adjoint saltation matrices, and Aitken FSI relaxation."
 ---
 
 # Automatic Differentiation & Relaxations
@@ -194,7 +194,7 @@ ModelScript evaluates McCormick tuples $[z^{cv}, z^{cc}, \nabla z^{cv}, \nabla z
 
 ### 5. Hybrid Adjoint Sensitivity with Saltation Matrices (`hybrid-adjoint.ts`)
 
-When a hybrid DAE trajectory crosses a discrete event surface $g(x(t^*), p) = 0$ with state reset map $x(t^{*+}) = h(x(t^{*-}), p)$ (such as Modelica `when` clauses, `reinit(x, expr)` impulses, or mechanical contact restitution), the forward sensitivity transition matrix undergoes a discontinuous rank-1 update governed by the **saltation matrix**, which maps pre-event tangent perturbations to post-event perturbations across the switching surface:
+When a hybrid DAE trajectory crosses a discrete event surface $g(x(t^_), p) = 0$ with state reset map $x(t^{_+}) = h(x(t^{*-}), p)$ (such as Modelica `when` clauses, `reinit(x, expr)` impulses, or mechanical contact restitution), the forward sensitivity transition matrix undergoes a discontinuous rank-1 update governed by the **saltation matrix**, which maps pre-event tangent perturbations to post-event perturbations across the switching surface:
 $$\Xi = I + \frac{\left(f^+ - f^- - \frac{\partial h}{\partial t}\right) (\nabla_x g)^T}{(\nabla_x g)^T f^- + \frac{\partial g}{\partial t}}$$
 
 | Symbol       | Meaning                                                          | Units / Domain            |

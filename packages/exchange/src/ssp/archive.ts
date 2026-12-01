@@ -17,6 +17,7 @@
  * system and exposes them as typed variable descriptors for flattener use.
  */
 
+import { escapeXml } from "@modelscript/runtime";
 import { inflateRaw } from "pako";
 
 /** Connector descriptor extracted from an SSP system boundary. */
@@ -398,13 +399,4 @@ function extractAttrStr(attrs: string, attr: string): string | undefined {
     }
   }
   return undefined;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }

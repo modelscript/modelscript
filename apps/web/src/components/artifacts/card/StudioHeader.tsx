@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckIcon,
   DownloadIcon,
@@ -25,7 +26,6 @@ import {
   openArtifactInVsCodeWindow,
 } from "../../../util/editor-routing";
 import { sanitizeHttpUrl } from "../../../util/url";
-import Box from "../../Box";
 import { CiteButton } from "../../citations/CiteButton";
 import { DraftingTriangleIcon } from "../../icons";
 import { VsCodeIcon } from "../../icons/VsCodeIcon";
@@ -682,7 +682,7 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
                     </ActionList.Item>
                   )}
                   {downloadAssetUrl && (
-                    <ActionList.LinkItem href={downloadAssetUrl} download target="_blank" rel="noopener noreferrer">
+                    <ActionList.LinkItem href={downloadAssetUrl} download="" target="_blank" rel="noopener noreferrer">
                       <ActionList.LeadingVisual>
                         <DownloadIcon />
                       </ActionList.LeadingVisual>

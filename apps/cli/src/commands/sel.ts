@@ -21,9 +21,13 @@ import {
   writeSELAscii,
   writeSELJson,
 } from "@modelscript/sel";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const SelCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "sel <action> [files...]",
@@ -62,20 +66,11 @@ export const SelCommand: CommandModule<Record<string, unknown>, Record<string, u
     const action = String(argv["action"] ?? "summary");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one SEL settings file is required.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one SEL settings file is required.",
+    });
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, absPath: filePath, baseName, content } of inputs) {
       const settings = parseSELSettings(content);
 
       if (action === "lint") {
@@ -85,7 +80,7 @@ export const SelCommand: CommandModule<Record<string, unknown>, Record<string, u
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
+            const sev = formatLintSeverity(d.severity, "plain");
             console.log(`  [${sev}] [${d.code}] ${d.message}`);
           }
         }
@@ -146,34 +141,31 @@ export const SelCommand: CommandModule<Record<string, unknown>, Record<string, u
 
       if (action === "to-ascii") {
         const asciiText = writeSELAscii(settings);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.rcf`);
-        fs.writeFileSync(outPath, asciiText, "utf-8");
-        console.log(`Successfully exported SEL ASCII settings to:\n  ${outPath}`);
+        const outPath = argv["out"] ? String(argv["out"]) : path.join(path.dirname(filePath), `${baseName}.rcf`);
+        writeOrPreviewTextOutput(asciiText, outPath, {
+          writtenMessage: (resolvedOut) => `Successfully exported SEL ASCII settings to:\n  ${resolvedOut}`,
+        });
         continue;
       }
 
       if (action === "to-json") {
         const jsonText = writeSELJson(settings);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.rdb`);
-        fs.writeFileSync(outPath, jsonText, "utf-8");
-        console.log(`Successfully exported SEL JSON database to:\n  ${outPath}`);
+        const outPath = argv["out"] ? String(argv["out"]) : path.join(path.dirname(filePath), `${baseName}.rdb`);
+        writeOrPreviewTextOutput(jsonText, outPath, {
+          writtenMessage: (resolvedOut) => `Successfully exported SEL JSON database to:\n  ${resolvedOut}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerSELToDae(settings);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered SEL relay settings to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        const outArg = argv["out"] ? String(argv["out"]) : undefined;
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (resolvedOut) => `Successfully lowered SEL relay settings to DAE arena:\n  ${resolvedOut}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

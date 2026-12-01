@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookIcon,
   ClockIcon,
@@ -16,7 +17,6 @@ import {
   SlidersIcon,
 } from "@primer/octicons-react";
 import React from "react";
-import Box from "../../../components/Box";
 import { Badge, Header, MenuColumn, TabButton } from "../styles";
 import type { AdminOverviewCounts, AdminTab } from "../types";
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckCircleFillIcon,
   CheckIcon,
@@ -13,7 +14,6 @@ import {
 import { Text } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import type { ComputeProfileInfo, UserWalletInfo } from "../../api";
-import Box from "../Box";
 import { ProfileCard, ProfileGrid, StyledInput } from "./styles";
 
 export interface ProfileSelectorProps {
@@ -210,7 +210,7 @@ export const ProfileSelector: React.FC<ProfileSelectorProps> = ({
                   <span>{Math.round(p.memoryMb / 1024)} GB RAM</span>
                   <span>·</span>
                   <span style={{ fontFamily: "var(--font-mono, monospace)" }}>--partition={p.partition}</span>
-                  {p.gpus > 0 && (
+                  {(p.gpus ?? 0) > 0 && (
                     <>
                       <span>·</span>
                       <span style={{ color: "#f59e0b", fontWeight: 600 }}>

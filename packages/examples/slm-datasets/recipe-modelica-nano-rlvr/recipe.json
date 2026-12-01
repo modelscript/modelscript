@@ -1,0 +1,53 @@
+{
+  "schema": "modelscript.slm-recipe.v1",
+  "id": "recipe-modelica-nano-rlvr",
+  "name": "Modelica Nano-SLM (Pretrain -> Verified SFT -> GRPO RLVR)",
+  "target": "browser-webgpu",
+  "model": {
+    "mode": "nano-scratch",
+    "arch": "llama",
+    "vocabSize": 512,
+    "dim": 64,
+    "nLayers": 2,
+    "nHeads": 4,
+    "nKvHeads": 2,
+    "ffnDim": 128,
+    "seqLen": 64
+  },
+  "pretrain": {
+    "datasetRefs": ["@modelscript/corpus-modelica-nano@0.1.0"],
+    "steps": 12,
+    "microBatchSize": 1,
+    "gradAccumSteps": 1,
+    "lr": 0.001,
+    "warmupSteps": 2,
+    "weightDecay": 0.01
+  },
+  "sft": {
+    "qaPackRefs": ["@modelscript/sft-modelica-qa-nano@0.1.0"],
+    "requireCompilerVerified": true,
+    "minUpvotes": 1,
+    "epochs": 2,
+    "lr": 0.0005
+  },
+  "rlvr": {
+    "algorithm": "grpo",
+    "envRefs": [
+      {
+        "envId": "modelscript/modelica-pid-control@1.0.0",
+        "version": "1.0.0",
+        "seedRange": [1, 100]
+      }
+    ],
+    "groupSize": 4,
+    "maxCompletionTokens": 32,
+    "klBeta": 0.02,
+    "steps": 6,
+    "lr": 0.0002
+  },
+  "export": {
+    "format": "gguf-q4_0",
+    "generateOllamaModelfile": true,
+    "registerInEditorChat": true
+  }
+}

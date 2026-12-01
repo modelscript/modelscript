@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — Astrophysics, Astronomy & FITS Astronomical Image Builder
  *
@@ -802,25 +804,6 @@ export function renderFitsImageSvg(hdu: FitsHdu, options?: FitsRenderOptions): s
 
   svg += `</svg>`;
   return svg;
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return c;
-    }
-  });
 }
 
 // ---------------------------------------------------------------------------

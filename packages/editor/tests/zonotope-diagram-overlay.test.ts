@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  createInitialZonotopeWorkbenchState,
+  type ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -7,10 +11,6 @@ import {
   type DiagramDataLike,
   type DiagramZonotopeHypergraphInput,
 } from "../src/workbench/util/zonotope-2d-geometry.js";
-import {
-  createInitialZonotopeWorkbenchState,
-  type ZonotopeWorkbenchState,
-} from "../src/workbench/util/zonotope-workbench-state.js";
 
 function deepFreeze<T>(obj: T): T {
   if (obj && typeof obj === "object") {

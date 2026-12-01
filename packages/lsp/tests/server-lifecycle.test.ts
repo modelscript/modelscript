@@ -64,7 +64,7 @@ function createMockParserService(removedUris: string[] = []): ParserService {
 
 function createMockWorkspaceManager(disposedUris: string[] = []): WorkspaceManager {
   return {
-    globalModelicaQueryEngine: null,
+    getQueryEngine: () => null,
     getThreadsForUri: () => [],
     findAlignedElementsBySlot: () => [],
     disposeDocument: (uri: string) => {

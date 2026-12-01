@@ -81,9 +81,13 @@ Native **Wavefront OBJ & MTL** (1980s Wavefront Technologies Advanced Visualizer
 # Validate and lint Wavefront OBJ / MTL files
 msx lint sample.obj
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/obj test
+# Inspect parsed symbols and model summary
+msx inspect sample.obj
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="obj" />
 
 ---
 

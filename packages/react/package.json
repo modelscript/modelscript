@@ -1,7 +1,7 @@
 {
   "name": "@modelscript/react",
   "version": "0.1.0",
-  "description": "ModelScript & ModelScript React SDK & Widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges",
+  "description": "ModelScript React SDK & Widgets — engineering UI primitives, WebAssembly solver hooks, and IDE bridges",
   "keywords": [
     "modelscript",
     "react",

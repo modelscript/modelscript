@@ -126,7 +126,7 @@ function scrollToInquiry(): void {
         source="pricing"
         default-plan="enterprise"
         heading="Request an Enterprise Appliance evaluation or early access"
-        description="Tell us about your deployment environment, formats, or pilot goals. We respond directly by email — or reach us at sales@modelscript.org."
+        description="Share a non-confidential overview of your deployment environment, formats, or pilot goals — or reach us at sales@modelscript.org. Submissions carry no expectation of privacy to the fullest extent permitted by applicable law."
         submit-label="Submit Request"
       />
     </div>

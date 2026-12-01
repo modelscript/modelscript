@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowRightIcon,
   BookIcon,
@@ -17,7 +18,6 @@ import { Link } from "react-router-dom";
 import { getDiagramUrl, getIconUrl, rewriteModelicaUris, type ClassSummary } from "../../../api";
 import CadStepViewer from "../../../components/artifacts/CadStepViewer";
 import SysmlViewer from "../../../components/artifacts/SysmlViewer";
-import Box from "../../../components/Box";
 import { getClassKindFallbackIcon } from "../../../components/ClassTree";
 import type { CategorizedClassComponents } from "../../../components/classTreeUtils";
 import InvertedSvg from "../../../components/InvertedSvg";

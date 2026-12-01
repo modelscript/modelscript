@@ -41,6 +41,20 @@ const amplModel = projectPypsaToAmpl(network);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a PyPSA network definition
+msx lint network.pypsa
+msx inspect network.pypsa
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="pypsa" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="pypsa" />

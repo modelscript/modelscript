@@ -20,7 +20,12 @@ import {
   type PolyglotConfig,
 } from "@modelscript/dsl";
 import type { Splice, XmlElement } from "@modelscript/dsl/xml";
-import { PolyglotTransformer, parseModelicaCst, type SourceByteSpan } from "@modelscript/runtime";
+import {
+  escapeXml as escapeXmlAttr,
+  parseModelicaCst,
+  PolyglotTransformer,
+  type SourceByteSpan,
+} from "@modelscript/runtime";
 
 export const fmi3TggRules = [
   // 1. Modelica Model <-> FMI 3.0 Co-Simulation ModelDescription
@@ -192,10 +197,6 @@ interface ParsedMoAst {
   modelName: string;
   vars: ParsedMoVar[];
   equations: string[];
-}
-
-function escapeXmlAttr(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function findXmlElements(el: XmlElement | null | undefined, tagName: string, out: XmlElement[] = []): XmlElement[] {

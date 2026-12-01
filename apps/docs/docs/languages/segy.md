@@ -31,9 +31,13 @@ SEG-Y Rev 0 / Rev 1 (Society of Exploration Geophysicists Seismic Data Format, 1
 # Validate and lint SEG-Y models
 msx lint model.sgy
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/segy test
+# Inspect parsed symbols and model summary
+msx inspect model.sgy
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="segy" />
 
 ---
 

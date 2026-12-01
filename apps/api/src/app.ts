@@ -93,6 +93,7 @@ import { seedPolyglotSocialData, seedPolyglotUsers } from "./seed/index.js";
 import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { FeatureFlagService } from "./services/feature-flag-service.js";
 import { FederationWorker } from "./services/federation-worker.js";
+import { createLivePowerGridEvaluator } from "./services/gatekeeper-live-evaluator.js";
 import { locationService } from "./services/location.js";
 import { defaultMailer } from "./services/mailer.js";
 import { preloadOpenAlexS3Slice } from "./services/openalex.js";
@@ -200,7 +201,7 @@ function resolveRequestId(rawHeader: string | string[] | undefined): string {
  * SPARQL, SysML v2 OMG, npm registry, ActivityPub federation, and simulation routers, along with
  * security/CORS headers, rate limiting, and background maintenance workers.
  */
-export function createApp(options?: AppOptions | LibraryStorage): express.Express {
+export function createApp(options?: AppOptions): express.Express {
   const app = express();
   app.disable("x-powered-by");
 
@@ -242,8 +243,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     next();
   });
 
-  // Support legacy signature: createApp(storage?)
-  const opts: AppOptions = options instanceof LibraryStorage ? { storage: options } : (options ?? {});
+  const opts: AppOptions = options ?? {};
 
   const libraryStorage = opts.storage ?? LibraryStorage.fromEnv();
   const jobQueue = opts.jobQueue ?? new JobQueue();
@@ -275,7 +275,6 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   if (shouldEnableWorkers && isFederationActive) {
     federationWorker.start();
   }
-  app.locals["database"] = database;
   app.locals["federationWorker"] = federationWorker;
   app.locals["analyticsBuffer"] = database.analyticsBuffer;
 
@@ -439,11 +438,10 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     app.locals["devSeedPromise"] = devSeedPromise;
   }
 
+  const isDevOrTestEnv = process.env["NODE_ENV"] === "development" || process.env["NODE_ENV"] === "test";
   const isDevResetAllowed =
     process.env["NODE_ENV"] !== "production" &&
-    (process.env["ENABLE_DEV_RESET"] === "true" ||
-      !isProductionPreset ||
-      isExplicitDevOverride ||
+    ((isDevOrTestEnv && (process.env["ENABLE_DEV_RESET"] === "true" || !isProductionPreset || isExplicitDevOverride)) ||
       process.env["ALLOW_DEV_RESET"] === "true");
 
   if (process.env["NODE_ENV"] === "production") {
@@ -585,10 +583,11 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
     const url = req.originalUrl || req.url || "";
     if (
-      url.includes("/webhooks") ||
+      url.includes("/webhook") ||
       url.includes("/inbox") ||
       url.startsWith("/users/") ||
       req.headers["x-hub-signature-256"] !== undefined ||
+      req.headers["x-modelscript-signature"] !== undefined ||
       req.headers["x-gitlab-token"] !== undefined ||
       req.headers["x-gitlab-event-token"] !== undefined ||
       req.headers["x-webhook-secret"] !== undefined ||
@@ -692,8 +691,6 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     const isEmbedRoute =
       req.path.startsWith("/embed") ||
       req.path.startsWith("/render-artifact") ||
-      req.path.startsWith("/editor") ||
-      req.path.startsWith("/modelscript") ||
       req.path.startsWith("/api/v1/oembed") ||
       req.path.startsWith("/api/v1/editor-snippets") ||
       req.path.startsWith("/static/solutions/") ||
@@ -739,20 +736,18 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     res.header("Referrer-Policy", "strict-origin-when-cross-origin");
     res.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
 
-    const frameAncestorsDirective = isEmbedRoute
-      ? `frame-ancestors ${embedFrameAncestors};`
-      : "frame-ancestors 'self';";
-    if (isEmbedRoute) {
-      res.header("Content-Security-Policy", frameAncestorsDirective);
-    } else if (!res.getHeader("Content-Security-Policy")) {
+    if (!res.getHeader("Content-Security-Policy")) {
       const customCsp = process.env["CUSTOM_CSP"];
-      if (customCsp) {
-        res.header("Content-Security-Policy", customCsp);
+      const baseCsp =
+        customCsp ||
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';";
+      if (isEmbedRoute) {
+        const embedCsp = baseCsp.includes("frame-ancestors")
+          ? baseCsp.replace(/frame-ancestors\s+[^;]+;/i, `frame-ancestors ${embedFrameAncestors};`)
+          : `${baseCsp.replace(/;\s*$/, "")}; frame-ancestors ${embedFrameAncestors};`;
+        res.header("Content-Security-Policy", embedCsp);
       } else {
-        res.header(
-          "Content-Security-Policy",
-          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';",
-        );
+        res.header("Content-Security-Policy", baseCsp);
       }
     }
 
@@ -954,6 +949,7 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
         sparqlFeatureGuard: requireFeatureFlag(() => featureFlagService, "sparql_rdf_endpoints"),
         sparqlRouter: sparqlRouter(database),
       },
+      gatekeeperLiveEvaluator: createLivePowerGridEvaluator(),
     },
     opts.enterprisePlugin,
   );
@@ -969,19 +965,19 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/canvas", canvasRouter());
   app.use("/api/v1/diagram", diagramRouter());
   app.use("/api/v1/spaces", spacesRouter(database));
-  app.use("/api/v1/spaces", rfqRouter());
+  app.use("/api/v1/spaces", rfqRouter(database));
   app.use("/api/v1/supply-chain", supplyChainRouter());
   app.use("/api/v1/provisioning", provisioningRouter());
   const mlArenaFeatureGuard = requireFeatureFlag(() => featureFlagService, "ml_arena");
   const modelScriptAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_ai");
 
   app.use("/api/v1/social", socialRouter(database, federationWorker, featureFlagService));
-  app.use("/api/v1/rlhf", optionalAuth, mlArenaFeatureGuard, rlhfArenaRouter(database));
-  app.use("/api/v1/memory", optionalAuth, mlArenaFeatureGuard, memoryRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/recipes", optionalAuth, mlArenaFeatureGuard, recipeDebugRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/models", optionalAuth, mlArenaFeatureGuard, modelsRouter(database, libraryStorage.dataDir));
-  app.use("/api/v1/runs", optionalAuth, mlArenaFeatureGuard, runsRouter(database));
-  app.use("/api/v1/btx", optionalAuth, mlArenaFeatureGuard, btxRouter(database));
+  app.use("/api/v1/rlhf", mlArenaFeatureGuard, rlhfArenaRouter(database));
+  app.use("/api/v1/memory", mlArenaFeatureGuard, memoryRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/recipes", mlArenaFeatureGuard, recipeDebugRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/models", mlArenaFeatureGuard, modelsRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1/runs", mlArenaFeatureGuard, runsRouter(database));
+  app.use("/api/v1/btx", mlArenaFeatureGuard, btxRouter(database));
   const mountedReferencesRouter = referencesRouter(database);
   app.use("/api/v1/references", mountedReferencesRouter);
   app.use("/api/v1", pushRouter(database));
@@ -1006,10 +1002,10 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
   app.use("/api/v1/libraries", mountedGraphqlRouter);
   app.use("/api/v1/libraries", mountedPackagesRouter);
   app.use("/api/v1/libraries", mountedPublishRouter);
-  app.use("/api/v1", optionalAuth, simulateRouter(libraryStorage, jobQueue, database));
-  app.use("/api/v1", optionalAuth, physicsRouter(jobQueue, database));
-  app.use("/api/v1/ai", optionalAuth, modelScriptAiFeatureGuard);
-  app.use("/api/v1", optionalAuth, aiRouter(database, libraryStorage.dataDir));
+  app.use("/api/v1", simulateRouter(libraryStorage, jobQueue, database));
+  app.use("/api/v1", physicsRouter(jobQueue, database));
+  app.use("/api/v1/ai", modelScriptAiFeatureGuard);
+  app.use("/api/v1", aiRouter(database, libraryStorage.dataDir));
 
   app.use("/api/v1/jobs", scriptsRouter(database));
 
@@ -1072,10 +1068,10 @@ export function createApp(options?: AppOptions | LibraryStorage): express.Expres
     res.send(renderSolutionBundleHtml(slug));
   });
 
-  app.use("/api/v1/fmus", optionalAuth, fmuRouter(fmuStorage));
-  app.use("/api/v1/pscad", optionalAuth, simulateRateLimiter, pscadRouter());
-  app.use("/api/v1/rlvr", optionalAuth, rlvrRouter({ storageDataDir: libraryStorage.dataDir, database: database.db }));
-  app.use("/api/v1/alm", optionalAuth, almRouter());
+  app.use("/api/v1/fmus", fmuRouter(fmuStorage));
+  app.use("/api/v1/pscad", simulateRateLimiter, pscadRouter());
+  app.use("/api/v1/rlvr", rlvrRouter({ storageDataDir: libraryStorage.dataDir, database: database.db }));
+  app.use("/api/v1/alm", almRouter());
   app.use("/git", gitServerRouter(database));
   const webPublicRoot = path.resolve(API_ROOT, "../web/public");
   app.use("/thumbnails", express.static(path.resolve(API_ROOT, "public/thumbnails")));

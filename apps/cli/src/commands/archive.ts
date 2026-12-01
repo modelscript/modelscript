@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 
 interface ArchiveArgs {
   action?: string | undefined;
@@ -95,7 +96,7 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
   },
   handler: async (args: ArgumentsCamelCase<ArchiveArgs>) => {
     const action = args.action || "request";
-    const apiUrl = (args.apiUrl || getApiUrl()).replace(/\/+$/, "");
+    const apiUrl = normalizeApiUrl(args.apiUrl);
     const token = getToken();
 
     if (!token) {
@@ -103,22 +104,13 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
       process.exit(1);
     }
 
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    };
+    const headers = buildApiHeaders({ token, contentType: "application/json" });
 
     const format = (args.format || "zip").toLowerCase() === "json" ? "json" : "zip";
 
     if (action === "status") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/users/me/export/status`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Failed to query archive status: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as { job?: ArchiveJobStatus | undefined; concurrency?: number | undefined };
+        const data = await apiRequest(apiUrl, "get", "/api/v1/users/me/export/status", { token });
         if (!data.job) {
           console.log(c.yellow("No active or recent archive job found for current user."));
           return;
@@ -143,6 +135,10 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
         }
         console.log("");
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Failed to query archive status: ${err.message}`));
+          process.exit(1);
+        }
         const message = err instanceof Error ? err.message : String(err);
         console.error(c.red(`Error connecting to ${apiUrl}: ${message}`));
         process.exit(1);
@@ -152,13 +148,7 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
 
     if (action === "download") {
       try {
-        const statusRes = await fetch(`${apiUrl}/api/v1/users/me/export/status`, { headers });
-        if (!statusRes.ok) {
-          const body = (await statusRes.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Failed to query archive status: ${body.error || statusRes.statusText}`));
-          process.exit(1);
-        }
-        const statusData = (await statusRes.json()) as { job?: ArchiveJobStatus | undefined };
+        const statusData = await apiRequest(apiUrl, "get", "/api/v1/users/me/export/status", { token });
         if (!statusData.job || statusData.job.status !== "completed") {
           console.error(
             c.red(
@@ -187,6 +177,10 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
           `  ${c.green("✔")} Stored archive to: ${c.bold(targetPath)} ${c.dim(`(${formatBytes(buffer.length)})`)}\n`,
         );
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Failed to query archive status: ${err.message}`));
+          process.exit(1);
+        }
         const message = err instanceof Error ? err.message : String(err);
         console.error(c.red(`Archive download error: ${message}`));
         process.exit(1);
@@ -206,25 +200,26 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
     );
 
     try {
-      const requestPayload: Record<string, unknown> = { format };
-      if (args.concurrency !== undefined) requestPayload["concurrency"] = args.concurrency;
-      if (args.users && args.users.length > 0) requestPayload["users"] = args.users;
-      const enqueueRes = await fetch(`${apiUrl}/api/v1/users/me/export`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(requestPayload),
-      });
-
-      if (!enqueueRes.ok && enqueueRes.status !== 202) {
-        const body = (await enqueueRes.json().catch(() => ({}))) as { error?: string | undefined };
-        console.error(c.red(`\nFailed to enqueue archive request: ${body.error || enqueueRes.statusText}`));
-        process.exit(1);
+      if (args.concurrency !== undefined || (args.users && args.users.length > 0)) {
+        console.warn(
+          c.yellow(
+            "Note: POST /api/v1/users/me/export only exports the authenticated user using server-configured concurrency; --users/--concurrency flags are ignored by the API.",
+          ),
+        );
       }
-
-      const enqueueData = (await enqueueRes.json()) as {
-        job: { id: string; status: string; queuePosition?: number | undefined; concurrency?: number | undefined };
-        concurrency?: number | undefined;
-      };
+      let enqueueData;
+      try {
+        enqueueData = await apiRequest(apiUrl, "post", "/api/v1/users/me/export", {
+          token,
+          body: { format },
+        });
+      } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`\nFailed to enqueue archive request: ${err.message}`));
+          process.exit(1);
+        }
+        throw err;
+      }
 
       const jobId = enqueueData.job.id;
       const concurrency = enqueueData.concurrency ?? enqueueData.job.concurrency ?? 2;
@@ -248,12 +243,11 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
       let finalJob: ArchiveJobStatus | null = null;
 
       while (true) {
-        const pollRes = await fetch(`${apiUrl}/api/v1/users/me/export/status?jobId=${encodeURIComponent(jobId)}`, {
-          headers,
-        });
-
-        if (pollRes.ok) {
-          const pollData = (await pollRes.json()) as { job?: ArchiveJobStatus | undefined };
+        try {
+          const pollData = await apiRequest(apiUrl, "get", "/api/v1/users/me/export/status", {
+            token,
+            query: jobId ? { jobId } : undefined,
+          });
           finalJob = pollData.job ?? null;
 
           if (finalJob) {
@@ -272,6 +266,10 @@ export const Archive: CommandModule<Record<string, unknown>, ArchiveArgs> = {
             } else if (finalJob.status === "completed" || finalJob.status === "failed") {
               break;
             }
+          }
+        } catch (pollErr: unknown) {
+          if (!(pollErr instanceof ApiError)) {
+            throw pollErr;
           }
         }
 

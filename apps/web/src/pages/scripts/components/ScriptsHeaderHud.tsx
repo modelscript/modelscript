@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckCircleFillIcon, ClockIcon, CpuIcon, PlayIcon, ServerIcon, ZapIcon } from "@primer/octicons-react";
 import { Heading, Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import { MetricCard, SpinningIcon } from "../styles";
 import type { ClusterStatus } from "../types";
 

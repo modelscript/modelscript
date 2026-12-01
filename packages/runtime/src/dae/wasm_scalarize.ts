@@ -1601,7 +1601,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
           if (topVal === false) {
             for (let ci = 0; ci < elseIfSrc.length; ci++) {
               const clause = elseIfSrc[ci]!;
-              const cBody = clause.bodyEquations ?? (clause.equations as StructuredBodyEquation[] | undefined) ?? [];
+              const cBody = clause.bodyEquations ?? [];
               const cVal = evalStaticIfCond(clause.conditionExprId);
               if (cVal === true) {
                 cloneInlineEqList(cBody, dstList);
@@ -1621,13 +1621,12 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
           const elseIfList: {
             conditionExprId: number;
             bodyEquations: StructuredBodyEquation[];
-            equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
           }[] = [];
           let activeElseSrc = elseSrc;
           for (const clause of elseIfSrc) {
             const cVal = evalStaticIfCond(clause.conditionExprId);
             if (cVal === false) continue;
-            const cBody = clause.bodyEquations ?? (clause.equations as StructuredBodyEquation[] | undefined) ?? [];
+            const cBody = clause.bodyEquations ?? [];
             if (cVal === true) {
               activeElseSrc = cBody;
               break;
@@ -1635,7 +1634,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
             const clauseCond = cloneExpr(clause.conditionExprId, "", null);
             const clauseEqs: StructuredBodyEquation[] = [];
             cloneInlineEqList(cBody, clauseEqs);
-            elseIfList.push({ conditionExprId: clauseCond, bodyEquations: clauseEqs, equations: [] });
+            elseIfList.push({ conditionExprId: clauseCond, bodyEquations: clauseEqs });
           }
           const elseList: StructuredBodyEquation[] = [];
           if (activeElseSrc.length > 0) {
@@ -1708,7 +1707,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
               for (const eq of clause.bodyEquations) {
                 emitEquation(eq.kind, eq.lhsExprId, eq.rhsExprId, 0, clauseEqs);
               }
-              outMeta.elseWhenClauses.push({ conditionExprId: clauseCond, bodyEquations: clauseEqs, equations: [] });
+              outMeta.elseWhenClauses.push({ conditionExprId: clauseCond, bodyEquations: clauseEqs });
             }
           }
         }
@@ -1842,7 +1841,6 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
                   const elseIfList: {
                     conditionExprId: number;
                     bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[];
-                    equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
                   }[] = [];
                   for (const c of bodyEq.elseIfClauses || []) {
                     const cCond = cloneExpr(c.conditionExprId, "", null);
@@ -1851,7 +1849,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
                       const subKind = isInit && sub.kind === EqKind.Simple ? EqKind.InitialSimple : sub.kind;
                       emitEquation(subKind, sub.lhsExprId, sub.rhsExprId, 0, cBody, i);
                     }
-                    elseIfList.push({ conditionExprId: cCond, bodyEquations: cBody, equations: [] });
+                    elseIfList.push({ conditionExprId: cCond, bodyEquations: cBody });
                   }
                   const elseList: { kind: EqKind; lhsExprId: number; rhsExprId: number }[] = [];
                   if (Array.isArray(bodyEq.elseEquations)) {

@@ -276,4 +276,181 @@ describe("OWL 2 Recursive Tseitin Normalization & Turtle/OWL-XML Frontends", () 
     const rdfAxioms = parseOwl2ToAxioms(rdfXmlSource, { fileUri: "med.owl" });
     assert.ok(rdfAxioms.some((a) => a.type === "ObjectSomeValuesFrom" && a.propertyIri === ":treats"));
   });
+
+  it("handles RDF/XML DOCTYPE entities, nested inverseOf, rdf:Description subPropertyOf, owl:oneOf, and contrapositive closure reasoning", () => {
+    const pizzaPatternRdf = `<?xml version="1.0"?>
+      <!DOCTYPE rdf:RDF [
+        <!ENTITY owl "http://www.w3.org/2002/07/owl#" >
+        <!ENTITY xsd "http://www.w3.org/2001/XMLSchema#" >
+        <!ENTITY rdfs "http://www.w3.org/2000/01/rdf-schema#" >
+        <!ENTITY rdf "http://www.w3.org/1999/02/22-rdf-syntax-ns#" >
+      ]>
+      <rdf:RDF xmlns="http://example.org/pizza#"
+               xml:base="http://example.org/pizza"
+               xmlns:xsd="http://www.w3.org/2001/XMLSchema#"
+               xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+               xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+               xmlns:owl="http://www.w3.org/2002/07/owl#">
+        <owl:Ontology rdf:about=""/>
+
+        <owl:ObjectProperty rdf:about="#hasIngredient">
+          <rdf:type rdf:resource="&owl;TransitiveProperty"/>
+          <owl:inverseOf><owl:ObjectProperty rdf:about="#isIngredientOf"/></owl:inverseOf>
+        </owl:ObjectProperty>
+        <owl:ObjectProperty rdf:about="#isIngredientOf">
+          <rdf:type rdf:resource="&owl;TransitiveProperty"/>
+          <owl:inverseOf><owl:ObjectProperty rdf:about="#hasIngredient"/></owl:inverseOf>
+        </owl:ObjectProperty>
+        <owl:ObjectProperty rdf:about="#hasTopping">
+          <rdf:type rdf:resource="&owl;InverseFunctionalProperty"/>
+          <owl:inverseOf><owl:ObjectProperty rdf:about="#isToppingOf"/></owl:inverseOf>
+          <rdfs:domain><owl:Class rdf:about="#Pizza"/></rdfs:domain>
+          <rdfs:range><owl:Class rdf:about="#PizzaTopping"/></rdfs:range>
+        </owl:ObjectProperty>
+        <owl:ObjectProperty rdf:about="#isToppingOf">
+          <rdf:type rdf:resource="&owl;FunctionalProperty"/>
+          <owl:inverseOf><owl:ObjectProperty rdf:about="#hasTopping"/></owl:inverseOf>
+          <rdfs:domain><owl:Class rdf:about="#PizzaTopping"/></rdfs:domain>
+          <rdfs:range><owl:Class rdf:about="#Pizza"/></rdfs:range>
+        </owl:ObjectProperty>
+        <rdf:Description rdf:about="#hasTopping">
+          <rdfs:subPropertyOf rdf:resource="#hasIngredient"/>
+        </rdf:Description>
+
+        <owl:Class rdf:about="#Food"/>
+        <owl:Class rdf:about="#Pizza"><rdfs:subClassOf rdf:resource="#Food"/></owl:Class>
+        <owl:Class rdf:about="#PizzaTopping"><rdfs:subClassOf rdf:resource="#Food"/></owl:Class>
+        <owl:Class rdf:about="#IceCream">
+          <rdfs:subClassOf rdf:resource="#Food"/>
+          <rdfs:subClassOf>
+            <owl:Restriction>
+              <owl:onProperty rdf:resource="#hasTopping"/>
+              <owl:someValuesFrom rdf:resource="#VegetableTopping"/>
+            </owl:Restriction>
+          </rdfs:subClassOf>
+          <owl:disjointWith rdf:resource="#Pizza"/>
+        </owl:Class>
+        <owl:Class rdf:about="#CheeseTopping"><rdfs:subClassOf rdf:resource="#PizzaTopping"/></owl:Class>
+        <owl:Class rdf:about="#VegetableTopping"><rdfs:subClassOf rdf:resource="#PizzaTopping"/></owl:Class>
+        <owl:Class rdf:about="#MeatTopping">
+          <rdfs:subClassOf rdf:resource="#PizzaTopping"/>
+          <owl:disjointWith rdf:resource="#CheeseTopping"/>
+          <owl:disjointWith rdf:resource="#VegetableTopping"/>
+        </owl:Class>
+        <owl:Class rdf:about="#Pizza">
+          <owl:disjointWith rdf:resource="#PizzaTopping"/>
+        </owl:Class>
+        <owl:Class rdf:about="#CheeseTopping">
+          <owl:disjointWith rdf:resource="#VegetableTopping"/>
+        </owl:Class>
+
+        <owl:Class rdf:about="#Country">
+          <owl:equivalentClass>
+            <owl:Class>
+              <owl:oneOf rdf:parseType="Collection">
+                <owl:Thing rdf:about="#Italy"/>
+                <owl:Thing rdf:about="#America"/>
+              </owl:oneOf>
+            </owl:Class>
+          </owl:equivalentClass>
+        </owl:Class>
+        <owl:Thing rdf:about="#Italy"><rdf:type rdf:resource="#Country"/></owl:Thing>
+        <owl:Thing rdf:about="#America"><rdf:type rdf:resource="#Country"/></owl:Thing>
+
+        <owl:Class rdf:about="#Margherita">
+          <rdfs:subClassOf rdf:resource="#Pizza"/>
+          <rdfs:subClassOf>
+            <owl:Restriction>
+              <owl:onProperty rdf:resource="#hasTopping"/>
+              <owl:someValuesFrom rdf:resource="#CheeseTopping"/>
+            </owl:Restriction>
+          </rdfs:subClassOf>
+          <rdfs:subClassOf>
+            <owl:Restriction>
+              <owl:onProperty rdf:resource="#hasTopping"/>
+              <owl:someValuesFrom rdf:resource="#VegetableTopping"/>
+            </owl:Restriction>
+          </rdfs:subClassOf>
+          <rdfs:subClassOf>
+            <owl:Restriction>
+              <owl:onProperty rdf:resource="#hasTopping"/>
+              <owl:allValuesFrom>
+                <owl:Class>
+                  <owl:unionOf rdf:parseType="Collection">
+                    <owl:Class rdf:about="#CheeseTopping"/>
+                    <owl:Class rdf:about="#VegetableTopping"/>
+                  </owl:unionOf>
+                </owl:Class>
+              </owl:allValuesFrom>
+            </owl:Restriction>
+          </rdfs:subClassOf>
+        </owl:Class>
+
+        <owl:Class rdf:about="#VegetarianPizza">
+          <owl:equivalentClass>
+            <owl:Class>
+              <owl:intersectionOf rdf:parseType="Collection">
+                <owl:Class rdf:about="#Pizza"/>
+                <owl:Class>
+                  <owl:complementOf>
+                    <owl:Restriction>
+                      <owl:onProperty rdf:resource="#hasTopping"/>
+                      <owl:someValuesFrom rdf:resource="#MeatTopping"/>
+                    </owl:Restriction>
+                  </owl:complementOf>
+                </owl:Class>
+              </owl:intersectionOf>
+            </owl:Class>
+          </owl:equivalentClass>
+        </owl:Class>
+
+        <owl:Class rdf:about="#NonVegetarianPizza">
+          <owl:equivalentClass>
+            <owl:Class>
+              <owl:intersectionOf rdf:parseType="Collection">
+                <owl:Class rdf:about="#Pizza"/>
+                <owl:Class>
+                  <owl:complementOf rdf:resource="#VegetarianPizza"/>
+                </owl:Class>
+              </owl:intersectionOf>
+            </owl:Class>
+          </owl:equivalentClass>
+        </owl:Class>
+      </rdf:RDF>
+    `;
+
+    const axioms = parseOwl2ToAxioms(pizzaPatternRdf, { fileUri: "mini-pizza.owl" });
+    const reasoner = new Owl2TableauReasoner(axioms);
+
+    assert.equal(reasoner.transitiveProperties.has(":hasIngredient"), true);
+    assert.equal(reasoner.inverseFunctionalObjectProperties.has(":hasTopping"), true);
+    assert.equal(reasoner.functionalObjectProperties.has(":isToppingOf"), true);
+    assert.equal(reasoner.namedIndividuals.has(":hasTopping"), false);
+    assert.equal(
+      reasoner.inverseProperties.some((p) => p.p1 === ":hasTopping" && p.p2 === ":isToppingOf"),
+      true,
+    );
+    assert.equal(
+      reasoner.inverseProperties.some((p) => p.p2 === "owl:Thing"),
+      false,
+    );
+    assert.equal(
+      reasoner.subObjectProperties.some((s) => s.sub === ":hasTopping" && s.sup === ":hasIngredient"),
+      true,
+    );
+
+    const res = reasoner.checkConsistency();
+    assert.equal(res.consistent, true);
+    assert.deepEqual(
+      res.unsatisfiableClasses.filter((c) => c !== "owl:Nothing"),
+      [":IceCream"],
+    );
+    assert.equal(reasoner.isClassSatisfiable(":Pizza"), true);
+    assert.equal(reasoner.isClassSatisfiable(":Margherita"), true);
+    assert.equal(reasoner.isClassSatisfiable(":VegetarianPizza"), true);
+    assert.equal(reasoner.isClassSatisfiable(":NonVegetarianPizza"), true);
+    assert.equal(reasoner.isClassSatisfiable(":IceCream"), false);
+    assert.equal(reasoner.isSubClassOf(":Margherita", ":VegetarianPizza"), true);
+    assert.equal(reasoner.isSubClassOf(":Margherita", ":NonVegetarianPizza"), false);
+  });
 });

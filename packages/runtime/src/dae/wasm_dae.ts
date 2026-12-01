@@ -133,13 +133,11 @@ export class WasmDaeBridge extends WasmDaeEquations implements IDaeBuilder {
     for (const [k, v] of this.whenMeta)
       copy.whenMeta.set(k, {
         ...v,
-        equations: [...v.equations],
         bodyEquations: [...v.bodyEquations],
         elseWhenClauses: v.elseWhenClauses.map((ew) => ({ ...ew, bodyEquations: [...ew.bodyEquations] })),
         ...(v.elseEquations ? { elseEquations: [...v.elseEquations] } : {}),
       });
-    for (const [k, v] of this.forMeta)
-      copy.forMeta.set(k, { ...v, equations: [...v.equations], bodyEquations: [...v.bodyEquations] });
+    for (const [k, v] of this.forMeta) copy.forMeta.set(k, { ...v, bodyEquations: [...v.bodyEquations] });
     for (const [k, v] of this.ifMeta)
       copy.ifMeta.set(k, {
         ...v,

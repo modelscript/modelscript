@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Button, Flash, Heading, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { blockUser, getUserProfile, muteUser, reportUser, unblockUser, unmuteUser } from "../api";
 import { resolveNamespacePrincipal } from "../api/spaces";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import ProfileArticles from "../components/ProfileArticles";
 import ProfilePackages from "../components/ProfilePackages";
 import ProfilePosts from "../components/ProfilePosts";
 import ProfileRepos from "../components/ProfileRepos";
 import ProfileSpaces from "../components/ProfileSpaces";
-import Spinner from "../components/Spinner";
 import { useToast } from "../components/ToastContext";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { getApiErrorMessage } from "../util/error";
@@ -27,8 +27,8 @@ const ProfilePage: React.FC = () => {
   const username = rawUsername?.startsWith("@") ? rawUsername.slice(1) : rawUsername;
   const navigate = useNavigate();
   const { user, token } = useAuth();
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
-  const hasSpaces = useFeatureFlag(["spaces_hub", "spaces"]);
+  const hasRepos = useFeatureFlag("git_repositories");
+  const hasSpaces = useFeatureFlag("spaces_hub");
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [isOrgContainer, setIsOrgContainer] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
@@ -163,12 +163,12 @@ const ProfilePage: React.FC = () => {
       setIsOrgContainer(false);
       try {
         const data = await getUserProfile(username);
-        setProfile(data.profile);
+        setProfile((data.profile as ProfileData | undefined) ?? null);
         setIsFollowing(Boolean(user && token && data.isFollowing));
         setIsBlocked(Boolean(user && token && data.isBlocked));
         setIsBlockedBy(Boolean(user && token && data.isBlockedBy));
         setIsMuted(Boolean(user && token && data.isMuted));
-        setLinkedAccounts(data.linkedAccounts || []);
+        setLinkedAccounts((data.linkedAccounts || []) as LinkedAccount[]);
       } catch (err) {
         try {
           const principal = await resolveNamespacePrincipal(username);

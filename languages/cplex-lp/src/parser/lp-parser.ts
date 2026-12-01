@@ -45,6 +45,9 @@ interface RawLine {
 const IDENT_RE = /^[A-Za-z_.$#@%&~][A-Za-z0-9_.$#@%&~()[\]]*/;
 const SIMPLE_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_.#$@%&~]*/;
 const NUMBER_RE = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
+const NAMED_SOS_RE = /^([A-Za-z_][A-Za-z0-9_.#$@%&~]*)\s*:\s*([A-Za-z0-9_]+)\s*::\s*(.*)$/;
+const UNNAMED_SOS_RE = /^([A-Za-z0-9_]+)\s*::\s*(.*)$/;
+const SOS_ENTRY_TOKEN_RE = /^[A-Za-z_][A-Za-z0-9_.#$@%&~]*:[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function splitLinesWithOffsets(source: string): RawLine[] {
   const result: RawLine[] = [];
@@ -429,6 +432,7 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
   const semiContinuous = new Set<string>();
   const sos: LpSosConstraint[] = [];
   let currentSos: LpSosConstraint | undefined;
+  let inConstraintsSos = false;
 
   // Track variable appearance order & first locations
   const variableOrder: string[] = [];
@@ -518,6 +522,38 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
   const processConstraintText = (chunk: string, loc: SourceLocation): void => {
     let text = chunk.trim();
     if (!text) return;
+
+    // Support SOS constraints emitted inside `Subject To` (e.g. MathOptInterface LP format: `csos1: S1:: ...`)
+    if (NAMED_SOS_RE.test(text)) {
+      flushDanglingConstraint();
+      processSosLine(text, loc);
+      inConstraintsSos = true;
+      return;
+    }
+    if (UNNAMED_SOS_RE.test(text)) {
+      if (!conBuffer.trim() && conName) {
+        const label = conName;
+        const startLoc = conLoc ?? loc;
+        conName = undefined;
+        conHasExplicitName = false;
+        conLoc = undefined;
+        processSosLine(`${label}: ${text}`, startLoc);
+      } else {
+        flushDanglingConstraint();
+        processSosLine(text, loc);
+      }
+      inConstraintsSos = true;
+      return;
+    }
+    if (inConstraintsSos && currentSos) {
+      const tokens = text.split(/\s+/).filter(Boolean);
+      if (tokens.length > 0 && tokens.every((tok) => SOS_ENTRY_TOKEN_RE.test(tok))) {
+        processSosLine(text, loc);
+        return;
+      }
+      inConstraintsSos = false;
+      currentSos = undefined;
+    }
 
     // Check for explicit label `name:` or LINDO `name)` at start when buffer is empty
     if (!conBuffer.trim()) {
@@ -835,7 +871,7 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
     if (!rest) return;
 
     // Check for `<name>: <S1|S2>:: ...` or `<S1|S2>:: ...`
-    const namedSos = rest.match(/^([A-Za-z_][A-Za-z0-9_.#$@%&~]*)\s*:\s*([A-Za-z0-9_]+)\s*::\s*(.*)$/);
+    const namedSos = rest.match(NAMED_SOS_RE);
     if (namedSos) {
       currentSos = {
         name: namedSos[1]!,
@@ -846,7 +882,7 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
       sos.push(currentSos);
       rest = (namedSos[3] ?? "").trim();
     } else {
-      const unnamedSos = rest.match(/^([A-Za-z0-9_]+)\s*::\s*(.*)$/);
+      const unnamedSos = rest.match(UNNAMED_SOS_RE);
       if (unnamedSos) {
         currentSos = {
           name: `sos${sos.length + 1}`,
@@ -871,7 +907,7 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
     const tokens = rest.split(/\s+/).filter(Boolean);
     for (const tok of tokens) {
       const pair = tok.split(":");
-      if (pair.length !== 2 || !pair[0]) {
+      if (pair.length !== 2 || !pair[0] || pair[1] === "") {
         parseErrors.push({
           message: `Invalid SOS entry '${tok}' (expected 'variable:weight')`,
           location: loc,
@@ -919,7 +955,13 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
         dialect = "lindo";
       }
       if (section === "objective") flushObjective();
-      if (section === "constraints") flushDanglingConstraint();
+      if (section === "constraints") {
+        flushDanglingConstraint();
+        inConstraintsSos = false;
+      }
+      if (section === "constraints" || section === "sos") {
+        currentSos = undefined;
+      }
 
       section = secMatch.section;
       if (section === "post-end") {
@@ -988,7 +1030,11 @@ export function parseCplexLp(source: string, modelName = "CplexLpModel"): CplexL
       (section === "constraints" || section === "generals" || section === "binaries") &&
       /^(?:free|slb|sub|gin|int)\s+/i.test(trimmed)
     ) {
-      if (section === "constraints") flushDanglingConstraint();
+      if (section === "constraints") {
+        flushDanglingConstraint();
+        inConstraintsSos = false;
+        currentSos = undefined;
+      }
       if (processLindoDirective(trimmed, loc)) {
         continue;
       }

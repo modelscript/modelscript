@@ -9,9 +9,8 @@
  */
 
 import { computeSolidAABB, type AABB } from "./clearance.js";
-import { quaternionFromEuler } from "./kinematics.js";
-import { IDENTITY, mat4Multiply } from "./transforms.js";
-import { SolidKind, type Assembly, type Mat4, type PartEntry, type Solid } from "./types.js";
+import { IDENTITY, mat4Multiply, quaternionFromEuler, quaternionFromMatrix3x3 } from "./math/transform.js";
+import { SolidKind, type Assembly, type Mat4, type Solid } from "./types.js";
 
 export interface InstancedPartDescriptor {
   name: string;
@@ -309,16 +308,19 @@ export class AssemblyClusteringEngine {
       const sx = Math.hypot(worldMat[0], worldMat[1], worldMat[2]) || 1;
       const sy = Math.hypot(worldMat[4], worldMat[5], worldMat[6]) || 1;
       const sz = Math.hypot(worldMat[8], worldMat[9], worldMat[10]) || 1;
-      const quat = quaternionFromRotationMatrix(
-        worldMat[0] / sx,
-        worldMat[4] / sy,
-        worldMat[8] / sz,
-        worldMat[1] / sx,
-        worldMat[5] / sy,
-        worldMat[9] / sz,
-        worldMat[2] / sx,
-        worldMat[6] / sy,
-        worldMat[10] / sz,
+      const quat = quaternionFromMatrix3x3(
+        [
+          worldMat[0] / sx,
+          worldMat[4] / sy,
+          worldMat[8] / sz,
+          worldMat[1] / sx,
+          worldMat[5] / sy,
+          worldMat[9] / sz,
+          worldMat[2] / sx,
+          worldMat[6] / sy,
+          worldMat[10] / sz,
+        ],
+        false,
       );
 
       const signature = computeSolidSignatureFromNode(cur);
@@ -335,48 +337,6 @@ export class AssemblyClusteringEngine {
 
     return AssemblyClusteringEngine.cluster(descriptors, options);
   }
-}
-
-function quaternionFromRotationMatrix(
-  m00: number,
-  m01: number,
-  m02: number,
-  m10: number,
-  m11: number,
-  m12: number,
-  m20: number,
-  m21: number,
-  m22: number,
-): [number, number, number, number] {
-  const trace = m00 + m11 + m22;
-  let qx: number, qy: number, qz: number, qw: number;
-  if (trace > 0) {
-    const s = 0.5 / Math.sqrt(trace + 1.0);
-    qw = 0.25 / s;
-    qx = (m21 - m12) * s;
-    qy = (m02 - m20) * s;
-    qz = (m10 - m01) * s;
-  } else if (m00 > m11 && m00 > m22) {
-    const s = 2.0 * Math.sqrt(1.0 + m00 - m11 - m22);
-    qw = (m21 - m12) / s;
-    qx = 0.25 * s;
-    qy = (m01 + m10) / s;
-    qz = (m02 + m20) / s;
-  } else if (m11 > m22) {
-    const s = 2.0 * Math.sqrt(1.0 + m11 - m00 - m22);
-    qw = (m02 - m20) / s;
-    qx = (m01 + m10) / s;
-    qy = 0.25 * s;
-    qz = (m12 + m21) / s;
-  } else {
-    const s = 2.0 * Math.sqrt(1.0 + m22 - m00 - m11);
-    qw = (m10 - m01) / s;
-    qx = (m02 + m20) / s;
-    qy = (m12 + m21) / s;
-    qz = 0.25 * s;
-  }
-  const len = Math.hypot(qx, qy, qz, qw) || 1;
-  return [qx / len, qy / len, qz / len, qw / len];
 }
 
 function computeSolidSignatureFromNode(solid: Solid): string {
@@ -412,15 +372,4 @@ function computeSolidSignatureFromNode(solid: Solid): string {
       return `${String(unknownSolid.kind)}:${JSON.stringify(unknownSolid.args ?? {})}`;
     }
   }
-}
-
-/**
- * Computes a deterministic signature string for an analytical solid.
- */
-export function computeSolidSignature(partEntry: PartEntry): string {
-  let cur: Solid = partEntry.solid;
-  while (cur.kind === SolidKind.Transform) {
-    cur = cur.child;
-  }
-  return computeSolidSignatureFromNode(cur);
 }

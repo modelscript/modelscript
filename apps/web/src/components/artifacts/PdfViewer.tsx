@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { DownloadIcon, FileIcon, LinkExternalIcon, PlayIcon, XIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { sanitizeHttpUrl } from "../../util/url";
-import Box from "../Box";
 
 export interface PdfViewerConfig {
   url?: string | undefined;

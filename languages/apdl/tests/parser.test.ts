@@ -110,4 +110,89 @@ FINISH
     const badDeck = parseApdl(broken);
     assert.ok(badDeck.syntaxErrors.length >= 2);
   });
+
+  it("ignores C***/c*** comments and *VWRITE Fortran format lines without APDL1001 errors", () => {
+    const src = `
+/PREP7
+C***      UPPERCASE LEGACY COMMENT, WITH COMMAS & (UNBALANCED PAREN
+c***      lowercase legacy comment $ not a command
+/COM,     Comment text with (unmatched paren
+*DIM, LABEL, CHAR, 2
+*DIM, VALUE, , 2, 3
+*VWRITE, LABEL(1), VALUE(1,1), VALUE(1,2), VALUE(1,3)
+(1X,A8,'   ',F10.1,'  ',F10.1,'   ',1F5.3)
+*MWRITE, VALUE(1,1)
+! comment before format line
+(2F10.4)
+FINISH
+`;
+    const deck = parseApdl(src);
+    assert.strictEqual(deck.syntaxErrors.length, 0, `Unexpected syntax errors: ${JSON.stringify(deck.syntaxErrors)}`);
+    const commands = deck.statements.filter((s) => s.kind === "command").map((s) => s.command);
+    assert.ok(commands.includes("*VWRITE"));
+    assert.ok(commands.includes("*MWRITE"));
+    assert.ok(commands.includes("/COM"));
+  });
+
+  it("expands EGEN element generation and D/F node range BCs (NODE..NEND step NINC)", () => {
+    const src = `
+/PREP7
+ET, 1, LINK180
+MP, EX, 1, 30e6
+SECTYPE, 1, LINK
+SECDATA, 1
+N, 1, 0, 0, 0
+N, 2, 0, 4, 0
+N, 3, 0, 7, 0
+N, 4, 0, 10, 0
+E, 1, 2
+EGEN, 3, 1, 1
+D, 1, ALL, , , 4, 3
+F, 2, FY, -500, , 3, 1
+FINISH
+`;
+    const model = expandApdlMacros(src);
+    assert.strictEqual(model.elements.size, 3);
+    assert.deepStrictEqual(model.elements.get(1)?.nodes, [1, 2]);
+    assert.deepStrictEqual(model.elements.get(2)?.nodes, [2, 3]);
+    assert.deepStrictEqual(model.elements.get(3)?.nodes, [3, 4]);
+    assert.deepStrictEqual(
+      model.constraints.map((c) => [c.node, c.dof, c.value]),
+      [
+        [1, "ALL", 0],
+        [4, "ALL", 0],
+      ],
+    );
+    assert.deepStrictEqual(
+      model.forces.map((f) => [f.node, f.dof, f.value]),
+      [
+        [2, "FY", -500],
+        [3, "FY", -500],
+      ],
+    );
+
+    // Multi-element pattern with IEL1..IEL2, IEINC and MINC/SINC
+    const multi = `
+/PREP7
+ET, 1, LINK180
+N, 1, 0, 0, 0
+N, 2, 1, 0, 0
+N, 3, 2, 0, 0
+N, 4, 3, 0, 0
+N, 5, 4, 0, 0
+N, 6, 5, 0, 0
+E, 1, 2
+E, 2, 3
+EGEN, 2, 2, 1, 2, 1, 1, 0, 0, 0, 1
+D, 1, UX, 0, , 6, 5, UY
+FINISH
+`;
+    const multiModel = expandApdlMacros(multi);
+    assert.strictEqual(multiModel.elements.size, 4);
+    assert.deepStrictEqual(multiModel.elements.get(3)?.nodes, [3, 4]);
+    assert.strictEqual(multiModel.elements.get(3)?.matId, 2);
+    assert.strictEqual(multiModel.elements.get(3)?.secId, 2);
+    assert.deepStrictEqual(multiModel.elements.get(4)?.nodes, [4, 5]);
+    assert.strictEqual(multiModel.constraints.length, 4); // nodes 1,6 x (UX,UY)
+  });
 });

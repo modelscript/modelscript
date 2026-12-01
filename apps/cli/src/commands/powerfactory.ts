@@ -56,6 +56,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 /**
  * Loads a PowerFactoryModel from file (.dz binary archive, .pfd ASCII, or .xml).
@@ -181,8 +182,9 @@ export const PowerFactoryCommand: CommandModule<Record<string, unknown>, Record<
             theme: "dark",
           });
           const outPath = (args["out"] as string) || `${path.basename(file, path.extname(file))}.svg`;
-          fs.writeFileSync(outPath, svg, "utf-8");
-          console.log(`  ✔ Single-Line Diagram SVG saved to: ${outPath}`);
+          writeOrPreviewTextOutput(svg, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `  ✔ Single-Line Diagram SVG saved to: ${rawOut}`,
+          });
           break;
         }
 
@@ -435,10 +437,10 @@ export const PowerFactoryCommand: CommandModule<Record<string, unknown>, Record<
           const { psseCase } = powerFactoryToPsse(model);
           const raw = writeRaw(psseCase);
           const outPath = (args["out"] as string) || `${path.basename(file, path.extname(file))}.raw`;
-          fs.writeFileSync(outPath, raw, "utf-8");
-          console.log(
-            `  ✔ PSS/E RAW file saved to: ${outPath} (${psseCase.buses.size} buses, ${psseCase.branches.length} branches)`,
-          );
+          writeOrPreviewTextOutput(raw, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) =>
+              `  ✔ PSS/E RAW file saved to: ${rawOut} (${psseCase.buses.size} buses, ${psseCase.branches.length} branches)`,
+          });
           break;
         }
 
@@ -446,8 +448,9 @@ export const PowerFactoryCommand: CommandModule<Record<string, unknown>, Record<
           console.log(`[powerfactory] Converting ${baseName} to OpenIPSL Modelica format...`);
           const mo = powerFactoryToModelica(model);
           const outPath = (args["out"] as string) || `${path.basename(file, path.extname(file))}.mo`;
-          fs.writeFileSync(outPath, mo, "utf-8");
-          console.log(`  ✔ OpenIPSL Modelica package saved to: ${outPath}`);
+          writeOrPreviewTextOutput(mo, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `  ✔ OpenIPSL Modelica package saved to: ${rawOut}`,
+          });
           break;
         }
       }

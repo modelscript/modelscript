@@ -126,13 +126,16 @@ describe("ModelScript Diagram Coordinate Grid Centering on Load Completion", () 
     );
   });
 
-  it("verifies languages/modelica/src/diagram/data.ts sets boundsOnly: false so axes extend to infinity", () => {
-    const dataPath = path.resolve(import.meta.dirname, "../../../languages/modelica/src/diagram/data.ts");
+  it("verifies languages/modelica/src/diagram/data/diagram-builder.ts sets boundsOnly: false so axes extend to infinity", () => {
+    const dataPath = path.resolve(
+      import.meta.dirname,
+      "../../../languages/modelica/src/diagram/data/diagram-builder.ts",
+    );
     const src = fs.readFileSync(dataPath, "utf-8");
 
     assert.ok(
       src.includes("boundsOnly: false"),
-      "languages/modelica/src/diagram/data.ts must set boundsOnly: false for coordinate axes to extend to infinity",
+      "languages/modelica/src/diagram/data/diagram-builder.ts must set boundsOnly: false for coordinate axes to extend to infinity",
     );
   });
 

@@ -13,8 +13,8 @@ console.log("Testing WASM Salsa Query Cache Stores & Federated Endpoints...");
 // Test 1: MemoryQueryCacheStore CRUD
 {
   const store = new MemoryQueryCacheStore();
-  const memo1: Memo = { value: "result1", revision: 1, verifiedAt: 1, dependencies: [] };
-  const memo2: Memo = { value: "result2", revision: 2, verifiedAt: 2, dependencies: [1] };
+  const memo1: Memo = { value: "result1", verified_at: 1, changed_at: 1 };
+  const memo2: Memo = { value: "result2", verified_at: 2, changed_at: 2, inputs: new Int32Array([1]) };
 
   await store.setMemo(10, memo1);
   await store.setMemo(20, memo2);
@@ -40,7 +40,7 @@ console.log("Testing WASM Salsa Query Cache Stores & Federated Endpoints...");
 // Test 2: FederatedQueryCacheStore caching & missing key delegation
 {
   const localStore = new MemoryQueryCacheStore();
-  const memoLocal: Memo = { value: "localVal", revision: 1, verifiedAt: 1, dependencies: [] };
+  const memoLocal: Memo = { value: "localVal", verified_at: 1, changed_at: 1 };
   await localStore.setMemo(100, memoLocal);
 
   const provider = {

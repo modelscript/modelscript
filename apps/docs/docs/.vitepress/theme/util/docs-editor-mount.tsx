@@ -41,7 +41,7 @@ export interface DocsEditorMountProps {
   activeFileName?: string | undefined;
   projectFiles?: Record<string, string> | undefined;
   isDark: boolean;
-  initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | undefined;
+  initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm" | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showLeftSidebar?: boolean | undefined;
   hideProjectFilesInSidebar?: boolean | undefined;
@@ -49,6 +49,8 @@ export interface DocsEditorMountProps {
   floatingEmbedPanels?: boolean | undefined;
   floatingRightInset?: number | undefined;
   lspBasePath?: string | undefined;
+  slmDatasetsUrl?: string | undefined;
+  slmWasmUrl?: string | undefined;
   editorKey?: string | number | undefined;
   simulateTriggerCount?: number | undefined;
   onCodeChange?: ((code: string) => void) | undefined;
@@ -56,8 +58,22 @@ export interface DocsEditorMountProps {
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
   onDialectChange?: ((dialect: string) => void) | undefined;
   onActiveViewChange?: ((view: string) => void) | undefined;
+  onLoadGeneratedSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
+  onModelRegistered?: ((modelId: string) => void) | undefined;
   onReady?: (() => void) | undefined;
 }
+
+const LazyRlvrSandboxPanel = React.lazy(() =>
+  import("@modelscript/editor/workbench/panels/ModelScriptRlvrSandboxPanel").then((m) => ({
+    default: m.ModelScriptRlvrSandboxPanel,
+  })),
+);
+
+const LazyWebGpuSlmStudioSection = React.lazy(() =>
+  import("@modelscript/editor/workbench/panels/WebGpuSlmStudioSection").then((m) => ({
+    default: m.WebGpuSlmStudioSection,
+  })),
+);
 
 export interface DocsEditorMountHandle {
   update(nextProps: DocsEditorMountProps): void;
@@ -169,8 +185,31 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
   const host = React.useMemo(() => buildDocsHost(props.isDark, lspBasePath), [props.isDark, lspBasePath]);
 
   const requestedView = props.initialView ?? "split";
+  const isSpecialOverlayView = requestedView === "rlvr" || requestedView === "slm";
   const isSplitMode = requestedView === "split";
-  const mappedInitialView = isSplitMode ? undefined : requestedView;
+  const mappedInitialView = isSplitMode || isSpecialOverlayView ? undefined : requestedView;
+
+  React.useEffect(() => {
+    if (isSpecialOverlayView) {
+      props.onReady?.();
+    }
+  }, [isSpecialOverlayView, props.onReady]);
+
+  const fallbackLoading = (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: 13,
+        color: "var(--vp-c-text-2, #94a3b8)",
+      }}
+    >
+      Loading WASM module…
+    </div>
+  );
 
   return (
     <ThemeProvider colorMode={props.isDark ? "night" : "day"}>
@@ -186,31 +225,85 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
       >
         <EditorHostProvider host={host}>
           <DocsEditorErrorBoundary resetKey={`${props.editorKey ?? ""}:${props.dialect}:${props.initialView ?? ""}`}>
-            <ModelScriptEditor
-              key={props.editorKey ?? "docs-editor"}
-              embed={true}
-              hideFloatingDock={true}
-              hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
-              showLeftSidebar={props.showLeftSidebar}
-              hideProjectFilesInSidebar={props.hideProjectFilesInSidebar}
-              defaultTreeWidth={props.defaultTreeWidth}
-              floatingEmbedPanels={props.floatingEmbedPanels}
-              floatingRightInset={props.floatingRightInset}
-              initialCode={props.code}
-              initialDialect={props.dialect}
-              activeFileName={props.activeFileName}
-              projectFiles={props.projectFiles}
-              isSplit={isSplitMode}
-              initialView={mappedInitialView}
-              colorMode={colorMode}
-              simulateTriggerCount={props.simulateTriggerCount}
-              onCodeChange={props.onCodeChange}
-              onUpdateProjectFile={props.onUpdateProjectFile}
-              onSelectProjectFile={props.onSelectProjectFile}
-              onDialectChange={props.onDialectChange}
-              onActiveViewChange={props.onActiveViewChange}
-              onReady={props.onReady}
-            />
+            {requestedView === "rlvr" ? (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  overflowY: "auto",
+                  padding: 14,
+                  boxSizing: "border-box",
+                  backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
+                }}
+                data-testid="docs-rlvr-arena-panel"
+              >
+                <React.Suspense fallback={fallbackLoading}>
+                  <LazyRlvrSandboxPanel
+                    documentUri={props.activeFileName ? `file:///sandbox/${props.activeFileName}` : undefined}
+                    dialect={props.dialect}
+                    sourceCode={props.code}
+                    colorMode={colorMode}
+                    onLoadSource={props.onLoadGeneratedSource}
+                  />
+                </React.Suspense>
+              </div>
+            ) : requestedView === "slm" ? (
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  overflowY: "auto",
+                  padding: 14,
+                  boxSizing: "border-box",
+                  backgroundColor: props.isDark ? "#0d1117" : "#ffffff",
+                }}
+                data-testid="docs-slm-studio-panel"
+              >
+                <React.Suspense fallback={fallbackLoading}>
+                  <LazyWebGpuSlmStudioSection
+                    dialect={props.dialect}
+                    sourceCode={props.code}
+                    wasmUrl={props.slmWasmUrl}
+                    createDpWorker={
+                      typeof Worker !== "undefined"
+                        ? () => new Worker(new URL("./slm-dp-worker.ts", import.meta.url), { type: "module" })
+                        : undefined
+                    }
+                    staticDatasetsUrl={props.slmDatasetsUrl}
+                    embeddedLandingMode={true}
+                    colorMode={colorMode}
+                    onModelRegistered={props.onModelRegistered}
+                    onLoadSource={props.onLoadGeneratedSource}
+                  />
+                </React.Suspense>
+              </div>
+            ) : (
+              <ModelScriptEditor
+                key={props.editorKey ?? "docs-editor"}
+                embed={true}
+                hideFloatingDock={true}
+                hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
+                showLeftSidebar={props.showLeftSidebar}
+                hideProjectFilesInSidebar={props.hideProjectFilesInSidebar}
+                defaultTreeWidth={props.defaultTreeWidth}
+                floatingEmbedPanels={props.floatingEmbedPanels}
+                floatingRightInset={props.floatingRightInset}
+                initialCode={props.code}
+                initialDialect={props.dialect}
+                activeFileName={props.activeFileName}
+                projectFiles={props.projectFiles}
+                isSplit={isSplitMode}
+                initialView={mappedInitialView}
+                colorMode={colorMode}
+                simulateTriggerCount={props.simulateTriggerCount}
+                onCodeChange={props.onCodeChange}
+                onUpdateProjectFile={props.onUpdateProjectFile}
+                onSelectProjectFile={props.onSelectProjectFile}
+                onDialectChange={props.onDialectChange}
+                onActiveViewChange={props.onActiveViewChange}
+                onReady={props.onReady}
+              />
+            )}
           </DocsEditorErrorBoundary>
         </EditorHostProvider>
       </BaseStyles>
@@ -410,4 +503,147 @@ export async function injectFaultsSharedLsp(
     originalCode,
     faultIds,
   });
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Local Trained SLM Registry & In-Browser WASM Chat Runner
+// ────────────────────────────────────────────────────────────────────────────
+
+import type { LocalModelIndexEntry } from "@modelscript/editor/internal/local-ai-runtime";
+export type { LocalModelIndexEntry };
+
+let cachedSlmWasmPromise: Promise<import("@modelscript/webgpu-slm").SlmWasmHandle> | null = null;
+
+async function getSharedSlmWasm(wasmUrl?: string) {
+  if (!cachedSlmWasmPromise) {
+    const { loadSlmWasm } = await import("@modelscript/webgpu-slm");
+    cachedSlmWasmPromise = loadSlmWasm(wasmUrl).catch((err) => {
+      cachedSlmWasmPromise = null;
+      throw err;
+    });
+  }
+  return cachedSlmWasmPromise;
+}
+
+export async function listLocalTrainedModels(): Promise<LocalModelIndexEntry[]> {
+  const { listLocalGgufModels, listLocalModelIndexSync } =
+    await import("@modelscript/editor/internal/local-ai-runtime");
+  const opfsModels = await listLocalGgufModels();
+  const byId = new Map<string, LocalModelIndexEntry>();
+  for (const entry of listLocalModelIndexSync()) {
+    byId.set(entry.modelId, entry);
+  }
+  for (const rec of opfsModels) {
+    byId.set(rec.modelId, {
+      modelId: rec.modelId,
+      modelName: rec.modelName,
+      quantFormat: rec.quantFormat,
+      ollamaModelfile: rec.ollamaModelfile,
+      createdAtIso: rec.createdAtIso,
+      recipeId: rec.recipeId,
+      version: rec.version,
+      baseName: rec.baseName,
+      stage: rec.stage,
+      dialect: rec.dialect,
+      meanReward: rec.meanReward,
+      byteLength: rec.byteLength ?? rec.ggufBytes.byteLength,
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    String(b.createdAtIso ?? "").localeCompare(String(a.createdAtIso ?? "")),
+  );
+}
+
+export async function deleteLocalTrainedModel(modelId: string): Promise<boolean> {
+  const { removeLocalGgufModel } = await import("@modelscript/editor/internal/local-ai-runtime");
+  return removeLocalGgufModel(modelId);
+}
+
+export async function runLocalTrainedModelChat(params: {
+  modelId: string;
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+  wasmUrl?: string | undefined;
+  temperature?: number | undefined;
+  maxTokens?: number | undefined;
+  bestOfN?: number | undefined;
+  dialect?: string | undefined;
+}): Promise<{
+  content: string;
+  backend: string;
+  latencyMs: number;
+  modelId: string;
+  modelName: string;
+  reward?: number | undefined;
+  passedGates?: number | undefined;
+  candidatesEvaluated?: number | undefined;
+}> {
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const [
+    { ensureSharedWllamaEngine, getLastLocalAiError },
+    { createModelScriptRlvrVerifier, createWllamaOrWasmChatEngine },
+  ] = await Promise.all([import("@modelscript/editor/internal/local-ai-runtime"), import("@modelscript/webgpu-slm")]);
+
+  const wasm = await getSharedSlmWasm(params.wasmUrl);
+  const wrapped = await ensureSharedWllamaEngine(params.modelId, async (rec) => {
+    const engine = await createWllamaOrWasmChatEngine({
+      ggufBytes: rec.ggufBytes,
+      wasm,
+      modelName: rec.modelName,
+      preferWllama: false,
+    });
+    return engine;
+  });
+
+  if (!wrapped) {
+    throw new Error(
+      getLastLocalAiError() ||
+        `Trained model '${params.modelId}' weights were not found in OPFS/memory. Re-export the model in Train SLM.`,
+    );
+  }
+
+  const nCandidates = Math.max(1, Math.min(8, Math.floor(params.bestOfN ?? 1)));
+  const dialect = params.dialect ?? "modelica";
+  const verifier = nCandidates > 1 ? createModelScriptRlvrVerifier({ dialect }) : null;
+  const userPrompt = params.messages.filter((m) => m.role === "user").pop()?.content ?? "";
+
+  let bestContent = "";
+  let bestReward = -1;
+  let bestGates = 0;
+
+  for (let i = 0; i < nCandidates; i++) {
+    const temp =
+      nCandidates > 1 ? Math.min(1.1, (params.temperature ?? 0.65) + i * 0.08) : (params.temperature ?? 0.65);
+    const res = await wrapped.engine.chat.completions.create({
+      messages: params.messages,
+      temperature: temp,
+      max_tokens: params.maxTokens ?? 48,
+    });
+    const raw = String(res?.choices?.[0]?.message?.content ?? "").trim() || "(empty completion)";
+    if (!verifier) {
+      bestContent = raw;
+      break;
+    }
+    const fenced = /```[a-zA-Z0-9_-]*\n([\s\S]*?)```/.exec(raw);
+    const codeCandidate = (fenced ? fenced[1] : raw)?.trim() ?? raw;
+    const verdict = await verifier(userPrompt, codeCandidate, {
+      envId: `${dialect}-chat-rerank`,
+      version: "1.0.0",
+      seed: 100 + i,
+    });
+    if (verdict.reward > bestReward || bestContent.length === 0) {
+      bestReward = verdict.reward;
+      bestGates = verdict.passedGates;
+      bestContent = raw;
+    }
+  }
+
+  const endedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return {
+    content: bestContent || "(empty completion)",
+    backend: nCandidates > 1 ? `wasm-nano · best-of-${nCandidates}` : "wasm-nano",
+    latencyMs: Math.max(1, Math.round((endedAt - startedAt) * 10) / 10),
+    modelId: wrapped.modelId,
+    modelName: wrapped.modelName,
+    ...(verifier ? { reward: bestReward, passedGates: bestGates, candidatesEvaluated: nCandidates } : {}),
+  };
 }

@@ -10,22 +10,14 @@
  *      to pack Modelica variables into raw network frames and unpack incoming frames.
  */
 
-import { type DAEBuilder, ExprKind } from "@modelscript/runtime";
+import { type DAEBuilder, escapeXml, ExprKind } from "@modelscript/runtime";
 
 // ── Types and Interfaces ──
 
 export type BusType = "CAN" | "CAN-FD" | "LIN" | "FlexRay" | "Ethernet";
 export type ByteOrder = "littleEndian" | "bigEndian"; // littleEndian = Intel, bigEndian = Motorola
 export type SignalDataType =
-  | "uint8"
-  | "uint16"
-  | "uint32"
-  | "int8"
-  | "int16"
-  | "int32"
-  | "float32"
-  | "float64"
-  | "boolean";
+  "uint8" | "uint16" | "uint32" | "int8" | "int16" | "int32" | "float32" | "float64" | "boolean";
 
 export interface FmiLsBusSignal {
   /** Signal name matching a Modelica / FMI variable name. */
@@ -147,15 +139,6 @@ export function generateFmiLsBusXml(manifest: FmiLsBusManifest): string {
   lines.push("</fmi-ls-bus>");
 
   return lines.join("\n");
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 // ── Bit-Level Frame Codec (FmiLsBusCodec) ──

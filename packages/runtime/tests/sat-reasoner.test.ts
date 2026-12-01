@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateSAT } from "@modelscript/dsl/codegen/sat";
-import { generateSimplex } from "@modelscript/dsl/codegen/simplex";
+import { generateSimplex } from "@modelscript/dsl/codegen/analysis/simplex.js";
+import { generateSAT } from "@modelscript/dsl/codegen/typesys/sat.js";
 import expect from "expect";
 import { describe, it } from "node:test";
 

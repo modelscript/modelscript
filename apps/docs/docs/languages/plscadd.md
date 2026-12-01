@@ -41,6 +41,20 @@ const dae = lowerPlsCaddToDae(model);
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a PLS-CADD structure/line model
+msx lint transmission_line.pol
+msx inspect transmission_line.pol
+```
+
+---
+
+## Diagnostic & Lint Rules
+
+<LintRules lang="plscadd" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="plscadd" />

@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  CURATED_PACKAGES,
+  DOMAIN_FILTERS,
+  type EngineeringDomainId,
+} from "@modelscript/rotunda/componentGalleryCatalog";
 import { XIcon } from "@primer/octicons-react";
 import { Button, IconButton, SegmentedControl } from "@primer/react";
 import DOMPurify from "dompurify";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CURATED_PACKAGES, DOMAIN_FILTERS, type EngineeringDomainId } from "./componentGalleryCatalog";
+import { sanitizeSvgMarkup } from "../internal/svg-sanitize";
 import { detectLanguageFromFilename, getLanguageExtension } from "./constants";
 import {
   buildEquationFallbackPreviewSvg,
@@ -26,15 +31,6 @@ import {
 } from "./util/lsp-bridge";
 import { decompressEditorPayload, resolveEditorShortlink } from "./util/permalink";
 import { fetchRegistryClassSource, type StreamedRegistryModelItem, streamRegistryModels } from "./util/registry-stream";
-
-function sanitizeSvgMarkup(rawSvg: string, _options?: { maxHeight?: string; isDark?: boolean }): string {
-  if (!rawSvg) return "";
-  return DOMPurify.sanitize(rawSvg, {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ALLOW_DATA_ATTR: true,
-    ADD_TAGS: ["use", "style"],
-  });
-}
 
 function sanitizeInlineSvgInner(svgInner: string): string {
   if (!svgInner) return "";

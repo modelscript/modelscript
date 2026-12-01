@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateJacobianColoring } from "@modelscript/dsl/codegen/coloring.js";
+import { generateJacobianColoring } from "@modelscript/dsl/codegen/analysis/coloring.js";
 
 describe("Distance-2 Graph Coloring Generator", () => {
   test("generates Curtis-Powell-Reid graph coloring function", () => {

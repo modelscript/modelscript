@@ -10,6 +10,12 @@
  *      with 1-click active-learning escalation to the Social RLHF Arena
  */
 
+import {
+  createInitialZonotopeWorkbenchState,
+  type ModalityPerturbationBudgets,
+  type ZonotopePendingOverride,
+  type ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MarkdownViewer } from "../markdown/MarkdownViewer";
 import type { EditorXRayTokenHeat } from "../util/hypergraph-overlay";
@@ -28,12 +34,6 @@ import {
   type AppliedCornerMutation,
   type ClientEvalCaseResult,
 } from "../util/worst-case-replay";
-import {
-  createInitialZonotopeWorkbenchState,
-  type ModalityPerturbationBudgets,
-  type ZonotopePendingOverride,
-  type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state";
 import {
   AnnotateAndRefineSection,
   CertifyAndVisualizeSection,

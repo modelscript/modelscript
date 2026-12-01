@@ -7,7 +7,7 @@
  * imports so it runs cleanly in both browser bundles and Node unit tests.
  */
 
-import type { ZonotopePendingOverride } from "./zonotope-workbench-state.js";
+import type { ZonotopePendingOverride } from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 
 export interface ProseTokenSegment {
   text: string;

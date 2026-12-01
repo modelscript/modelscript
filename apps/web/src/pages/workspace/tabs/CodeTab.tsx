@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
 import Editor from "@monaco-editor/react";
 import {
   BookIcon,
@@ -45,13 +47,11 @@ import {
   readSavedFilesMap,
   saveRepositoryFile,
 } from "../../../api";
-import Box from "../../../components/Box";
-import CloudSimulationModal from "../../../components/CloudSimulationModal";
+import CloudSimulationModal from "../../../components/cloud-sim";
 import { useToast } from "../../../components/ToastContext";
 import { useFeatureFlag, useLanguageEnabled } from "../../../FeatureFlagContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { useTheme } from "../../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../../util/monaco-theme";
 import CommitInfoBar from "../components/CommitInfoBar";
 import RepoAboutSidebar from "../components/RepoAboutSidebar";
 import { FileRow, MarkdownBody, StyledBox } from "../styles";
@@ -1147,7 +1147,7 @@ git push -u origin ${defaultBranch}`}
         <Dialog
           title={`Jump to file in ${repo.name}`}
           onClose={() => setIsFinderOpen(false)}
-          sx={{ width: "560px", maxWidth: "95vw" }}
+          style={{ width: "560px", maxWidth: "95vw" }}
         >
           <Box p={3}>
             <TextInput
@@ -1221,7 +1221,7 @@ git push -u origin ${defaultBranch}`}
         <Dialog
           title={`Create new file in ${repo.name}${currentPath ? ` (${currentPath}/)` : ""}`}
           onClose={() => setIsCreateFileOpen(false)}
-          sx={{ width: "680px", maxWidth: "95vw" }}
+          style={{ width: "680px", maxWidth: "95vw" }}
         >
           <Box p={3}>
             <form onSubmit={handleCreateNewFile}>

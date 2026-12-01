@@ -142,6 +142,24 @@ export interface IbisComponent {
 }
 
 /**
+ * Entry in a [Model Selector] section mapping a model name to an optional description.
+ */
+export interface IbisModelSelectorEntry {
+  modelName: string;
+  description?: string | undefined;
+}
+
+/**
+ * [Model Selector] declaration allowing a pin to bind to a set of selectable buffer models.
+ */
+export interface IbisModelSelector {
+  name: string;
+  entries: IbisModelSelectorEntry[];
+  defaultModelName?: string | undefined;
+  line: number;
+}
+
+/**
  * Complete parsed IBIS document AST.
  */
 export interface IbisDeck {
@@ -154,6 +172,7 @@ export interface IbisDeck {
   disclaimer?: string | undefined;
   components: Map<string, IbisComponent>;
   models: Map<string, IbisModel>;
+  modelSelectors?: Map<string, IbisModelSelector> | undefined;
   comments: string[];
   sourceFile?: string | undefined;
 }

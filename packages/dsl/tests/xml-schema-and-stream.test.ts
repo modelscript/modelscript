@@ -3,18 +3,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  appendChildSplice,
   applySplices,
   createXmlCstTree,
   ensureXmlParser,
-  isXmlParserReady,
   parseXml,
-  removeElementCstSplice,
   removeElementSpanSplice,
-  removeElementSplice,
-  setAttributeCstSplice,
   setAttributeSpanSplice,
-  setAttributeSplice,
   xmlAttr,
   xmlChild,
   xmlElement,
@@ -191,7 +185,7 @@ describe("XML DSL Integration, CST Adapter, Schema & Streaming Suite", () => {
       .children.find((c) => c.name === "schematic")!
       .children.find((c) => c.name === "User")!;
 
-    const splice = setAttributeSplice(userEl, "x", "999", sampleXml);
+    const splice = setAttributeSpanSplice(sampleXml, userEl, "x", "999");
     const patched = applySplices(sampleXml, [splice]);
 
     assert.ok(patched.includes('x="999"'));
@@ -214,11 +208,12 @@ describe("XML DSL Integration, CST Adapter, Schema & Streaming Suite", () => {
     assert.equal(src.slice(c.start, c.end).startsWith("<c"), true);
     assert.equal(src.slice(c.closeStart, c.end), "</c>");
 
-    const out = applySplices(src, [setAttributeSplice(a, "x", "9", src), removeElementSplice(a.children[0]!, src)]);
+    const out = applySplices(src, [
+      setAttributeSpanSplice(src, a, "x", "9"),
+      removeElementSpanSplice(src, a.children[0]!),
+    ]);
     assert.ok(out.includes('x="9"') && !out.includes("<b/>"));
-    const out2 = applySplices(src, [appendChildSplice(a, "<d/>", src)]);
-    assert.deepEqual(parseXml(out2).errors, []);
-    assert.equal(parseXml(out2).root!.children.length, 3);
+    assert.deepEqual(parseXml(out).errors, []);
   });
 
   it("supports zero-allocation span-based splices and CST node helpers", () => {
@@ -242,21 +237,11 @@ describe("XML DSL Integration, CST Adapter, Schema & Streaming Suite", () => {
     const res1 = applySplices(src, [splice1]);
     assert.ok(res1.includes('x="99"'));
 
-    // Test setAttributeCstSplice on CST node
-    const splice2 = setAttributeCstSplice(root, "y", "555");
-    const res2 = applySplices(src, [splice2]);
-    assert.ok(res2.includes('y="555"'));
-
     // Test removeElementSpanSplice
     const child = root.child(0);
     assert.ok(child);
     const splice3 = removeElementSpanSplice(src, { start: child.startIndex, end: child.endIndex });
     const res3 = applySplices(src, [splice3]);
     assert.ok(!res3.includes("<channel"));
-
-    // Test removeElementCstSplice
-    const splice4 = removeElementCstSplice(child);
-    const res4 = applySplices(src, [splice4]);
-    assert.ok(!res4.includes("<channel"));
   });
 });

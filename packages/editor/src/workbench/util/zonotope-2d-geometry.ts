@@ -15,7 +15,7 @@ import type {
   FaultGeneratorSpec,
   ZonotopePendingOverride,
   ZonotopeWorkbenchState,
-} from "./zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 
 // ---------------------------------------------------------------------------
 // Output geometry types

@@ -56,7 +56,7 @@ Access to the Platform Administration Console (`/admin`) and `/api/v1/admin/*` e
 - **Multi-Tiered Maintenance Mode (`off` | `scheduled` | `read_only` | `lockdown`)**:
   - Configurable dynamically via `PATCH /api/v1/admin/settings` (`maintenanceMode` and `maintenanceEta`) or via environment variables (`MSX_MAINTENANCE_MODE`, `MSX_MAINTENANCE_ETA`).
   - `scheduled` surfaces a countdown banner on `/api/v1/instance/banner`; `read_only` blocks non-admin `POST`/`PUT`/`PATCH`/`DELETE` requests with `503 Service Unavailable` and `Retry-After` headers while keeping read/download routes online; `lockdown` restricts all non-admin traffic during major maintenance windows.
-- **Step-Up Sudo Mode (`POST /api/v1/admin/sudo` & `REQUIRE_ADMIN_SUDO=true`)**:
+- **Step-Up Sudo Mode (`POST /api/v1/admin/sudo/verify` & `REQUIRE_ADMIN_SUDO=true`)**:
   - Re-verifies the administrator's password or TOTP code and mints a 15-minute `admin_sudo` JWT token (`X-Admin-Sudo-Token`) required when `REQUIRE_ADMIN_SUDO=true` for high-impact mutations (role changes, database restores, bundle imports, and DMCA restorations).
 - **Prometheus & OpenMetrics Telemetry (`GET /api/v1/admin/metrics`)**:
   - Exposes real-time instance metrics in standard Prometheus `text/plain; version=0.0.4` format (`modelscript_process_memory_bytes`, `modelscript_db_size_bytes`, `modelscript_users_total`, `modelscript_packages_total`, `modelscript_federation_activities_total`, `modelscript_hpc_jobs_total`, `modelscript_moderation_open_reports`).
@@ -101,11 +101,11 @@ ModelScript includes an in-memory and database-backed **Feature Flag Engine** (`
 
 ## 3. Enterprise Authentication, SSO, 2FA & Bot Accounts
 
-The authentication subsystem (`/api/v1/auth`, `/api/v1/auth/sso`, `/api/v1/auth/2fa`, `/api/v1/bots`) supports defense-in-depth enterprise identity requirements:
+The authentication subsystem (`/api/v1/auth`, `/api/v1/auth/oidc/*`, `/api/v1/auth/2fa`, `/api/v1/users/me/bots`) supports defense-in-depth enterprise identity requirements:
 
-- **OpenID Connect (OIDC) & SAML Enterprise SSO (`/api/v1/auth/sso`)**: Connect Okta, Azure AD / Entra ID, Keycloak, or Google Workspace identity providers with automatic Just-in-Time (JIT) organization provisioning and group-to-role mapping.
+- **OpenID Connect (OIDC) & SAML Enterprise SSO (`/api/v1/auth/oidc/*`)**: Connect Okta, Azure AD / Entra ID, Keycloak, or Google Workspace identity providers with automatic Just-in-Time (JIT) organization provisioning and group-to-role mapping.
 - **TOTP Two-Factor Authentication (`/api/v1/auth/2fa`)**: RFC 6238 Time-Based One-Time Password enrollment (QR code provisioning, backup recovery codes, and mandatory 2FA enforcement policies per organization).
-- **Machine & CI/CD Bot Accounts (`/api/v1/bots`)**: Provision scoped, non-interactive service accounts bearing `ms_bot_*` API tokens with granular permissions (`package:read`, `package:publish`, `cloud:dispatch`, `mcp:invoke`, `dhf:export`) and automatic token rotation schedules.
+- **Machine & CI/CD Bot Accounts (`/api/v1/users/me/bots`)**: Provision scoped, non-interactive service accounts bearing `ms_bot_*` API tokens with granular permissions (`package:read`, `package:publish`, `cloud:dispatch`, `mcp:invoke`, `dhf:export`) and automatic token rotation schedules.
 - **Signed Outbound Webhooks (`/api/v1/webhooks`)**: Subscribe external CI/CD pipelines to workspace events (`package.published`, `simulation.completed`, `verification.failed`, `twin.anomaly_detected`) signed with HMAC-SHA256 (`X-ModelScript-Signature-256`).
 
 ---
@@ -114,7 +114,7 @@ The authentication subsystem (`/api/v1/auth`, `/api/v1/auth/sso`, `/api/v1/auth/
 
 The Hub integrates both a **Git Smart HTTP Backend** and a **Signed Content-Addressable Package Registry**:
 
-### Native Git Smart HTTP Server (`/git/:namespace/:project` & `/api/v1/git-server`)
+### Native Git Smart HTTP Server (`/git/:namespace/:project`)
 
 Engineers can clone, fetch, branch, and push polyglot model repositories using standard `git` clients over HTTPS:
 
@@ -129,7 +129,7 @@ git clone https://hub.example.com/git/aerospace/flight-control.git
 
 Every package published via `msx publish` is stored in a SHA-256 Content-Addressable Storage (CAS) blob store and signed with the publisher's **Ed25519** private key:
 
-- **Integrity & Provenance**: `msx install --verify-signatures` validates both the SHA-256 tarball digest against `modelscript.lock` and the Ed25519 signature against the registry's public keyring.
+- **Integrity & Provenance**: `msx install` validates both the SHA-256 tarball digest against `modelscript.lock` and the Ed25519 signature against the registry's public keyring (`--frozen-lockfile` / `--offline` for strict deterministic builds).
 - **Multi-Lens Manifest Projection (`GET /api/v1/packages/:name/:version?lens=<lens>`)**: The registry dynamically projects any `modelscript.yaml` package manifest into three industry interoperability schemas on the fly:
   - `?lens=npm`: Standard Node/NPM-compatible package metadata for JavaScript/TypeScript tooling.
   - `?lens=aas`: **IDTA Asset Administration Shell (AAS v3.0)** JSON submodel descriptor containing `TechnicalData` and `SimulationModels` (FMU) references.
@@ -160,7 +160,7 @@ When engineers run `msx simulate --cloud` or `msx cloud dispatch`, the Hub orche
   - Streams live progress events and solver logs via WebSockets (`/ws`) and persists output trajectories (`CSV`, `Parquet`, `VTK`, `FRD`) to S3-compatible object storage.
 - **Compute Credit Wallet & Stripe Billing (`/api/v1/billing`)**:
   - Each user or organization maintains an ACID transactional **Compute Credit Wallet**.
-  - Job submission places a pre-authorization hold (`reserveCredits`) based on the requested hardware profile (`standard`, `high-cpu`, `gpu-a100`, `slurm-mpi`); upon completion or cancellation (`msx cloud cancel`), exact wall-clock consumption is settled and unused credits are refunded.
+  - Job submission places a pre-authorization hold (`reserveCredits`) based on the requested hardware profile (`standard`, `high-memory`, `gpu-a100`, `hpc-mpi-64`, `emt-distributed-cluster`); upon completion or cancellation (`msx cloud cancel`), exact wall-clock consumption is settled and unused credits are refunded.
   - Supports self-service credit top-ups via Stripe Checkout webhooks (`/api/v1/billing/webhook`) or manual enterprise quota allocation by platform admins.
 
 ---
@@ -171,7 +171,7 @@ For safety-critical industries (aerospace DO-178C, automotive ISO 26262, medical
 
 ### Cryptographic Hash-Chained Audit Ledger (`/api/v1/threads/audit-log`)
 
-Every mutation to a requirement, model equation, TGG alignment link, verification proof, or administrative setting is appended to a PostgreSQL audit ledger where each record $k$ chains its cryptographic digest to the previous record:
+Every mutation to a requirement, model equation, TGG alignment link, verification proof, or administrative setting is appended to a hash-chained SQLite WAL audit ledger where each record $k$ chains its cryptographic digest to the previous record:
 
 $$H_k = \text{SHA256}\bigl(H_{k-1} \;\|\; \text{timestamp}_k \;\|\; \text{actorId}_k \;\|\; \text{action}_k \;\|\; \text{payloadHash}_k\bigr)$$
 
@@ -187,7 +187,7 @@ $$H_k = \text{SHA256}\bigl(H_{k-1} \;\|\; \text{timestamp}_k \;\|\; \text{actorI
 Operators and external auditors can verify the unbroken integrity of the entire historical chain at any time via the CLI or REST API:
 
 ```bash
-# Verify cryptographic hash-chain integrity across the PostgreSQL audit ledger
+# Verify cryptographic hash-chain integrity across the SQLite WAL audit ledger
 msx db verify
 
 # Export and verify a signed Design History File (DHF) compliance archive
@@ -215,14 +215,18 @@ Enterprise teams can connect cloud AI agents and internal copilot orchestrators 
 
 ModelScript publishes distinct **Community Edition (`-ce`)** and **Enterprise Edition (`-ee`)** container images to GitHub Container Registry (`ghcr.io/modelscript/*`). Choose the deployment scenario below that matches your environment.
 
-| Container Image                 |                   Edition                    |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                          |
-| :------------------------------ | :------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------- |
-| `ghcr.io/modelscript/api-ce`    |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                            |
-| `ghcr.io/modelscript/cli-ce`    |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                   |
-| `ghcr.io/modelscript/api-ee`    | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Corporate EE Cluster & `modelscript.org` Cloud           |
-| `ghcr.io/modelscript/cli-ee`    | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner           |
-| `ghcr.io/modelscript/appliance` | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`) |
-| `ghcr.io/modelscript/web`       |                    Shared                    |              N/A              | Nginx SPA (`/`) + VitePress Docs (`/docs`) + IDE (`/ide`)                                         | Web UI, IDE Launcher & Unified Documentation Portal      |
+| Container Image                    |                   Edition                    |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                          |
+| :--------------------------------- | :------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------- |
+| `ghcr.io/modelscript/api-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                            |
+| `ghcr.io/modelscript/cli-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                   |
+| `ghcr.io/modelscript/api-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Corporate EE Cluster & `modelscript.org` Cloud           |
+| `ghcr.io/modelscript/cli-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner           |
+| `ghcr.io/modelscript/appliance`    | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`) |
+| `ghcr.io/modelscript/web`          |                    Shared                    |              N/A              | Nginx SPA (`/`) + Docs (`/docs`) + IDE (`/ide`)                                                   | Self-hosted Web UI & Documentation Portal                |
+| `ghcr.io/modelscript/web-flagship` |                    Shared                    |              N/A              | Dual-domain flagship SPA (`modelscript.net` + `modelscript.org`)                                  | Official `modelscript.org` / `modelscript.net` cluster   |
+| `ghcr.io/modelscript/sim-runner`   |                    Shared                    |              N/A              | Rootless isolated simulation sidecar (`HPC_BACKEND=sidecar`)                                      | Sandboxed worker simulation execution                    |
+
+_(Release builds in `.github/workflows/release.yml` also publish specialized HPC/solver images: `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, and `solver-su2`.)_
 
 ---
 
@@ -231,7 +235,7 @@ ModelScript publishes distinct **Community Edition (`-ce`)** and **Enterprise Ed
 For individual engineers, universities, and open-source teams running under **GNU AGPLv3** without a commercial license key:
 
 - Uses `ghcr.io/modelscript/api-ce:latest` (which physically excludes `/app/ee`) or sets `MSX_EDITION=ce`.
-- Includes the full 105-format polyglot compiler, DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
+- Includes the full {{metrics.languages}}-format polyglot compiler, DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
 - Enterprise-only endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
 
 ```bash
@@ -243,11 +247,11 @@ docker run -d \
   -v modelscript-data:/app/apps/api/data \
   ghcr.io/modelscript/api-ce:latest
 
-# Option 2: Run the full multi-container stack (Caddy + API + Web) in Community Edition mode
-export MSX_EDITION=ce
+# Option 2: Run the full multi-container Community Edition stack (Caddy + API-CE + Web)
 export JWT_SECRET="$(openssl rand -hex 32)"
 export PUBLIC_DOMAIN=localhost
-docker compose --profile standalone up -d
+docker compose -f docker-compose.federated.yml up -d
+# Or from root compose: docker compose --profile ce up -d
 ```
 
 ---
@@ -303,7 +307,8 @@ cp .env.production.example .env.enterprise
 #   MSX_LICENSE_KEY=msx_lic_<PAYLOAD>.<SIGNATURE>
 #   JWT_SECRET=<64-hex-secret>
 
-docker compose --env-file .env.enterprise --profile federated up -d
+# Ensure ./config/mosquitto.passwd is provisioned and TIMESCALE_PASSWORD is set in .env.enterprise
+docker compose --env-file .env.enterprise --profile federated --profile historian up -d
 ```
 
 #### B.3 Kubernetes StatefulSet Deployment
@@ -367,7 +372,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 
 #### C.2 Automated CI/CD Rollouts (`.github/workflows/ci.yml` & `.github/workflows/release.yml`)
 
-Every push to `main` and every tagged release in GitHub Actions builds and pushes all 6 Docker images (`api-ee`, `api-ce`, `web`, `cli-ee`, `cli-ce`, `appliance`) to `ghcr.io/modelscript/*` (tagged with both `:sha-<commit>` / `:<version>` and `:latest`) and triggers the `deploy_production` rollout job under a shared `production-deploy` concurrency lock. Before rolling out new containers, the deployment job executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`). Configure either SSH or Webhook secrets in GitHub repository settings:
+Every push to `main` and every tagged release in GitHub Actions builds and pushes core Docker images (`api-ee`, `api-ce`, `web`, `web-flagship`, `cli-ee`, `cli-ce`, `appliance`, `sim-runner`) to `ghcr.io/modelscript/*` (plus `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, `solver-su2` on release tags) and triggers the `deploy_production` rollout job under a shared `production-deploy` concurrency lock. Before rolling out new containers, the deployment job executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`). Configure either SSH or Webhook secrets in GitHub repository settings:
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
@@ -376,7 +381,6 @@ Every push to `main` and every tagged release in GitHub Actions builds and pushe
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
 | `PROD_DEPLOY_PATH`                     | Directory on the production host (defaults to `/opt/modelscript`)                            |
-| `PROD_ENV_FILE` _(optional)_           | Complete content of `.env.production` to automatically write and secure on the host          |
 | `PROD_DEPLOY_WEBHOOK_URL` _(optional)_ | Webhook URL if triggering rollouts via an external orchestrator (Portainer / Coolify / Argo) |
 | `PROD_DEPLOY_TOKEN` _(optional)_       | Bearer token for `PROD_DEPLOY_WEBHOOK_URL`                                                   |
 
@@ -429,7 +433,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --env-file .env.production --profile flagship up -d --wait --remove-orphans
 msx db verify
 
-# 5. Exit maintenance mode once /health and /api/v1/ready report healthy
+# 5. Exit maintenance mode once /health and /health/ready report healthy
 curl -X PATCH https://hub.corp.internal/api/v1/admin/settings \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "X-Admin-Sudo-Token: $SUDO_TOKEN" \

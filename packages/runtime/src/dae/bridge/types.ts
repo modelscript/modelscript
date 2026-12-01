@@ -130,16 +130,12 @@ export interface WhenEquationMeta {
   conditionExprId: number;
   /** Equations activated when the primary `when` condition becomes true. */
   bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[];
-  /** Legacy equation representation for the primary branch. */
-  equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
   /** Ordered `elsewhen` branches with their own condition and body equations. */
   elseWhenClauses: {
     /** Expression arena ID for the `elsewhen` condition. */
     conditionExprId: number;
     /** Equations activated when this `elsewhen` condition becomes true. */
     bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[];
-    /** Legacy equation representation for this `elsewhen` branch. */
-    equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
   }[];
   /** Optional fallback `else` equations. */
   elseEquations?: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[] | undefined;
@@ -156,8 +152,6 @@ export interface ForEquationMeta {
   rangeExprId: number;
   /** Equations inside the `for` loop body. */
   bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[];
-  /** Legacy equation representation for the loop body. */
-  equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
 }
 
 /**
@@ -175,8 +169,6 @@ export interface IfEquationMeta {
     conditionExprId: number;
     /** Equations active when this `elseif` condition evaluates to true. */
     bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[];
-    /** Legacy equation representation for this `elseif` branch. */
-    equations: { kind: EqKind; lhs: number; rhs: number; aux?: number | undefined }[];
   }[];
   /** Equations active when all preceding conditions evaluate to false. */
   elseEquations?: { kind: EqKind; lhsExprId: number; rhsExprId: number; auxExprId?: number | undefined }[] | undefined;

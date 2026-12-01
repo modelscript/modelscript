@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { DATCOM_AIRCRAFT_TEMPLATES } from "../src/catalog/datcom-std-schemas.js";
 import { lintDatcom } from "../src/lints/index.js";
 import { parseDatcomDeck } from "../src/parser/deck-parser.js";
+import { parseNacaAirfoilProps, solveDatcomCase } from "../src/solver/aero-solver.js";
 
 describe("DATCOM Semantic Lints (DAT1001-DAT5006)", () => {
   it("produces zero errors on clean Cessna-172 and Citation templates", () => {
@@ -90,5 +91,44 @@ describe("DATCOM Semantic Lints (DAT1001-DAT5006)", () => {
     );
     const diags = lintDatcom(deck);
     assert.ok(diags.some((d) => d.id === "DAT5006"));
+  });
+
+  it("validates 6-series NACA cards (NACA-W-6-64A204 A=0.8) without DAT2002 and rejects malformed 6-series", () => {
+    const validDeck = parseDatcomDeck(
+      [
+        "DIM IN",
+        " $FLTCON NMACH=1.0, MACH(1)=0.1, NALPHA=3.0, ALPHA(1)=-2.0, 0.0, 2.0$",
+        " $WGPLNF CHRDR=195.52, CHRDTP=44.42, SSPN=180.0, SAVSI=40.0, CHSTAT=0.0$",
+        "NACA-W-6-64A204 A=0.8",
+        "NACA-H-6-65A004",
+        "NACA-V-6-64-210",
+      ].join("\n"),
+    );
+    const validDiags = lintDatcom(validDeck);
+    assert.strictEqual(validDiags.filter((d) => d.severity === "error").length, 0);
+
+    const solved = solveDatcomCase(validDeck.cases[0]!);
+    assert.strictEqual(solved.polar.length, 3);
+    assert.deepStrictEqual(
+      solved.polar.map((p) => p.alphaDeg),
+      [-2, 0, 2],
+    );
+
+    const sec = parseNacaAirfoilProps("64A204 A=0.8");
+    assert.ok(Math.abs(sec.thicknessRatio - 0.04) < 1e-9);
+    assert.ok(sec.alphaL0Deg < 0);
+
+    const badDeck = parseDatcomDeck(
+      [
+        " $FLTCON NMACH=1.0, MACH(1)=0.2, NALPHA=3.0, ALPHA(1)=0.0, 2.0$",
+        " $WGPLNF CHRDR=1.5, CHRDTP=1.5, SSPN=5.0$",
+        "NACA-W-6-64A204 BOGUS=1",
+        "NACA-H-6-999",
+      ].join("\n"),
+    );
+    const badDiags = lintDatcom(badDeck);
+    const dat2002 = badDiags.filter((d) => d.id === "DAT2002");
+    assert.strictEqual(dat2002.length, 2);
+    assert.ok(badDiags.some((d) => d.id === "DAT3003"));
   });
 });

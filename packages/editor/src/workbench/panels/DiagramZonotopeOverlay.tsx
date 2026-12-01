@@ -15,14 +15,6 @@
  *   5. Compact bottom-left HUD legend chip.
  */
 
-import { useCallback, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
-import type { DiagramDataProp } from "../Diagram";
-import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
-import {
-  buildDiagramZonotopeOverlayGeometry,
-  type DiagramZonotopeEdgeFlow,
-  type DiagramZonotopeNodeGhost,
-} from "../util/zonotope-2d-geometry";
 import {
   getGeneratorColor,
   parseLinearConstraintExpression,
@@ -31,7 +23,15 @@ import {
   type LinearConstraintSpec,
   type ZonotopePendingOverride,
   type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state";
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
+import { useCallback, useMemo, useState, type CSSProperties, type MouseEvent } from "react";
+import type { DiagramDataProp } from "../Diagram";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
+import {
+  buildDiagramZonotopeOverlayGeometry,
+  type DiagramZonotopeEdgeFlow,
+  type DiagramZonotopeNodeGhost,
+} from "../util/zonotope-2d-geometry";
 
 export interface DiagramZonotopeOverlayProps {
   diagramData: DiagramDataProp;

@@ -81,38 +81,6 @@ interface ModificationLike extends CstNodeLike {
   args?: { name?: string | undefined; value?: { text?: string | undefined } | unknown }[] | undefined;
 }
 
-interface ComponentInputLike {
-  name?: string | undefined;
-  classInstance?: { compositeName?: string | undefined } | null | undefined;
-  declaredType?: { compositeName?: string | undefined } | null | undefined;
-  description?: string | null | undefined;
-  cstNode?: CstNodeLike | null | undefined;
-  abstractSyntaxNode?:
-    | (CstNodeLike & {
-        parent?:
-          | (CstNodeLike & {
-              causality?: { toString(): string } | null | undefined;
-              variability?: { toString(): string } | null | undefined;
-            })
-          | undefined;
-      })
-    | null
-    | undefined;
-  causality?: { toString(): string } | null | undefined;
-  variability?: { toString(): string } | null | undefined;
-  declaration?:
-    | {
-        metadata?:
-          | {
-              causality?: { toString(): string } | null | undefined;
-              variability?: { toString(): string } | null | undefined;
-            }
-          | undefined;
-      }
-    | undefined;
-  modification?: ModificationLike | null | undefined;
-}
-
 interface ClassAdapterComponent {
   id: number;
   name?: string | undefined;
@@ -263,65 +231,6 @@ function extractModifiers(
   walk(targetNode, 0);
 
   return result;
-}
-
-/**
- * Extract metadata for a single component instance.
- */
-
-export function _extractComponentMetadata(component: ComponentInputLike): ComponentMetadata | null {
-  const name = component.name;
-  if (!name) return null;
-
-  const typeName = component.classInstance?.compositeName ?? component.declaredType?.compositeName ?? "unknown";
-  const description = cleanModelicaDescription(component.description ?? null);
-  const cst = component.cstNode ?? component.abstractSyntaxNode;
-
-  // Get causality and variability from component properties, symbol metadata, or AST/CST node
-  let causality =
-    component.causality?.toString() ??
-    component.declaration?.metadata?.causality?.toString() ??
-    (
-      component.abstractSyntaxNode?.parent as { causality?: { toString(): string } | null | undefined } | undefined
-    )?.causality?.toString() ??
-    null;
-  if (!causality && cst) {
-    let p = cst.parent;
-    while (p && !causality) {
-      if (p.type === "component_clause" || p.type === "ComponentClause") {
-        const tp = p.children?.find((c: CstNodeLike) => c.type === "type_prefix" || c.type === "TypePrefix");
-        if (tp?.text?.includes("input")) causality = "input";
-        else if (tp?.text?.includes("output")) causality = "output";
-        break;
-      }
-      p = p.parent;
-    }
-  }
-
-  let variability =
-    component.variability?.toString() ??
-    component.declaration?.metadata?.variability?.toString() ??
-    (
-      component.abstractSyntaxNode?.parent as { variability?: { toString(): string } | null | undefined } | undefined
-    )?.variability?.toString() ??
-    null;
-  if (!variability && cst) {
-    let p = cst.parent;
-    while (p && !variability) {
-      if (p.type === "component_clause" || p.type === "ComponentClause") {
-        const tp = p.children?.find((c: CstNodeLike) => c.type === "type_prefix" || c.type === "TypePrefix");
-        if (tp?.text?.includes("parameter")) variability = "parameter";
-        else if (tp?.text?.includes("constant")) variability = "constant";
-        else if (tp?.text?.includes("discrete")) variability = "discrete";
-        break;
-      }
-      p = p.parent;
-    }
-  }
-
-  const modifiers = extractModifiers(component.modification, cst);
-
-  return { name, typeName, description, causality, variability, modifiers };
 }
 
 const CLASS_KIND_KEYWORDS = [

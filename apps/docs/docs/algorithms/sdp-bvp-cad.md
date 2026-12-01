@@ -1,6 +1,6 @@
 ---
 title: "Semidefinite Programming, BVP, Continuum Physics & CAD/ECAD"
-description: "Implementation:"
+description: "Primal-dual interior-point SDP, multiple-shooting BVP, CSG, WebGPU D3Q19 LBM CFD, Tet4/Tet10 FEA, swept-volume clearance, GD&T stack-up, and ECAD DRC/routing."
 ---
 
 # Semidefinite Programming, BVP, Continuum Physics & CAD/ECAD

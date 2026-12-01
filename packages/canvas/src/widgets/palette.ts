@@ -45,12 +45,3 @@ export const LIGHT_WIDGET_PALETTE: Readonly<CanvasWidgetPalette> = {
   stripe: "rgba(15,23,42,0.03)",
   highlightText: "#92400e",
 };
-
-/** Resolves the effective widget palette from the legacy `dark` flag plus optional overrides. */
-export function resolveCanvasWidgetPalette(
-  dark: boolean,
-  overrides?: Partial<CanvasWidgetPalette> | undefined,
-): CanvasWidgetPalette {
-  const base = dark ? DARK_WIDGET_PALETTE : LIGHT_WIDGET_PALETTE;
-  return overrides ? { ...base, ...overrides } : { ...base };
-}

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import React from "react";
 import { getAvatarUrl } from "../../util/avatar";
-import Box from "../Box";
 
 export interface MentionSuggestionItem {
   username: string;

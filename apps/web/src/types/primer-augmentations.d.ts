@@ -25,6 +25,13 @@ declare module "../../../../node_modules/@primer/react/dist/Dialog/Dialog.js" {
 }
 
 declare module "@primer/octicons-react" {
+  interface IconProps {
+    style?: React.CSSProperties | undefined;
+    title?: string | undefined;
+    color?: string | undefined;
+    onClick?: React.MouseEventHandler<SVGSVGElement> | undefined;
+  }
+
   interface OcticonProps {
     style?: React.CSSProperties | undefined;
     title?: string | React.ReactElement | undefined;

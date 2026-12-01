@@ -2,7 +2,7 @@
 
 import { createCanonicalPolyglotDemoBoard } from "@modelscript/canvas";
 import { evaluateModelScriptPortCompatibility } from "@modelscript/diagram/protocol";
-import { GALLERY_COMPONENTS } from "@modelscript/editor/workbench/componentGalleryCatalog.js";
+import { GALLERY_COMPONENTS } from "@modelscript/rotunda/componentGalleryCatalog.js";
 import {
   applyAutoDomainLayerLayout,
   applyGrabOffset,

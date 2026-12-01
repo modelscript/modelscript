@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateReasoner } from "@modelscript/dsl/codegen/reasoner.js";
+import { generateReasoner } from "@modelscript/dsl/codegen/typesys/reasoner.js";
 import expect from "expect";
 import { describe, it } from "node:test";
 

@@ -11,7 +11,9 @@ import type { NextFunction, Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import type { LibraryStorage } from "../storage.js";
+import { publicErrorMessage } from "../util/http-error.js";
 import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
 
 function isModelScriptAuthHeader(authHeader: string): boolean {
@@ -31,6 +33,61 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
 
   router.use(optionalAuth);
 
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/npm",
+      path: "/-/v1/search",
+      summary: "Search packages (npm-compatible registry endpoint)",
+      tags: ["packages", "npm"],
+      query: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Search query text." },
+          size: { type: "number", description: "Maximum number of results to return (1-250)." },
+          from: { type: "number", description: "Result offset for pagination." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "npm-compatible search results",
+          schema: {
+            type: "object",
+            properties: {
+              objects: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    package: {
+                      type: "object",
+                      required: true,
+                      properties: {
+                        name: { type: "string", required: true },
+                        version: { type: "string", required: true },
+                        description: { type: "string", required: true, nullable: true },
+                        date: { type: "string", required: true },
+                      },
+                    },
+                  },
+                },
+              },
+              total: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ query, send }) => {
+      const text = typeof query.text === "string" ? query.text : "";
+      const size = Math.min(Math.max(1, Number(query.size) || 20), 250);
+      const from = Math.max(0, Number(query.from) || 0);
+      send(200, database.searchPackages(text, size, from));
+    },
+  );
+
   router.use(async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (req.baseUrl === "" && req.path.startsWith("/api/")) {
@@ -40,14 +97,6 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       const cleanPath = req.path.replace(/^\/api\/v1\/npm\b/, "") || "/";
       if (cleanPath.includes("..") || cleanPath.includes("%2e%2e") || cleanPath.includes("%2E%2E")) {
         return res.status(400).json({ error: "Invalid registry path" });
-      }
-
-      // Handle local npm registry search endpoint
-      if (req.method === "GET" && cleanPath === "/-/v1/search") {
-        const text = typeof req.query["text"] === "string" ? req.query["text"] : "";
-        const size = Math.min(Math.max(1, Number(req.query["size"]) || 20), 250);
-        const from = Math.max(0, Number(req.query["from"]) || 0);
-        return res.json(database.searchPackages(text, size, from));
       }
 
       // Extract package name from path (e.g. /Modelica, /%40org%2Fpkg, or /@org/pkg)
@@ -282,7 +331,8 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       const buffer = await response.arrayBuffer();
       res.send(Buffer.from(buffer));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      console.error("[npm-registry] Proxy error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to process npm registry request") });
     }
     return;
   });

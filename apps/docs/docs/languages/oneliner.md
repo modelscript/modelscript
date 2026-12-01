@@ -81,6 +81,10 @@ msx oneliner to-dae utility_transmission.dxt
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="oneliner" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="oneliner" />

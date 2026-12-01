@@ -18,6 +18,7 @@ import { provenanceDagAndRoyaltyLedgerMigration } from "./0015_provenance_dag_an
 import { livingRecipesAndRbacRolesMigration } from "./0016_living_recipes_and_rbac_roles.js";
 import { btxDerivationsAndQuotasMigration } from "./0017_btx_derivations_and_quotas.js";
 import { rlvrHubTablesMigration } from "./0018_rlvr_hub_tables.js";
+import { migration0019CreditOrgId } from "./0019_credit_org_id.js";
 import type { Migration } from "./types.js";
 
 export * from "./runner.js";
@@ -42,4 +43,5 @@ export const allMigrations: Migration[] = [
   livingRecipesAndRbacRolesMigration,
   btxDerivationsAndQuotasMigration,
   rlvrHubTablesMigration,
+  migration0019CreditOrgId,
 ];

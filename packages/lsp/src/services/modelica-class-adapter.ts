@@ -102,8 +102,7 @@ export interface ModelicaClassAdapterHost {
   readonly documentInstances: ClassInstanceStore;
   readonly unifiedWorkspace: UnifiedWorkspace;
   readonly documentManager: DocumentManager | undefined;
-  readonly globalModelicaQueryEngine: QueryEngine | null;
-  readonly globalSysML2QueryEngine: QueryEngine | null;
+  getQueryEngine(langId: string): QueryEngine | null;
   readonly nodeRequire: ((id: string) => unknown) | null;
   getSourceText(resourceId: string): string | null;
   getCstNodeForSymbol(
@@ -972,10 +971,10 @@ export function resolveModelicaClassInstanceWithHost(
     if (entry && entry.resourceId) {
       let engine =
         entry.resourceId.endsWith(".sysml") || entry.resourceId.endsWith(".sysml2")
-          ? (host.globalSysML2QueryEngine ?? uwIndexed?.getQueryEngine?.("sysml2"))
-          : (host.globalModelicaQueryEngine ?? uwIndexed?.getQueryEngine?.("modelica"));
+          ? (host.getQueryEngine("sysml2") ?? uwIndexed?.getQueryEngine?.("sysml2"))
+          : (host.getQueryEngine("modelica") ?? uwIndexed?.getQueryEngine?.("modelica"));
       if (!engine) {
-        engine = host.globalModelicaQueryEngine ?? uwIndexed?.getQueryEngine?.("modelica");
+        engine = host.getQueryEngine("modelica") ?? uwIndexed?.getQueryEngine?.("modelica");
       }
       const db: AdapterDb = {
         childrenOf: (id: number) => {
@@ -1026,9 +1025,9 @@ export function resolveModelicaClassInstanceWithHost(
     ) {
       let engine =
         entry.resourceId.endsWith(".sysml") || entry.resourceId.endsWith(".sysml2")
-          ? host.globalSysML2QueryEngine
-          : host.globalModelicaQueryEngine;
-      if (!engine) engine = host.globalModelicaQueryEngine;
+          ? host.getQueryEngine("sysml2")
+          : host.getQueryEngine("modelica");
+      if (!engine) engine = host.getQueryEngine("modelica");
       const db: AdapterDb = {
         childrenOf: (id: number) => {
           const res = engine ? engine.toQueryDB().childrenOf(id) : [];

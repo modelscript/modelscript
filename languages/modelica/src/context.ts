@@ -25,6 +25,7 @@ import {
   type EditRange,
   type HomotopyMode,
   type LanguageDefinitionLike,
+  type LanguageWorkspaceIndex,
   type QueryCacheStore,
   type QueryDB,
   type QueryEngine,
@@ -32,7 +33,6 @@ import {
   type SymbolId,
   type SymbolIndex,
   type WorkspaceCstNode,
-  type WorkspaceIndex,
   type WorkspaceParser,
 } from "@modelscript/runtime";
 import { MODELSCRIPT_GEOMETRY_PACKAGE } from "./extensions/geometry.js";
@@ -136,7 +136,7 @@ interface ExtendedWasmTree extends Tree {
 }
 
 interface DaeBodyCacheEntry {
-  builder: DAEBuilder & { _mutatedBySim?: boolean | undefined };
+  builder: DAEBuilder;
   revision: number;
   depRevisions: Map<string, number>;
 }
@@ -243,7 +243,7 @@ export class Context {
   /** Currently active translation language code, or `null` if translation is disabled. */
   #language: string | null = null;
   /** Multi-file symbol index managing lazy file registration and incremental re-indexing. */
-  #workspaceIndex: WorkspaceIndex;
+  #workspaceIndex: LanguageWorkspaceIndex;
   /** Salsa incremental query engine wrapping the unified symbol index. */
   #queryEngine: QueryEngine;
   /** Parsed linear-memory CST trees keyed by document URI / resource path. */
@@ -375,12 +375,12 @@ export class Context {
   }
 
   /** Multi-file workspace symbol index owned by this context. */
-  get workspaceIndex(): WorkspaceIndex {
+  get workspaceIndex(): LanguageWorkspaceIndex {
     return this.#workspaceIndex;
   }
 
-  /** Replaces the active {@link WorkspaceIndex} instance. */
-  setWorkspaceIndex(index: WorkspaceIndex): void {
+  /** Replaces the active {@link LanguageWorkspaceIndex} instance. */
+  setWorkspaceIndex(index: LanguageWorkspaceIndex): void {
     this.#workspaceIndex = index;
   }
 
@@ -1373,7 +1373,7 @@ export class Context {
             }
           }
         }
-        if (isClean && !cached.builder._mutatedBySim) {
+        if (isClean && !cached.builder.isMutatedBySim) {
           return cached.builder;
         }
       }

@@ -66,9 +66,13 @@ const mo = cplexLpToModelica(model);
 # Validate and lint CPLEX LP / LINDO models
 msx lint model.lp
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/cplex-lp test
+# Inspect parsed symbols and model summary
+msx inspect model.lp
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="cplex-lp" />
 
 ---
 

@@ -12,7 +12,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libarpack2 \
     libspooles2.2 \
     python3 \
-    python3-pip \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /workspace && chown 1000:1000 /workspace

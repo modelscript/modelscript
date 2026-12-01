@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { renderQifMbdHeatmapSvg, renderQifSpcChartSvg } from "@modelscript/diagram/qif-diagram-builder";
+import Box from "@modelscript/editor/internal/Box";
 import { parseQif } from "@modelscript/qif/parser";
 import {
   buildQif3dMbdScene,
@@ -25,9 +26,9 @@ import DOMPurify from "dompurify";
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as THREE from "three";
+import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { useTheme } from "../../theme";
 import { buildEditorUrlForArtifact } from "../../util/editor-routing";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import { CompactTabStrip, FooterTabs, useHasFooterSlot } from "./card/CardFooterSlot";
@@ -351,7 +352,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
 
   const [copied, setCopied] = useState<boolean>(false);
-  const controlsRef = useRef<OrbitControlsHandle | null>(null);
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
 
   const rawQifText: string = useMemo(() => {
     const cfg = (viewConfig && typeof viewConfig === "object" ? viewConfig : {}) as Record<string, unknown>;
@@ -477,9 +478,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
   };
 
   const issueCallouts = useMemo(() => {
-    return scene.callouts.filter(
-      (c) => c.status === "FAIL" || c.status === "MARGINAL" || c.status === "REWORK" || c.toleranceRatio > 0.75,
-    );
+    return scene.callouts.filter((c) => c.status === "FAIL" || c.status === "REWORK" || c.toleranceRatio > 0.75);
   }, [scene.callouts]);
 
   const handleTourStep = (direction: 1 | -1 = 1) => {
@@ -1361,7 +1360,7 @@ const QifViewerInner: React.FC<QifViewerProps & { parsedDoc?: QifDocument }> = (
                     : undefined;
                   const noteAnchor: [number, number, number] = targetCallout
                     ? [targetCallout.surfaceAnchor[0], targetCallout.surfaceAnchor[1], targetCallout.surfaceAnchor[2]]
-                    : selectedFeat
+                    : selectedFeat?.location
                       ? [selectedFeat.location[0], selectedFeat.location[1], selectedFeat.location[2]]
                       : [sceneCenter[0] + annotations.length * 1.5 * unitScale, sceneCenter[1], sceneCenter[2]];
                   const newNote: Qif3dAnnotation = {

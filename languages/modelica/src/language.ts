@@ -41,7 +41,7 @@ interface ModelicaLspRequestContext extends LanguageRequestContext {
             }
           | undefined;
         resolveModelicaClassInstance?: (uri: string, className: string) => { symbolId: number } | null | undefined;
-        globalModelicaQueryEngine?: { toQueryDB: () => QueryDB } | undefined;
+        getQueryEngine?: (lang: string) => { toQueryDB: () => QueryDB } | null | undefined;
       }
     | undefined;
 }
@@ -818,10 +818,11 @@ export const modelicaLanguage = language({
         params: { uri: string; className: string },
       ) => {
         const classInstance = ctx.workspaceManager?.resolveModelicaClassInstance?.(params.uri, params.className);
-        if (!classInstance || !ctx.workspaceManager?.globalModelicaQueryEngine) {
+        const modelicaEngine = ctx.workspaceManager?.getQueryEngine?.("modelica");
+        if (!classInstance || !modelicaEngine) {
           throw new Error(`Could not resolve Modelica class ${params.className}`);
         }
-        const queryDB = ctx.workspaceManager.globalModelicaQueryEngine.toQueryDB();
+        const queryDB = modelicaEngine.toQueryDB();
         const { ShapeFlattener } = await import("./extensions/shape-flattener.js");
         const { compileAssemblyToStep } = await import("@modelscript/cad");
         const flattener = new ShapeFlattener(queryDB);
@@ -835,10 +836,11 @@ export const modelicaLanguage = language({
         params: { uri: string; className: string },
       ) => {
         const classInstance = ctx.workspaceManager?.resolveModelicaClassInstance?.(params.uri, params.className);
-        if (!classInstance || !ctx.workspaceManager?.globalModelicaQueryEngine) {
+        const modelicaEngine = ctx.workspaceManager?.getQueryEngine?.("modelica");
+        if (!classInstance || !modelicaEngine) {
           throw new Error(`Could not resolve Modelica class ${params.className}`);
         }
-        const queryDB = ctx.workspaceManager.globalModelicaQueryEngine.toQueryDB();
+        const queryDB = modelicaEngine.toQueryDB();
         const { StudyFlattener } = await import("./extensions/study-flattener.js");
         const flattener = new StudyFlattener(queryDB);
         return flattener.flatten(classInstance.symbolId);
@@ -886,7 +888,7 @@ export const modelicaLanguage = language({
 
   // ── Schematic Diagram & Auto-Layout Rules ───────────────────────────────
   diagram: {
-    nodes: {
+    entities: {
       component_declaration: {
         role: "node",
         label: "name",
@@ -919,7 +921,7 @@ export const modelicaLanguage = language({
         },
       },
     },
-    edges: {
+    connections: {
       connect_equation: {
         source: "from",
         target: "to",

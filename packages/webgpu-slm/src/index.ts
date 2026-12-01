@@ -4,8 +4,11 @@
  * @modelscript/webgpu-slm — Client-Side WebGPU + WASM-SIMD SLM Training & Serving SDK.
  */
 
+export * from "./data-parallel-cpu.js";
+export * from "./data-parallel-worker.js";
 export * from "./gguf-ollama.js";
 export * from "./gguf-reader.js";
+export * from "./gpu-nano-trainer.js";
 export * from "./gpu-qlora-engine.js";
 export * from "./opfs-checkpoint.js";
 export * from "./qlora.js";

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckCircleIcon, ClockIcon, DownloadIcon, ServerIcon, TerminalIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React from "react";
 import type { CloudSimulationStatus } from "../../api";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import type { HpcWizardTemplate } from "./hpcTemplates";
 import { StepItem } from "./styles";
 import type { SimPhase } from "./types";

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckCircleFillIcon, SyncIcon, WorkflowIcon } from "@primer/octicons-react";
 import type React from "react";
 import type { SpaceEcoProposalRecord, SpaceEcoSimulationResult } from "../../../api";
-import Spinner from "../../../components/Spinner";
 import type { SemanticDiffItem } from "../../../util/semantic-diff-engine";
 import { DEFAULT_SOLVER_CHECKS, getSimulationGateBadge } from "./badges";
 import { PrSectionCard, PrSectionHeader } from "./styles";

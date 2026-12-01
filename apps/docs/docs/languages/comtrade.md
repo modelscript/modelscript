@@ -80,6 +80,10 @@ msx comtrade to-dae fault_record.cfg
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="comtrade" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="comtrade" />

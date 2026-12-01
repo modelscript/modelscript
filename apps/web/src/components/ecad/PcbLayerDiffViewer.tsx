@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad";
+import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad/ecad";
 import { DiffAddedIcon, DiffIcon, DiffModifiedIcon, DiffRemovedIcon, ScreenFullIcon } from "@primer/octicons-react";
 import { Button, SegmentedControl, Text } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -280,9 +280,14 @@ export function PcbLayerDiffViewer({
     if (boardOutline.length > 1) {
       ctx.beginPath();
       const p0 = boardOutline[0];
-      ctx.moveTo(pan.x + p0.x * zoom, pan.y + p0.y * zoom);
-      for (let i = 1; i < boardOutline.length; i++) {
-        ctx.lineTo(pan.x + boardOutline[i].x * zoom, pan.y + boardOutline[i].y * zoom);
+      if (p0) {
+        ctx.moveTo(pan.x + p0.x * zoom, pan.y + p0.y * zoom);
+        for (let i = 1; i < boardOutline.length; i++) {
+          const pt = boardOutline[i];
+          if (pt) {
+            ctx.lineTo(pan.x + pt.x * zoom, pan.y + pt.y * zoom);
+          }
+        }
       }
       ctx.closePath();
       ctx.fillStyle = "#161b22";
@@ -478,6 +483,7 @@ export function PcbLayerDiffViewer({
           if (t.feature.points.length >= 2) {
             const p0 = t.feature.points[0];
             const p1 = t.feature.points[1];
+            if (!p0 || !p1) continue;
             const dist = Math.hypot((p0.x + p1.x) / 2 - boardX, (p0.y + p1.y) / 2 - boardY);
             if (dist < t.feature.width / 2 + 1.0) {
               found = {

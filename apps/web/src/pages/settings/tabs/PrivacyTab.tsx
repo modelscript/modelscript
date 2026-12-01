@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   ArrowLeftIcon,
@@ -38,7 +39,6 @@ import {
 import { api } from "../../../api/client";
 import { unblockUser, unmuteUser } from "../../../api/social";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
 import { useToast } from "../../../components/ToastContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";

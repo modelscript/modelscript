@@ -812,3 +812,327 @@ export function flatSparseLuGetMeta(luPtr: u32, outMetaPtr: u32): void {
   store<u32>(out + 40, lu.perm as u32);
   store<u32>(out + 44, lu.permInv as u32);
 }
+
+/**
+ * Allocates an unpopulated `FlatSparseLU` container in WASM linear memory for hydrating
+ * cloned factor buffers (used when external callers clone `SparseLU` metadata arrays).
+ */
+export function flatSparseLuAlloc(
+  n: u32,
+  lLen: u32,
+  uLen: u32,
+  colPermPtr: u32,
+  hasSymbolic: bool,
+): u32 {
+  let luPtr = heap.alloc(offsetof<FlatSparseLU>());
+  let lu = changetype<FlatSparseLU>(luPtr);
+  lu.n = n;
+  lu.lLen = lLen;
+  lu.uLen = uLen;
+  lu.lCap = lLen > 64 ? lLen : 64;
+  lu.uCap = uLen > 64 ? uLen : 64;
+  lu.hasColPerm = colPermPtr != 0 ? 1 : 0;
+  lu.hasSymbolicPattern = hasSymbolic ? 1 : 0;
+
+  let nBytesI32 = (n as usize) << 2;
+  let np1BytesI32 = ((n + 1) as usize) << 2;
+  let nBytesF64 = (n as usize) << 3;
+
+  lu.lColPtr = heap.alloc(np1BytesI32);
+  lu.uColPtr = heap.alloc(np1BytesI32);
+  lu.lRowIndices = heap.alloc((lu.lCap as usize) << 2);
+  lu.lValues = heap.alloc((lu.lCap as usize) << 3);
+  lu.uRowIndices = heap.alloc((lu.uCap as usize) << 2);
+  lu.uValues = heap.alloc((lu.uCap as usize) << 3);
+  lu.uDiagInv = heap.alloc(nBytesF64);
+  lu.perm = heap.alloc(nBytesI32);
+  lu.permInv = heap.alloc(nBytesI32);
+  lu.scratchX = heap.alloc(nBytesF64);
+  lu.scratchY = heap.alloc(nBytesF64);
+  if (colPermPtr != 0) {
+    lu.colPerm = heap.alloc(nBytesI32);
+    memory.copy(lu.colPerm, colPermPtr as usize, nBytesI32);
+  } else {
+    lu.colPerm = 0;
+  }
+
+  memory.fill(lu.scratchX, 0, nBytesF64);
+  memory.fill(lu.scratchY, 0, nBytesF64);
+  return luPtr as u32;
+}
+
+@inline
+function amdInsertBucket(
+  node: i32,
+  deg: i32,
+  n: i32,
+  degreePtr: usize,
+  headPtr: usize,
+  nextPtr: usize,
+  prevPtr: usize,
+): void {
+  let d = deg;
+  if (d < 0) d = 0;
+  if (d > n) d = n;
+  let nodeOff = (node as usize) << 2;
+  store<i32>(degreePtr + nodeOff, d);
+  let h = load<i32>(headPtr + ((d as usize) << 2));
+  store<i32>(nextPtr + nodeOff, h);
+  store<i32>(prevPtr + nodeOff, -1);
+  if (h >= 0) {
+    store<i32>(prevPtr + ((h as usize) << 2), node);
+  }
+  store<i32>(headPtr + ((d as usize) << 2), node);
+}
+
+@inline
+function amdRemoveBucket(
+  node: i32,
+  degreePtr: usize,
+  headPtr: usize,
+  nextPtr: usize,
+  prevPtr: usize,
+): void {
+  let nodeOff = (node as usize) << 2;
+  let d = load<i32>(degreePtr + nodeOff);
+  let p = load<i32>(prevPtr + nodeOff);
+  let nx = load<i32>(nextPtr + nodeOff);
+  if (p >= 0) {
+    store<i32>(nextPtr + ((p as usize) << 2), nx);
+  } else {
+    store<i32>(headPtr + ((d as usize) << 2), nx);
+  }
+  if (nx >= 0) {
+    store<i32>(prevPtr + ((nx as usize) << 2), p);
+  }
+  store<i32>(prevPtr + nodeOff, -1);
+  store<i32>(nextPtr + nodeOff, -1);
+}
+
+/**
+ * Computes a Tinney Scheme-2 / Approximate Minimum Degree (AMD) column ordering permutation
+ * on the symmetrized sparsity pattern |A| + |A|^T in WASM linear memory.
+ */
+export function computeAmdOrderingWasm(n: i32, colPtrPtr: usize, rowIndPtr: usize, outPermPtr: usize): void {
+  if (n <= 0) return;
+  if (n <= 4) {
+    for (let i: i32 = 0; i < n; i++) {
+      store<i32>(outPermPtr + ((i as usize) << 2), i);
+    }
+    return;
+  }
+
+  let nBytesI32 = (n as usize) << 2;
+  let np1BytesI32 = ((n + 1) as usize) << 2;
+
+  let adjStartPtr = heap.alloc(nBytesI32);
+  let adjLenPtr = heap.alloc(nBytesI32);
+  let adjCapPtr = heap.alloc(nBytesI32);
+  let markerPtr = heap.alloc(nBytesI32);
+  let degreePtr = heap.alloc(nBytesI32);
+  let headPtr = heap.alloc(np1BytesI32);
+  let nextPtr = heap.alloc(nBytesI32);
+  let prevPtr = heap.alloc(nBytesI32);
+  let eliminatedPtr = heap.alloc(n as usize);
+  let neighborsPtr = heap.alloc(nBytesI32);
+
+  memory.fill(adjLenPtr, 0, nBytesI32);
+  memory.fill(markerPtr, 0xff, nBytesI32);
+  memory.fill(headPtr, 0xff, np1BytesI32);
+  memory.fill(nextPtr, 0xff, nBytesI32);
+  memory.fill(prevPtr, 0xff, nBytesI32);
+  memory.fill(eliminatedPtr, 0, n as usize);
+
+  // Pass 1: Count raw incident edges per node to size initial adjacency slices
+  for (let c: i32 = 0; c < n; c++) {
+    let start = load<i32>(colPtrPtr + ((c as usize) << 2));
+    let end = load<i32>(colPtrPtr + (((c + 1) as usize) << 2));
+    for (let p: i32 = start; p < end; p++) {
+      let r = load<i32>(rowIndPtr + ((p as usize) << 2));
+      if (r != c && r >= 0 && r < n) {
+        let cOff = (c as usize) << 2;
+        let rOff = (r as usize) << 2;
+        store<i32>(adjLenPtr + cOff, load<i32>(adjLenPtr + cOff) + 1);
+        store<i32>(adjLenPtr + rOff, load<i32>(adjLenPtr + rOff) + 1);
+      }
+    }
+  }
+
+  let poolTop: i32 = 0;
+  for (let i: i32 = 0; i < n; i++) {
+    let iOff = (i as usize) << 2;
+    let rawDeg = load<i32>(adjLenPtr + iOff);
+    let cap = rawDeg + 8;
+    store<i32>(adjStartPtr + iOff, poolTop);
+    store<i32>(adjCapPtr + iOff, cap);
+    store<i32>(adjLenPtr + iOff, 0);
+    poolTop += cap;
+  }
+
+  let poolCap: i32 = poolTop * 2;
+  if (poolCap < 64) poolCap = 64;
+  let adjPoolPtr = heap.alloc((poolCap as usize) << 2);
+
+  // Pass 2: Scatter raw symmetrized edges (excluding self-loops)
+  for (let c: i32 = 0; c < n; c++) {
+    let start = load<i32>(colPtrPtr + ((c as usize) << 2));
+    let end = load<i32>(colPtrPtr + (((c + 1) as usize) << 2));
+    let cOff = (c as usize) << 2;
+    let cStart = load<i32>(adjStartPtr + cOff);
+    for (let p: i32 = start; p < end; p++) {
+      let r = load<i32>(rowIndPtr + ((p as usize) << 2));
+      if (r != c && r >= 0 && r < n) {
+        let lc = load<i32>(adjLenPtr + cOff);
+        store<i32>(adjPoolPtr + (((cStart + lc) as usize) << 2), r);
+        store<i32>(adjLenPtr + cOff, lc + 1);
+
+        let rOff = (r as usize) << 2;
+        let rStart = load<i32>(adjStartPtr + rOff);
+        let lr = load<i32>(adjLenPtr + rOff);
+        store<i32>(adjPoolPtr + (((rStart + lr) as usize) << 2), c);
+        store<i32>(adjLenPtr + rOff, lr + 1);
+      }
+    }
+  }
+
+  // Pass 3: Deduplicate adjacency lists and initialize degree buckets
+  let minDeg: i32 = n;
+  for (let i: i32 = 0; i < n; i++) {
+    let iOff = (i as usize) << 2;
+    let s = load<i32>(adjStartPtr + iOff);
+    let len = load<i32>(adjLenPtr + iOff);
+    let out: i32 = 0;
+    for (let k: i32 = 0; k < len; k++) {
+      let nb = load<i32>(adjPoolPtr + (((s + k) as usize) << 2));
+      let nbOff = (nb as usize) << 2;
+      if (load<i32>(markerPtr + nbOff) != i) {
+        store<i32>(markerPtr + nbOff, i);
+        store<i32>(adjPoolPtr + (((s + out) as usize) << 2), nb);
+        out++;
+      }
+    }
+    store<i32>(adjLenPtr + iOff, out);
+    amdInsertBucket(i, out, n, degreePtr, headPtr, nextPtr, prevPtr);
+    if (out < minDeg) minDeg = out;
+  }
+
+  let stamp: i32 = n;
+
+  // Main Tinney-2 / AMD minimum-degree elimination loop
+  for (let step: i32 = 0; step < n; step++) {
+    while (minDeg <= n && load<i32>(headPtr + ((minDeg as usize) << 2)) == -1) {
+      minDeg++;
+    }
+    if (minDeg > n) break;
+    let piv = load<i32>(headPtr + ((minDeg as usize) << 2));
+    if (piv < 0) break;
+
+    amdRemoveBucket(piv, degreePtr, headPtr, nextPtr, prevPtr);
+    store<u8>(eliminatedPtr + (piv as usize), 1);
+    store<i32>(outPermPtr + ((step as usize) << 2), piv);
+
+    let pivOff = (piv as usize) << 2;
+    let pivStart = load<i32>(adjStartPtr + pivOff);
+    let pivLen = load<i32>(adjLenPtr + pivOff);
+    let kLen: i32 = 0;
+    for (let k: i32 = 0; k < pivLen; k++) {
+      let nb = load<i32>(adjPoolPtr + (((pivStart + k) as usize) << 2));
+      if (load<u8>(eliminatedPtr + (nb as usize)) == 0) {
+        store<i32>(neighborsPtr + ((kLen as usize) << 2), nb);
+        kLen++;
+      }
+    }
+    store<i32>(adjLenPtr + pivOff, 0);
+
+    // Remove piv from each neighbor u's adjacency list and form clique among neighbors (bounded at kLen <= 32)
+    for (let a: i32 = 0; a < kLen; a++) {
+      let u = load<i32>(neighborsPtr + ((a as usize) << 2));
+      let uOff = (u as usize) << 2;
+      let uStart = load<i32>(adjStartPtr + uOff);
+      let uLen = load<i32>(adjLenPtr + uOff);
+
+      stamp++;
+      if (stamp >= 0x70000000) {
+        memory.fill(markerPtr, 0xff, nBytesI32);
+        stamp = 1;
+      }
+      store<i32>(markerPtr + uOff, stamp);
+
+      let k: i32 = 0;
+      while (k < uLen) {
+        let w = load<i32>(adjPoolPtr + (((uStart + k) as usize) << 2));
+        if (w == piv) {
+          uLen--;
+          if (k < uLen) {
+            let lastW = load<i32>(adjPoolPtr + (((uStart + uLen) as usize) << 2));
+            store<i32>(adjPoolPtr + (((uStart + k) as usize) << 2), lastW);
+          }
+        } else {
+          store<i32>(markerPtr + ((w as usize) << 2), stamp);
+          k++;
+        }
+      }
+
+      if (kLen <= 32) {
+        let uCap = load<i32>(adjCapPtr + uOff);
+        for (let b: i32 = 0; b < kLen; b++) {
+          if (b == a) continue;
+          let v = load<i32>(neighborsPtr + ((b as usize) << 2));
+          let vOff = (v as usize) << 2;
+          if (load<i32>(markerPtr + vOff) != stamp) {
+            store<i32>(markerPtr + vOff, stamp);
+            if (uLen >= uCap) {
+              let newCap = uCap * 2 + 8;
+              if (poolTop + newCap > poolCap) {
+                let nextPoolCap = poolCap * 2 + newCap;
+                let newPoolPtr = heap.alloc((nextPoolCap as usize) << 2);
+                memory.copy(newPoolPtr, adjPoolPtr, (poolTop as usize) << 2);
+                heap.free(adjPoolPtr);
+                adjPoolPtr = newPoolPtr;
+                poolCap = nextPoolCap;
+              }
+              let newStart = poolTop;
+              poolTop += newCap;
+              if (uLen > 0) {
+                memory.copy(
+                  adjPoolPtr + ((newStart as usize) << 2),
+                  adjPoolPtr + ((uStart as usize) << 2),
+                  (uLen as usize) << 2,
+                );
+              }
+              uStart = newStart;
+              uCap = newCap;
+              store<i32>(adjStartPtr + uOff, uStart);
+              store<i32>(adjCapPtr + uOff, uCap);
+            }
+            store<i32>(adjPoolPtr + (((uStart + uLen) as usize) << 2), v);
+            uLen++;
+          }
+        }
+      }
+
+      store<i32>(adjLenPtr + uOff, uLen);
+    }
+
+    for (let a: i32 = 0; a < kLen; a++) {
+      let u = load<i32>(neighborsPtr + ((a as usize) << 2));
+      let uOff = (u as usize) << 2;
+      amdRemoveBucket(u, degreePtr, headPtr, nextPtr, prevPtr);
+      let newDeg = load<i32>(adjLenPtr + uOff);
+      amdInsertBucket(u, newDeg, n, degreePtr, headPtr, nextPtr, prevPtr);
+      if (newDeg < minDeg) minDeg = newDeg;
+    }
+  }
+
+  heap.free(adjPoolPtr);
+  heap.free(adjStartPtr);
+  heap.free(adjLenPtr);
+  heap.free(adjCapPtr);
+  heap.free(markerPtr);
+  heap.free(degreePtr);
+  heap.free(headPtr);
+  heap.free(nextPtr);
+  heap.free(prevPtr);
+  heap.free(eliminatedPtr);
+  heap.free(neighborsPtr);
+}

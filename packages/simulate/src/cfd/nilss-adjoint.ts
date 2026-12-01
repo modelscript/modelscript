@@ -17,6 +17,8 @@
  * - Returns d<J>/ds, time-averaged <J>, shadowing weights a_i, and leading Lyapunov exponents.
  */
 
+import { dotFloat64, invertDenseMatrix } from "@modelscript/runtime";
+
 export type StateVector = Float64Array | number[];
 
 export interface NilssProblem {
@@ -119,14 +121,8 @@ function toFloat64(v: StateVector): Float64Array {
   return v instanceof Float64Array ? new Float64Array(v) : Float64Array.from(v);
 }
 
-function dot(a: Float64Array, b: Float64Array): number {
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!;
-  return s;
-}
-
 function norm2(a: Float64Array): number {
-  return Math.sqrt(dot(a, a));
+  return Math.sqrt(dotFloat64(a, a));
 }
 
 function projectOrthogonal(v: Float64Array, dir: Float64Array, dirNormSq: number): Float64Array {
@@ -135,7 +131,7 @@ function projectOrthogonal(v: Float64Array, dir: Float64Array, dirNormSq: number
     out.set(v);
     return out;
   }
-  const alpha = dot(v, dir) / dirNormSq;
+  const alpha = dotFloat64(v, dir) / dirNormSq;
   for (let i = 0; i < v.length; i++) {
     out[i] = v[i]! - alpha * dir[i]!;
   }
@@ -167,7 +163,7 @@ export function modifiedGramSchmidtQR(columns: Float64Array[]): { Q: Float64Arra
     const v = new Float64Array(columns[j]!);
     for (let i = 0; i < j; i++) {
       const qi = Q[i]!;
-      const rij = dot(qi, v);
+      const rij = dotFloat64(qi, v);
       R[i * m + j] = rij;
       for (let k = 0; k < n; k++) {
         v[k] = v[k]! - rij * qi[k]!;
@@ -176,7 +172,7 @@ export function modifiedGramSchmidtQR(columns: Float64Array[]): { Q: Float64Arra
     // Second re-orthogonalization pass for numerical stability (classical Kahan-Parlett)
     for (let i = 0; i < j; i++) {
       const qi = Q[i]!;
-      const corr = dot(qi, v);
+      const corr = dotFloat64(qi, v);
       R[i * m + j] = R[i * m + j]! + corr;
       for (let k = 0; k < n; k++) {
         v[k] = v[k]! - corr * qi[k]!;
@@ -197,68 +193,9 @@ export function modifiedGramSchmidtQR(columns: Float64Array[]): { Q: Float64Arra
   return { Q, R };
 }
 
-/** Solve A * x = b for small dense M x M matrix A using Gaussian elimination with partial pivoting. */
-function solveDenseLinear(A: Float64Array, b: Float64Array, m: number): Float64Array {
-  const M = new Float64Array(A);
-  const rhs = new Float64Array(b);
-
-  for (let k = 0; k < m; k++) {
-    let pivotRow = k;
-    let maxVal = Math.abs(M[k * m + k]!);
-    for (let i = k + 1; i < m; i++) {
-      const v = Math.abs(M[i * m + k]!);
-      if (v > maxVal) {
-        maxVal = v;
-        pivotRow = i;
-      }
-    }
-    if (pivotRow !== k) {
-      for (let j = k; j < m; j++) {
-        const tmp = M[k * m + j]!;
-        M[k * m + j] = M[pivotRow * m + j]!;
-        M[pivotRow * m + j] = tmp;
-      }
-      const tmpR = rhs[k]!;
-      rhs[k] = rhs[pivotRow]!;
-      rhs[pivotRow] = tmpR;
-    }
-    const diag = M[k * m + k]!;
-    if (Math.abs(diag) < 1e-30) continue;
-    for (let i = k + 1; i < m; i++) {
-      const factor = M[i * m + k]! / diag;
-      M[i * m + k] = 0;
-      for (let j = k + 1; j < m; j++) {
-        M[i * m + j] = M[i * m + j]! - factor * M[k * m + j]!;
-      }
-      rhs[i] = rhs[i]! - factor * rhs[k]!;
-    }
-  }
-
-  const x = new Float64Array(m);
-  for (let i = m - 1; i >= 0; i--) {
-    let s = rhs[i]!;
-    for (let j = i + 1; j < m; j++) {
-      s -= M[i * m + j]! * x[j]!;
-    }
-    const diag = M[i * m + i]!;
-    x[i] = Math.abs(diag) > 1e-30 ? s / diag : 0;
-  }
-  return x;
-}
-
-/** Invert a small dense M x M matrix via column-wise partial-pivoting LU/Gauss elimination. */
+/** Invert a small dense M x M matrix using shared Gauss-Jordan helper (zeroing singular blocks). */
 function invertSmallMatrix(A: Float64Array, m: number): Float64Array {
-  const inv = new Float64Array(m * m);
-  const e = new Float64Array(m);
-  for (let col = 0; col < m; col++) {
-    e.fill(0);
-    e[col] = 1;
-    const x = solveDenseLinear(A, e, m);
-    for (let row = 0; row < m; row++) {
-      inv[row * m + col] = x[row]!;
-    }
-  }
-  return inv;
+  return invertDenseMatrix(A, m, 1e-30) ?? new Float64Array(m * m);
 }
 
 function matMul(A: Float64Array, B: Float64Array, m: number): Float64Array {
@@ -457,7 +394,7 @@ export class NilssAdjointSolver {
 
   /** Compute directional derivative dJ/du(u, s) . v. */
   private objectiveDirectionalDeriv(u: Float64Array, s: number, v: Float64Array, cachedGrad?: Float64Array): number {
-    if (cachedGrad) return dot(cachedGrad, v);
+    if (cachedGrad) return dotFloat64(cachedGrad, v);
     const vNorm = norm2(v);
     if (vNorm <= 1e-30) return 0;
     const h = this.fdEpsState;
@@ -525,7 +462,7 @@ export class NilssAdjointSolver {
     let uNext = this.problem.step(u, param);
     if (this.projectOrthogonalToFlow) {
       const f0 = this.computeFlowDir(u, param, uNext);
-      const f0NormSq = dot(f0, f0);
+      const f0NormSq = dotFloat64(f0, f0);
       for (let m = 0; m < M; m++) {
         rawInitW[m] = projectOrthogonal(rawInitW[m]!, f0, f0NormSq);
       }
@@ -557,7 +494,7 @@ export class NilssAdjointSolver {
       for (let step = 0; step <= L; step++) {
         const weight = step === 0 || step === L ? 0.5 * dt : dt;
         const f = this.projectOrthogonalToFlow ? this.computeFlowDir(u, param, uNext) : null;
-        const fNormSq = f ? dot(f, f) : 0;
+        const fNormSq = f ? dotFloat64(f, f) : 0;
 
         // Orthogonalized tangents for the shadowing least-squares objective
         const wPerp: Float64Array[] = new Array(M);
@@ -569,11 +506,11 @@ export class NilssAdjointSolver {
         // Accumulate C_i = int (W_perp^T W_perp) dt, d_i = int (W_perp^T v*_perp) dt
         for (let p = 0; p < M; p++) {
           for (let q = p; q < M; q++) {
-            const val = dot(wPerp[p]!, wPerp[q]!) * weight;
+            const val = dotFloat64(wPerp[p]!, wPerp[q]!) * weight;
             Ci[p * M + q] = Ci[p * M + q]! + val;
             if (p !== q) Ci[q * M + p] = Ci[q * M + p]! + val;
           }
-          di[p] = di[p]! + dot(wPerp[p]!, vPerp) * weight;
+          di[p] = di[p]! + dotFloat64(wPerp[p]!, vPerp) * weight;
         }
 
         // Accumulate objective integral and sensitivity integrals
@@ -609,9 +546,9 @@ export class NilssAdjointSolver {
           jEnd[seg] = jVal;
           const xiWi = new Float64Array(M);
           if (f && fNormSq > 1e-30) {
-            xiStar[seg] = dot(vStar, f) / fNormSq;
+            xiStar[seg] = dotFloat64(vStar, f) / fNormSq;
             for (let m = 0; m < M; m++) {
-              xiWi[m] = dot(W[m]!, f) / fNormSq;
+              xiWi[m] = dotFloat64(W[m]!, f) / fNormSq;
             }
           }
           xiW[seg] = xiWi;
@@ -633,7 +570,7 @@ export class NilssAdjointSolver {
           const vNext = new Float64Array(vPerp);
           for (let m = 0; m < M; m++) {
             const qm = qNext[m]!;
-            const bm = dot(qm, vPerp);
+            const bm = dotFloat64(qm, vPerp);
             bNext[m] = bm;
             for (let k = 0; k < n; k++) {
               vNext[k] = vNext[k]! - bm * qm[k]!;
@@ -762,8 +699,8 @@ export class NilssAdjointSolver {
 
     let totalSensInt = 0;
     for (let i = 0; i < K; i++) {
-      const segGrad = gStar[i]! + dot(gW[i]!, a[i]!);
-      const xi = this.projectOrthogonalToFlow ? xiStar[i]! + dot(xiW[i]!, a[i]!) : 0;
+      const segGrad = gStar[i]! + dotFloat64(gW[i]!, a[i]!);
+      const xi = this.projectOrthogonalToFlow ? xiStar[i]! + dotFloat64(xiW[i]!, a[i]!) : 0;
       const boundaryCorrection = xi * (meanObjective - jEnd[i]!);
       totalSensInt += segGrad + boundaryCorrection;
     }

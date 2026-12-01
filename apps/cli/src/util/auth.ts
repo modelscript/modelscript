@@ -4,21 +4,20 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "
 import { homedir } from "node:os";
 import path from "node:path";
 
-const MODELSCRIPT_RC_PATH = path.join(homedir(), ".modelscriptrc");
-
 interface RcConfig {
   token?: string | undefined;
   apiUrl?: string | undefined;
 }
 
 function getActiveRcPath(): string {
-  return MODELSCRIPT_RC_PATH;
+  return process.env["MODELSCRIPT_RC_PATH"] || path.join(homedir(), ".modelscriptrc");
 }
 
 function readRc(): RcConfig {
   try {
-    if (existsSync(MODELSCRIPT_RC_PATH)) {
-      return JSON.parse(readFileSync(MODELSCRIPT_RC_PATH, "utf-8"));
+    const rcPath = getActiveRcPath();
+    if (existsSync(rcPath)) {
+      return JSON.parse(readFileSync(rcPath, "utf-8"));
     }
   } catch {
     // corrupt file
@@ -62,8 +61,16 @@ export function saveToken(token: string): void {
 
 export function clearToken(): void {
   try {
-    if (existsSync(MODELSCRIPT_RC_PATH)) {
-      unlinkSync(MODELSCRIPT_RC_PATH);
+    const rcPath = getActiveRcPath();
+    if (!existsSync(rcPath)) {
+      return;
+    }
+    const config = readRc();
+    delete config.token;
+    if (Object.keys(config).length === 0) {
+      unlinkSync(rcPath);
+    } else {
+      writeRc(config);
     }
   } catch {
     // ignore

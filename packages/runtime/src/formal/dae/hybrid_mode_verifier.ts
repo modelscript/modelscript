@@ -107,23 +107,23 @@ export class HybridModeConsistencyVerifier {
     whenEqIdx: number,
     meta: {
       conditionExprId: number;
-      equations: { kind: EqKind; lhs: number; rhs: number }[];
+      bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[];
       elseWhenClauses?:
-        | { conditionExprId: number; equations: { kind: EqKind; lhs: number; rhs: number }[] }[]
+        | { conditionExprId: number; bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[] }[]
         | undefined;
     },
     issues: HybridVerificationIssue[],
   ): void {
-    const allEqs = [...meta.equations];
+    const allEqs = [...meta.bodyEquations];
     if (meta.elseWhenClauses) {
       for (const clause of meta.elseWhenClauses) {
-        allEqs.push(...clause.equations);
+        allEqs.push(...clause.bodyEquations);
       }
     }
 
     for (const eq of allEqs) {
-      const lhsExpr = eq.lhs;
-      const rhsExpr = eq.rhs;
+      const lhsExpr = eq.lhsExprId;
+      const rhsExpr = eq.rhsExprId;
 
       let targetVarIdx = -1;
       let targetVarName = "";
@@ -220,15 +220,15 @@ export class HybridModeConsistencyVerifier {
     whenEqIdx: number,
     meta: {
       conditionExprId: number;
-      equations: { kind: EqKind; lhs: number; rhs: number }[];
+      bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[];
       elseWhenClauses?:
-        | { conditionExprId: number; equations: { kind: EqKind; lhs: number; rhs: number }[] }[]
+        | { conditionExprId: number; bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[] }[]
         | undefined;
     },
     issues: HybridVerificationIssue[],
   ): void {
     const clauses = [
-      { conditionExprId: meta.conditionExprId, equations: meta.equations },
+      { conditionExprId: meta.conditionExprId, bodyEquations: meta.bodyEquations },
       ...(meta.elseWhenClauses ?? []),
     ];
 
@@ -239,9 +239,9 @@ export class HybridModeConsistencyVerifier {
       // Create a local post-reset state map
       const postResetEnv = new Map<number, NumericalInterval>();
 
-      for (const eq of clause.equations) {
-        const lhsExpr = eq.lhs;
-        const rhsExpr = eq.rhs;
+      for (const eq of clause.bodyEquations) {
+        const lhsExpr = eq.lhsExprId;
+        const rhsExpr = eq.rhsExprId;
 
         if (this.arena.getExprKind(lhsExpr) === ExprKind.Name) {
           const nameId = this.arena.getExprData1(lhsExpr);

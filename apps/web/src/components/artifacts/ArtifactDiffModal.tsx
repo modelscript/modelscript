@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { DiffEditor } from "@monaco-editor/react";
 import { GitCompareIcon } from "@primer/octicons-react";
-import { Dialog, Text } from "@primer/react";
+import { Button, Dialog, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { getArtifactView } from "../../api";
 import { useTheme } from "../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { getCachedArtifact } from "../../util/offline-storage";
-import Box from "../Box";
-import Spinner from "../Spinner";
 
 interface DiffArtifactConfig {
   code?: string | undefined;
@@ -84,7 +84,7 @@ interface ParameterDelta {
   status: "modified" | "added" | "removed";
 }
 
-import { parseModelicaParameters } from "../../util/modelica-params";
+import { parseModelicaParameters } from "@modelscript/editor/internal/modelica-params";
 import { ModelScriptSemanticDiffStudio } from "../diff/ModelScriptSemanticDiffStudio";
 
 export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
@@ -363,16 +363,18 @@ export const ArtifactDiffModal: React.FC<ArtifactDiffModalProps> = ({
               language={diffLanguage}
               theme={getMonacoThemeName(theme)}
               beforeMount={ensureMonacoThemesDefined}
-              options={{
-                readOnly: true,
-                minimap: { enabled: false },
-                renderSideBySide: true,
-                automaticLayout: true,
-                scrollBeyondLastLine: false,
-                fontSize: 13,
-                wordWrap: "on",
-                "semanticHighlighting.enabled": true,
-              }}
+              options={
+                {
+                  readOnly: true,
+                  minimap: { enabled: false },
+                  renderSideBySide: true,
+                  automaticLayout: true,
+                  scrollBeyondLastLine: false,
+                  fontSize: 13,
+                  wordWrap: "on",
+                  "semanticHighlighting.enabled": true,
+                } as React.ComponentProps<typeof DiffEditor>["options"]
+              }
             />
           ) : (
             <Box height="100%" overflow="auto" p={4} bg="var(--color-canvas-default)">

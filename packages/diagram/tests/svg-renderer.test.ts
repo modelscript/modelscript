@@ -3,7 +3,13 @@
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import type { DiagramData } from "../src/protocol.js";
-import { renderDiagramDataToSvg, renderPolyglotDiagramToSvg } from "../src/svg-renderer.js";
+import {
+  cellsToDiagramData,
+  type RawGraphCell,
+  renderCellsSvg,
+  renderDiagramDataToSvg,
+  renderPolyglotDiagramToSvg,
+} from "../src/svg-renderer.js";
 
 describe("Headless SVG Renderer (Zero DOM)", () => {
   const sampleDiagram: DiagramData = {
@@ -266,5 +272,69 @@ describe("Headless SVG Renderer (Zero DOM)", () => {
 
     const svgWithDot = renderPolyglotDiagramToSvg(diagramWithSolderDot);
     assert.ok(!svgWithDot.includes("A 5 5"), "Must suppress jumpover arc when a solder dot is present at the junction");
+  });
+
+  it("preserves { x, y } point endpoints in cellsToDiagramData and renders accurate paths in renderCellsSvg", () => {
+    const cells: RawGraphCell[] = [
+      {
+        id: "bus_1",
+        shape: "rect",
+        x: 40,
+        y: 60,
+        width: 80,
+        height: 40,
+        label: "Bus 1",
+      },
+      {
+        id: "edge_point_to_point",
+        shape: "edge",
+        source: { x: 10, y: 25 },
+        target: { x: 350, y: 220 },
+      },
+      {
+        id: "edge_node_to_point",
+        shape: "edge",
+        source: { cell: "bus_1" },
+        target: { x: 260, y: 80 },
+      },
+      {
+        id: "edge_point_to_node",
+        shape: "edge",
+        source: { x: 20, y: 80 },
+        target: "bus_1",
+      },
+    ];
+
+    const diagram = cellsToDiagramData({ cells });
+    assert.strictEqual(diagram.edges.length, 3);
+
+    const p2p = diagram.edges.find((e) => e.id === "edge_point_to_point")!;
+    assert.deepStrictEqual(p2p.source, { x: 10, y: 25 });
+    assert.deepStrictEqual(p2p.target, { x: 350, y: 220 });
+    assert.ok(!("cell" in p2p.source), "Point source must not be coerced to { cell: '' }");
+    assert.ok(!("cell" in p2p.target), "Point target must not be coerced to { cell: '' }");
+
+    const n2p = diagram.edges.find((e) => e.id === "edge_node_to_point")!;
+    assert.ok("cell" in n2p.source && n2p.source.cell === "bus_1");
+    assert.deepStrictEqual(n2p.target, { x: 260, y: 80 });
+
+    const p2n = diagram.edges.find((e) => e.id === "edge_point_to_node")!;
+    assert.deepStrictEqual(p2n.source, { x: 20, y: 80 });
+    assert.ok("cell" in p2n.target && p2n.target.cell === "bus_1");
+
+    const svg = renderCellsSvg({ cells }, { theme: "dark" });
+    assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(svg), "Rendered SVG must not contain NaN, Infinity, or undefined");
+    assert.ok(svg.includes("M 10 25"), "Point-to-point edge must start at source point (10, 25)");
+    assert.ok(svg.includes("350 220"), "Point-to-point edge must end at target point (350, 220)");
+    assert.ok(svg.includes("260 80"), "Node-to-point edge must end at target point (260, 80)");
+    assert.ok(svg.includes("M 20 80"), "Point-to-node edge must start at source point (20, 80)");
+    assert.ok(svg.includes('marker-end="url(#marker-classic)"'), "Edge markers must be rendered");
+
+    // Verify viewBox expands to enclose out-of-node point endpoints (10,25) .. (350,220) with default padding 40
+    const vbMatch = /viewBox="([^"]+)"/.exec(svg);
+    assert.ok(vbMatch, "SVG must include viewBox");
+    const [vbX, vbY, vbW, vbH] = vbMatch[1]!.split(/\s+/).map(Number);
+    assert.ok(vbX! <= 10 - 40 && vbY! <= 25 - 40, "viewBox origin must cover min point endpoint");
+    assert.ok(vbX! + vbW! >= 350 + 40 && vbY! + vbH! >= 220 + 40, "viewBox extent must cover max point endpoint");
   });
 });

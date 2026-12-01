@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Spinner } from "@modelscript/editor/internal/Spinner";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,6 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { Spinner } from "../src/components/Spinner";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -62,7 +62,7 @@ describe("Unified Spinner Component (Library Panel Ring Paradigm)", () => {
 
     const libraryListPage = fs.readFileSync(path.join(pagesDir, "LibraryListPage.tsx"), "utf8");
     assert.ok(
-      libraryListPage.includes('import Spinner from "../components/Spinner"') &&
+      libraryListPage.includes('import Spinner from "@modelscript/editor/internal/Spinner"') &&
         libraryListPage.includes('<Spinner size="large" />'),
       "LibraryListPage (Packages) must use unified Spinner with size large",
     );
@@ -70,7 +70,7 @@ describe("Unified Spinner Component (Library Panel Ring Paradigm)", () => {
 
     const exploreLanding = fs.readFileSync(path.join(pagesDir, "explore/ExploreLandingView.tsx"), "utf8");
     assert.ok(
-      exploreLanding.includes('import Spinner from "../../components/Spinner"') &&
+      exploreLanding.includes('import Spinner from "@modelscript/editor/internal/Spinner"') &&
         !exploreLanding.includes("Spinner") === false,
       "ExploreLandingView must import unified Spinner",
     );
@@ -78,21 +78,22 @@ describe("Unified Spinner Component (Library Panel Ring Paradigm)", () => {
 
     const exploreSearch = fs.readFileSync(path.join(pagesDir, "explore/ExploreSearchResultsView.tsx"), "utf8");
     assert.ok(
-      exploreSearch.includes('import Spinner from "../../components/Spinner"'),
+      exploreSearch.includes('import Spinner from "@modelscript/editor/internal/Spinner"'),
       "ExploreSearchResultsView must import unified Spinner",
     );
     assert.ok(!exploreSearch.includes('import { Heading, Label, Spinner, Text } from "@primer/react"'));
 
     const exploreTopic = fs.readFileSync(path.join(pagesDir, "explore/ExploreTopicView.tsx"), "utf8");
     assert.ok(
-      exploreTopic.includes('import Spinner from "../../components/Spinner"'),
+      exploreTopic.includes('import Spinner from "@modelscript/editor/internal/Spinner"'),
       "ExploreTopicView must import unified Spinner",
     );
     assert.ok(!exploreTopic.includes('import { Heading, Spinner, Text } from "@primer/react"'));
 
     const repoList = fs.readFileSync(path.join(pagesDir, "RepositoryListPage.tsx"), "utf8");
     assert.ok(
-      repoList.includes('import Spinner from "../components/Spinner"') && repoList.includes('<Spinner size="large" />'),
+      repoList.includes('import Spinner from "@modelscript/editor/internal/Spinner"') &&
+        repoList.includes('<Spinner size="large" />'),
       "RepositoryListPage must use unified Spinner with size large",
     );
     assert.ok(!repoList.includes("SpinAnimation"), "SpinAnimation styled component must be removed");

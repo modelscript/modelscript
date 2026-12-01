@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateWatEmitter } from "@modelscript/dsl/codegen/emit_wat.js";
+import { generateWatEmitter } from "@modelscript/dsl/codegen/emitters/emit_wat.js";
 import expect from "expect";
 import { describe, test } from "node:test";
 

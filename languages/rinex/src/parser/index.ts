@@ -95,6 +95,51 @@ function parseFixedFloats(line: string, startCol: number, fieldWidth: number, co
   return out;
 }
 
+function splitsNumberAcrossBoundary(data: string, col: number): boolean {
+  if (col <= 0 || col >= data.length) return false;
+  const left = data[col - 1]!;
+  const right = data[col]!;
+  if (/\s/.test(left) || /\s/.test(right)) return false;
+  // In packed Fortran F14.4 fields, a leading +/- sign starts a new field
+  // unless preceded by a Fortran/IEEE exponent indicator (D/d/E/e).
+  if ((right === "-" || right === "+") && !/[dDeE]/.test(left)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Parses a 3-float RINEX header record (3F14.4, e.g. APPROX POSITION XYZ or
+ * ANTENNA: DELTA H/E/N). Uses strict 14-char column slicing (0..14, 14..28,
+ * 28..42) first, and falls back to whitespace-separated Fortran floats from
+ * columns 0..60 if strict slicing splits across digits or yields <3 valid floats.
+ */
+function parseHeaderFloatTriple(data: string): [number, number, number] | undefined {
+  const strictSplit =
+    splitsNumberAcrossBoundary(data, 14) ||
+    splitsNumberAcrossBoundary(data, 28) ||
+    splitsNumberAcrossBoundary(data, 42);
+
+  if (!strictSplit) {
+    const x = parseFortranFloat(data.slice(0, 14));
+    const y = parseFortranFloat(data.slice(14, 28));
+    const z = parseFortranFloat(data.slice(28, 42));
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      return [x, y, z];
+    }
+  }
+
+  const tokens = data.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length >= 3) {
+    const vals = tokens.slice(0, 3).map(parseFortranFloat);
+    if (vals.every(Number.isFinite)) {
+      return [vals[0]!, vals[1]!, vals[2]!];
+    }
+  }
+
+  return undefined;
+}
+
 function normalizeSystem(ch: string, fallback: RinexSatelliteSystem = "G"): RinexSatelliteSystem {
   const u = ch.trim().toUpperCase();
   if (u === "G" || u === "R" || u === "E" || u === "S" || u === "M" || u === "C" || u === "J") {
@@ -229,22 +274,18 @@ function parseHeader(lines: string[], parseIssues: RinexParseIssue[]): { header:
         break;
       }
       case "APPROX POSITION XYZ": {
-        const x = parseFortranFloat(data.slice(0, 14));
-        const y = parseFortranFloat(data.slice(14, 28));
-        const z = parseFortranFloat(data.slice(28, 42));
-        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-          header.approxPositionXyz = { x, y, z };
+        const coords = parseHeaderFloatTriple(data);
+        if (coords) {
+          header.approxPositionXyz = { x: coords[0], y: coords[1], z: coords[2] };
         } else {
           parseIssues.push({ line: lineNo, column: 1, message: "Malformed APPROX POSITION XYZ coordinates" });
         }
         break;
       }
       case "ANTENNA: DELTA H/E/N": {
-        const h = parseFortranFloat(data.slice(0, 14));
-        const e = parseFortranFloat(data.slice(14, 28));
-        const n = parseFortranFloat(data.slice(28, 42));
-        if (Number.isFinite(h) && Number.isFinite(e) && Number.isFinite(n)) {
-          header.antennaDeltaHen = { h, e, n };
+        const delta = parseHeaderFloatTriple(data);
+        if (delta) {
+          header.antennaDeltaHen = { h: delta[0], e: delta[1], n: delta[2] };
         }
         break;
       }

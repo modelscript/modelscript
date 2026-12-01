@@ -3,10 +3,14 @@
 import express, { type Request, type Response, type Router } from "express";
 import { getHttpRequestMetrics } from "../../app.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
+import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { allMigrations } from "../../migrations/index.js";
 import { locationService } from "../../services/location.js";
 import { defaultMailer } from "../../services/mailer.js";
+import { getSharedSimWorkerPool } from "../../services/simulation/sim-worker-pool.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { publicErrorMessage } from "../../util/http-error.js";
+import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
 export function createSettingsAndSystemRouter({
@@ -51,53 +55,155 @@ export function createSettingsAndSystemRouter({
    * GET /api/v1/admin/flags
    * Lists all feature flags with current database, environment, and computed state
    */
-  router.get("/admin/flags", adminAuth, (_req: Request, res: Response) => {
-    try {
-      if (!featureFlagService) {
-        res.status(503).json({ error: "FeatureFlagService not initialized" });
-        return;
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/flags",
+      summary: "List all feature flags and their computed state",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Feature flags list",
+          schema: {
+            type: "object",
+            properties: {
+              flags: {
+                type: "array",
+                required: true,
+                items: {
+                  type: "object",
+                  properties: {
+                    key: { type: "string", required: true },
+                    name: { type: "string", required: true },
+                    description: { type: "string", required: true },
+                    defaultValue: { type: "boolean", required: true },
+                    category: {
+                      type: "string",
+                      enum: [
+                        "core",
+                        "compute",
+                        "financial",
+                        "social",
+                        "iot",
+                        "developer",
+                        "experimental",
+                        "languages",
+                      ] as const,
+                      required: true,
+                    },
+                    maturity: {
+                      type: "string",
+                      enum: ["production", "beta", "alpha", "internal"] as const,
+                      required: true,
+                    },
+                    allowedRoles: {
+                      type: "array",
+                      items: { type: "string", enum: ["admin", "beta_tester", "user", "guest"] as const },
+                    },
+                    currentEnabled: { type: "boolean", required: true },
+                    rolloutPercentage: { type: "number", required: true },
+                    dbAllowedRoles: { type: "array", required: true, items: { type: "string" } },
+                  },
+                },
+              },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        if (!featureFlagService) {
+          res.status(503).json({ error: "FeatureFlagService not initialized" });
+          return;
+        }
+        const flags = featureFlagService.listAllForAdmin();
+        send(200, { flags });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/flags error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch feature flags") });
       }
-      const flags = featureFlagService.listAllForAdmin();
-      res.json({ flags });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch feature flags" });
-    }
-  });
+    },
+  );
 
   /**
    * PATCH /api/v1/admin/flags/:key
    * Toggles or updates a feature flag
    */
-  router.patch("/admin/flags/:key", adminAuth, express.json(), (req: Request, res: Response) => {
-    try {
-      if (!featureFlagService) {
-        res.status(503).json({ error: "FeatureFlagService not initialized" });
-        return;
+  registerTypedRoute(
+    router,
+    {
+      method: "patch",
+      mountPath: "/api/v1",
+      path: "/admin/flags/:key",
+      summary: "Toggle or update a feature flag",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json()],
+      params: {
+        type: "object",
+        properties: {
+          key: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          isEnabled: { type: "boolean", required: true },
+          allowedRoles: { type: "string" },
+          rolloutPercentage: { type: "number" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Feature flag updated",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              key: { type: "string", required: true },
+              isEnabled: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      try {
+        if (!featureFlagService) {
+          res.status(503).json({ error: "FeatureFlagService not initialized" });
+          return;
+        }
+        const key = params.key;
+        const { isEnabled, allowedRoles, rolloutPercentage } = body ?? {};
+
+        if (typeof isEnabled !== "boolean") {
+          res.status(400).json({ error: "isEnabled must be a boolean" });
+          return;
+        }
+
+        featureFlagService.setFlag(key, isEnabled, allowedRoles, rolloutPercentage ?? 100);
+
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "update_feature_flag",
+          resourceType: "feature_flag",
+          resourceId: key,
+          ipAddress: getClientIp(req),
+          details: { key, isEnabled, allowedRoles, rolloutPercentage },
+        });
+
+        send(200, { success: true, key, isEnabled });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] PATCH /admin/flags/:key error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to update feature flag") });
       }
-      const key = req.params["key"] as string;
-      const { isEnabled, allowedRoles, rolloutPercentage } = req.body;
-
-      if (typeof isEnabled !== "boolean") {
-        res.status(400).json({ error: "isEnabled must be a boolean" });
-        return;
-      }
-
-      featureFlagService.setFlag(key, isEnabled, allowedRoles, rolloutPercentage ?? 100);
-
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "update_feature_flag",
-        resourceType: "feature_flag",
-        resourceId: key,
-        ipAddress: getClientIp(req),
-        details: { key, isEnabled, allowedRoles, rolloutPercentage },
-      });
-
-      res.json({ success: true, key, isEnabled });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to update feature flag" });
-    }
-  });
+    },
+  );
 
   // ── Instance Settings & System Health ──
 
@@ -105,194 +211,461 @@ export function createSettingsAndSystemRouter({
    * GET /api/v1/admin/settings
    * Retrieves dynamic instance settings, federation/registration policy, and env lock state
    */
-  router.get("/admin/settings", adminAuth, (_req: Request, res: Response) => {
-    try {
-      const settings = database.getInstanceSettings();
-      res.json({ settings });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch instance settings" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/settings",
+      summary: "Get dynamic instance settings",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Instance settings",
+          schema: {
+            type: "object",
+            properties: {
+              settings: { type: "object", required: true, properties: {}, additionalProperties: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        const settings = database.getInstanceSettings();
+        send(200, { settings });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/settings error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch instance settings") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/admin/settings/export-env
    * Exports current instance settings as declarative .env and docker-compose.yml snippets for GitOps locking
    */
-  router.get("/admin/settings/export-env", adminAuth, (_req: Request, res: Response) => {
-    try {
-      const exported = database.exportEnvConfigSnippet();
-      res.json(exported);
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to export .env configuration" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/settings/export-env",
+      summary: "Export instance settings as .env and docker-compose snippets",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Exported .env and docker-compose snippets",
+          schema: {
+            type: "object",
+            properties: {
+              envText: { type: "string", required: true },
+              envSnippet: { type: "string", required: true },
+              dockerComposeSnippet: { type: "string", required: true },
+              generatedAt: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        const exported = database.exportEnvConfigSnippet();
+        send(200, exported);
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/settings/export-env error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to export .env configuration") });
+      }
+    },
+  );
 
   /**
    * PATCH /api/v1/admin/settings
    * Updates dynamic instance settings and logs an audit entry
    */
-  router.patch("/admin/settings", adminAuth, express.json(), verifyAdminSudo, (req: Request, res: Response) => {
-    try {
-      const patch = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
-      const settings = database.updateInstanceSettings(patch, req.user?.id ?? null);
-      const sanitizedAuditDetails: Record<string, unknown> = { ...patch };
-      if ("tunnelToken" in sanitizedAuditDetails && sanitizedAuditDetails["tunnelToken"]) {
-        sanitizedAuditDetails["tunnelToken"] = "[REDACTED]";
-      }
-      if ("cloudflare_tunnel_token" in sanitizedAuditDetails && sanitizedAuditDetails["cloudflare_tunnel_token"]) {
-        sanitizedAuditDetails["cloudflare_tunnel_token"] = "[REDACTED]";
-      }
-      if ("githubClientSecret" in sanitizedAuditDetails && sanitizedAuditDetails["githubClientSecret"]) {
-        sanitizedAuditDetails["githubClientSecret"] = "[REDACTED]";
-      }
-      if ("gitlabClientSecret" in sanitizedAuditDetails && sanitizedAuditDetails["gitlabClientSecret"]) {
-        sanitizedAuditDetails["gitlabClientSecret"] = "[REDACTED]";
-      }
+  registerTypedRoute(
+    router,
+    {
+      method: "patch",
+      mountPath: "/api/v1",
+      path: "/admin/settings",
+      summary: "Update dynamic instance settings",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
+      body: {
+        type: "object",
+        properties: {
+          maintenanceMode: { type: "boolean" },
+          maintenanceLevel: { type: "string", enum: ["off", "scheduled", "read_only", "lockdown"] as const },
+        },
+        additionalProperties: true,
+      } as const,
+      responses: {
+        200: {
+          description: "Updated instance settings",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              settings: { type: "object", required: true, properties: {}, additionalProperties: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      try {
+        const patch = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+        const settings = database.updateInstanceSettings(patch, req.user?.id ?? null);
+        const sanitizedAuditDetails: Record<string, unknown> = { ...patch };
+        if ("tunnelToken" in sanitizedAuditDetails && sanitizedAuditDetails["tunnelToken"]) {
+          sanitizedAuditDetails["tunnelToken"] = "[REDACTED]";
+        }
+        if ("cloudflare_tunnel_token" in sanitizedAuditDetails && sanitizedAuditDetails["cloudflare_tunnel_token"]) {
+          sanitizedAuditDetails["cloudflare_tunnel_token"] = "[REDACTED]";
+        }
+        if ("githubClientSecret" in sanitizedAuditDetails && sanitizedAuditDetails["githubClientSecret"]) {
+          sanitizedAuditDetails["githubClientSecret"] = "[REDACTED]";
+        }
+        if ("gitlabClientSecret" in sanitizedAuditDetails && sanitizedAuditDetails["gitlabClientSecret"]) {
+          sanitizedAuditDetails["gitlabClientSecret"] = "[REDACTED]";
+        }
 
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "instance_settings_updated",
-        resourceType: "instance_settings",
-        resourceId: "global",
-        ipAddress: getClientIp(req),
-        details: sanitizedAuditDetails,
-      });
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "instance_settings_updated",
+          resourceType: "instance_settings",
+          resourceId: "global",
+          ipAddress: getClientIp(req),
+          details: sanitizedAuditDetails,
+        });
 
-      res.json({ success: true, settings });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to update instance settings" });
-    }
-  });
+        send(200, { success: true, settings });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] PATCH /admin/settings error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to update instance settings") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/admin/system
    * Returns comprehensive system diagnostics, storage breakdown, GeoIP/Mailer readiness, and active job queue summary
    */
-  router.get("/admin/system", auditorAuth, (_req: Request, res: Response) => {
-    try {
-      database.syncMailerFromDatabase();
-      const diagnostics = database.getSystemDiagnostics();
-      const settings = database.getInstanceSettings();
-      const preflight = database.getPreflightChecks();
-      const auditIntegrity = database.verifyAuditLogChain();
-      const migrationStatus = database.migrationRunner.getStatus(allMigrations);
-      const edition = isEnterpriseEditionActive() ? "ee" : "ce";
-      const geoReady = locationService.isReady();
-
-      res.json({
-        edition,
-        uptimeSeconds: Math.floor(process.uptime()),
-        nodeVersion: process.version,
-        memoryUsage: process.memoryUsage(),
-        geoipReady: geoReady,
-        geoIpReady: geoReady,
-        mailerConfigured: defaultMailer.isConfiguredForLiveDelivery(),
-        mailerDriver: defaultMailer.getDriver(),
-        airgapMode: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
-        auditChainValid: auditIntegrity.valid,
-        auditVerifiedEntries: auditIntegrity.verifiedEntries,
-        schemaVersion: migrationStatus.currentVersion,
-        pendingMigrations: migrationStatus.pendingCount,
-        schema: {
-          currentVersion: migrationStatus.currentVersion,
-          targetVersion: migrationStatus.targetVersion,
-          pendingCount: migrationStatus.pendingCount,
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/system",
+      summary: "Get comprehensive system diagnostics and health summary",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [auditorAuth],
+      responses: {
+        200: {
+          description: "System diagnostics and health summary",
+          schema: {
+            type: "object",
+            properties: {
+              edition: { type: "string", enum: ["ce", "ee"] as const, required: true },
+              uptimeSeconds: { type: "number", required: true },
+              nodeVersion: { type: "string", required: true },
+              memoryUsage: {
+                type: "object",
+                required: true,
+                properties: {
+                  rss: { type: "number", required: true },
+                  heapTotal: { type: "number", required: true },
+                  heapUsed: { type: "number", required: true },
+                  external: { type: "number", required: true },
+                  arrayBuffers: { type: "number", required: true },
+                },
+              },
+              geoipReady: { type: "boolean", required: true },
+              geoIpReady: { type: "boolean", required: true },
+              mailerConfigured: { type: "boolean", required: true },
+              mailerDriver: { type: "string", required: true },
+              airgapMode: { type: "boolean", required: true },
+              auditChainValid: { type: "boolean", required: true },
+              auditVerifiedEntries: { type: "number", required: true },
+              schemaVersion: { type: "string", required: true, nullable: true },
+              pendingMigrations: { type: "number", required: true },
+              schema: {
+                type: "object",
+                required: true,
+                properties: {
+                  currentVersion: { type: "string", required: true, nullable: true },
+                  targetVersion: { type: "string", required: true, nullable: true },
+                  pendingCount: { type: "number", required: true },
+                },
+              },
+              preflight: { type: "object", required: true, properties: {}, additionalProperties: true },
+              dbSizeBytes: { type: "number", required: true },
+              walSizeBytes: { type: "number", required: true },
+              counts: { type: "object", required: true, properties: {}, additionalProperties: true },
+              backups: { type: "object", required: true, properties: {}, additionalProperties: true },
+              jobQueue: { type: "object", required: true, properties: {}, additionalProperties: true },
+              diagnostics: { type: "object", required: true, properties: {}, additionalProperties: true },
+              settings: { type: "object", required: true, properties: {}, additionalProperties: true },
+            },
+          } as const,
         },
-        preflight,
-        ...diagnostics,
-        diagnostics,
-        settings,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch system diagnostics" });
-    }
-  });
+      },
+    },
+    ({ res, send }) => {
+      try {
+        database.syncMailerFromDatabase();
+        const diagnostics = database.getSystemDiagnostics();
+        const settings = database.getInstanceSettings();
+        const preflight = database.getPreflightChecks();
+        const auditIntegrity = database.verifyAuditLogChain();
+        const migrationStatus = database.migrationRunner.getStatus(allMigrations);
+        const edition = isEnterpriseEditionActive() ? "ee" : "ce";
+        const geoReady = locationService.isReady();
+
+        send(200, {
+          edition,
+          uptimeSeconds: Math.floor(process.uptime()),
+          nodeVersion: process.version,
+          memoryUsage: process.memoryUsage(),
+          geoipReady: geoReady,
+          geoIpReady: geoReady,
+          mailerConfigured: defaultMailer.isConfiguredForLiveDelivery(),
+          mailerDriver: defaultMailer.getDriver(),
+          airgapMode: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
+          auditChainValid: auditIntegrity.valid,
+          auditVerifiedEntries: auditIntegrity.verifiedEntries,
+          schemaVersion: migrationStatus.currentVersion,
+          pendingMigrations: migrationStatus.pendingCount,
+          schema: {
+            currentVersion: migrationStatus.currentVersion,
+            targetVersion: migrationStatus.targetVersion,
+            pendingCount: migrationStatus.pendingCount,
+          },
+          preflight,
+          ...diagnostics,
+          diagnostics,
+          settings,
+        });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/system error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch system diagnostics") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/admin/system/support-bundle
    * Generates a secret-redacted JSON support diagnostics bundle for troubleshooting and SRE handoff
    */
-  router.get("/admin/system/support-bundle", adminAuth, (req: Request, res: Response) => {
-    try {
-      const diagnostics = database.getSystemDiagnostics();
-      const settings = database.getInstanceSettings();
-      const preflight = database.getPreflightChecks();
-      const auditIntegrity = database.verifyAuditLogChain();
-      const schemaIntegrity = database.migrationRunner.verifyIntegrity();
-      const migrationStatus = database.migrationRunner.getStatus(allMigrations);
-      const federationQueue = database.getFederationQueueStats();
-      const federationDomainsHealth = database.getFederationDomainHealth();
-
-      const auditSummary = {
-        valid: auditIntegrity.valid,
-        totalEntries: auditIntegrity.totalEntries,
-        verifiedEntries: auditIntegrity.verifiedEntries,
-        headHash: auditIntegrity.headHash,
-      };
-
-      const bundle = {
-        bundleType: "modelscript-support-diagnostics-v1",
-        generatedAt: new Date().toISOString(),
-        edition: isEnterpriseEditionActive() ? "ee" : "ce",
-        runtime: {
-          nodeVersion: process.version,
-          platform: process.platform,
-          arch: process.arch,
-          uptimeSeconds: Math.floor(process.uptime()),
-          memoryUsage: process.memoryUsage(),
-          mailerDriver: defaultMailer.getDriver(),
-          geoIpReady: locationService.isReady(),
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/system/support-bundle",
+      summary: "Generate a redacted JSON support diagnostics bundle",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [adminAuth],
+      responses: {
+        200: {
+          description: "Redacted support diagnostics bundle",
+          schema: {
+            type: "object",
+            properties: {
+              bundleType: { type: "string", required: true },
+              generatedAt: { type: "string", required: true },
+              edition: { type: "string", required: true },
+              runtime: {
+                type: "object",
+                required: true,
+                properties: {
+                  nodeVersion: { type: "string", required: true },
+                  platform: { type: "string", required: true },
+                  arch: { type: "string", required: true },
+                  uptimeSeconds: { type: "number", required: true },
+                  memoryUsage: { type: "object", required: true, properties: {}, additionalProperties: true },
+                  mailerDriver: { type: "string", required: true },
+                  geoIpReady: { type: "boolean", required: true },
+                },
+              },
+              environment: {
+                type: "object",
+                required: true,
+                properties: {
+                  NODE_ENV: { type: "string", required: true },
+                  PUBLIC_URL: { type: "string", required: true, nullable: true },
+                  JWT_SECRET: { type: "string", required: true },
+                  SMTP_PASS: { type: "string", required: true },
+                  SENDGRID_API_KEY: { type: "string", required: true },
+                  MSX_LICENSE_KEY: { type: "string", required: true, nullable: true },
+                },
+              },
+              preflight: { type: "object", required: true, properties: {}, additionalProperties: true },
+              database: {
+                type: "object",
+                required: true,
+                properties: {
+                  schemaVersion: { type: "string", required: true, nullable: true },
+                  pendingMigrations: { type: "number", required: true },
+                  integrity: {
+                    type: "object",
+                    required: true,
+                    properties: {
+                      foreignKeysOk: { type: "boolean", required: true },
+                      integrityOk: { type: "boolean", required: true },
+                    },
+                  },
+                  diagnostics: { type: "object", required: true, properties: {}, additionalProperties: true },
+                },
+              },
+              schema: {
+                type: "object",
+                required: true,
+                properties: {
+                  currentVersion: { type: "string", required: true, nullable: true },
+                  targetVersion: { type: "string", required: true, nullable: true },
+                  pendingCount: { type: "number", required: true },
+                  appliedCount: { type: "number", required: true },
+                  integrityOk: { type: "boolean", required: true },
+                  foreignKeysOk: { type: "boolean", required: true },
+                },
+              },
+              auditIntegrity: {
+                type: "object",
+                required: true,
+                properties: {
+                  valid: { type: "boolean", required: true },
+                  totalEntries: { type: "number", required: true },
+                  verifiedEntries: { type: "number", required: true },
+                  headHash: { type: "string", required: true, nullable: true },
+                },
+              },
+              auditChain: {
+                type: "object",
+                required: true,
+                properties: {
+                  valid: { type: "boolean", required: true },
+                  totalEntries: { type: "number", required: true },
+                  verifiedEntries: { type: "number", required: true },
+                  headHash: { type: "string", required: true, nullable: true },
+                },
+              },
+              diagnostics: { type: "object", required: true, properties: {}, additionalProperties: true },
+              federation: {
+                type: "object",
+                required: true,
+                properties: {
+                  queue: { type: "object", required: true, properties: {}, additionalProperties: true },
+                  domainHealth: {
+                    type: "array",
+                    required: true,
+                    items: { type: "object", properties: {}, additionalProperties: true },
+                  },
+                },
+              },
+              settings: { type: "object", required: true, properties: {}, additionalProperties: true },
+              featureFlags: {
+                type: "array",
+                required: true,
+                items: { type: "object", properties: {}, additionalProperties: true },
+              },
+            },
+          } as const,
         },
-        environment: {
-          NODE_ENV: process.env["NODE_ENV"] || "development",
-          PUBLIC_URL: process.env["PUBLIC_URL"] || null,
-          JWT_SECRET: "[REDACTED]",
-          SMTP_PASS: "[REDACTED]",
-          SENDGRID_API_KEY: "[REDACTED]",
-          MSX_LICENSE_KEY: process.env["MSX_LICENSE_KEY"] ? "[REDACTED]" : null,
-        },
-        preflight,
-        database: {
-          schemaVersion: migrationStatus.currentVersion,
-          pendingMigrations: migrationStatus.pendingCount,
-          integrity: schemaIntegrity,
+      },
+    },
+    ({ req, res, send }) => {
+      try {
+        const diagnostics = database.getSystemDiagnostics();
+        const settings = database.getInstanceSettings();
+        const preflight = database.getPreflightChecks();
+        const auditIntegrity = database.verifyAuditLogChain();
+        const schemaIntegrity = database.migrationRunner.verifyIntegrity();
+        const migrationStatus = database.migrationRunner.getStatus(allMigrations);
+        const federationQueue = database.getFederationQueueStats();
+        const federationDomainsHealth = database.getFederationDomainHealth();
+
+        const auditSummary = {
+          valid: auditIntegrity.valid,
+          totalEntries: auditIntegrity.totalEntries,
+          verifiedEntries: auditIntegrity.verifiedEntries,
+          headHash: auditIntegrity.headHash,
+        };
+
+        const bundle = {
+          bundleType: "modelscript-support-diagnostics-v1",
+          generatedAt: new Date().toISOString(),
+          edition: isEnterpriseEditionActive() ? "ee" : "ce",
+          runtime: {
+            nodeVersion: process.version,
+            platform: process.platform,
+            arch: process.arch,
+            uptimeSeconds: Math.floor(process.uptime()),
+            memoryUsage: process.memoryUsage() as unknown as Record<string, unknown>,
+            mailerDriver: defaultMailer.getDriver(),
+            geoIpReady: locationService.isReady(),
+          },
+          environment: {
+            NODE_ENV: process.env["NODE_ENV"] || "development",
+            PUBLIC_URL: process.env["PUBLIC_URL"] || null,
+            JWT_SECRET: "[REDACTED]",
+            SMTP_PASS: "[REDACTED]",
+            SENDGRID_API_KEY: "[REDACTED]",
+            MSX_LICENSE_KEY: process.env["MSX_LICENSE_KEY"] ? "[REDACTED]" : null,
+          },
+          preflight,
+          database: {
+            schemaVersion: migrationStatus.currentVersion,
+            pendingMigrations: migrationStatus.pendingCount,
+            integrity: schemaIntegrity,
+            diagnostics,
+          },
+          schema: {
+            currentVersion: migrationStatus.currentVersion,
+            targetVersion: migrationStatus.targetVersion,
+            pendingCount: migrationStatus.pendingCount,
+            appliedCount: migrationStatus.applied.length,
+            integrityOk: schemaIntegrity.integrityOk,
+            foreignKeysOk: schemaIntegrity.foreignKeysOk,
+          },
+          auditIntegrity: auditSummary,
+          auditChain: auditSummary,
           diagnostics,
-        },
-        schema: {
-          currentVersion: migrationStatus.currentVersion,
-          targetVersion: migrationStatus.targetVersion,
-          pendingCount: migrationStatus.pendingCount,
-          appliedCount: migrationStatus.applied.length,
-          integrityOk: schemaIntegrity.integrityOk,
-          foreignKeysOk: schemaIntegrity.foreignKeysOk,
-        },
-        auditIntegrity: auditSummary,
-        auditChain: auditSummary,
-        diagnostics,
-        federation: {
-          queue: federationQueue,
-          domainHealth: federationDomainsHealth.slice(0, 25),
-        },
-        settings: {
-          ...settings,
-          contactEmail: "[REDACTED_EMAIL]",
-        },
-        featureFlags: database.getFeatureFlags(),
-      };
+          federation: {
+            queue: federationQueue,
+            domainHealth: federationDomainsHealth.slice(0, 25),
+          },
+          settings: {
+            ...settings,
+            contactEmail: "[REDACTED_EMAIL]",
+          },
+          featureFlags: database.getFeatureFlags(),
+        };
 
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "admin.support_bundle_exported",
-        resourceType: "system",
-        resourceId: "support-bundle",
-        ipAddress: getClientIp(req),
-      });
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "admin.support_bundle_exported",
+          resourceType: "system",
+          resourceId: "support-bundle",
+          ipAddress: getClientIp(req),
+        });
 
-      res.json(bundle);
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to generate support bundle" });
-    }
-  });
+        send(200, bundle);
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/system/support-bundle error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to generate support bundle") });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/admin/metrics
@@ -304,6 +677,7 @@ export function createSettingsAndSystemRouter({
       const fed = database.getFederationQueueStats();
       const auditChainValid = getAuditValidityForMetrics();
       const httpMetrics = getHttpRequestMetrics();
+      const simWorkerStats = getSharedSimWorkerPool().getStats();
       const mem = process.memoryUsage();
       const uptime = Math.floor(process.uptime());
 
@@ -369,13 +743,29 @@ export function createSettingsAndSystemRouter({
         "# HELP modelscript_audit_chain_valid Whether the SHA-256 tamper-evident audit chain is intact (1 = valid, 0 = broken)",
         "# TYPE modelscript_audit_chain_valid gauge",
         `modelscript_audit_chain_valid ${auditChainValid ? 1 : 0}`,
+        "# HELP modelscript_sim_worker_active_tasks Number of currently active simulation worker tasks",
+        "# TYPE modelscript_sim_worker_active_tasks gauge",
+        `modelscript_sim_worker_active_tasks ${simWorkerStats.activeTasks}`,
+        "# HELP modelscript_sim_worker_queued_tasks Number of queued simulation worker tasks",
+        "# TYPE modelscript_sim_worker_queued_tasks gauge",
+        `modelscript_sim_worker_queued_tasks ${simWorkerStats.queuedTasks}`,
+        "# HELP modelscript_sim_worker_timeouts_total Total simulation worker tasks terminated due to timeout",
+        "# TYPE modelscript_sim_worker_timeouts_total counter",
+        `modelscript_sim_worker_timeouts_total ${simWorkerStats.timeouts}`,
+        "# HELP modelscript_sim_worker_oom_total Total simulation worker out-of-memory failures",
+        "# TYPE modelscript_sim_worker_oom_total counter",
+        `modelscript_sim_worker_oom_total ${simWorkerStats.oomErrors}`,
+        "# HELP modelscript_sim_worker_recycles_total Total simulation worker threads recycled after reaching task limit",
+        "# TYPE modelscript_sim_worker_recycles_total counter",
+        `modelscript_sim_worker_recycles_total ${simWorkerStats.recycles}`,
         "",
       ];
 
       res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
       res.send(lines.join("\n"));
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to export Prometheus metrics" });
+      console.error("[AdminSettings] GET /admin/metrics error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to export Prometheus metrics") });
     }
   });
 
@@ -383,23 +773,53 @@ export function createSettingsAndSystemRouter({
    * GET /api/v1/admin/ee/posture
    * Enterprise-only Air-Gap, FERC CEII / NERC CIP, ITAR/EAR & Seat Utilization posture (gated in EE, 501 in CE)
    */
-  router.get("/admin/ee/posture", auditorAuth, (_req: Request, res: Response) => {
-    try {
-      const diagnostics = database.getSystemDiagnostics();
-      const settings = database.getInstanceSettings();
-      res.json({
-        edition: "ee",
-        airgapEnforced: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
-        ceiiHeadersActive: true,
-        exportControlActive: true,
-        activeSeats: diagnostics.counts.users,
-        repositoriesCount: diagnostics.counts.repositories,
-        quarantinedCount: diagnostics.counts.quarantinedResources,
-      });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to fetch EE compliance posture" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/admin/ee/posture",
+      summary: "Get Enterprise Edition compliance and seat utilization posture",
+      tags: ["admin"],
+      security: AUTH_SECURITY,
+      middleware: [auditorAuth],
+      responses: {
+        200: {
+          description: "Enterprise compliance posture",
+          schema: {
+            type: "object",
+            properties: {
+              edition: { type: "string", required: true },
+              airgapEnforced: { type: "boolean", required: true },
+              ceiiHeadersActive: { type: "boolean", required: true },
+              exportControlActive: { type: "boolean", required: true },
+              activeSeats: { type: "number", required: true },
+              repositoriesCount: { type: "number", required: true },
+              quarantinedCount: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ res, send }) => {
+      try {
+        const diagnostics = database.getSystemDiagnostics();
+        const settings = database.getInstanceSettings();
+        send(200, {
+          edition: "ee",
+          airgapEnforced: process.env["AIRGAP_MODE"] === "true" || settings.federationMode === "disabled",
+          ceiiHeadersActive: true,
+          exportControlActive: true,
+          activeSeats: diagnostics.counts.users,
+          repositoriesCount: diagnostics.counts.repositories,
+          quarantinedCount: diagnostics.counts.quarantinedResources,
+        });
+      } catch (err: unknown) {
+        console.error("[AdminSettings] GET /admin/ee/posture error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch EE compliance posture") });
+      }
+    },
+  );
 
   return router;
 }

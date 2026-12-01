@@ -3,17 +3,32 @@
 #
 # ModelScript Automated Production Rollout & Health Sentinel
 #
-# Executes a safe, zero-downtime deployment to modelscript.org & modelscript.net
+# Executes a safe, zero-downtime deployment to DOCS_DOMAIN & PUBLIC_DOMAIN
 # with atomic pre-deploy hot backup, comprehensive health verification, and
 # automated instant rollback if any service fails to start or pass health checks.
 
 set -euo pipefail
 
 IMAGE_TAG="${IMAGE_TAG:-latest}"
-DEPLOY_PROFILE="${DEPLOY_PROFILE:-flagship}"
+DEPLOY_PROFILE_SET="${DEPLOY_PROFILE:-}"
 TARGET_DIR="${TARGET_DIR:-/opt/modelscript}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_CMD="docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production"
+
+read_env_var() {
+  local key="$1"
+  local file="$2"
+  [ -f "${file}" ] || return 0
+  awk -F= -v k="${key}" '
+    $0 ~ "^[[:space:]]*(export[[:space:]]+)?" k "=" {
+      v = substr($0, index($0, "=") + 1)
+      gsub(/^["'\'']|["'\'']$/, "", v)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+      val = v
+    }
+    END { if (length(val) > 0) print val }
+  ' "${file}"
+}
 
 resolve_ops_script() {
   local name="$1"
@@ -27,6 +42,32 @@ resolve_ops_script() {
 }
 
 cd "${TARGET_DIR}"
+
+if [ -z "${DEPLOY_PROFILE_SET}" ]; then
+  TUNNEL_TOKEN_VAL="$(read_env_var "CLOUDFLARE_TUNNEL_TOKEN" "${TARGET_DIR}/.env.production" || true)"
+  if [ -n "${TUNNEL_TOKEN_VAL}" ] || docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '(^|[-_])tunnel([-_][0-9]+)?$'; then
+    DEPLOY_PROFILE="flagship,flagship-tunnel"
+  else
+    DEPLOY_PROFILE="flagship"
+  fi
+else
+  DEPLOY_PROFILE="${DEPLOY_PROFILE_SET}"
+fi
+
+PROFILE_ARGS=()
+IFS=',' read -ra _DEPLOY_PROFILES <<< "${DEPLOY_PROFILE}"
+for _p in "${_DEPLOY_PROFILES[@]}"; do
+  _p="${_p#"${_p%%[![:space:]]*}"}"
+  _p="${_p%"${_p##*[![:space:]]}"}"
+  if [ -n "${_p}" ]; then
+    PROFILE_ARGS+=(--profile "${_p}")
+  fi
+done
+
+DOCS_DOMAIN="${DOCS_DOMAIN:-$(read_env_var "DOCS_DOMAIN" "${TARGET_DIR}/.env.production" || true)}"
+DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
+PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-$(read_env_var "PUBLIC_DOMAIN" "${TARGET_DIR}/.env.production" || true)}"
+PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
 
 echo "================================================================================"
 echo " ModelScript Production Deployment Sentinel"
@@ -80,9 +121,11 @@ if [ -n "${BACKUP_SCRIPT}" ] && [ -f "${BACKUP_SCRIPT}" ]; then
     exit 1
   fi
   LATEST_BACKUP="$(ls -1t "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | head -n1 || true)"
-  # Retain only the 5 most recent database snapshots to prevent disk exhaustion
+  # Retain only the 5 most recent pre-deploy database snapshots to prevent disk exhaustion
   if [ -d "${TARGET_DIR}/backups" ]; then
-    ls -1dt "${TARGET_DIR}/backups"/snapshot-*.db 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null || true
+    ls -1dt "${TARGET_DIR}/backups"/snapshot-pre-deploy-*.db 2>/dev/null | tail -n +6 | while IFS= read -r OLD_SNAP; do
+      rm -f "${OLD_SNAP}" "${OLD_SNAP}.sha256" "${OLD_SNAP}-wal" "${OLD_SNAP}-shm" 2>/dev/null || true
+    done
   fi
 fi
 
@@ -100,7 +143,7 @@ fi
 
 # Step 3: Pull target Docker images
 echo "==> Pulling target Docker images (IMAGE_TAG=${IMAGE_TAG}, profile=${DEPLOY_PROFILE})..."
-IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" pull
+IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" pull
 
 # Step 4: Normalize volume permissions & execute Production Hardening Pre-Flight Sentinel
 echo "==> Normalizing volume permissions for unprivileged node user (uid 1000)..."
@@ -130,7 +173,8 @@ if command -v npx >/dev/null 2>&1 && [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PRE
   }
 elif [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
   echo "    npx not found on host; executing preflight-audit inside pulled api container..."
-  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" run --rm --no-deps -T \
+  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" run --rm --no-deps -T \
+    -e MSX_PREFLIGHT_CONTAINER=true \
     -v "${PREFLIGHT_SCRIPT}:/tmp/preflight-audit.ts:ro" \
     api ./node_modules/.bin/tsx /tmp/preflight-audit.ts; then
     echo "🚨 ERROR: Containerized Production Hardening Pre-Flight Sentinel failed!"
@@ -138,7 +182,8 @@ elif [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
   fi
 else
   echo "    Running bundled preflight-audit inside pulled api container..."
-  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" run --rm --no-deps -T \
+  if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" run --rm --no-deps -T \
+    -e MSX_PREFLIGHT_CONTAINER=true \
     api ./node_modules/.bin/tsx /app/scripts/ops/preflight-audit.ts; then
     echo "🚨 ERROR: Production Hardening Pre-Flight Sentinel could not be executed or failed (fail-closed)!"
     exit 1
@@ -147,7 +192,7 @@ fi
 
 echo "==> Rolling out updated services..."
 ROLLOUT_FAILED=false
-if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --wait --remove-orphans; then
+if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" up -d --wait --remove-orphans; then
   echo "🚨 ERROR: Docker compose rollout failed to start containers healthy!"
   ROLLOUT_FAILED=true
 fi
@@ -188,23 +233,23 @@ if [ "${ROLLOUT_FAILED}" = "false" ]; then
     echo "    ✓ API is ready."
   fi
 
-  echo "    Checking Documentation portal (modelscript.org: /, Googlebot /, /guide/introduction, /sitemap.xml)..."
-  if ! check_endpoint "http://127.0.0.1:3000/healthz" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3000/" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3000/" "modelscript.org" "Googlebot/2.1 (+http://www.google.com/bot.html)" \
-    || ! check_endpoint "http://127.0.0.1:3000/guide/introduction" "modelscript.org" \
-    || ! check_endpoint "http://127.0.0.1:3000/sitemap.xml" "modelscript.org"; then
+  echo "    Checking Documentation portal (${DOCS_DOMAIN}: /, Googlebot /, /guide/introduction, /sitemap.xml)..."
+  if ! check_endpoint "http://127.0.0.1:3000/healthz" "${DOCS_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/" "${DOCS_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/" "${DOCS_DOMAIN}" "Googlebot/2.1 (+http://www.google.com/bot.html)" \
+    || ! check_endpoint "http://127.0.0.1:3000/guide/introduction" "${DOCS_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/sitemap.xml" "${DOCS_DOMAIN}"; then
     echo "🚨 FAIL: Documentation portal smoke probes failed."
     ROLLOUT_FAILED=true
   else
     echo "    ✓ Documentation portal is healthy (including crawler & sitemap checks)."
   fi
 
-  echo "    Checking ModelScript Network platform (modelscript.net: /editor, /embed/editor, /lsp/server/dist/browserServerMain.js)..."
-  if ! check_endpoint "http://127.0.0.1:3000/healthz" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3000/editor" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3000/embed/editor" "modelscript.net" \
-    || ! check_endpoint "http://127.0.0.1:3000/lsp/server/dist/browserServerMain.js" "modelscript.net"; then
+  echo "    Checking ModelScript Network platform (${PUBLIC_DOMAIN}: /editor, /embed/editor, /lsp/server/dist/browserServerMain.js)..."
+  if ! check_endpoint "http://127.0.0.1:3000/healthz" "${PUBLIC_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/editor" "${PUBLIC_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/embed/editor" "${PUBLIC_DOMAIN}" \
+    || ! check_endpoint "http://127.0.0.1:3000/lsp/server/dist/browserServerMain.js" "${PUBLIC_DOMAIN}"; then
     echo "🚨 FAIL: ModelScript Network platform smoke probes failed."
     ROLLOUT_FAILED=true
   else
@@ -226,13 +271,13 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
     echo "==> Rolling back containers to previous immutable image IDs (${PREV_API_IMAGE_ID}, ${PREV_WEB_IMAGE_ID})..."
     if docker tag "${PREV_API_IMAGE_ID}" "ghcr.io/modelscript/api-ee:${ROLLBACK_TAG}" 2>/dev/null \
       && docker tag "${PREV_WEB_IMAGE_ID}" "ghcr.io/modelscript/web-flagship:${ROLLBACK_TAG}" 2>/dev/null; then
-      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --pull never --wait --remove-orphans || true
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" up -d --pull never --wait --remove-orphans || true
       ROLLED_BACK_IMAGES=true
     fi
   elif [ -n "${PREV_API_IMAGE_ID}" ]; then
     echo "==> Rolling back api container to previous immutable image ID (${PREV_API_IMAGE_ID})..."
     if docker tag "${PREV_API_IMAGE_ID}" "ghcr.io/modelscript/api-ee:${ROLLBACK_TAG}" 2>/dev/null; then
-      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} --profile "${DEPLOY_PROFILE}" up -d --pull never --wait --no-deps api || true
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" up -d --pull never --wait --no-deps api || true
       ROLLED_BACK_IMAGES=true
     fi
   fi

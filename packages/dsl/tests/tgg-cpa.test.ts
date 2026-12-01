@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { tggRule } from "@modelscript/dsl";
-import { compileTGGRules } from "@modelscript/dsl/codegen/compile_tgg.js";
-import { runCPA } from "@modelscript/dsl/codegen/cpa.js";
+import { compileTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
+import { runCPA } from "@modelscript/dsl/codegen/rewriting/cpa.js";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 

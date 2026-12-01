@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { formatBytes } from "@modelscript/editor/internal/format";
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -522,14 +523,6 @@ const DownloadAnchor = styled.a`
     color: #34d399;
   }
 `;
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exp = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-  const value = bytes / Math.pow(1024, exp);
-  return `${value >= 100 || exp === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[exp]}`;
-}
 
 function kindTone(kind: string): "cyan" | "emerald" | "amber" | "violet" | "muted" {
   switch (kind) {

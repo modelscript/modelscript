@@ -7,7 +7,7 @@ description: "NASA lumped-parameter thermal RC & radiation network solver"
 
 **Package:** `@modelscript/sinda` · **Maturity:** `Alpha` · **Extensions:** `.sin`
 
-ModelScript **Beta** language support for **SINDA / SINDA-FLUINT** (NASA Systems Improved Numerical Differencing Analyzer — Lumped-Parameter Thermal Network Analyzer).
+ModelScript **Alpha** language support for **SINDA / SINDA-FLUINT** (NASA Systems Improved Numerical Differencing Analyzer — Lumped-Parameter Thermal Network Analyzer).
 
 ## Features
 
@@ -30,9 +30,13 @@ ModelScript **Beta** language support for **SINDA / SINDA-FLUINT** (NASA Systems
 # Validate and lint SINDA / FLUINT models
 msx lint model.sin
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/sinda test
+# Inspect parsed symbols and model summary
+msx inspect model.sin
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="sinda" />
 
 ---
 

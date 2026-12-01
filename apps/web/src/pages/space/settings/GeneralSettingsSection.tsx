@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Heading, Label, Text, TextInput, Textarea } from "@primer/react";
 import React from "react";
 import type { SpaceDomainPreset, SpaceRecord } from "../../../api";
-import Box from "../../../components/Box";
 import { StyledBox } from "../../workspace/styles";
 import { FieldDescription, FieldLabel, FormRow } from "./styles";
 import type { SpacePatch } from "./types";

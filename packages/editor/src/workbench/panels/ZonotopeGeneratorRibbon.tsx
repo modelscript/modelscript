@@ -13,13 +13,6 @@
  *   - Interactive `ε_1..ε_m` generator chips with color swatches, relation tags, and per-generator `ξ_k ∈ [-1, 1]` sliders
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from "react";
-import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
-import {
-  checkZonotopeFeasibility,
-  extractNumericParamsFromSource,
-  type FeasibilityCheckResult,
-} from "../util/zonotope-feasibility.js";
 import {
   buildGeneratorSummaries,
   getGeneratorColor,
@@ -29,7 +22,14 @@ import {
   type LinearConstraintSpec,
   type ZonotopeBrushMode,
   type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
+import { useCallback, useEffect, useMemo, useRef, useState, type FC, type FormEvent } from "react";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
+import {
+  checkZonotopeFeasibility,
+  extractNumericParamsFromSource,
+  type FeasibilityCheckResult,
+} from "../util/zonotope-feasibility.js";
 
 export interface ZonotopeGeneratorRibbonProps {
   colorMode: "light" | "dark";

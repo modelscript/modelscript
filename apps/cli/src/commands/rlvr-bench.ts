@@ -8,6 +8,7 @@
 import { getRlvrEnvSpec, getRlvrReferenceSolution } from "@modelscript/rlvr-core";
 import type { RlvrWorkloadTrust } from "@modelscript/runtime";
 import { performance } from "node:perf_hooks";
+import { ApiError } from "../util/api-client.js";
 import { startRlvrHttpServer } from "./rlvr-serve.js";
 import type { RlvrWorkerPoolStats } from "./rlvr-worker-pool.js";
 import type { RlvrBatchVerifyItemResult } from "./rlvr-worker.js";
@@ -76,6 +77,56 @@ function buildSubmissionFiles(envId: string, seed: number): Record<string, strin
   return { [primaryPath]: content };
 }
 
+interface BatchVerifySubmission {
+  seed: number;
+  files: Record<string, string>;
+}
+
+interface BatchVerifyRequestBody {
+  env_id: string;
+  submissions: BatchVerifySubmission[];
+  tenant_id: string;
+}
+
+interface BatchVerifyResponseBody {
+  results?: RlvrBatchVerifyItemResult[] | undefined;
+}
+
+async function postBatchVerify(baseUrl: string, body: BatchVerifyRequestBody): Promise<BatchVerifyResponseBody> {
+  const base = baseUrl.replace(/\/+$/, "");
+  const res = await fetch(`${base}/v1/batch/verify`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  let parsed: unknown = {};
+  if (typeof res.text === "function") {
+    const text = await res.text();
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { error: text };
+      }
+    }
+  } else if (typeof res.json === "function") {
+    parsed = await res.json();
+  }
+
+  if (!res.ok) {
+    const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+    const msg = typeof obj["error"] === "string" ? obj["error"] : res.statusText || `HTTP ${res.status}`;
+    const code = typeof obj["code"] === "string" ? obj["code"] : undefined;
+    throw new ApiError(msg, res.status, code, parsed);
+  }
+
+  return parsed as BatchVerifyResponseBody;
+}
+
 export async function runRlvrThroughputBench(
   options: RlvrThroughputBenchOptions = {},
 ): Promise<RlvrThroughputBenchReport> {
@@ -126,20 +177,19 @@ export async function runRlvrThroughputBench(
 
         const batch = chunks[idx]!;
         const reqStart = performance.now();
-        const res = await fetch(`${started.url}/v1/batch/verify`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        let payload: BatchVerifyResponseBody;
+        try {
+          payload = await postBatchVerify(started.url, {
             env_id: envId,
             submissions: batch,
             tenant_id: "rlvr-bench",
-          }),
-        });
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`POST /v1/batch/verify failed with ${res.status}: ${errText}`);
+          });
+        } catch (err: unknown) {
+          if (err instanceof ApiError) {
+            throw new Error(`POST /v1/batch/verify failed with ${err.status}: ${err.message}`, { cause: err });
+          }
+          throw err;
         }
-        const payload = (await res.json()) as { results?: RlvrBatchVerifyItemResult[] };
         latenciesMs[idx] = performance.now() - reqStart;
 
         const results = Array.isArray(payload.results) ? payload.results : [];

@@ -1,6 +1,6 @@
 ---
 title: "Constrained Horn Clauses (Spacer), IC3/PDR & Certified Verification"
-description: "Implementation:"
+description: "Spacer CHC PDR, IC3 property-directed reachability, stochastic martingale barrier certificates, WebGPU OWL 2 RL saturation, and ISO 26262 back-to-back verification."
 ---
 
 # Constrained Horn Clauses (Spacer), IC3/PDR & Certified Verification

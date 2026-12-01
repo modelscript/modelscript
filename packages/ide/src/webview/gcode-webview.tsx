@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { AnimatedGCode } from "@modelscript/editor/internal/AnimatedGCode.js";
 import { Html, OrbitControls, useProgress } from "@react-three/drei";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas } from "@react-three/fiber";
 import React, { Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as THREE from "three";
@@ -182,69 +183,6 @@ function GCodeApp() {
       />
     </div>
   );
-}
-
-// Extracted inner component to use useFrame hook
-function AnimatedGCode({
-  object,
-  isPlaying,
-  progressRef,
-  onProgressUpdate,
-}: {
-  object: THREE.Group;
-  isPlaying: boolean;
-  progressRef: React.MutableRefObject<number>;
-  onProgressUpdate: (val: number) => void;
-}) {
-  const lastUpdateRef = React.useRef(0);
-
-  useFrame((_state, delta) => {
-    if (isPlaying) {
-      // 20 seconds for full animation
-      progressRef.current += delta * 0.05;
-      if (progressRef.current >= 1) {
-        progressRef.current = 1;
-      }
-
-      // Throttle state updates to avoid excessive re-renders (e.g., 10 times a second)
-      const now = performance.now();
-      if (now - lastUpdateRef.current > 100) {
-        onProgressUpdate(progressRef.current);
-        lastUpdateRef.current = now;
-      }
-    }
-
-    let totalVertices = 0;
-
-    object.traverse((child: THREE.Object3D) => {
-      const lineChild = child as THREE.Line & { isLineSegments?: boolean | undefined };
-      const posAttr = lineChild.geometry?.attributes?.["position"];
-      if ((lineChild.isLine || lineChild.isLineSegments) && posAttr) {
-        totalVertices += posAttr.count;
-      }
-    });
-
-    let currentVertices = Math.floor(totalVertices * progressRef.current);
-
-    object.traverse((child: THREE.Object3D) => {
-      const lineChild = child as THREE.Line & { isLineSegments?: boolean | undefined };
-      const posAttr = lineChild.geometry?.attributes?.["position"];
-      if ((lineChild.isLine || lineChild.isLineSegments) && posAttr) {
-        const count = posAttr.count;
-        if (currentVertices >= count) {
-          lineChild.geometry.setDrawRange(0, count);
-          currentVertices -= count;
-        } else if (currentVertices > 0) {
-          lineChild.geometry.setDrawRange(0, currentVertices);
-          currentVertices = 0;
-        } else {
-          lineChild.geometry.setDrawRange(0, 0);
-        }
-      }
-    });
-  });
-
-  return <primitive object={object} />;
 }
 
 const rootElement = document.getElementById("root");

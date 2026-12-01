@@ -27,7 +27,6 @@ import {
   VarAttrKind,
   Variability,
   VarType,
-  type WorkspaceIndex,
 } from "@modelscript/runtime";
 import {
   collectCstLeaves,
@@ -49,25 +48,16 @@ import {
   trimTrailingSemicolon,
 } from "../cst-utils.js";
 import { KNOWN_DIMENSIONS } from "../dimensions.js";
-import { lowerDirectCstExpression } from "./expression-lowerer.js";
-import {
-  lowerSysmlExpr,
-  prefixSysmlExpression,
-  type SysML2Token,
-  SYSML_KEYWORDS,
-  SysmlExprParser,
-  tokenizeSysml,
-} from "./string-expr-parser.js";
+import { lowerDirectCstExpression, lowerSysmlExprSnippet } from "./expression-lowerer.js";
+import { prefixSysmlExpression, type SysML2Token, SYSML_KEYWORDS, tokenizeSysml } from "./string-expr-parser.js";
 
 export {
   extractLinearNodeText,
   findCstChildren,
   findCstDescendants,
   findFirstDescendant,
-  lowerSysmlExpr,
   prefixSysmlExpression,
   SYSML_KEYWORDS,
-  SysmlExprParser,
   tokenizeSysml,
   type SysML2Token,
   type SysmlCstNode,
@@ -108,7 +98,7 @@ export interface CstFlattenerOptions {
   /** Optional Salsa QueryDB for cross-file multi-package symbol and CST resolution. */
   queryDb?: QueryDB | undefined;
   /** Optional multi-file workspace index for cross-document resolution. */
-  workspaceIndex?: WorkspaceIndex | LanguageWorkspaceIndex | undefined;
+  workspaceIndex?: LanguageWorkspaceIndex | undefined;
 }
 
 /**
@@ -445,13 +435,6 @@ export function lowerCstExpression(
   prefix = "",
   localNames?: Set<string>,
 ): number {
-  const txt = node?.text?.trim();
-  if (txt && txt.endsWith(";")) {
-    return lowerSysmlExpr(
-      prefixSysmlExpression(trimTrailingSemicolon(txt), prefix, localNames ?? new Set<string>()),
-      arena,
-    );
-  }
   return lowerDirectCstExpression(node, arena, prefix, localNames ?? new Set<string>());
 }
 
@@ -654,7 +637,7 @@ export class SysML2CstFlattener {
   private sourceText?: string | undefined;
   private rootNode?: SysmlCstNode | undefined;
   private queryDb?: QueryDB | undefined;
-  private workspaceIndex?: WorkspaceIndex | LanguageWorkspaceIndex | undefined;
+  private workspaceIndex?: LanguageWorkspaceIndex | undefined;
 
   /**
    * @param options - Arena instance, parameter overrides, and target root component configuration.
@@ -1727,7 +1710,7 @@ export class SysML2CstFlattener {
     for (const sb of deferredSymbolicBindings) {
       const rhsExprId = sb.exprNode
         ? lowerCstExpression(sb.exprNode, this.arena, prefix, localNames)
-        : lowerSysmlExpr(prefixSysmlExpression(sb.exprText ?? "0", prefix, localNames), this.arena);
+        : lowerSysmlExprSnippet(sb.exprText ?? "0", this.arena, prefix, localNames);
 
       if (sb.isParam) {
         this.arena.setVarExpression(sb.varIdx, rhsExprId);
@@ -1904,8 +1887,8 @@ export class SysML2CstFlattener {
         const dblEqIdx = trimmedText.indexOf("==");
         const lhs = trimmedText.slice(0, dblEqIdx).trim();
         const rhs = trimmedText.slice(dblEqIdx + 2).trim();
-        const lhsId = lowerSysmlExpr(prefixSysmlExpression(lhs, prefix, localNames), this.arena);
-        const rhsId = lowerSysmlExpr(prefixSysmlExpression(rhs, prefix, localNames), this.arena);
+        const lhsId = lowerSysmlExprSnippet(lhs, this.arena, prefix, localNames);
+        const rhsId = lowerSysmlExprSnippet(rhs, this.arena, prefix, localNames);
         this.arena.addEquation(EqKind.Simple, lhsId, rhsId);
       } else {
         const exprId = lowerCstExpression(re, this.arena, prefix, localNames);
@@ -2088,10 +2071,8 @@ export class SysML2CstFlattener {
             }
           }
 
-          const prefixedLhs = prefixSysmlExpression(lhsText, prefix, localNames);
-          const prefixedRhs = prefixSysmlExpression(rhsText, prefix, localNames);
-          const lhsExprId = lowerSysmlExpr(prefixedLhs, this.arena);
-          const rhsExprId = lowerSysmlExpr(prefixedRhs, this.arena);
+          const lhsExprId = lowerSysmlExprSnippet(lhsText, this.arena, prefix, localNames);
+          const rhsExprId = lowerSysmlExprSnippet(rhsText, this.arena, prefix, localNames);
           this.arena.addEquation(EqKind.Simple, lhsExprId, rhsExprId);
         }
       }
@@ -2124,8 +2105,7 @@ export class SysML2CstFlattener {
         condStr = condStr.slice(1, -1).trim();
       }
 
-      const prefixedCond = prefixSysmlExpression(condStr, prefix, localNames);
-      const condExprId = lowerSysmlExpr(prefixedCond, this.arena);
+      const condExprId = lowerSysmlExprSnippet(condStr, this.arena, prefix, localNames);
       const whenIdx = this.arena.addWhenEquation(condExprId);
 
       const bodyLeaves = leaves.slice(openBraceIdx + 1, closeBraceIdx);
@@ -2143,11 +2123,10 @@ export class SysML2CstFlattener {
           const rawExpr = compText.slice(rhsStart, rhsEnd).trim();
           if (rawTarget && rawExpr) {
             const target = prefixSysmlExpression(rawTarget, prefix, localNames);
-            const expr = prefixSysmlExpression(rawExpr, prefix, localNames);
 
             const targetNameId = this.arena.interner.intern(target);
             const targetExprId = this.arena.addName(targetNameId);
-            const rhsExprId = lowerSysmlExpr(expr, this.arena);
+            const rhsExprId = lowerSysmlExprSnippet(rawExpr, this.arena, prefix, localNames);
             this.arena.addWhenBodyEquation(whenIdx, EqKind.Simple, targetExprId, rhsExprId);
 
             if (!this.states.includes(target) && !this.parameters.includes(target)) {
@@ -2635,13 +2614,13 @@ export class SysML2CstFlattener {
         this.states.push(lhsPref);
       }
 
-      const lhsExprId = lowerSysmlExpr(lhsPref, this.arena);
+      const lhsExprId = lowerSysmlExprSnippet(lhsPref, this.arena);
 
       // Build fallback `else` branch: last defined branch if all states are covered, else start value
       let accExprId: number;
       let limit = branches.length;
       if (branches.length >= stateIndexMap.size) {
-        accExprId = lowerSysmlExpr(branches[branches.length - 1]!.rhsText, this.arena);
+        accExprId = lowerSysmlExprSnippet(branches[branches.length - 1]!.rhsText, this.arena);
         limit = branches.length - 1;
       } else {
         const vIdx = this.arena.lookupVariable(lhsPref);
@@ -2656,7 +2635,7 @@ export class SysML2CstFlattener {
           this.arena.addName(modeNameId),
           this.arena.addIntLiteral(br.stateIdx),
         );
-        const thenExpr = lowerSysmlExpr(br.rhsText, this.arena);
+        const thenExpr = lowerSysmlExprSnippet(br.rhsText, this.arena);
         accExprId = this.arena.addIfElseExpr(condExpr, thenExpr, accExprId);
       }
 
@@ -2693,10 +2672,10 @@ export class SysML2CstFlattener {
       let guardExprId: number;
       if (tr.guardText) {
         const gPref = prefixWithScopes(tr.guardText, smPrefix, smLocalNames, parentPrefix, parentLocalNames);
-        guardExprId = lowerSysmlExpr(gPref, this.arena);
+        guardExprId = lowerSysmlExprSnippet(gPref, this.arena);
       } else if (tr.triggerText) {
         const tPref = prefixWithScopes(tr.triggerText, smPrefix, smLocalNames, parentPrefix, parentLocalNames);
-        guardExprId = lowerSysmlExpr(tPref, this.arena);
+        guardExprId = lowerSysmlExprSnippet(tPref, this.arena);
       } else {
         guardExprId = this.arena.addBoolLiteral(true);
       }
@@ -2728,7 +2707,7 @@ export class SysML2CstFlattener {
           if (!this.states.includes(targetFull)) this.states.push(targetFull);
         }
         const targetNameExpr = this.arena.addName(this.arena.interner.intern(targetFull));
-        const rhsExprId = lowerSysmlExpr(exprPref, this.arena);
+        const rhsExprId = lowerSysmlExprSnippet(exprPref, this.arena);
 
         const rawBase = act.target.split(".")[0]?.trim() || "";
         if (derStateNames.has(rawBase)) {
@@ -2792,8 +2771,10 @@ export class SysML2CstFlattener {
       if (this.isDescendantOfStateOrTransition(bu, compNode)) continue;
 
       const endMembers = findCstDescendants(bu, "ConnectorEndMember");
-      let aRaw = endMembers[0]?.text?.trim();
-      let bRaw = endMembers[1]?.text?.trim();
+      const aNode = endMembers[0];
+      const bNode = endMembers[1];
+      let aRaw = aNode?.text?.trim();
+      let bRaw = bNode?.text?.trim();
       if (!aRaw || !bRaw) {
         const bLeaves = collectCstLeaves(bu);
         const bindIdx = bLeaves.findIndex((lf) => lf.text === "bind");
@@ -2806,8 +2787,6 @@ export class SysML2CstFlattener {
         }
       }
       if (aRaw && bRaw) {
-        const aFull = prefixSysmlExpression(aRaw, prefix, localNames);
-        const bFull = prefixSysmlExpression(bRaw, prefix, localNames);
         const portA = this.activePorts.get(prefix + aRaw);
         const portB = this.activePorts.get(prefix + bRaw);
         if (portA && portB && portA.potentialAttrs.length > 0 && portB.potentialAttrs.length > 0) {
@@ -2819,8 +2798,12 @@ export class SysML2CstFlattener {
             }
           }
         } else {
-          const e1 = lowerSysmlExpr(aFull, this.arena);
-          const e2 = lowerSysmlExpr(bFull, this.arena);
+          const e1 = aNode
+            ? lowerDirectCstExpression(aNode, this.arena, prefix, localNames)
+            : lowerSysmlExprSnippet(aRaw, this.arena, prefix, localNames);
+          const e2 = bNode
+            ? lowerDirectCstExpression(bNode, this.arena, prefix, localNames)
+            : lowerSysmlExprSnippet(bRaw, this.arena, prefix, localNames);
           this.arena.addEquation(EqKind.Simple, e1, e2);
         }
       }
@@ -2864,8 +2847,8 @@ export class SysML2CstFlattener {
           this.arena.addEquation(EqKind.Simple, lhs, rhs);
         }
       } else {
-        const srcExpr = lowerSysmlExpr(prefixSysmlExpression(srcRaw, prefix, localNames), this.arena);
-        const tgtExpr = lowerSysmlExpr(prefixSysmlExpression(tgtRaw, prefix, localNames), this.arena);
+        const srcExpr = lowerDirectCstExpression(endMembers[0]!, this.arena, prefix, localNames);
+        const tgtExpr = lowerDirectCstExpression(endMembers[1]!, this.arena, prefix, localNames);
         this.arena.addEquation(EqKind.Simple, tgtExpr, srcExpr);
       }
     }

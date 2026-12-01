@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getDefaultWasmExports } from "@modelscript/runtime";
+import { getDefaultWasmExports, invertDenseMatrix } from "@modelscript/runtime";
 
 /**
  * @modelscript/simulate — Scaled Unscented Kalman Filter (UKF) for Nonlinear System & Parameter Estimation.
@@ -163,8 +163,7 @@ export class UnscentedKalmanFilter {
           __new?: ((bytes: number, id: number) => number) | undefined;
           ukf_cholesky?: ((L: number, covPtr: number, cholPtr: number) => void) | undefined;
           ukf_generate_sigma_points?:
-            | ((L: number, gamma: number, statePtr: number, cholPtr: number, sigmaPtr: number) => void)
-            | undefined;
+            ((L: number, gamma: number, statePtr: number, cholPtr: number, sigmaPtr: number) => void) | undefined;
         };
         L: number;
         statePtr: number;
@@ -187,8 +186,7 @@ export class UnscentedKalmanFilter {
           __new?: ((bytes: number, id: number) => number) | undefined;
           ukf_cholesky?: ((L: number, covPtr: number, cholPtr: number) => void) | undefined;
           ukf_generate_sigma_points?:
-            | ((L: number, gamma: number, statePtr: number, cholPtr: number, sigmaPtr: number) => void)
-            | undefined;
+            ((L: number, gamma: number, statePtr: number, cholPtr: number, sigmaPtr: number) => void) | undefined;
         }
       | null
       | undefined;
@@ -351,7 +349,7 @@ export class UnscentedKalmanFilter {
     }
 
     // Invert Pyy (using Gauss-Jordan for small M)
-    const invPyy = this.invertMatrix(this.Pyy, M);
+    const invPyy = invertDenseMatrix(this.Pyy, M, 1e-14) ?? new Float64Array(M * M);
 
     // Compute Kalman gain K = Pxy * inv(Pyy)  (L x M)
     this.K.fill(0);
@@ -412,64 +410,5 @@ export class UnscentedKalmanFilter {
         this.cov[c * L + r] = avg;
       }
     }
-  }
-
-  /**
-   * Standard Gauss-Jordan matrix inversion.
-   */
-  private invertMatrix(A: Float64Array, n: number): Float64Array {
-    const aug = new Float64Array(n * 2 * n);
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        aug[i * (2 * n) + j] = A[i * n + j]!;
-      }
-      aug[i * (2 * n) + (n + i)] = 1.0;
-    }
-
-    for (let col = 0; col < n; col++) {
-      // Find pivot
-      let maxVal = Math.abs(aug[col * (2 * n) + col]!);
-      let maxRow = col;
-      for (let r = col + 1; r < n; r++) {
-        const val = Math.abs(aug[r * (2 * n) + col]!);
-        if (val > maxVal) {
-          maxVal = val;
-          maxRow = r;
-        }
-      }
-
-      if (maxRow !== col) {
-        // Swap rows
-        for (let c = 0; c < 2 * n; c++) {
-          const tmp = aug[col * (2 * n) + c]!;
-          aug[col * (2 * n) + c] = aug[maxRow * (2 * n) + c]!;
-          aug[maxRow * (2 * n) + c] = tmp;
-        }
-      }
-
-      const pivot = aug[col * (2 * n) + col]!;
-      const invPivot = Math.abs(pivot) > 1e-14 ? 1.0 / pivot : 1.0;
-      for (let c = 0; c < 2 * n; c++) {
-        aug[col * (2 * n) + c] = aug[col * (2 * n) + c]! * invPivot;
-      }
-
-      for (let r = 0; r < n; r++) {
-        if (r === col) continue;
-        const factor = aug[r * (2 * n) + col]!;
-        if (Math.abs(factor) > 1e-15) {
-          for (let c = 0; c < 2 * n; c++) {
-            aug[r * (2 * n) + c] = aug[r * (2 * n) + c]! - factor * aug[col * (2 * n) + c]!;
-          }
-        }
-      }
-    }
-
-    const inv = new Float64Array(n * n);
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        inv[i * n + j] = aug[i * (2 * n) + (n + j)]!;
-      }
-    }
-    return inv;
   }
 }

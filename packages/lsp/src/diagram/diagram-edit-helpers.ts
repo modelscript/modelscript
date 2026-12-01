@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { PlacementItem } from "@modelscript/diagram/protocol";
 import type { SyntaxNode } from "@modelscript/dsl";
 import { CstDocumentSession, CstTransaction, CstXmlAdapter } from "@modelscript/dsl/unparser";
 import { getXmlWasmParser } from "@modelscript/dsl/xml";
 import type { TextEdit } from "vscode-languageserver";
-import type { PlacementItem } from "../diagramProtocol.js";
 
 function isWsChar(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\f" || ch === "\v";

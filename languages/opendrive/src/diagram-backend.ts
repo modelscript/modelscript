@@ -11,9 +11,13 @@ import {
   type DiagramData,
   type DiagramDrillDownParams,
   type DiagramDrillDownResult,
+  type DiagramEdge,
   type DiagramGetComponentPropertiesParams,
   type DiagramGetDataParams,
+  type DiagramNode,
+  type DiagramNodeData,
   type DiagramPalette,
+  type DiagramPort,
   type PropertyFieldConfig,
 } from "@modelscript/diagram/protocol";
 import {
@@ -199,6 +203,200 @@ export function planOpenDriveEdits(
   }
 }
 
+const OPENDRIVE_PORT_GROUPS: Record<string, { position: string; zIndex: number }> = {
+  in: { position: "left", zIndex: 10 },
+  out: { position: "right", zIndex: 10 },
+  inout: { position: "left", zIndex: 10 },
+};
+
+function buildOpenDrivePort(
+  id: string,
+  group: "in" | "out" | "inout",
+  direction: "in" | "out" | "inout",
+  x: number,
+  y: number,
+  angle: number,
+  stroke: string,
+): DiagramPort {
+  const isOut = direction === "out";
+  return {
+    id,
+    group,
+    direction,
+    args: { x, y, angle },
+    markup: {
+      tagName: "circle",
+      attrs: {
+        r: 4,
+        fill: isOut ? stroke : "#ffffff",
+        stroke: isOut ? "#ffffff" : stroke,
+        "stroke-width": 1.5,
+      },
+    },
+  };
+}
+
+function buildOpenDriveNode(opts: {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  headerText: string;
+  labelText: string;
+  sublabelText?: string;
+  stroke: string;
+  ports: DiagramPort[];
+  data: DiagramNodeData;
+}): DiagramNode {
+  const children: NonNullable<Extract<DiagramNode["markup"], { tagName: string }>["children"]> = [
+    {
+      tagName: "rect",
+      selector: "body",
+      attrs: {
+        width: opts.width,
+        height: opts.height,
+        rx: 6,
+        ry: 6,
+        fill: "#ffffff",
+        stroke: opts.stroke,
+        "stroke-width": 2,
+      },
+    },
+    {
+      tagName: "text",
+      selector: "header",
+      textContent: opts.headerText,
+      attrs: {
+        x: opts.width / 2,
+        y: 18,
+        "text-anchor": "middle",
+        fill: opts.stroke,
+        "font-size": 9,
+        "font-weight": 600,
+      },
+    },
+    {
+      tagName: "text",
+      selector: "label",
+      textContent: opts.labelText,
+      attrs: {
+        x: opts.width / 2,
+        y: Math.round(opts.height / 2),
+        "text-anchor": "middle",
+        fill: "#0f172a",
+        "font-size": 13,
+        "font-weight": 700,
+      },
+    },
+  ];
+  if (opts.sublabelText) {
+    children.push({
+      tagName: "text",
+      selector: "sublabel",
+      textContent: opts.sublabelText,
+      attrs: {
+        x: opts.width / 2,
+        y: Math.round(opts.height / 2) + 18,
+        "text-anchor": "middle",
+        fill: "#64748b",
+        "font-size": 10,
+      },
+    });
+  }
+
+  return {
+    id: opts.id,
+    shape: "rect",
+    x: opts.x,
+    y: opts.y,
+    width: opts.width,
+    height: opts.height,
+    angle: 0,
+    opacity: 1,
+    zIndex: 2,
+    ports: {
+      groups: OPENDRIVE_PORT_GROUPS,
+      items: opts.ports,
+    },
+    attrs: {
+      body: {
+        fill: "#ffffff",
+        stroke: opts.stroke,
+        strokeWidth: 2,
+        rx: 6,
+        ry: 6,
+      },
+      header: {
+        text: opts.headerText,
+        fill: opts.stroke,
+        fontSize: 9,
+        fontWeight: "600",
+      },
+      label: {
+        text: opts.labelText,
+        fill: "#0f172a",
+        fontSize: 13,
+        fontWeight: "bold",
+      },
+      ...(opts.sublabelText
+        ? {
+            sublabel: {
+              text: opts.sublabelText,
+              fill: "#64748b",
+              fontSize: 10,
+            },
+          }
+        : {}),
+    },
+    markup: {
+      tagName: "g",
+      children,
+    },
+    data: opts.data,
+  };
+}
+
+function buildOpenDriveEdge(opts: {
+  id: string;
+  sourceCell: string;
+  sourcePort: string;
+  targetCell: string;
+  targetPort: string;
+  stroke: string;
+  kind: string;
+  dashed?: boolean;
+}): DiagramEdge {
+  return {
+    id: opts.id,
+    source: {
+      cell: opts.sourceCell,
+      port: opts.sourcePort,
+      anchor: opts.sourcePort === "start" || opts.sourcePort === "in" ? "left" : "right",
+      connectionPoint: { name: "boundary" },
+    },
+    target: {
+      cell: opts.targetCell,
+      port: opts.targetPort,
+      anchor: opts.targetPort === "end" || opts.targetPort === "out" ? "right" : "left",
+      connectionPoint: { name: "boundary" },
+    },
+    zIndex: 1,
+    router: "port-orthogonal-astar",
+    attrs: {
+      line: {
+        stroke: opts.stroke,
+        strokeWidth: 2,
+        ...(opts.dashed ? { strokeDasharray: "5 3" } : {}),
+        targetMarker: { name: "classic", width: 8, height: 6 },
+        "vector-effect": "non-scaling-stroke",
+        "pointer-events": "stroke",
+      },
+    },
+    data: { kind: opts.kind },
+  };
+}
+
 export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
   const sessionCache = new CstSessionCache(16);
   const readOpenDriveSource = async (targetUri: string): Promise<string | null> => {
@@ -217,20 +415,20 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
     return null;
   };
 
-  const opendriveBackend = {
+  const opendriveBackend: DiagramBackend = {
     async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
-      const text = await readOpenDriveSource(params.uri);
+      const text = params.documentText ?? (await readOpenDriveSource(params.uri));
       if (!text) return null;
       const { parseOpenDrive } = await import("./parser/index.js");
       const doc = parseOpenDrive(text);
 
-      const nodes: unknown[] = [];
-      const edges: unknown[] = [];
+      const nodes: DiagramNode[] = [];
+      const edges: DiagramEdge[] = [];
+      const nodeIds = new Set<string>();
 
       let row = 0;
       let col = 0;
-      for (const road of doc.roads) {
-        const roadName = road.name ? `${road.name} (#${road.id})` : `Road ${road.id}`;
+      const nextGridPos = (): { x: number; y: number } => {
         const x = 50 + col * 260;
         const y = 50 + row * 160;
         col++;
@@ -238,70 +436,113 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
           col = 0;
           row++;
         }
+        return { x, y };
+      };
 
-        nodes.push({
-          id: `road_${road.id}`,
-          label: roadName,
-          kind: "road",
-          position: { x, y },
-          size: { width: 220, height: 100 },
-          ports: [
-            { id: "start", name: "start", direction: "inout" },
-            { id: "end", name: "end", direction: "inout" },
-          ],
-          data: {
-            roadId: road.id,
-            length: road.length,
-            junction: road.junction,
-            segmentsCount: road.planView.length,
-            lanesCount: road.lanes.laneSections.length,
-            signalsCount: road.signals.length,
-          },
-        });
+      for (const road of doc.roads) {
+        const roadName = road.name ? `${road.name} (#${road.id})` : `Road ${road.id}`;
+        const { x, y } = nextGridPos();
+        const width = 220;
+        const height = 100;
+        const stroke = "#0284c7";
+        const nodeId = `road_${road.id}`;
+        nodeIds.add(nodeId);
 
+        nodes.push(
+          buildOpenDriveNode({
+            id: nodeId,
+            x,
+            y,
+            width,
+            height,
+            headerText: "«road»",
+            labelText: roadName,
+            sublabelText: `${road.length.toFixed(1)} m`,
+            stroke,
+            ports: [
+              buildOpenDrivePort("start", "in", "inout", 0, Math.round(height / 2), 180, stroke),
+              buildOpenDrivePort("end", "out", "inout", width, Math.round(height / 2), 0, stroke),
+            ],
+            data: {
+              kind: "road",
+              roadId: road.id,
+              length: road.length,
+              junction: road.junction,
+              segmentsCount: road.planView.length,
+              lanesCount: road.lanes.laneSections.length,
+              signalsCount: road.signals.length,
+            },
+          }),
+        );
+      }
+
+      for (const junc of doc.junctions) {
+        const { x, y } = nextGridPos();
+        const width = 180;
+        const height = 80;
+        const stroke = "#d97706";
+        const nodeId = `junc_${junc.id}`;
+        nodeIds.add(nodeId);
+
+        nodes.push(
+          buildOpenDriveNode({
+            id: nodeId,
+            x,
+            y,
+            width,
+            height,
+            headerText: "«junction»",
+            labelText: `Junction ${junc.name ?? junc.id}`,
+            sublabelText: `${junc.connections.length} connections`,
+            stroke,
+            ports: [buildOpenDrivePort("junc_port", "in", "inout", 0, Math.round(height / 2), 180, stroke)],
+            data: {
+              kind: "junction",
+              junctionId: junc.id,
+              connectionsCount: junc.connections.length,
+            },
+          }),
+        );
+      }
+
+      for (const road of doc.roads) {
         if (road.link?.successor?.elementType === "road") {
-          edges.push({
-            id: `edge_${road.id}_succ_${road.link.successor.elementId}`,
-            source: `road_${road.id}`,
-            target: `road_${road.link.successor.elementId}`,
-            sourcePort: "end",
-            targetPort: road.link.successor.contactPoint === "end" ? "end" : "start",
-            kind: "connection",
-          });
+          const sourceCell = `road_${road.id}`;
+          const targetCell = `road_${road.link.successor.elementId}`;
+          if (nodeIds.has(sourceCell) && nodeIds.has(targetCell)) {
+            edges.push(
+              buildOpenDriveEdge({
+                id: `edge_${road.id}_succ_${road.link.successor.elementId}`,
+                sourceCell,
+                sourcePort: "end",
+                targetCell,
+                targetPort: road.link.successor.contactPoint === "end" ? "end" : "start",
+                stroke: "#0284c7",
+                kind: "connection",
+              }),
+            );
+          }
         }
       }
 
       for (const junc of doc.junctions) {
-        const x = 50 + col * 260;
-        const y = 50 + row * 160;
-        col++;
-        if (col > 3) {
-          col = 0;
-          row++;
-        }
-
-        nodes.push({
-          id: `junc_${junc.id}`,
-          label: `Junction ${junc.name ?? junc.id}`,
-          kind: "junction",
-          position: { x, y },
-          size: { width: 180, height: 80 },
-          ports: [{ id: "junc_port", name: "junc", direction: "inout" }],
-          data: {
-            junctionId: junc.id,
-            connectionsCount: junc.connections.length,
-          },
-        });
-
         for (const conn of junc.connections) {
-          edges.push({
-            id: `conn_${junc.id}_${conn.id}`,
-            source: `road_${conn.incomingRoad}`,
-            target: `road_${conn.connectingRoad}`,
-            sourcePort: "end",
-            targetPort: conn.contactPoint === "end" ? "end" : "start",
-            kind: "junction_connection",
-          });
+          const sourceCell = `road_${conn.incomingRoad}`;
+          const targetCell = `road_${conn.connectingRoad}`;
+          if (nodeIds.has(sourceCell) && nodeIds.has(targetCell)) {
+            edges.push(
+              buildOpenDriveEdge({
+                id: `conn_${junc.id}_${conn.id}`,
+                sourceCell,
+                sourcePort: "end",
+                targetCell,
+                targetPort: conn.contactPoint === "end" ? "end" : "start",
+                stroke: "#d97706",
+                kind: "junction_connection",
+                dashed: true,
+              }),
+            );
+          }
         }
       }
 
@@ -310,7 +551,7 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
         edges,
         coordinateSystem: null,
         diagramBackground: null,
-      } as unknown as DiagramData;
+      };
     },
 
     async getComponentProperties(params: DiagramGetComponentPropertiesParams): Promise<ComponentPropertyData | null> {
@@ -397,28 +638,41 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
       const road = doc.roads.find((r) => r.id === rawId || r.name === rawId);
       if (!road) return null;
 
-      const nodes = road.planView.map((geom, idx) => ({
-        id: `geom_${idx}`,
-        label: `${geom.type.toUpperCase()} [${geom.length.toFixed(1)}m]`,
-        kind: geom.type,
-        position: { x: 50 + idx * 180, y: 100 },
-        size: { width: 150, height: 70 },
-        ports: [
-          { id: "in", name: "in", direction: "in" },
-          { id: "out", name: "out", direction: "out" },
-        ],
-        data: { ...geom },
-      }));
+      const geomStroke = "#10b981";
+      const geomWidth = 150;
+      const geomHeight = 70;
+      const nodes: DiagramNode[] = road.planView.map((geom, idx) =>
+        buildOpenDriveNode({
+          id: `geom_${idx}`,
+          x: 50 + idx * 180,
+          y: 100,
+          width: geomWidth,
+          height: geomHeight,
+          headerText: `«${geom.type}»`,
+          labelText: `${geom.type.toUpperCase()} [${geom.length.toFixed(1)}m]`,
+          sublabelText: `s=${geom.s.toFixed(1)}m`,
+          stroke: geomStroke,
+          ports: [
+            buildOpenDrivePort("in", "in", "in", 0, Math.round(geomHeight / 2), 180, geomStroke),
+            buildOpenDrivePort("out", "out", "out", geomWidth, Math.round(geomHeight / 2), 0, geomStroke),
+          ],
+          data: { kind: geom.type, ...geom },
+        }),
+      );
 
-      const edges = [];
+      const edges: DiagramEdge[] = [];
       for (let i = 0; i < nodes.length - 1; i++) {
-        edges.push({
-          id: `geom_flow_${i}_${i + 1}`,
-          source: `geom_${i}`,
-          target: `geom_${i + 1}`,
-          sourcePort: "out",
-          targetPort: "in",
-        });
+        edges.push(
+          buildOpenDriveEdge({
+            id: `geom_flow_${i}_${i + 1}`,
+            sourceCell: `geom_${i}`,
+            sourcePort: "out",
+            targetCell: `geom_${i + 1}`,
+            targetPort: "in",
+            stroke: geomStroke,
+            kind: "geometry_flow",
+          }),
+        );
       }
 
       return {
@@ -427,7 +681,7 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
           edges,
           coordinateSystem: null,
           diagramBackground: null,
-        } as unknown as DiagramData,
+        },
         breadcrumbs: [{ id: road.id, label: road.name ?? `Road ${road.id}`, uri: params.uri }],
         targetUri: params.uri,
         targetClassName: road.name ?? road.id,
@@ -437,16 +691,16 @@ export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): Dia
     async applyEdits(params: DiagramApplyEditsParams): Promise<DiagramApplyEditsResult> {
       const text = await readOpenDriveSource(params.uri);
       if (!text) {
-        return backends.generic?.applyEdits
-          ? await backends.generic.applyEdits(params)
+        return backends.applyEdits
+          ? await backends.applyEdits(params)
           : { seq: params.seq, edits: [], renderHint: "none" };
       }
 
       const session = sessionCache.getOrUpdate(params.uri, text, () => createOpenDriveCstSession(text, params.uri));
       const { edits, spatialActions, hasStructural } = planOpenDriveEditsOnSession(session, params.actions);
 
-      if (spatialActions.length > 0 && backends.generic?.applyEdits) {
-        const genericRes = await backends.generic.applyEdits({ ...params, actions: spatialActions });
+      if (spatialActions.length > 0 && backends.applyEdits) {
+        const genericRes = await backends.applyEdits({ ...params, actions: spatialActions });
         if (genericRes?.edits?.length) {
           edits.push(...genericRes.edits);
         }

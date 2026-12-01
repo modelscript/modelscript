@@ -12,9 +12,13 @@
  */
 
 import { lintRelap5, lowerRelap5ToDae, parseRelap5, relap5ToModelica, solvePointKinetics } from "@modelscript/relap5";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const Relap5Command: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "relap5 <action> [files...]",
@@ -45,23 +49,16 @@ export const Relap5Command: CommandModule<Record<string, unknown>, Record<string
   },
   handler: async (argv) => {
     const action = argv["action"] as string;
-    const files = (argv["files"] as string[]) ?? [];
+    const files = (argv["files"] as string[] | undefined) ?? [];
     const out = argv["out"] as string | undefined;
     const duration = argv["duration"] as number | undefined;
 
-    if (files.length === 0) {
-      console.error("[relap5] No RELAP5 deck file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[relap5] No RELAP5 deck file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[relap5] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[relap5] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, baseName, content } of inputs) {
       const deck = parseRelap5(content, path.basename(absPath));
 
       switch (action) {
@@ -101,7 +98,7 @@ export const Relap5Command: CommandModule<Record<string, unknown>, Record<string
               const loc = d.range ? `:${d.range.startLine}:${d.range.startColumn}` : "";
               console.log(`  [${file}${loc}] ${d.severity.toUpperCase()}: [M${d.code}] ${d.message}`);
             }
-            if (diags.some((d) => d.severity === "error")) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -128,16 +125,10 @@ export const Relap5Command: CommandModule<Record<string, unknown>, Record<string
         }
 
         case "to-modelica": {
-          const modelName = path.basename(file, path.extname(file));
-          const moCode = relap5ToModelica(deck, modelName);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(outPath), { recursive: true });
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[relap5] Exported Modelica model to ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          const moCode = relap5ToModelica(deck, baseName);
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (resolvedPath) => `[relap5] Exported Modelica model to ${resolvedPath}`,
+          });
           break;
         }
       }

@@ -21,7 +21,7 @@ export const aptIndexing: LanguageIndexingConfig = {
       return true;
     }
     if (!text) return false;
-    return /^\s*(?:PARTNO\b|CUTTER\s*\/|FROM\s*\/|[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:POINT|LINE|CIRCLE|PLANE|PATERN)\s*\/|FINI\s*$)/im.test(
+    return /^\s*(?:PARTNO\b|CUTTER\s*\/|FROM\s*\/|[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:POINT|LINE|CIRCLE|PLANE|PATERN|MATRIX)\s*\/|FINI\s*$)/im.test(
       text,
     );
   },

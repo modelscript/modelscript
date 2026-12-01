@@ -68,14 +68,6 @@ async function getNodeFsAndUrl(): Promise<{
   return cachedNodeFsAndUrl;
 }
 
-function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
-  return (
-    backends.getUnifiedIndex?.() ??
-    backends.generic?.deps?.getUnifiedIndex?.() ??
-    backends.modelica?.deps?.getUnifiedIndex?.()
-  );
-}
-
 function numField(key: string, label: string, value: number, unit?: string): PropertyFieldConfig {
   return {
     key,
@@ -1412,7 +1404,7 @@ export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramB
               batchedChanges.set(act.oldName, bag);
             } else if (act.type === "addComponent") {
               flushBatchedChanges();
-              const unifiedIndex = getUnifiedIndexFromDeps(backends);
+              const unifiedIndex = backends.getUnifiedIndex?.();
               const foreignRes = unifiedIndex
                 ? resolveCrossLanguageComponentDrop(unifiedIndex, act.className, "modelica", workingText)
                 : null;

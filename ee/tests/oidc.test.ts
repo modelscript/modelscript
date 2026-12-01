@@ -199,6 +199,27 @@ describe("Enterprise OidcService (RS256 Verification & Security Hardening)", () 
         groups: ["Custom-EE-Admins"],
       });
       assert.equal(configuredAdminRes.user.account_type, "admin");
+
+      // Unconfigured OIDC_ADMIN_GROUP defaults to "" so 'Engineering-Admins' does NOT implicitly elevate
+      const prevAdminGroup = process.env["OIDC_ADMIN_GROUP"];
+      delete process.env["OIDC_ADMIN_GROUP"];
+      try {
+        const unconfiguredSvc = new OidcService({
+          issuerUrl: ISSUER,
+          clientId: CLIENT_ID,
+          clientSecret: "secret",
+        });
+        const implicitRes = await unconfiguredSvc.handleOidcLogin(db, {
+          sub: "sub-implicit-eng-admin",
+          email: "implicit-admin@example.com",
+          preferred_username: "implicit_admin",
+          groups: ["Engineering-Admins"],
+        });
+        assert.equal(implicitRes.user.account_type, "user");
+      } finally {
+        if (prevAdminGroup === undefined) delete process.env["OIDC_ADMIN_GROUP"];
+        else process.env["OIDC_ADMIN_GROUP"] = prevAdminGroup;
+      }
     } finally {
       if (prevJwt === undefined) delete process.env["JWT_SECRET"];
       else process.env["JWT_SECRET"] = prevJwt;

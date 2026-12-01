@@ -10,6 +10,9 @@
  */
 
 import type { StepFeatureAnchor } from "./step-compiler.js";
+import { basenamePosix, dirnamePosix, joinPosix, normalizePosixPath, relativePosix, stemPosix } from "./utils/path.js";
+
+export { basenamePosix, dirnamePosix, joinPosix, normalizePosixPath, relativePosix, stemPosix };
 
 export type SpoolId = "n1" | "n2";
 
@@ -65,71 +68,7 @@ export interface ResolvedStepPairing {
   readonly modelicaTelemetry: ModelicaTelemetryParams;
 }
 
-// ── Pure POSIX Path Utilities (Browser + Worker + Node safe) ─────────────────
-
-export function normalizePosixPath(rawPath: string): string {
-  const clean = rawPath
-    .trim()
-    .replace(/^["']|["']$/g, "")
-    .replace(/\\/g, "/");
-  const isAbs = clean.startsWith("/");
-  const segments: string[] = [];
-  for (const part of clean.split("/")) {
-    if (!part || part === ".") continue;
-    if (part === "..") {
-      if (segments.length > 0 && segments[segments.length - 1] !== "..") {
-        segments.pop();
-      } else if (!isAbs) {
-        segments.push("..");
-      }
-      continue;
-    }
-    segments.push(part);
-  }
-  const joined = segments.join("/");
-  return isAbs ? `/${joined}` : joined;
-}
-
-export function dirnamePosix(filePath: string): string {
-  const norm = normalizePosixPath(filePath);
-  const idx = norm.lastIndexOf("/");
-  if (idx < 0) return "";
-  if (idx === 0) return "/";
-  return norm.slice(0, idx);
-}
-
-export function basenamePosix(filePath: string): string {
-  const norm = normalizePosixPath(filePath);
-  const idx = norm.lastIndexOf("/");
-  return idx >= 0 ? norm.slice(idx + 1) : norm;
-}
-
-export function stemPosix(filePath: string): string {
-  const base = basenamePosix(filePath);
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(0, dot) : base;
-}
-
-export function joinPosix(...parts: string[]): string {
-  return normalizePosixPath(parts.filter((p) => p.length > 0).join("/"));
-}
-
-export function relativePosix(fromDir: string, toFile: string): string {
-  const fromNorm = normalizePosixPath(fromDir);
-  const toNorm = normalizePosixPath(toFile);
-  if (!fromNorm || fromNorm === ".") return toNorm;
-
-  const fromSegs = fromNorm.split("/").filter(Boolean);
-  const toSegs = toNorm.split("/").filter(Boolean);
-  let common = 0;
-  while (common < fromSegs.length && common < toSegs.length && fromSegs[common] === toSegs[common]) {
-    common++;
-  }
-  const ups = Array(fromSegs.length - common).fill("..");
-  const rest = toSegs.slice(common);
-  const rel = [...ups, ...rest].join("/");
-  return rel || ".";
-}
+// ── Pure POSIX Path Utilities (re-exported from ./utils/path.js) ──────────────
 
 function cleanDirectivePath(raw: string): string | undefined {
   let val = raw.trim();

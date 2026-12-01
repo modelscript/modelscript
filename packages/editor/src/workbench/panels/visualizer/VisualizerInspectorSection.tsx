@@ -2,6 +2,11 @@
 
 import { AmplOptimizationResults, type AmplGeomInfo } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type {
+  ModalityPerturbationBudgets,
+  ZonotopePendingOverride,
+  ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import { SegmentedControl } from "@primer/react";
 import type { editor } from "monaco-editor";
@@ -12,11 +17,6 @@ import type { SimulationResultsProps } from "../../simulation-results/types";
 import { SimulationResults } from "../../SimulationResults";
 import type { EditorXRayTokenHeat } from "../../util/hypergraph-overlay";
 import { executeLspAction, type EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
-import type {
-  ModalityPerturbationBudgets,
-  ZonotopePendingOverride,
-  ZonotopeWorkbenchState,
-} from "../../util/zonotope-workbench-state";
 import { AmplConstraints2D } from "../ampl-viz/AmplConstraints2D";
 import { AmplFitnessLandscape } from "../ampl-viz/AmplFitnessLandscape";
 import { AmplParetoFront } from "../ampl-viz/AmplParetoFront";

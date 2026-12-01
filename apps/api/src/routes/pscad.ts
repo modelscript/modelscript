@@ -3,6 +3,7 @@
 import express from "express";
 import { runPscadSimulateInWorker } from "../services/simulation/sim-worker-pool.js";
 import { buildPscadExternalDefinitions, PSCAD_LIMITS } from "../services/simulation/sim-worker.js";
+import { publicErrorMessage } from "../util/http-error.js";
 
 const PSCAD_SIM_TIMEOUT_MS = Number(process.env["PSCAD_SIM_TIMEOUT_MS"]) || 30_000;
 
@@ -42,8 +43,8 @@ export function pscadRouter(): express.Router {
       const diagnostics = lintPscx(project);
       res.json({ project: project.name, diagnostics });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      console.error("[PSCAD] POST /lint error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to lint PSCAD project") });
     }
   });
 
@@ -106,8 +107,8 @@ export function pscadRouter(): express.Router {
 
       res.status(workerResult.result.httpStatus).json(workerResult.result.body);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      console.error("[PSCAD] POST /lint error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to lint PSCAD project") });
     }
   });
 

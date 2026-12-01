@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   ArchiveIcon,
@@ -25,7 +26,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { useFeatureFlag, useFeatureFlags } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 
@@ -951,10 +951,10 @@ const SettingsPage: React.FC = () => {
   usePageTitle("Settings");
 
   const { isLoading: isFlagsLoading } = useFeatureFlags();
-  const hasBots = useFeatureFlag(["bot_accounts", "ai_bots", "bots"]);
-  const hasBilling = useFeatureFlag(["billing", "billing_stripe_live"]);
-  const hasOrganizations = useFeatureFlag(["organizations", "orgs"]);
-  const hasInvites = useFeatureFlag(["invites", "user_invites"]);
+  const hasBots = useFeatureFlag("bot_accounts");
+  const hasBilling = useFeatureFlag("billing_stripe_live");
+  const hasOrganizations = useFeatureFlag("organizations");
+  const hasInvites = useFeatureFlag("invites");
 
   const isTabAvailable = useCallback(
     (tab: TabType): boolean => {
@@ -1219,7 +1219,7 @@ const SettingsPage: React.FC = () => {
     [isTabAvailable, syncUrl],
   );
 
-  const categories: SidebarCategoryConfig[] = useMemo(
+  const categories: SidebarCategoryConfig[] = useMemo<SidebarCategoryConfig[]>(
     () => [
       {
         category: "Identity & Access",
@@ -1339,7 +1339,7 @@ const SettingsPage: React.FC = () => {
                 {
                   id: "bots",
                   label: "AI Bots & Agents",
-                  tab: "bots",
+                  tab: "bots" as TabType,
                   icon: DependabotIcon,
                   keywords: "ai bots developer tokens webhook agents autonomous llm rotation",
                   isActive: activeTab === "bots",
@@ -1358,7 +1358,7 @@ const SettingsPage: React.FC = () => {
                       {
                         id: "organizations",
                         label: "Organizations",
-                        tab: "organizations",
+                        tab: "organizations" as TabType,
                         icon: OrganizationIcon,
                         keywords: "team organization organizations company seats members invite roles rbac collaborate",
                         isActive: activeTab === "organizations",
@@ -1370,7 +1370,7 @@ const SettingsPage: React.FC = () => {
                       {
                         id: "billing",
                         label: "Billing & Compute Credits",
-                        tab: "billing",
+                        tab: "billing" as TabType,
                         icon: CreditCardIcon,
                         keywords:
                           "billing quota compute credits invoice payment usage subscription commercial license plan tier wallet",
@@ -1383,7 +1383,7 @@ const SettingsPage: React.FC = () => {
                       {
                         id: "invites",
                         label: "Invites & Referrals",
-                        tab: "invites",
+                        tab: "invites" as TabType,
                         icon: GiftIcon,
                         keywords: "invites invite golden tickets referrals share access team friend pass code",
                         isActive: activeTab === "invites",

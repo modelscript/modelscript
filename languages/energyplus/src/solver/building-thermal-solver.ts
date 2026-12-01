@@ -88,6 +88,7 @@ interface ZoneThermalParams {
   qInternalW: number; // W
   sunExposedWallArea: number; // m^2
   wallSolarAbsorptance: number; // 0..1
+  solarWallGainCoeff: number; // sum(2 * U * A * R_se * alpha) [W / (W/m^2)]
   windowEffectiveSolarArea: number; // sum(A_win * SHGC) m^2
   interzoneG: Map<string, number>; // otherZoneName -> W/K
   hvac?: IdfZoneHVAC | undefined;
@@ -178,6 +179,7 @@ export function simulateEnergyPlusDesignDay(
     let gGround = 0.0;
     let sunExposedWallArea = 0.0;
     let wallSolarAbsorptance = 0.7;
+    let solarWallGainCoeff = 0.0;
     const interzoneG = new Map<string, number>();
 
     const zoneSurfaces = doc.surfaces.filter((s) => s.zoneName.toLowerCase() === zone.name.toLowerCase());
@@ -194,8 +196,11 @@ export function simulateEnergyPlusDesignDay(
         gExtWall += gVal;
         cWall += area * cPerArea;
         if (surf.sunExposure !== "NoSun") {
+          const alpha = solarAbsMap.get(surf.constructionName.toLowerCase()) ?? 0.7;
           sunExposedWallArea += area;
-          wallSolarAbsorptance = solarAbsMap.get(surf.constructionName.toLowerCase()) ?? 0.7;
+          wallSolarAbsorptance = alpha;
+          // Sol-air outer branch coupling: G_out * (alpha * I_solar * R_se), R_se = 0.04 m^2-K/W
+          solarWallGainCoeff += 2.0 * gVal * 0.04 * alpha;
         }
       } else if (bc === "ground") {
         gGround += gVal;
@@ -262,6 +267,7 @@ export function simulateEnergyPlusDesignDay(
       qInternalW,
       sunExposedWallArea,
       wallSolarAbsorptance,
+      solarWallGainCoeff,
       windowEffectiveSolarArea,
       interzoneG,
       hvac,
@@ -363,8 +369,8 @@ export function simulateEnergyPlusDesignDay(
         const gOut = 2.0 * zp.gExtWall;
         const gIn = 2.0 * zp.gExtWall;
 
-        // Absorbed solar flux on exterior wall node (attenuated by exterior film ratio)
-        const qSolarWall = 0.25 * zp.wallSolarAbsorptance * zp.sunExposedWallArea * iSolar;
+        // Absorbed solar flux on exterior wall node via sol-air temperature (R_se / R_total attenuation)
+        const qSolarWall = zp.solarWallGainCoeff * iSolar;
         const dTw = ((gOut * (tAmbC - tw) + gIn * (tz - tw) + qSolarWall) / zp.cWall) * subDt;
         nextWallT[zName] = tw + dTw;
 

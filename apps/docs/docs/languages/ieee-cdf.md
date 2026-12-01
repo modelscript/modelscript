@@ -36,9 +36,13 @@ npm test
 # Validate and lint IEEE CDF & BPA IPF models
 msx lint model.cdf
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/ieee-cdf test
+# Inspect parsed symbols and model summary
+msx inspect model.cdf
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="ieee-cdf" />
 
 ---
 

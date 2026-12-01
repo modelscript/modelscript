@@ -46,7 +46,6 @@
     "@vitejs/plugin-react": "^6.0.3",
     "@webgpu/types": "^0.1.74",
     "katex": "^0.19.1",
-    "markdown-it-mathjax3": "^5.2.0",
     "marked": "^18.3.0",
     "mermaid": "^12.3.0",
     "monaco-editor": "^0.58.0",

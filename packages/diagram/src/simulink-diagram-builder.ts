@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
 import { findXmlNode, findXmlNodes, parseMiniXml, unescapeXmlEntities } from "./xml-utils.js";
 
 /**
@@ -156,15 +157,6 @@ function getBlockGlyph(
     default:
       return { symbol: type, badge: type.slice(0, 3).toUpperCase() };
   }
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

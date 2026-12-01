@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { buildSemanticTagTable } from "@modelscript/dsl";
+import type { SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import type { SymbolIndex } from "@modelscript/runtime";
 import type { QueryEngine } from "@modelscript/runtime/wasm_query_engine.js";
 import {
@@ -16,7 +17,6 @@ import { LSPBridge, PositionIndex } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { ValidationService } from "../services/validation-service.js";
 import { nodeRange, type CstTreeLike } from "../utils/ast-utils.js";
-import type { SyntaxNode, Tree } from "../utils/cst-facade.js";
 import { extractWordAtOffset, isDigitCode } from "../utils/lexical-utils.js";
 import type { LineIndex } from "../utils/line-index.js";
 import { extractDocumentSymbolsByTags, extractFoldingRangesByTags } from "./semantic-tag-provider.js";
@@ -47,13 +47,12 @@ interface DocFeatureWorkspaceIndexLike {
 }
 
 export interface DocFeatureValidationServiceLike {
-  parserService?: { parser?: DocFeatureParserLike | null | undefined } | undefined;
+  parserService?: { getParser?(langId: string): DocFeatureParserLike | null | undefined } | undefined;
   workspaceManager?:
     | {
         getWorkspaceIndex?(langId: string): DocFeatureWorkspaceIndexLike | null | undefined;
         unifiedWorkspace?: { getIndex?(): SymbolIndex } | undefined;
         getQueryEngine?(langId: string): QueryEngine | null | undefined;
-        globalModelicaQueryEngine?: QueryEngine | null | undefined;
       }
     | undefined;
 }
@@ -207,7 +206,11 @@ export function registerDocumentFeaturesProvider(
       // Fast instant bridge creation for immediate Outline response (0-5ms)
       const parser: DocFeatureParserLike | null | undefined =
         (plugin?.parser as DocFeatureParserLike | null | undefined) ??
-        (isSysmlUri ? getSysml2Parser() : isModelicaUri ? validationService?.parserService?.parser : undefined);
+        (isSysmlUri
+          ? getSysml2Parser()
+          : isModelicaUri
+            ? validationService?.parserService?.getParser?.("modelica")
+            : undefined);
       if (!bridge && parser) {
         const doc = getDoc(params.textDocument.uri);
         const text = doc ? doc.getText() : getDocumentTree(params.textDocument.uri)?.text;
@@ -261,7 +264,7 @@ export function registerDocumentFeaturesProvider(
         const unifiedIndex = validationService?.workspaceManager?.unifiedWorkspace?.getIndex?.();
         const engine =
           (plugin?.queryEngine as QueryEngine | null | undefined) ??
-          validationService?.workspaceManager?.globalModelicaQueryEngine;
+          validationService?.workspaceManager?.getQueryEngine?.("modelica");
         if (text && unifiedIndex && engine) {
           bridge = new LSPBridge(unifiedIndex, engine, new PositionIndex(text), params.textDocument.uri, {
             documentLSPBridges,
@@ -468,7 +471,7 @@ export function registerDocumentFeaturesProvider(
     }
     const parser: DocFeatureParserLike | null | undefined =
       (plugin?.parser as DocFeatureParserLike | null | undefined) ??
-      (isParserReady() ? validationService?.parserService?.parser : undefined);
+      (isParserReady() ? validationService?.parserService?.getParser?.("modelica") : undefined);
 
     const treeWrapper = getDocumentTree(document.uri);
     let tree: DocFeatureTreeLike | null | undefined = (treeWrapper?.tree ?? treeWrapper) as

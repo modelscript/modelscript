@@ -7,6 +7,9 @@ import net from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, normalizeApiUrl, verifyAdminSudo } from "../util/api-client.js";
+import { getApiUrl, getToken } from "../util/auth.js";
 
 export type HubProfile = "standalone" | "internal" | "federated" | "federated-lite" | "corporate" | "flagship";
 
@@ -367,7 +370,7 @@ export const HubStatus: CommandModule<{}, { url?: string | undefined }> = {
     }) as unknown as Argv<{ url?: string | undefined }>;
   },
   handler: async (args) => {
-    const baseUrl = (args.url || "http://localhost:3001").replace(/\/+$/, "");
+    const baseUrl = normalizeApiUrl(args.url || process.env["MSX_HUB_URL"] || getApiUrl());
     const probeUrl = `${baseUrl}/api/v1/compliance/readiness`;
 
     console.log(`\n🔍 Probing ModelScript Hub at ${baseUrl}...\n`);
@@ -469,6 +472,40 @@ export interface HubUpgradeArgs {
   composeDir?: string | undefined;
   dryRun?: boolean | undefined;
   token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
+}
+
+async function resolveHubAuthContext(args: {
+  apiUrl?: string | undefined;
+  url?: string | undefined;
+  token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
+}): Promise<{ baseUrl: string; token: string | undefined; sudoToken: string | undefined }> {
+  const baseUrl = normalizeApiUrl(args.apiUrl || args.url || process.env["MSX_HUB_URL"] || getApiUrl());
+  const token = (args.token || process.env["MSX_TOKEN"] || getToken() || "").trim() || undefined;
+  let sudoToken = (args.sudoToken || process.env["MODELSCRIPT_SUDO_TOKEN"] || "").trim() || undefined;
+  const sudoPassword = (args.sudoPassword || process.env["MODELSCRIPT_SUDO_PASSWORD"] || "").trim() || undefined;
+
+  if (!sudoToken && sudoPassword && token) {
+    sudoToken = await verifyAdminSudo(baseUrl, token, { password: sudoPassword });
+  }
+
+  return { baseUrl, token, sudoToken };
+}
+
+/** Wraps `apiRequest` to log hub action failures and mark `process.exitCode = 1` on `ApiError`. */
+async function hubApiCall<T>(actionLabel: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`❌ ${actionLabel} failed (${err.status}): ${err.message}`);
+      process.exitCode = 1;
+    }
+    throw err;
+  }
 }
 
 export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
@@ -479,12 +516,11 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
   backupFileName: string | null;
   composeCommand: string;
 }> {
-  const baseUrl = (args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(/\/+$/, "");
+  const { baseUrl, token: authToken, sudoToken } = await resolveHubAuthContext(args);
   const targetTag = (args.tag || "latest").trim();
   const profile = (args.profile || "federated-lite").trim();
   const composeDir = path.resolve(process.cwd(), args.composeDir || ".");
   const dryRun = Boolean(args.dryRun);
-  const authToken = (args.token || process.env["MSX_TOKEN"] || "").trim();
 
   // Detect previous IMAGE_TAG from .env in composeDir or environment
   let previousTag = process.env["IMAGE_TAG"] || "latest";
@@ -530,53 +566,47 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
   let backupFileName: string | null = null;
   let maintenanceActivated = false;
   if (authToken) {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${authToken}`,
-    };
     if (dryRun) {
       console.log(`🔍 [2/4] [Dry-Run] Would PATCH ${baseUrl}/api/v1/admin/settings { maintenanceLevel: "read_only" }`);
       console.log(`🔍 [2/4] [Dry-Run] Would POST  ${baseUrl}/api/v1/admin/backups  { label: "pre-upgrade" }`);
     } else {
       try {
-        const maintRes = await fetch(`${baseUrl}/api/v1/admin/settings`, {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({
+        await apiRequest(baseUrl, "patch", "/api/v1/admin/settings", {
+          token: authToken,
+          sudoToken,
+          body: {
             maintenanceLevel: "read_only",
             maintenanceMode: true,
-          }),
+          },
         });
-        if (maintRes.ok) {
-          maintenanceActivated = true;
-          console.log(`🔒 [2/4] Activated read_only maintenance mode on ${baseUrl}`);
-        } else {
-          console.warn(`⚠️  [2/4] Failed to set read_only maintenance mode (HTTP ${maintRes.status})`);
-        }
+        maintenanceActivated = true;
+        console.log(`🔒 [2/4] Activated read_only maintenance mode on ${baseUrl}`);
       } catch (err) {
-        console.warn(`⚠️  [2/4] Maintenance mode request failed: ${err instanceof Error ? err.message : String(err)}`);
+        if (err instanceof ApiError) {
+          console.warn(`⚠️  [2/4] Failed to set read_only maintenance mode (HTTP ${err.status})`);
+        } else {
+          console.warn(
+            `⚠️  [2/4] Maintenance mode request failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       }
 
       try {
-        const backupRes = await fetch(`${baseUrl}/api/v1/admin/backups`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ label: "pre-upgrade" }),
+        const data = await apiRequest(baseUrl, "post", "/api/v1/admin/backups", {
+          token: authToken,
+          sudoToken,
+          body: { label: "pre-upgrade" },
         });
-        if (backupRes.ok) {
-          const data = (await backupRes.json()) as {
-            backup?: { fileName?: string };
-            fileName?: string;
-          };
-          backupFileName = data.backup?.fileName || data.fileName || "pre-upgrade.db";
-          console.log(`💾 [2/4] Created pre-upgrade hot backup: ${backupFileName}`);
-        } else {
-          console.warn(`⚠️  [2/4] Pre-upgrade backup endpoint returned HTTP ${backupRes.status}`);
-        }
+        backupFileName = data.backup.fileName || "pre-upgrade.db";
+        console.log(`💾 [2/4] Created pre-upgrade hot backup: ${backupFileName}`);
       } catch (err) {
-        console.warn(
-          `⚠️  [2/4] Pre-upgrade backup request failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        if (err instanceof ApiError) {
+          console.warn(`⚠️  [2/4] Pre-upgrade backup endpoint returned HTTP ${err.status}`);
+        } else {
+          console.warn(
+            `⚠️  [2/4] Pre-upgrade backup request failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       }
     }
   } else {
@@ -650,16 +680,13 @@ export async function runHubUpgrade(args: HubUpgradeArgs): Promise<{
       console.log(`🔍 [4/4] [Dry-Run] Would PATCH ${baseUrl}/api/v1/admin/settings { maintenanceLevel: "off" }`);
     } else {
       try {
-        await fetch(`${baseUrl}/api/v1/admin/settings`, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({
+        await apiRequest(baseUrl, "patch", "/api/v1/admin/settings", {
+          token: authToken,
+          sudoToken,
+          body: {
             maintenanceLevel: "off",
             maintenanceMode: false,
-          }),
+          },
         });
         console.log(`🔓 [4/4] Restored maintenance mode to 'off'`);
       } catch (err) {
@@ -727,6 +754,14 @@ export const HubUpgrade: CommandModule<object, HubUpgradeArgs> = {
       .option("token", {
         type: "string",
         describe: "Admin Bearer JWT token for maintenance lock and hot backup (or set MSX_TOKEN)",
+      })
+      .option("sudo-token", {
+        type: "string",
+        describe: "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)",
+      })
+      .option("sudo-password", {
+        type: "string",
+        describe: "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)",
       });
   },
   handler: async (args) => {
@@ -747,27 +782,22 @@ export interface HubAccountsArgs {
   apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
 }
 
 export async function runHubAccounts(args: HubAccountsArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
-    /\/+$/,
-    "",
-  );
-  const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const { baseUrl, token, sudoToken } = await resolveHubAuthContext(args);
 
   const action = (args.action || "list").toLowerCase();
   if (action === "prune") {
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/prune`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ remoteAccountDays: args.days ?? 90 }),
-    });
-    const data = (await res.json()) as Record<string, unknown>;
+    const data = await hubApiCall("Prune remote accounts", () =>
+      apiRequest(baseUrl, "post", "/api/v1/admin/federation/prune", {
+        token,
+        sudoToken,
+        body: { remoteAccountDays: args.days ?? 90 },
+      }),
+    );
     console.log(`✅ Pruned remote accounts:`, data);
     return data;
   }
@@ -775,34 +805,56 @@ export async function runHubAccounts(args: HubAccountsArgs): Promise<Record<stri
   if (action === "modify") {
     let targetId = args.userId;
     if (!targetId && args.username) {
-      const listRes = await fetch(`${baseUrl}/api/v1/admin/users?q=${encodeURIComponent(args.username)}`, {
-        headers,
-      });
-      const listData = (await listRes.json()) as { users?: Array<{ id: number; username: string }> };
-      const match = listData.users?.find((u) => u.username.toLowerCase() === args.username!.toLowerCase());
+      const username = args.username;
+      const listData = await hubApiCall("Lookup user", () =>
+        apiRequest(baseUrl, "get", "/api/v1/admin/users", {
+          token,
+          sudoToken,
+          query: { q: username },
+        }),
+      );
+      const match = listData.users?.find((u) => u.username.toLowerCase() === username.toLowerCase());
       targetId = match?.id;
     }
     if (!targetId) {
       throw new Error(`Could not resolve user '${args.username || args.userId}'`);
     }
-    const patchRes = await fetch(`${baseUrl}/api/v1/admin/users/${targetId}`, {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({
-        ...(args.role ? { role: args.role } : {}),
-        ...(args.status ? { status: args.status } : {}),
+    type AdminUserPatchBody = ApiPaths["/api/v1/admin/users/{id}"]["patch"]["body"];
+    const patchBody: AdminUserPatchBody = {};
+    if (args.role) {
+      const validRoles = ["user", "moderator", "auditor", "admin"] as const;
+      if (!(validRoles as readonly string[]).includes(args.role)) {
+        throw new Error(`Invalid role '${args.role}'. Expected one of: ${validRoles.join(", ")}`);
+      }
+      patchBody.role = args.role as NonNullable<AdminUserPatchBody["role"]>;
+    }
+    if (args.status) {
+      const validStatuses = ["active", "frozen", "suspended", "pending_verification"] as const;
+      if (!(validStatuses as readonly string[]).includes(args.status)) {
+        throw new Error(`Invalid status '${args.status}'. Expected one of: ${validStatuses.join(", ")}`);
+      }
+      patchBody.status = args.status as NonNullable<AdminUserPatchBody["status"]>;
+    }
+    const resolvedId = String(targetId);
+    const data = await hubApiCall(`Update account #${targetId}`, () =>
+      apiRequest(baseUrl, "patch", "/api/v1/admin/users/{id}", {
+        token,
+        sudoToken,
+        params: { id: resolvedId },
+        body: patchBody,
       }),
-    });
-    const data = (await patchRes.json()) as Record<string, unknown>;
+    );
     console.log(`✅ Updated account #${targetId}:`, data);
     return data;
   }
 
-  const listRes = await fetch(
-    `${baseUrl}/api/v1/admin/users${args.username ? `?q=${encodeURIComponent(args.username)}` : ""}`,
-    { headers },
+  const data = await hubApiCall("List accounts", () =>
+    apiRequest(baseUrl, "get", "/api/v1/admin/users", {
+      token,
+      sudoToken,
+      ...(args.username ? { query: { q: args.username } } : {}),
+    }),
   );
-  const data = (await listRes.json()) as Record<string, unknown>;
   console.log(`📋 Accounts on ${baseUrl}:`, data);
   return data;
 }
@@ -849,10 +901,25 @@ export const HubAccounts: CommandModule<object, HubAccountsArgs> = {
       .option("token", {
         type: "string",
         describe: "Admin Bearer JWT token (or set MSX_TOKEN)",
+      })
+      .option("sudo-token", {
+        type: "string",
+        describe: "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)",
+      })
+      .option("sudo-password", {
+        type: "string",
+        describe: "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)",
       });
   },
   handler: async (args) => {
-    await runHubAccounts(args);
+    try {
+      await runHubAccounts(args);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError)) {
+        console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+      }
+      process.exitCode = 1;
+    }
   },
 };
 
@@ -867,23 +934,21 @@ export interface HubDomainsArgs {
   apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
 }
 
 export async function runHubDomains(args: HubDomainsArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
-    /\/+$/,
-    "",
-  );
-  const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const { baseUrl, token, sudoToken } = await resolveHubAuthContext(args);
 
   const action = (args.action || "list").toLowerCase();
   if (action === "list") {
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/domains`, { headers });
-    const data = (await res.json()) as Record<string, unknown>;
+    const data = await hubApiCall("List federation domains", () =>
+      apiRequest(baseUrl, "get", "/api/v1/admin/federation/domains", {
+        token,
+        sudoToken,
+      }),
+    );
     console.log(`🌐 Federation domain rules:`, data);
     return data;
   }
@@ -891,39 +956,42 @@ export async function runHubDomains(args: HubDomainsArgs): Promise<Record<string
   if (!args.domain) {
     throw new Error("A domain argument is required for block/silence/allow/purge");
   }
+  const domain = args.domain;
 
   if (action === "purge") {
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/circuit-break`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        domain: args.domain,
-        tier: args.tier === "silence" ? "silence" : "suspend",
-        reason: args.reason || "Purged via msx hub domains CLI",
+    const data = await hubApiCall(`Circuit-break domain ${domain}`, () =>
+      apiRequest(baseUrl, "post", "/api/v1/admin/federation/circuit-break", {
+        token,
+        sudoToken,
+        body: {
+          domain,
+          tier: args.tier === "silence" ? "silence" : "suspend",
+          reason: args.reason || "Purged via msx hub domains CLI",
+        },
       }),
-    });
-    const data = (await res.json()) as Record<string, unknown>;
-    console.log(`🛑 Circuit-broke and purged domain ${args.domain}:`, data);
+    );
+    console.log(`🛑 Circuit-broke and purged domain ${domain}:`, data);
     return data;
   }
 
   const resolvedTier: "allow" | "silence" | "suspend" =
     action === "allow" ? "allow" : action === "silence" ? "silence" : args.tier || "suspend";
 
-  const res = await fetch(`${baseUrl}/api/v1/admin/federation/domains`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      domain: args.domain,
-      tier: resolvedTier,
-      reason: args.reason,
-      rejectMedia: args.rejectMedia,
-      rejectReports: args.rejectReports,
-      obfuscate: args.obfuscate,
+  const data = await hubApiCall(`Update federation policy for ${domain}`, () =>
+    apiRequest(baseUrl, "post", "/api/v1/admin/federation/domains", {
+      token,
+      sudoToken,
+      body: {
+        domain,
+        tier: resolvedTier,
+        reason: args.reason,
+        rejectMedia: args.rejectMedia,
+        rejectReports: args.rejectReports,
+        obfuscate: args.obfuscate,
+      },
     }),
-  });
-  const data = (await res.json()) as Record<string, unknown>;
-  console.log(`✅ Updated federation policy for ${args.domain} (${resolvedTier}):`, data);
+  );
+  console.log(`✅ Updated federation policy for ${domain} (${resolvedTier}):`, data);
   return data;
 }
 
@@ -974,7 +1042,14 @@ export const HubDomains: CommandModule<object, HubDomainsArgs> = {
       }) as unknown as Argv<HubDomainsArgs>;
   },
   handler: async (args) => {
-    await runHubDomains(args);
+    try {
+      await runHubDomains(args);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError)) {
+        console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+      }
+      process.exitCode = 1;
+    }
   },
 };
 
@@ -985,29 +1060,24 @@ export interface HubPruneRemoteArgs {
   apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
 }
 
 export async function runHubPruneRemote(args: HubPruneRemoteArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
-    /\/+$/,
-    "",
-  );
-  const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const { baseUrl, token, sudoToken } = await resolveHubAuthContext(args);
 
-  const res = await fetch(`${baseUrl}/api/v1/admin/federation/prune`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      remoteContentDays: args.days ?? 90,
-      mediaCacheDays: args.mediaDays ?? 14,
-      remoteAccountDays: args.accountDays ?? 90,
+  const data = await hubApiCall("Prune remote federation cache", () =>
+    apiRequest(baseUrl, "post", "/api/v1/admin/federation/prune", {
+      token,
+      sudoToken,
+      body: {
+        remoteContentDays: args.days ?? 90,
+        mediaCacheDays: args.mediaDays ?? 14,
+        remoteAccountDays: args.accountDays ?? 90,
+      },
     }),
-  });
-  const data = (await res.json()) as Record<string, unknown>;
+  );
   console.log(`🧹 Pruned remote federation cache on ${baseUrl}:`, data);
   return data;
 }
@@ -1045,7 +1115,14 @@ export const HubPruneRemote: CommandModule<object, HubPruneRemoteArgs> = {
       });
   },
   handler: async (args) => {
-    await runHubPruneRemote(args);
+    try {
+      await runHubPruneRemote(args);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError)) {
+        console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+      }
+      process.exitCode = 1;
+    }
   },
 };
 
@@ -1055,59 +1132,65 @@ export interface HubRelayArgs {
   apiUrl?: string | undefined;
   url?: string | undefined;
   token?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
 }
 
 export async function runHubRelay(args: HubRelayArgs): Promise<Record<string, unknown>> {
-  const baseUrl = (args.apiUrl || args.url || process.env["MSX_HUB_URL"] || "http://localhost:3001").replace(
-    /\/+$/,
-    "",
-  );
-  const token = (args.token || process.env["MSX_TOKEN"] || "").trim();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+  const { baseUrl, token, sudoToken } = await resolveHubAuthContext(args);
 
   const action = (args.action || "list").toLowerCase();
   if (action === "list") {
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/relays`, { headers });
-    const data = (await res.json()) as Record<string, unknown>;
+    const data = await hubApiCall("List ActivityPub relays", () =>
+      apiRequest(baseUrl, "get", "/api/v1/admin/federation/relays", {
+        token,
+        sudoToken,
+      }),
+    );
     console.log(`📡 ActivityPub relays:`, data);
     return data;
   }
 
   if (action === "add") {
     if (!args.target) throw new Error("Relay inbox URL is required");
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/relays`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ inboxUrl: args.target }),
-    });
-    const data = (await res.json()) as Record<string, unknown>;
-    console.log(`✅ Subscribed to relay ${args.target}:`, data);
+    const target = args.target;
+    const data = await hubApiCall(`Subscribe to relay ${target}`, () =>
+      apiRequest(baseUrl, "post", "/api/v1/admin/federation/relays", {
+        token,
+        sudoToken,
+        body: { inboxUrl: target },
+      }),
+    );
+    console.log(`✅ Subscribed to relay ${target}:`, data);
     return data;
   }
 
   if (action === "pause" || action === "resume") {
     if (!args.target) throw new Error("Relay ID is required");
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/relays/${encodeURIComponent(args.target)}`, {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ state: action === "pause" ? "paused" : "accepted" }),
-    });
-    const data = (await res.json()) as Record<string, unknown>;
-    console.log(`✅ Relay ${args.target} state set to ${action === "pause" ? "paused" : "accepted"}:`, data);
+    const target = args.target;
+    const data = await hubApiCall(`Update relay ${target}`, () =>
+      apiRequest(baseUrl, "patch", "/api/v1/admin/federation/relays/{id}", {
+        token,
+        sudoToken,
+        params: { id: target },
+        body: { state: action === "pause" ? "paused" : "accepted" },
+      }),
+    );
+    console.log(`✅ Relay ${target} state set to ${action === "pause" ? "paused" : "accepted"}:`, data);
     return data;
   }
 
   if (action === "remove") {
     if (!args.target) throw new Error("Relay ID is required");
-    const res = await fetch(`${baseUrl}/api/v1/admin/federation/relays/${encodeURIComponent(args.target)}`, {
-      method: "DELETE",
-      headers,
-    });
-    const data = (await res.json()) as Record<string, unknown>;
-    console.log(`🗑️  Removed relay ${args.target}:`, data);
+    const target = args.target;
+    const data = await hubApiCall(`Remove relay ${target}`, () =>
+      apiRequest(baseUrl, "delete", "/api/v1/admin/federation/relays/{id}", {
+        token,
+        sudoToken,
+        params: { id: target },
+      }),
+    );
+    console.log(`🗑️  Removed relay ${target}:`, data);
     return data;
   }
 
@@ -1140,7 +1223,14 @@ export const HubRelay: CommandModule<object, HubRelayArgs> = {
       });
   },
   handler: async (args) => {
-    await runHubRelay(args);
+    try {
+      await runHubRelay(args);
+    } catch (err: unknown) {
+      if (!(err instanceof ApiError)) {
+        console.error(`❌ ${err instanceof Error ? err.message : String(err)}`);
+      }
+      process.exitCode = 1;
+    }
   },
 };
 

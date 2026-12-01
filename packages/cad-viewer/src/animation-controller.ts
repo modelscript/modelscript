@@ -14,6 +14,8 @@ import {
   type StateListener,
 } from "@modelscript/cad";
 
+export type DynamicDeformationConfig = NonNullable<AnimationBinding["deformation"]>;
+
 export class AnimationController extends BaseAnimationController {
   override setBindings(bindings: AnimationBinding[]): void {
     const normalized: AnimationBinding[] = bindings.map((entry) => ({

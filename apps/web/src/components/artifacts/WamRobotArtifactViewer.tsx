@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { didChange, didOpen, simulate as simulateViaLsp } from "@modelscript/editor/workbench/util/lsp-bridge";
 import {
   ModelicaSurrogateEmitter,
@@ -19,9 +20,8 @@ import {
 } from "@modelscript/urdf";
 import { CopyIcon, PauseIcon, PlayIcon, SyncIcon, UploadIcon } from "@primer/octicons-react";
 import { Button, SegmentedControl, Text } from "@primer/react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
-import Box from "../Box";
 import MultibodyViewport3D, { type MultibodyLink3D, type MultibodyNode3D } from "./MultibodyViewport3D";
 import type { WamWorkerResponse } from "./wam/wamLab.worker";
 import {
@@ -315,7 +315,7 @@ const WamRobotArtifactViewer: React.FC<WamRobotArtifactViewerProps> = ({
   const buildRobotPoseGeometry = useCallback(
     (jointMap: Map<string, number>, linkColor: string) => {
       const poses = computeForwardKinematics(robot, jointMap);
-      const visuals = computeRobotVisualAndCollisionPoses(robot, jointMap, poses).visuals;
+      const visuals = computeRobotVisualAndCollisionPoses(robot, poses).visuals;
       const nodes: MultibodyNode3D[] = [];
       const links: MultibodyLink3D[] = [];
       const colors = ["#58a6ff", "#3fb950", "#d29922", "#bc8cff"];
@@ -495,10 +495,10 @@ const WamRobotArtifactViewer: React.FC<WamRobotArtifactViewerProps> = ({
       const res = await simulateViaLsp(uri, {
         className: targetClassName,
         stopTime: 6.0,
-        stepSize: 0.02,
+        interval: 0.02,
       });
 
-      if (!res.success || !res.t || !res.y || !res.variables) {
+      if (res.error || !res.t || !res.y || !res.states) {
         setModelicaSimStatus(res.error ?? "Modelica WASM simulation returned no trajectory.");
         setIsSimulatingModelica(false);
         return;
@@ -508,7 +508,7 @@ const WamRobotArtifactViewer: React.FC<WamRobotArtifactViewerProps> = ({
       const jointSeries: Record<string, number[]> = {};
       for (const jName of jointNames) {
         const jn = sanitizeUrdfModelicaIdent(jName, usedIdents);
-        const idx = res.variables.findIndex(
+        const idx = res.states.findIndex(
           (v) =>
             v === `${jn}_phi` || v === `${jn}.phi` || v === `${jn}.s` || v === `q_${jn}` || v === jName || v === jn,
         );
@@ -668,7 +668,6 @@ const WamRobotArtifactViewer: React.FC<WamRobotArtifactViewerProps> = ({
               ghostLinks={ghostLinks3D}
               ghostUrdfVisuals={ghostUrdfVisuals3D}
               ghostOpacity={0.28}
-              isPlaying={isPlaying}
             />
             {trackingOverlayPaths && primaryJoint && (
               <HudOverlay>

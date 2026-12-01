@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { extractIndexerHooks } from "@modelscript/dsl";
 import {
   createModelicaQueryEngine,
   createModelicaWorkspaceIndex,
@@ -25,7 +26,6 @@ import {
 import type { AlignedDomainElement } from "../providers/threadDiagnosticsProvider.js";
 import { globalLanguageRegistry, type WorkspaceIndexLike } from "../registry/LanguageRegistry.js";
 import type { CstTreeLike } from "../utils/ast-utils.js";
-import { extractIndexerHooks } from "../utils/hook-extractor.js";
 import {
   DigitalThreadIndex,
   mapLanguageToThreadDomain,
@@ -384,10 +384,6 @@ export class WorkspaceManager {
       }
 
       if (norm === "modelica") {
-        if (this.globalModelicaQueryEngine) {
-          this.setQueryEngine(norm, this.globalModelicaQueryEngine);
-          return this.globalModelicaQueryEngine;
-        }
         const idx = this.getWorkspaceIndex("modelica");
         if (idx) {
           const uIdx = (
@@ -448,39 +444,6 @@ export class WorkspaceManager {
     }
   }
 
-  // Compatibility getters/setters for legacy callers
-  /** @deprecated Use `getWorkspaceIndex("modelica")` instead. */
-  get globalWorkspaceIndex(): WorkspaceIndexHandle | undefined {
-    return this.getWorkspaceIndex("modelica");
-  }
-  set globalWorkspaceIndex(val: WorkspaceIndexHandle | WorkspaceIndexLike | LanguageWorkspaceIndex | null | undefined) {
-    this.setWorkspaceIndex("modelica", val);
-  }
-
-  /** @deprecated Use `getWorkspaceIndex("sysml2")` instead. */
-  get sysml2WorkspaceIndex(): WorkspaceIndexHandle | undefined {
-    return this.getWorkspaceIndex("sysml2");
-  }
-  set sysml2WorkspaceIndex(val: WorkspaceIndexHandle | WorkspaceIndexLike | LanguageWorkspaceIndex | null | undefined) {
-    this.setWorkspaceIndex("sysml2", val);
-  }
-
-  /** @deprecated Use `getQueryEngine("modelica")` instead. */
-  get globalModelicaQueryEngine(): QueryEngine | null {
-    return this.getQueryEngine("modelica");
-  }
-  set globalModelicaQueryEngine(val: QueryEngine | null) {
-    this.setQueryEngine("modelica", val);
-  }
-
-  /** @deprecated Use `getQueryEngine("sysml2")` instead. */
-  get globalSysML2QueryEngine(): QueryEngine | null {
-    return this.getQueryEngine("sysml2");
-  }
-  set globalSysML2QueryEngine(val: QueryEngine | null) {
-    this.setQueryEngine("sysml2", val);
-  }
-
   /**
    * Cleans up cached instances, contexts, and query engine caches for a closed document.
    */
@@ -499,8 +462,8 @@ export class WorkspaceManager {
     type DisposableQueryEngine = QueryEngine & { disposeDocument?: (docUri: string) => void };
     const eng = globalLanguageRegistry.getQueryEngineForUri(uri) as DisposableQueryEngine | undefined;
     eng?.disposeDocument?.(uri);
-    (this.globalModelicaQueryEngine as DisposableQueryEngine | null)?.disposeDocument?.(uri);
-    (this.globalSysML2QueryEngine as DisposableQueryEngine | null)?.disposeDocument?.(uri);
+    (this.getQueryEngine("modelica") as DisposableQueryEngine | null)?.disposeDocument?.(uri);
+    (this.getQueryEngine("sysml2") as DisposableQueryEngine | null)?.disposeDocument?.(uri);
   }
 
   /** Optional reference to the `DocumentManager` for accessing open text documents and CST trees. */
@@ -775,8 +738,7 @@ export class WorkspaceManager {
         documentInstances: this.documentInstances,
         unifiedWorkspace: this.unifiedWorkspace,
         documentManager: this.documentManager,
-        globalModelicaQueryEngine: this.globalModelicaQueryEngine,
-        globalSysML2QueryEngine: this.globalSysML2QueryEngine,
+        getQueryEngine: (langId: string) => this.getQueryEngine(langId),
         nodeRequire,
         getSourceText: (resourceId) => this.getSourceText(resourceId),
         getCstNodeForSymbol: (entry) => this.getCstNodeForSymbol(entry),

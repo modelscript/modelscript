@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArchiveIcon,
   BellIcon,
@@ -20,7 +21,6 @@ import {
   triageNotifications,
 } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import EmptyState from "../components/EmptyState";
 import { usePageTitle } from "../util/title";
 import type {
@@ -166,7 +166,26 @@ const NotificationsPage: React.FC<NotificationsPageProps> = ({ initialView }) =>
         getUserHpcJobs(20).catch(() => []),
       ]);
 
-      const grouped = groupNotifications(notifData.notifications || []);
+      const normalizedNotifs: NotificationItem[] = (notifData.notifications || []).map((n) => {
+        let parsedMeta: NotificationItem["metadata"];
+        if (typeof n.metadata === "string") {
+          try {
+            parsedMeta = JSON.parse(n.metadata) as NotificationItem["metadata"];
+          } catch {
+            parsedMeta = undefined;
+          }
+        } else {
+          parsedMeta = n.metadata ?? undefined;
+        }
+        return {
+          ...n,
+          read: n.read ?? n.is_read ?? 0,
+          actor_avatar_url: n.actor_avatar_url ?? undefined,
+          post_id: n.post_id ?? undefined,
+          metadata: parsedMeta,
+        };
+      });
+      const grouped = groupNotifications(normalizedNotifs);
       setNotifications(grouped);
 
       const convertedBookmarks = (bookmarkData.posts || []).map((p: Record<string, unknown>) =>

@@ -27,6 +27,8 @@ export interface SlmWasmExports {
   bpe_decode(tokensPtr: number, tokenCount: number, outBytesPtr: number, maxBytes: number): number;
   bpe_get_token_bytes(tokenId: number, outPtr: number, maxLen: number): number;
   bpe_get_vocab_size(): number;
+  bpe_get_merge(tokenId: number, outPairPtr: number): number;
+  bpe_load_merges(pairsPtr: number, mergeCount: number): number;
 
   // Deterministic PRNG (xoshiro128+)
   rng_seed(s0: number, s1: number, s2: number, s3: number): void;
@@ -129,6 +131,9 @@ export interface SlmWasmExports {
   // Nano Transformer Core (CPU / WASM-SIMD Fallback & Parity Kernel)
   nano_init(vocabSize: number, dim: number, nLayers: number, nHeads: number, ffnDim: number, seqLen: number): number;
   nano_forward_loss(tokensPtr: number, targetPtr: number, maskPtr: number, len: number): number;
+  nano_zero_grads(): void;
+  nano_backward_accumulate(): void;
+  nano_apply_adamw(lr: number, beta1: number, beta2: number, eps: number, weightDecay: number): void;
   nano_backward_adamw(lr: number, beta1: number, beta2: number, eps: number, weightDecay: number): void;
   nano_policy_logprobs(
     tokensPtr: number,
@@ -148,6 +153,9 @@ export interface SlmWasmExports {
   nano_forward_logits(tokensPtr: number, len: number, outLogitsPtr: number): void;
   nano_get_tensor_count(): number;
   nano_get_tensor_info(idx: number, outInfoPtr: number): number;
+  nano_get_weights_ptr(): number;
+  nano_get_grads_ptr(): number;
+  nano_get_param_count(): number;
 }
 
 export interface SampleLogitsOptions {
@@ -398,6 +406,42 @@ export class SlmWasmHandle {
     return this.exports.bpe_get_vocab_size();
   }
 
+  public exportBpeMerges(): Int32Array {
+    const vocabSize = this.exports.bpe_get_vocab_size();
+    const mergeCount = Math.max(0, vocabSize - 256);
+    if (mergeCount === 0) return new Int32Array(0);
+    const pairPtr = this.ensureScratch(8);
+    const out = new Int32Array(mergeCount * 2);
+    let writeCount = 0;
+    for (let id = 256; id < vocabSize; id++) {
+      const ok = this.exports.bpe_get_merge(id, pairPtr);
+      if (ok !== 1) break;
+      const view = new Int32Array(this.exports.memory.buffer, pairPtr, 2);
+      out[writeCount * 2] = view[0]!;
+      out[writeCount * 2 + 1] = view[1]!;
+      writeCount++;
+    }
+    return writeCount === mergeCount ? out : out.subarray(0, writeCount * 2);
+  }
+
+  public loadBpeMerges(merges: Int32Array | readonly number[]): number {
+    const mergeCount = Math.floor(merges.length / 2);
+    if (mergeCount <= 0) {
+      this.exports.bpe_init(256);
+      return this.exports.bpe_get_vocab_size();
+    }
+    const ptr = this.ensureScratch(Math.max(8, mergeCount * 2 * 4));
+    const view = new Int32Array(this.exports.memory.buffer, ptr, mergeCount * 2);
+    if (merges instanceof Int32Array) {
+      view.set(merges.subarray(0, mergeCount * 2));
+    } else {
+      for (let i = 0; i < mergeCount * 2; i++) {
+        view[i] = merges[i]! | 0;
+      }
+    }
+    return this.exports.bpe_load_merges(ptr, mergeCount);
+  }
+
   public getVocabTokens(): string[] {
     const vocabSize = this.exports.bpe_get_vocab_size();
     const outCap = 256;
@@ -565,6 +609,39 @@ export class SlmWasmHandle {
    */
   public getSftMaskFormat(): SftMaskFormat {
     return this.detectedMaskFormat ?? "u8";
+  }
+
+  /** Returns a zero-copy `Float32Array` view over the initialized nano transformer weights. */
+  public getWeightsView(): Float32Array {
+    const ptr = this.exports.nano_get_weights_ptr();
+    const count = this.exports.nano_get_param_count();
+    if (ptr === 0 || count <= 0) return new Float32Array(0);
+    return new Float32Array(this.exports.memory.buffer, ptr, count);
+  }
+
+  /** Returns a zero-copy `Float32Array` view over the initialized nano transformer gradients. */
+  public getGradsView(): Float32Array {
+    const ptr = this.exports.nano_get_grads_ptr();
+    const count = this.exports.nano_get_param_count();
+    if (ptr === 0 || count <= 0) return new Float32Array(0);
+    return new Float32Array(this.exports.memory.buffer, ptr, count);
+  }
+
+  /** Copies the current nano transformer weights into a detached `Float32Array`. */
+  public copyWeightsOut(): Float32Array {
+    return this.getWeightsView().slice();
+  }
+
+  /** Overwrites the current nano transformer weights from a `Float32Array`. */
+  public loadWeightsIn(weights: Float32Array): void {
+    const view = this.getWeightsView();
+    if (view.length === 0) {
+      throw new Error("Nano model must be initialized before loading weights.");
+    }
+    if (weights.length !== view.length) {
+      throw new Error(`Weight length mismatch: expected ${view.length}, got ${weights.length}.`);
+    }
+    view.set(weights);
   }
 
   public planActivationBuffers(

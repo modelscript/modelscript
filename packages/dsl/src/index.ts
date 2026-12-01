@@ -12,6 +12,9 @@ export * from "./bindings/javascript/index.js";
 // Core Utilities & FileSystem Abstractions
 export * as utils from "./utils/index.js";
 
+// Browser-safe Cryptographic & Canonicalization Utilities (JCS, Base58, Multibase)
+export { base58Decode, base58Encode, canonicalizeJcs, decodeMultibase, encodeMultibase } from "./utils/crypto.js";
+
 import type { SyntaxNode } from "./utils/cst-facade.js";
 
 // Language Tools (I18n, Semantic Diff)

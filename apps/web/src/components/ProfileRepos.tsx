@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /* eslint-disable react-hooks/exhaustive-deps */
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CodeIcon, GitBranchIcon, PlusIcon, RepoForkedIcon, RepoIcon, StarIcon } from "@primer/octicons-react";
 import { Button, Dialog, Heading, Label, Text, TextInput } from "@primer/react";
 import { useEffect, useState } from "react";
@@ -10,8 +12,6 @@ import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { createRepo, getRepos, type SocialRepoRecord } from "../api";
 import { getApiErrorMessage } from "../util/error";
-import Box from "./Box";
-import Spinner from "./Spinner";
 
 interface ProfileRepoItem extends SocialRepoRecord {
   repo_full_name?: string | undefined;
@@ -20,7 +20,7 @@ interface ProfileRepoItem extends SocialRepoRecord {
 }
 
 export default function ProfileRepos({ username, isOwnProfile }: { username: string; isOwnProfile: boolean }) {
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
   const { token } = useAuth();
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "ModelScript Network";

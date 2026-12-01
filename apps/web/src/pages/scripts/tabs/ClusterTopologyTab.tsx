@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ServerIcon } from "@primer/octicons-react";
 import { Heading, Label, Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import type { ClusterStatus } from "../types";
 
 export interface ClusterTopologyTabProps {

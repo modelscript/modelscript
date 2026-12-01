@@ -117,4 +117,75 @@ End
     assert.strictEqual(model.variables.get("x1")?.lower, 1.5);
     assert.strictEqual(model.variables.get("x1")?.upper, 1.5);
   });
+
+  it("parses named, unnamed, and multi-line SOS1/SOS2 constraints inside Subject To (MathOptInterface LP style)", () => {
+    const source = `
+Maximize
+obj: -1 V4 + 1 V5
+Subject To
+CON1: 1 V1 >= 0.0
+CON2: 1 V2 >= 2.0
+CON3: 1 V3 <= 2.5
+CON4: 1 V5 + 1 V6 + 1 V7 <= 1.0
+csos1: S1:: V1:1 V3:2 V5:3
+csos2: S2:: V2:2 V4:1 V5:2.5
+S1:: V6:1
+  V7:2
+CON5: 1 V8 <= 1.0
+Bounds
+-inf <= V1 <= 3
+-inf <= V2 <= 3
+-inf <= V3 <= 3
+5.5 <= V4 <= +inf
+0 <= V5 <= 1
+0 <= V6 <= 1
+0 <= V7 <= 1
+0 <= V8 <= 1
+General
+V4
+Binary
+V8
+End
+`;
+    const model = parseCplexLp(source, "MoiModel1");
+    assert.strictEqual(model.parseErrors.length, 0);
+    assert.strictEqual(model.constraints.length, 5);
+    assert.deepStrictEqual(
+      model.constraints.map((c) => c.name),
+      ["CON1", "CON2", "CON3", "CON4", "CON5"],
+    );
+
+    assert.strictEqual(model.sos.length, 3);
+    assert.strictEqual(model.sos[0]?.name, "csos1");
+    assert.strictEqual(model.sos[0]?.type, "S1");
+    assert.deepStrictEqual(
+      model.sos[0]?.entries.map((e) => [e.variable, e.weight]),
+      [
+        ["V1", 1],
+        ["V3", 2],
+        ["V5", 3],
+      ],
+    );
+
+    assert.strictEqual(model.sos[1]?.name, "csos2");
+    assert.strictEqual(model.sos[1]?.type, "S2");
+    assert.deepStrictEqual(
+      model.sos[1]?.entries.map((e) => [e.variable, e.weight]),
+      [
+        ["V2", 2],
+        ["V4", 1],
+        ["V5", 2.5],
+      ],
+    );
+
+    assert.strictEqual(model.sos[2]?.name, "sos3");
+    assert.strictEqual(model.sos[2]?.type, "S1");
+    assert.deepStrictEqual(
+      model.sos[2]?.entries.map((e) => [e.variable, e.weight]),
+      [
+        ["V6", 1],
+        ["V7", 2],
+      ],
+    );
+  });
 });

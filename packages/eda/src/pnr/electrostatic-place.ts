@@ -23,8 +23,10 @@ export interface ElectrostaticPlacementContext {
   warmStartCoords?: ReadonlyMap<string, { xDb: number; yDb: number }> | undefined;
   /** Optional per-cell soft floorplan region bounds (length = `netlist.cells.length`). */
   cellRegions?: ReadonlyArray<CellRegionBox | null> | undefined;
-  /** Optional per-cell bit-slice target X coordinate (`NaN` = unconstrained). */
+  /** Optional per-cell bit-slice / register-column target X coordinate (`NaN` = unconstrained). */
   bitSliceTargetX?: Float64Array | undefined;
+  /** Optional per-cell horizontal bit-slice stripe target Y coordinate (`NaN` = unconstrained). */
+  bitSliceTargetY?: Float64Array | undefined;
   checkCancelled?: (() => void) | undefined;
 }
 
@@ -526,6 +528,7 @@ export function runElectrostaticGlobalPlacement(
     // so strongly connected logic gates group together locally before Poisson density spreading
     const cellRegions = ctx.cellRegions;
     const bitSliceTargetX = ctx.bitSliceTargetX;
+    const bitSliceTargetY = ctx.bitSliceTargetY;
     for (let i = 0; i < numCells; i++) {
       const angle = i * 2.399963229728653;
       const rad = Math.min(0.35, 0.08 + 0.25 * Math.sqrt((i + 0.5) / numCells));
@@ -535,9 +538,11 @@ export function runElectrostaticGlobalPlacement(
       const rxSpan = reg ? Math.max(SITE_WIDTH_DB * 2, reg.x1 - reg.x0) : coreWidthDb;
       const rySpan = reg ? Math.max(ROW_HEIGHT_DB, reg.y1 - reg.y0) : coreHeightDb;
       const sliceX = bitSliceTargetX ? bitSliceTargetX[i]! : Number.NaN;
+      const sliceY = bitSliceTargetY ? bitSliceTargetY[i]! : Number.NaN;
       const baseX = Number.isFinite(sliceX) ? sliceX : rxMid;
+      const baseY = Number.isFinite(sliceY) ? sliceY : ryMid;
       const x0 = baseX + Math.cos(angle) * rad * (Number.isFinite(sliceX) ? SITE_WIDTH_DB * 4 : rxSpan * 0.8);
-      const y0 = ryMid + Math.sin(angle) * rad * rySpan * 0.8;
+      const y0 = baseY + Math.sin(angle) * rad * (Number.isFinite(sliceY) ? ROW_HEIGHT_DB * 0.8 : rySpan * 0.8);
       const halfW = macros[i]!.widthDb * 0.5;
       cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, x0));
       cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, y0));
@@ -590,6 +595,10 @@ export function runElectrostaticGlobalPlacement(
         const sliceX = bitSliceTargetX ? bitSliceTargetX[i]! : Number.NaN;
         if (Number.isFinite(sliceX)) {
           nextX = nextX * 0.65 + sliceX * 0.35;
+        }
+        const sliceY = bitSliceTargetY ? bitSliceTargetY[i]! : Number.NaN;
+        if (Number.isFinite(sliceY)) {
+          nextY = nextY * 0.65 + sliceY * 0.35;
         }
         cx[i] = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, nextX));
         cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - ROW_HEIGHT_DB, nextY));
@@ -724,10 +733,14 @@ export function runElectrostaticGlobalPlacement(
           if (curY < reg.y0) gyVal += (reg.y0 - curY) * s * 2.2;
           else if (curY > reg.y1) gyVal += (reg.y1 - curY) * s * 2.2;
         }
-        // Structured datapath bit-slice column alignment pull
+        // Structured datapath bit-slice alignment pull (X column and/or Y horizontal stripe)
         const sliceX = ctx.bitSliceTargetX ? ctx.bitSliceTargetX[i]! : Number.NaN;
         if (Number.isFinite(sliceX)) {
           gxVal += (sliceX - curX) * 0.45;
+        }
+        const sliceY = ctx.bitSliceTargetY ? ctx.bitSliceTargetY[i]! : Number.NaN;
+        if (Number.isFinite(sliceY)) {
+          gyVal += (sliceY - curY) * 0.55;
         }
 
         wireGx[i] = gxVal;
@@ -778,6 +791,10 @@ export function runElectrostaticGlobalPlacement(
         const sliceX = ctx.bitSliceTargetX ? ctx.bitSliceTargetX[i]! : Number.NaN;
         if (Number.isFinite(sliceX)) {
           xMom = xMom * 0.82 + sliceX * 0.18;
+        }
+        const sliceY = ctx.bitSliceTargetY ? ctx.bitSliceTargetY[i]! : Number.NaN;
+        if (Number.isFinite(sliceY)) {
+          yMom = yMom * 0.78 + sliceY * 0.22;
         }
 
         const clampedX = Math.max(coreX0Db + halfW, Math.min(coreX0Db + coreWidthDb - halfW, xMom));

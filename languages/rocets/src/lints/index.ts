@@ -8,6 +8,7 @@
  * valve schedules, pump cavitation risk, choked flow consistency, and Fortran user routines.
  */
 
+import { isMechanicalPort, isOptionalInputPort, resolveCanonicalPortName } from "../catalog/modules.js";
 import type { RocetsEngineModel } from "../types.js";
 
 export interface RocetsDiagnostic {
@@ -165,26 +166,42 @@ const SUPPORTED_FLUID_TABLES = new Set([
 export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
   const diags: RocetsDiagnostic[] = [];
 
-  // Track incoming and outgoing connections per component port
+  // Track incoming and outgoing connections per component port (including canonical aliases)
   const incoming = new Map<string, string[]>();
   const outgoing = new Map<string, string[]>();
   const compOutgoingTargets = new Map<string, string[]>();
+  const compHasOutgoingFluid = new Set<string>();
 
   for (const conn of model.connections) {
+    const fromComp = model.components.get(conn.fromComponent);
+    const toComp = model.components.get(conn.toComponent);
+    const canonicalFromPort = fromComp ? resolveCanonicalPortName(fromComp.type, conn.fromPort) : conn.fromPort;
+    const canonicalToPort = toComp ? resolveCanonicalPortName(toComp.type, conn.toPort) : conn.toPort;
+
     const fromKey = `${conn.fromComponent}.${conn.fromPort}`;
     const toKey = `${conn.toComponent}.${conn.toPort}`;
+    const canonicalFromKey = `${conn.fromComponent}.${canonicalFromPort}`;
+    const canonicalToKey = `${conn.toComponent}.${canonicalToPort}`;
 
-    const outList = outgoing.get(fromKey) || [];
-    outList.push(toKey);
-    outgoing.set(fromKey, outList);
+    for (const fk of fromKey === canonicalFromKey ? [fromKey] : [fromKey, canonicalFromKey]) {
+      const outList = outgoing.get(fk) || [];
+      outList.push(toKey);
+      outgoing.set(fk, outList);
+    }
 
-    const inList = incoming.get(toKey) || [];
-    inList.push(fromKey);
-    incoming.set(toKey, inList);
+    for (const tk of toKey === canonicalToKey ? [toKey] : [toKey, canonicalToKey]) {
+      const inList = incoming.get(tk) || [];
+      inList.push(fromKey);
+      incoming.set(tk, inList);
+    }
 
     const cTargets = compOutgoingTargets.get(conn.fromComponent) || [];
     cTargets.push(conn.toComponent);
     compOutgoingTargets.set(conn.fromComponent, cTargets);
+
+    if (!fromComp || !isMechanicalPort(fromComp.type, conn.fromPort)) {
+      compHasOutgoingFluid.add(conn.fromComponent);
+    }
   }
 
   const emittedFluids = new Set<string>();
@@ -207,6 +224,8 @@ export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
   let turbineCount = 0;
   let explicitPumpPowerSum = 0;
   let explicitTurbPowerSum = 0;
+  let hasFeedTanks = false;
+  let hasGasGenerators = false;
   for (const [, c] of model.components) {
     const ct = c.type.toUpperCase();
     if (ct === "PUMP") {
@@ -215,6 +234,10 @@ export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
     } else if (ct === "TURBINE") {
       turbineCount++;
       if (typeof c.parameters["POWER"] === "number") explicitTurbPowerSum += c.parameters["POWER"];
+    } else if (ct === "TANK" || ct === "PRESSURANT" || ct === "ULLAGE") {
+      hasFeedTanks = true;
+    } else if (ct === "GAS_GENERATOR" || ct === "PREBURNER" || ct === "GASGEN") {
+      hasGasGenerators = true;
     }
   }
 
@@ -328,7 +351,8 @@ export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
       const pIn =
         (typeof comp.parameters["P_IN"] === "number" ? comp.parameters["P_IN"] : undefined) ??
         (typeof comp.parameters["IN_P"] === "number" ? comp.parameters["IN_P"] : undefined) ??
-        comp.ports["IN_P"]?.pressurePa;
+        comp.ports["IN_P"]?.pressurePa ??
+        comp.ports["INLET"]?.pressurePa;
       const pVap = typeof comp.parameters["P_VAP"] === "number" ? comp.parameters["P_VAP"] : 1.0e5;
       const npshReq = typeof comp.parameters["NPSH_R"] === "number" ? comp.parameters["NPSH_R"] : 5.0e4;
 
@@ -570,20 +594,44 @@ export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
       }
     }
 
-    // Port connection checks
+    // Port connection checks (M8001: unconnected fluid ports)
+    const checkedCanonicalPorts = new Set<string>();
+    const hasExplicitInletPressure =
+      typeof comp.parameters["P_IN"] === "number" || typeof comp.parameters["IN_P"] === "number";
+    const hasOutgoingFluid = compHasOutgoingFluid.has(compId);
+
     for (const [portName, port] of Object.entries(comp.ports)) {
+      if (port.direction !== "in") continue;
+      if (isMechanicalPort(t, portName)) continue;
+      if (isOptionalInputPort(t, portName)) continue;
+
+      const canonicalPort = resolveCanonicalPortName(t, portName);
+      if (checkedCanonicalPorts.has(canonicalPort)) continue;
+      checkedCanonicalPorts.add(canonicalPort);
+
       const portKey = `${compId}.${portName}`;
-      if (port.direction === "in" && !incoming.has(portKey)) {
-        diags.push({
-          ...RocetsErrorCode.UNCONNECTED_FLUID_PORT,
-          message: RocetsErrorCode.UNCONNECTED_FLUID_PORT.message(compId, portName),
-          componentId: compId,
-          line: comp.line,
-          column: comp.column,
-          startOffset: comp.startOffset,
-          endOffset: comp.endOffset,
-        });
+      const canonicalKey = `${compId}.${canonicalPort}`;
+      const isConnected = incoming.has(portKey) || incoming.has(canonicalKey);
+      if (isConnected) continue;
+
+      // Pumps and turbines with connected outlets act as boundary feed sources when no upstream
+      // tanks/gas-generators are modeled (or when an explicit inlet pressure boundary is provided).
+      if (
+        (t === "PUMP" && hasOutgoingFluid && (!hasFeedTanks || hasExplicitInletPressure)) ||
+        (t === "TURBINE" && hasOutgoingFluid && (!(hasFeedTanks || hasGasGenerators) || hasExplicitInletPressure))
+      ) {
+        continue;
       }
+
+      diags.push({
+        ...RocetsErrorCode.UNCONNECTED_FLUID_PORT,
+        message: RocetsErrorCode.UNCONNECTED_FLUID_PORT.message(compId, portName),
+        componentId: compId,
+        line: comp.line,
+        column: comp.column,
+        startOffset: comp.startOffset,
+        endOffset: comp.endOffset,
+      });
     }
   }
 
@@ -595,8 +643,9 @@ export function lintRocets(model: RocetsEngineModel): RocetsDiagnostic[] {
     const toComp = model.components.get(conn.toComponent);
 
     if (fromComp && toComp) {
-      const fromPort = fromComp.ports[conn.fromPort];
-      const toPort = toComp.ports[conn.toPort];
+      const fromPort =
+        fromComp.ports[conn.fromPort] ?? fromComp.ports[resolveCanonicalPortName(fromComp.type, conn.fromPort)];
+      const toPort = toComp.ports[conn.toPort] ?? toComp.ports[resolveCanonicalPortName(toComp.type, conn.toPort)];
 
       if (fromPort?.fluid && toPort?.fluid && fromPort.fluid !== toPort.fluid) {
         const toType = toComp.type.toUpperCase();

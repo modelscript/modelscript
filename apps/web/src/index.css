@@ -670,22 +670,6 @@ a.handle-text:hover,
   transform-origin: center;
 }
 
-/* Glass card utility */
-.glass-panel {
-  background: var(--color-bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-border-glass);
-  border-radius: 16px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.glass-panel:hover {
-  background: var(--color-bg-card-hover);
-  border-color: var(--color-glass-border-hover);
-  box-shadow: var(--glow-card);
-}
-
 /* ─── Global Focus-Visible & Accessibility Standard (WCAG 2.1 AA) ─── */
 :focus-visible {
   outline: 2px solid var(--ms-brand, var(--color-accent-cyan, #06b6d4));
@@ -739,50 +723,4 @@ html[data-density="compact"] {
   --settings-item-py: 10px;
   --settings-item-px: 12px;
   --settings-card-p: 12px;
-}
-
-/* ─── Polyglot Package List Action Dropdown Button (Light-bluish brand style) ─── */
-.package-action-dropdown-btn {
-  background-color: var(--ms-brand-soft, rgba(8, 145, 178, 0.12)) !important;
-  border-color: color-mix(in srgb, var(--ms-brand, #0891b2) 35%, transparent) !important;
-  color: var(--ms-brand, #0891b2) !important;
-  font-weight: 600 !important;
-  font-size: 12px !important;
-  border-radius: 6px !important;
-  box-shadow: none !important;
-  transition: all 0.15s ease !important;
-}
-
-.package-action-dropdown-btn:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--ms-brand, #0891b2) 22%, transparent) !important;
-  border-color: var(--ms-brand, #0891b2) !important;
-  color: var(--ms-brand-hover, #06b6d4) !important;
-}
-
-.package-action-dropdown-btn:active:not(:disabled),
-.package-action-dropdown-btn[aria-expanded="true"] {
-  background-color: color-mix(in srgb, var(--ms-brand, #0891b2) 28%, transparent) !important;
-  border-color: var(--ms-brand, #0891b2) !important;
-  color: var(--ms-brand-hover, #06b6d4) !important;
-}
-
-.package-action-dropdown-btn:focus-visible {
-  outline: 2px solid var(--ms-brand, #0891b2) !important;
-  outline-offset: 1px !important;
-}
-
-.package-action-dropdown-btn svg {
-  color: inherit !important;
-}
-
-.package-action-dropdown-btn[data-state-success="true"] {
-  background-color: rgba(5, 150, 105, 0.14) !important;
-  border-color: rgba(5, 150, 105, 0.4) !important;
-  color: var(--color-success-fg, #059669) !important;
-}
-
-.package-action-dropdown-btn[data-state-success="true"]:hover:not(:disabled) {
-  background-color: rgba(5, 150, 105, 0.22) !important;
-  border-color: rgba(5, 150, 105, 0.6) !important;
-  color: var(--color-success-fg, #059669) !important;
 }

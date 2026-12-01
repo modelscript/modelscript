@@ -29,6 +29,7 @@ import {
   isRelationshipOrImportSymbol,
   isTypeLikeSymbol,
 } from "../util/symbol_roles.js";
+import { fnv1a32 } from "../utils/hash.js";
 import { defaultSymbolInteropRegistry, InteropTrait, type SymbolInteropRegistry } from "./symbol_interop.js";
 import { evaluateRuleDescriptor } from "./tgg-pattern-interpreter.js";
 import { type PicStats, TggPicDispatcher } from "./tgg_pic_dispatch.js";
@@ -1524,13 +1525,4 @@ export class TggCorrespondenceIndexer {
     }
     return true;
   }
-}
-
-function fnv1a32(str: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h;
 }

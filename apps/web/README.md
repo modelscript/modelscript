@@ -12,7 +12,7 @@
 ### 1. Package Registry & Class Explorer (`src/pages/libraries/`, `src/pages/package/`, `src/pages/class-detail/`)
 
 - **Polyglot Package Registry (`LibraryListPage`, `LibraryVersionPage`, `PackageDetailPage`)**: Browse, search, publish (`PublishPackageModal`), and inspect versioned ModelScript, Modelica, SysML v2, STEP, and domain libraries with dependency trees, SPDX license metadata, and one-click AASX / OKH export.
-- **Hierarchical Class & Symbol Navigation (`ClassDetailPage`, `ClassTree`)**: Navigate nested package hierarchies, inspect instantiated components and equations, and view rendered component icons and diagrams with perceptual dark-mode SVG color adaptation (`InvertedSvg`).
+- **Hierarchical Class & Symbol Navigation (`ClassDetailView`, `ClassTree`)**: Navigate nested package hierarchies, inspect instantiated components and equations, and view rendered component icons and diagrams with perceptual dark-mode SVG color adaptation (`InvertedSvg`).
 
 ### 2. Interactive Polyglot ModelScript, Studio, IDE & Workspaces (`src/pages/modelscript-editor/`, `src/pages/ide/`, `src/pages/workspace/`, `packages/editor/src/workbench/`)
 

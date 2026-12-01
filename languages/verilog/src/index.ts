@@ -7,6 +7,7 @@ export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp.js";
+export * from "./ml/verilog-rlvr-benchmark.js";
 export * from "./parser/index.js";
 export * from "./projections/index.js";
 export * from "./solver/index.js";

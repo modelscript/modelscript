@@ -4,6 +4,7 @@ import { AlertIcon, HomeIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import styledImport from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 
 const styled: typeof styledImport = (styledImport as { default?: typeof styledImport }).default ?? styledImport;
 
@@ -107,7 +108,8 @@ export class ErrorBoundary extends Component<Props, State> {
         } else {
           void fetch("/api/v1/analytics/client-error", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            headers: getCsrfHeaders({ "Content-Type": "application/json" }),
             body: payload,
             keepalive: true,
           }).catch(() => {});

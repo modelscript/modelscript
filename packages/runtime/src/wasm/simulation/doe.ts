@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { atomicChunkAlloc } from "../arena";
+import { atomicChunkFree } from "../arena";
 import { SobolSequence, Xoshiro256pp } from "./monte_carlo";
-import { DenseMatrixView, UnmanagedFloat64Array, UnmanagedUint32Array } from "../core/array";
+import { UnmanagedFloat64Array, UnmanagedUint32Array } from "../core/array";
 
 /**
  * Range specification for an input parameter:
@@ -39,6 +39,7 @@ export function doe_calculateTotalSamples(
   if (nInputs == 0) return 0;
 
   if (strategy == STRATEGY_FULL_FACTORIAL) {
+    if (rangesPtr == 0) return 0;
     let total: u32 = 1;
     for (let d: u32 = 0; d < nInputs; d++) {
       let range = DoEInputRange.at(rangesPtr, d);
@@ -49,6 +50,7 @@ export function doe_calculateTotalSamples(
   }
 
   if (strategy == STRATEGY_CENTRAL_COMPOSITE) {
+    if (nInputs >= 31) return 0;
     let nFactorial: u32 = 1 << nInputs;
     let nAxial: u32 = 2 * nInputs;
     let nCenter: u32 = 1;
@@ -56,7 +58,11 @@ export function doe_calculateTotalSamples(
   }
 
   // Latin Hypercube & Sobol use requested numSamples
-  return numSamples > 0 ? numSamples : 50;
+  if (strategy == STRATEGY_LATIN_HYPERCUBE || strategy == STRATEGY_SOBOL) {
+    return numSamples > 0 ? numSamples : 50;
+  }
+
+  return 0;
 }
 
 /**
@@ -86,8 +92,14 @@ export function doe_generateSamples(
   return 0;
 }
 
+@inline
+function storeSample(outSamplesPtr: usize, nInputs: u32, sampleIdx: u32, dimIdx: u32, val: f64): void {
+  store<f64>(outSamplesPtr + (((sampleIdx as usize) * (nInputs as usize) + (dimIdx as usize)) << 3), val);
+}
+
 function generateFullFactorial(rangesPtr: usize, nInputs: u32, outSamplesPtr: usize): u32 {
-  let levelCountsPtr = atomicChunkAlloc(nInputs * 4);
+  let levelCountsPtr = heap.alloc((nInputs as usize) * 4);
+  if (levelCountsPtr == 0) return 0;
   let levelCounts = changetype<UnmanagedUint32Array>(levelCountsPtr);
   let totalSamples: u32 = 1;
 
@@ -98,7 +110,10 @@ function generateFullFactorial(rangesPtr: usize, nInputs: u32, outSamplesPtr: us
     totalSamples *= levels;
   }
 
-  let outSamples = DenseMatrixView.at(outSamplesPtr, totalSamples, nInputs);
+  if (totalSamples == 0) {
+    heap.free(levelCountsPtr);
+    return 0;
+  }
 
   for (let s: u32 = 0; s < totalSamples; s++) {
     let idx = s;
@@ -116,10 +131,11 @@ function generateFullFactorial(rangesPtr: usize, nInputs: u32, outSamplesPtr: us
       } else {
         val = minVal + ((levelIdx as f64) / ((nL - 1) as f64)) * (maxVal - minVal);
       }
-      outSamples.set(s, d as u32, val);
+      storeSample(outSamplesPtr, nInputs, s, d as u32, val);
     }
   }
 
+  heap.free(levelCountsPtr);
   return totalSamples;
 }
 
@@ -130,12 +146,19 @@ function generateLatinHypercube(
   seed: u64,
   outSamplesPtr: usize,
 ): u32 {
-  let rng = changetype<Xoshiro256pp>(atomicChunkAlloc(64));
-  rng.init(seed == 0 ? 0x123456789abcdef0 : seed);
+  if (numSamples == 0) return 0;
 
-  let strataPtr = atomicChunkAlloc(numSamples * 8);
+  let rngPtr = heap.alloc(offsetof<Xoshiro256pp>());
+  let strataPtr = heap.alloc((numSamples as usize) * 8);
+  if (rngPtr == 0 || strataPtr == 0) {
+    if (rngPtr != 0) heap.free(rngPtr);
+    if (strataPtr != 0) heap.free(strataPtr);
+    return 0;
+  }
+
+  let rng = changetype<Xoshiro256pp>(rngPtr);
+  rng.init(seed == 0 ? 0x123456789abcdef0 : seed);
   let strata = changetype<UnmanagedFloat64Array>(strataPtr);
-  let outSamples = DenseMatrixView.at(outSamplesPtr, numSamples, nInputs);
 
   for (let d: u32 = 0; d < nInputs; d++) {
     let range = DoEInputRange.at(rangesPtr, d);
@@ -159,10 +182,12 @@ function generateLatinHypercube(
 
     for (let s: u32 = 0; s < numSamples; s++) {
       let u = strata[s];
-      outSamples.set(s, d, minVal + u * span);
+      storeSample(outSamplesPtr, nInputs, s, d, minVal + u * span);
     }
   }
 
+  heap.free(strataPtr);
+  heap.free(rngPtr);
   return numSamples;
 }
 
@@ -172,12 +197,21 @@ function generateSobol(
   numSamples: u32,
   outSamplesPtr: usize,
 ): u32 {
-  let sobol = changetype<SobolSequence>(atomicChunkAlloc(64));
+  if (numSamples == 0) return 0;
+
+  let sobolPtr = heap.alloc(offsetof<SobolSequence>());
+  let rawPointPtr = heap.alloc((nInputs as usize) * 8);
+  if (sobolPtr == 0 || rawPointPtr == 0) {
+    if (sobolPtr != 0) heap.free(sobolPtr);
+    if (rawPointPtr != 0) heap.free(rawPointPtr);
+    return 0;
+  }
+
+  memory.fill(rawPointPtr, 0, (nInputs as usize) * 8);
+  let sobol = changetype<SobolSequence>(sobolPtr);
   sobol.init(nInputs);
 
-  let rawPointPtr = atomicChunkAlloc(nInputs * 8);
   let rawPoint = changetype<UnmanagedFloat64Array>(rawPointPtr);
-  let outSamples = DenseMatrixView.at(outSamplesPtr, numSamples, nInputs);
   sobol.next(rawPointPtr);
 
   for (let s: u32 = 0; s < numSamples; s++) {
@@ -186,19 +220,30 @@ function generateSobol(
       let range = DoEInputRange.at(rangesPtr, d);
       let u = rawPoint[d];
       let val = range.min + u * (range.max - range.min);
-      outSamples.set(s, d, val);
+      storeSample(outSamplesPtr, nInputs, s, d, val);
     }
   }
 
+  if (sobol.xPtr != 0) atomicChunkFree(sobol.xPtr);
+  if (sobol.vPtr != 0) atomicChunkFree(sobol.vPtr);
+  heap.free(rawPointPtr);
+  heap.free(sobolPtr);
   return numSamples;
 }
 
 function generateCentralComposite(rangesPtr: usize, nInputs: u32, outSamplesPtr: usize): u32 {
   let k = nInputs;
+  if (k >= 31) return 0;
   let alpha: f64 = Math.pow(2.0, (k as f64) / 4.0);
 
-  let centersPtr = atomicChunkAlloc(k * 8);
-  let halfRangesPtr = atomicChunkAlloc(k * 8);
+  let centersPtr = heap.alloc((k as usize) * 8);
+  let halfRangesPtr = heap.alloc((k as usize) * 8);
+  if (centersPtr == 0 || halfRangesPtr == 0) {
+    if (centersPtr != 0) heap.free(centersPtr);
+    if (halfRangesPtr != 0) heap.free(halfRangesPtr);
+    return 0;
+  }
+
   let centers = changetype<UnmanagedFloat64Array>(centersPtr);
   let halfRanges = changetype<UnmanagedFloat64Array>(halfRangesPtr);
 
@@ -208,8 +253,6 @@ function generateCentralComposite(rangesPtr: usize, nInputs: u32, outSamplesPtr:
     halfRanges[d] = (range.max - range.min) / 2.0;
   }
 
-  let totalSamples = (1 << k) + 2 * k + 1;
-  let outSamples = DenseMatrixView.at(outSamplesPtr, totalSamples, k);
   let sampleIdx: u32 = 0;
 
   // 1. Factorial Corners (2^k)
@@ -219,7 +262,7 @@ function generateCentralComposite(rangesPtr: usize, nInputs: u32, outSamplesPtr:
       let coded: f64 = ((i >> d) & 1) != 0 ? 1.0 : -1.0;
       let center = centers[d];
       let half = halfRanges[d];
-      outSamples.set(sampleIdx, d, center + coded * half);
+      storeSample(outSamplesPtr, k, sampleIdx, d, center + coded * half);
     }
     sampleIdx++;
   }
@@ -235,7 +278,7 @@ function generateCentralComposite(rangesPtr: usize, nInputs: u32, outSamplesPtr:
         val = center + alpha * half;
         if (val > range.max) val = range.max;
       }
-      outSamples.set(sampleIdx, d, val);
+      storeSample(outSamplesPtr, k, sampleIdx, d, val);
     }
     sampleIdx++;
 
@@ -248,16 +291,18 @@ function generateCentralComposite(rangesPtr: usize, nInputs: u32, outSamplesPtr:
         val = center - alpha * half;
         if (val < range.min) val = range.min;
       }
-      outSamples.set(sampleIdx, d, val);
+      storeSample(outSamplesPtr, k, sampleIdx, d, val);
     }
     sampleIdx++;
   }
 
   // 3. Center Point
   for (let d: u32 = 0; d < k; d++) {
-    outSamples.set(sampleIdx, d, centers[d]);
+    storeSample(outSamplesPtr, k, sampleIdx, d, centers[d]);
   }
   sampleIdx++;
 
+  heap.free(centersPtr);
+  heap.free(halfRangesPtr);
   return sampleIdx;
 }

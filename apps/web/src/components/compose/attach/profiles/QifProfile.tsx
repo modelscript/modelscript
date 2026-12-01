@@ -636,7 +636,7 @@ export const qifAttachProfile: AttachProfile<QifAttachDraft> = {
     try {
       const spc = evaluateQifSpc(draft.doc);
       const cpks = spc.characteristics.map((c) => c.cpk).filter((v) => Number.isFinite(v));
-      const failCount = spc.characteristics.filter((c) => c.status === "FAIL").length;
+      const failCount = spc.characteristics.filter((c) => c.failCount > 0).length;
       if (failCount > 0) {
         spcDetail = ` (${failCount} out of tolerance)`;
       } else if (cpks.length > 0) {

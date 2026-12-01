@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { usePageTitle } from "../util/title";
 
 type ArenaTab = "campaigns" | "adjudication" | "leaderboard";
@@ -605,7 +606,7 @@ export const RlhfArenaHubPage: React.FC = () => {
       try {
         const res = await fetch("/api/v1/rlhf/campaigns", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             title: newTitle.trim(),
@@ -652,7 +653,7 @@ export const RlhfArenaHubPage: React.FC = () => {
       try {
         const res = await fetch("/api/v1/recipes/release-posttrain", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             recipeName: campaign ? `@ms/rlhf-${campaign.slug}` : "@ms/rlhf-posttrain",
@@ -698,7 +699,7 @@ export const RlhfArenaHubPage: React.FC = () => {
       try {
         const res = await fetch(`/api/v1/rlhf/challenges/${item.id}/adjudicate`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             resolution: draft.resolution,

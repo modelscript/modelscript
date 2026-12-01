@@ -178,7 +178,16 @@ export interface ModelScriptLspSettings {
     | undefined;
   languages?:
     | {
-        maturityTier?: "all" | "betaAndStable" | "stableOnly" | "stable" | "beta" | "experimental" | undefined;
+        maturityTier?:
+          | "all"
+          | "betaAndStable"
+          | "stableOnly"
+          | "stable"
+          | "beta"
+          | "experimental"
+          | "alpha"
+          | "pre-alpha"
+          | undefined;
         enabledOverrides?: Record<string, boolean> | undefined;
       }
     | undefined;

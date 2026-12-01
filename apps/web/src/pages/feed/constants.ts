@@ -10,7 +10,7 @@ import {
   PackageIcon,
   PulseIcon,
 } from "@primer/octicons-react";
-import type { DisciplineCategory, FilterChip, TopicItem } from "./types";
+import type { DisciplineCategory, FilterChip } from "./types";
 
 export const FILTER_CHIPS: FilterChip[] = [
   { id: "all", label: "All", icon: GlobeIcon, emoji: "🌐", description: "All engineering updates" },
@@ -49,19 +49,6 @@ export const FILTER_CHIPS: FilterChip[] = [
   },
   { id: "aas", label: "AAS Twins", icon: CpuIcon, emoji: "🏭", artifactType: "aas", description: "Digital Twins" },
   { id: "gcode", label: "Toolpaths", icon: GearIcon, emoji: "⚙️", artifactType: "gcode", description: "G-Code & CNC" },
-];
-
-export const DEFAULT_CURATED_HASHTAGS: TopicItem[] = [
-  { concept: "aerodynamics", displayName: "Aerodynamics" },
-  { concept: "thermodynamics", displayName: "Thermodynamics" },
-  { concept: "robotics", displayName: "Robotics" },
-  { concept: "additivemfg", displayName: "AdditiveMfg" },
-  { concept: "digitaltwin", displayName: "DigitalTwin" },
-  { concept: "controlsystems", displayName: "ControlSystems" },
-  { concept: "multibody", displayName: "Multibody" },
-  { concept: "fluiddynamics", displayName: "FluidDynamics" },
-  { concept: "cad", displayName: "CAD" },
-  { concept: "modelica", displayName: "Modelica" },
 ];
 
 export const DISCIPLINES: DisciplineCategory[] = [

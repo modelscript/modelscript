@@ -187,7 +187,7 @@ describe("ModelScript Language Capability Tab Hiding", () => {
     );
   });
 
-  it("uses narrower default code editor split ratio and per-language defaults in ModelScript and ModelScriptEditorPage", () => {
+  it("uses narrower default code editor split ratio and per-language defaults in ModelScriptEditor and ModelScriptEditorPage", () => {
     const modelscriptPath = path.resolve(
       import.meta.dirname,
       "../../../packages/editor/src/workbench/ModelScriptEditor.tsx",

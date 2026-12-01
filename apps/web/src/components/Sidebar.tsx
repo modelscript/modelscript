@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BeakerIcon,
   BookIcon,
@@ -32,7 +33,6 @@ import { useClickOutside } from "../hooks/useClickOutside";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { useTheme } from "../theme";
 import { safeCssImageUrl } from "../util/url";
-import Box from "./Box";
 import BrandMark from "./BrandLogo";
 import { isMlArenaPathname } from "./MlArenaNavHeader";
 import { scrollToTop } from "./ScrollToTop";
@@ -854,7 +854,7 @@ const SplitPostButtonAction = styled.button`
 
 interface SidebarLinkItem {
   to: string;
-  icon: React.ComponentType<{ size?: number | string }>;
+  icon: React.ComponentType<{ size?: number }>;
   label: string;
   reloadDocument?: boolean | undefined;
   isExternalSurface?: boolean | undefined;
@@ -973,13 +973,12 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
 
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasPackages = useFeatureFlag("package_browser");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
-  const hasSpaces = useFeatureFlag(["spaces_hub", "spaces"]);
-  const hasSpaceChat = useFeatureFlag(["space_chat", "chat"]);
-  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const hasFeeds = useFeatureFlag("feeds_page") || useFeatureFlag("rss_feeds");
+  const hasRepos = useFeatureFlag("git_repositories");
+  const hasReferences = useFeatureFlag("references");
+  const hasSpaces = useFeatureFlag("spaces_hub");
+  const hasSpaceChat = useFeatureFlag("space_chat");
+  const hasMlArena = useFeatureFlag("ml_arena");
+  const hasFeeds = useFeatureFlag("feeds_page");
   const branding = useInstanceBranding();
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
   const docsBase = (branding.docsBaseUrl || "").trim().replace(/\/+$/, "");

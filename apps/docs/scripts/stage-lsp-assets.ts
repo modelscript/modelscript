@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { stageSlmDatasets } from "./stage-slm-datasets.js";
 
 const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
   adams: [".adm", ".cmd", ".acf"],
@@ -59,7 +60,7 @@ const LANGUAGE_EXTENSIONS_MAP: Record<string, string[]> = {
   "verilog-a": [".va", ".vams"],
 };
 
-// Populate extensions for all 169 languages from the canonical docs language registry
+// Populate extensions for all 170 languages from the canonical docs language registry
 for (const lang of LANGUAGES) {
   const parsed = lang.ext
     .split(/[\s,/]+/)
@@ -79,10 +80,12 @@ const stageToDist = args.has("--dist");
 const cleanPublic = args.has("--clean-public");
 const publicLspDir = path.join(docsRoot, "docs", "public", "lsp");
 const publicExamplesDir = path.join(docsRoot, "docs", "public", "data", "examples");
+const publicSlmDatasetsDir = path.join(docsRoot, "docs", "public", "assets", "slm-datasets");
 
 if (cleanPublic) {
   fs.rmSync(publicLspDir, { recursive: true, force: true });
   fs.rmSync(publicExamplesDir, { recursive: true, force: true });
+  fs.rmSync(publicSlmDatasetsDir, { recursive: true, force: true });
   console.log(`[stage-lsp-assets] Cleaned ${path.relative(repoRoot, publicLspDir)} before build`);
   process.exit(0);
 }
@@ -127,6 +130,7 @@ copyIfChanged(
 );
 copyIfChanged(path.join(repoRoot, "packages/lsp/dist/browser/simWorker.js"), path.join(outDir, "simWorker.js"));
 copyIfChanged(path.join(repoRoot, "packages/runtime/build/release.wasm"), path.join(outDir, "release.wasm"));
+copyIfChanged(path.join(repoRoot, "packages/webgpu-slm/build/release.wasm"), path.join(outDir, "slm-release.wasm"));
 copyIfChanged(
   path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"),
   path.join(outDir, "occt-import-js.wasm"),
@@ -242,3 +246,6 @@ if (fs.existsSync(examplesJsonPath)) {
     );
   }
 }
+
+const slmBundlePath = await stageSlmDatasets();
+console.log(`[stage-lsp-assets] Staged SLM starter datasets in ${path.relative(repoRoot, slmBundlePath)}`);

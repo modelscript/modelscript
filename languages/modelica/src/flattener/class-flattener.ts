@@ -330,8 +330,7 @@ export class ModelicaFlattener {
     this._unsupportedWasmCache = dbExt._unsupportedWasmCache;
     const omcCompatibility = options?.omcCompatibility ?? false;
     const optsExt = options as FlattenOptionsExtended | undefined;
-    const backend: FlattenerBackend =
-      options?.backend ?? optsExt?.flattenerBackend ?? (options?.useWasmKernel ? "wasm" : "hybrid");
+    const backend: FlattenerBackend = options?.backend ?? optsExt?.flattenerBackend ?? "hybrid";
     this.explicitArrayMode = options?.arrayMode;
     this.options = {
       backend,
@@ -339,8 +338,6 @@ export class ModelicaFlattener {
       functionInlining: options?.functionInlining ?? false,
       omcCompatibility,
       eliminateAliases: options?.eliminateAliases ?? false,
-      useWasmKernel:
-        backend === "wasm" || backend === "hybrid" || backend === "diff" || Boolean(options?.useWasmKernel),
       scalarizeBindings: options?.scalarizeBindings ?? false,
       scalarizeMinMax: options?.scalarizeMinMax ?? false,
       flowThreshold: options?.flowThreshold,
@@ -354,10 +351,6 @@ export class ModelicaFlattener {
       const optBackend = options.backend ?? (options as FlattenOptionsExtended).flattenerBackend;
       if (optBackend !== undefined) {
         this.options.backend = optBackend;
-        this.options.useWasmKernel = optBackend === "wasm" || optBackend === "hybrid" || optBackend === "diff";
-      } else if (options.useWasmKernel !== undefined) {
-        this.options.useWasmKernel = options.useWasmKernel;
-        this.options.backend = options.useWasmKernel ? "wasm" : "ts";
       }
       if (options.arrayMode !== undefined) {
         this.explicitArrayMode = options.arrayMode;

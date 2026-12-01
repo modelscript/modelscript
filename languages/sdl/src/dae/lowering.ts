@@ -94,12 +94,18 @@ export function lowerSdlToDae(builder: IDaeBuilder, model: SdlSystemModel): SdlD
     return idx;
   }
 
-  // 1. Lower channels as propagation delay parameters & traffic counters
+  function bindParameter(varIdx: number, exprId: number): void {
+    const maybeWithBind = builder as IDaeBuilder & {
+      setVarExpression?: (vIdx: number, eId: number) => void;
+    };
+    maybeWithBind.setVarExpression?.(varIdx, exprId);
+  }
+
+  // 1. Lower channels as propagation delay parameters (exogenous, no DAE equations)
   for (const ch of model.channels) {
     const delayVal = ch.noDelay ? 0.0 : (ch.delaySeconds ?? 0.01);
     const delayVar = addVar(`ch_${ch.name}_delay`, VarType.Real, Variability.Parameter, Causality.Local, delayVal);
-    builder.addEquation(EqKind.Simple, builder.addName(delayVar), builder.addRealLiteral(delayVal));
-    equationCount++;
+    bindParameter(delayVar, builder.addRealLiteral(delayVal));
   }
 
   // 2. Lower blocks and processes
@@ -115,14 +121,18 @@ export function lowerSdlToDae(builder: IDaeBuilder, model: SdlSystemModel): SdlD
         initStateCode = stateMap.get(proc.start.terminator.targetState.toUpperCase()) ?? 1;
       }
 
-      // Discrete EFSM state variable
+      // Discrete EFSM state variable & governing initial-state equation
       const stateVar = addVar(`${prefix}_state`, VarType.Integer, Variability.Discrete, Causality.Local, initStateCode);
       stateVarIndices.push(stateVar);
+      builder.addEquation(EqKind.Simple, builder.addName(stateVar), builder.addIntLiteral(initStateCode));
+      equationCount++;
 
-      // Active flag (1 while running, 0 when STOP reached)
+      // Active flag (1 while running, 0 when STOP reached) & governing equation
       const activeVar = addVar(`${prefix}_active`, VarType.Integer, Variability.Discrete, Causality.Local, 1);
+      builder.addEquation(EqKind.Simple, builder.addName(activeVar), builder.addIntLiteral(1));
+      equationCount++;
 
-      // Per-state one-hot indicator equations: active_S = (state == code ? 1 : 0) approximated linearly for DAE
+      // State count parameter (exogenous structural parameter, no DAE equation)
       const stateCountVar = addVar(
         `${prefix}_state_count`,
         VarType.Integer,
@@ -130,8 +140,7 @@ export function lowerSdlToDae(builder: IDaeBuilder, model: SdlSystemModel): SdlD
         Causality.Local,
         stateMap.size,
       );
-      builder.addEquation(EqKind.Simple, builder.addName(stateCountVar), builder.addIntLiteral(stateMap.size));
-      equationCount++;
+      bindParameter(stateCountVar, builder.addIntLiteral(stateMap.size));
 
       // Process FIFO queue depth discrete variable
       const queueVar = addVar(`${prefix}_queue_len`, VarType.Integer, Variability.Discrete, Causality.Local, 0);
@@ -153,11 +162,15 @@ export function lowerSdlToDae(builder: IDaeBuilder, model: SdlSystemModel): SdlD
         } else if (vt === VarType.Integer || vt === VarType.Boolean) {
           builder.addEquation(EqKind.Simple, builder.addName(varIdx), builder.addIntLiteral(Math.trunc(initVal)));
           equationCount++;
+        } else {
+          builder.addEquation(EqKind.Simple, builder.addName(varIdx), builder.addStringLiteral(v.initialValue ?? ""));
+          equationCount++;
         }
       }
 
       // Lower TIMER declarations as continuous countdown states:
-      //   der(timer_rem) = -timer_active
+      //   timer_active = if timer_rem > 0.0 then 1.0 else 0.0
+      //   der(timer_rem) = -1.0 * timer_active
       for (const t of proc.timers) {
         const dur = t.defaultDuration ?? 1.0;
         const durParam = addVar(
@@ -167,12 +180,16 @@ export function lowerSdlToDae(builder: IDaeBuilder, model: SdlSystemModel): SdlD
           Causality.Local,
           dur,
         );
+        bindParameter(durParam, builder.addRealLiteral(dur));
+
         const tActive = addVar(`${prefix}_${t.name}_active`, VarType.Real, Variability.Discrete, Causality.Local, 0.0);
         const tRem = addVar(`${prefix}_${t.name}_rem`, VarType.Real, Variability.Continuous, Causality.Local, 0.0);
         timerVarIndices.push(tRem);
 
-        // Parameter binding equation
-        builder.addEquation(EqKind.Simple, builder.addName(durParam), builder.addRealLiteral(dur));
+        // Governing equation for timer active flag
+        const isRemPos = builder.addBinaryExpr(BinOp.Gt, builder.addName(tRem), builder.addRealLiteral(0.0));
+        const activeExpr = builder.addIfElse(isRemPos, builder.addRealLiteral(1.0), builder.addRealLiteral(0.0));
+        builder.addEquation(EqKind.Simple, builder.addName(tActive), activeExpr);
         equationCount++;
 
         // Continuous countdown ODE: der(tRem) = -1.0 * tActive

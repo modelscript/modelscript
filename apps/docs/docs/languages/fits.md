@@ -7,7 +7,7 @@ description: "NASA/IAU Flexible Image Transport System HDU & WCS astrometry"
 
 **Package:** `@modelscript/fits` · **Maturity:** `Alpha` · **Extensions:** `.fits`
 
-NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Beta** tier).
+NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Alpha** tier).
 
 ## Capabilities
 
@@ -37,9 +37,13 @@ npm test
 # Validate and lint FITS 4.0 models
 msx lint model.fits
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/fits test
+# Inspect parsed symbols and model summary
+msx inspect model.fits
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="fits" />
 
 ---
 

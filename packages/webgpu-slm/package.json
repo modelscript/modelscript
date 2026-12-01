@@ -17,6 +17,10 @@
       "types": "./dist/trainer-worker.d.ts",
       "default": "./dist/trainer-worker.js"
     },
+    "./data-parallel-worker": {
+      "types": "./dist/data-parallel-worker.d.ts",
+      "default": "./dist/data-parallel-worker.js"
+    },
     "./wasm": {
       "default": "./build/release.wasm"
     }

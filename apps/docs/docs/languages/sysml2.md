@@ -21,8 +21,8 @@ description: "@modelscript/sysml2 implements OMG SysML v2 and KerML textual nota
 ## Supported SysML v2 Constructs
 
 - **Structural Modeling**: `package`, `part def`, `part`, `attribute def`, `attribute`, `item def`, `item`, `port def`, `port`, `connection def`, `connection`, `interface def`, `interface`, `flow`, `allocation def`, `allocate`
-- **Behavioral & State Modeling**: `action def`, `action`, `state def`, `state`, `transition`, `First` / `then` succession flows, `fork`, `join`, `decide`, `merge`, ` calc def`, `calc`
-- **Requirements & Verification**: `requirement def`, `requirement`, `satisfy`, `verify`, `verification def`, `concern`, `stakeholder`, `view`, `viewpoint`, `constraint def`, `constraint`, `assume`, `require`
+- **Behavioral & State Modeling**: `action def`, `action`, `state def`, `state`, `transition`, `First` / `then` succession flows, `fork`, `join`, `decide`, `merge`, `calc def`, `calc`
+- **Requirements & Verification**: `requirement def`, `requirement`, `satisfy`, `verify`, `verification def`, `concern`, `stakeholder`, `view`, `viewpoint`, `constraint def`, `constraint`, `assume`, `require` (see [SysML v2 Lints & Formal Verification](./sysml2-lints.md) for all `{{metrics.sysml2LintRules}}` diagnostic rules)
 
 ---
 

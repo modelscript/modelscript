@@ -5,7 +5,7 @@
  * (`/lsp/server/dist/simWorker.js`).
  */
 
-export interface FastSimRequest {
+interface FastSimRequest {
   libraryName: string;
   version: string;
   className: string;
@@ -20,7 +20,7 @@ export interface FastSimRequest {
   timeoutMs?: number | undefined;
 }
 
-export interface FastSimResponse {
+interface FastSimResponse {
   ok: boolean;
   fallbackToLsp?: boolean | undefined;
   error?: string | undefined;
@@ -72,14 +72,6 @@ function terminateAndRejectAll(error: Error): void {
     }
     entry.reject(error);
   }
-}
-
-/**
- * Cancels any in-flight WASM worker simulations, terminates the worker, and
- * rejects pending promises with an explicit `Error`.
- */
-export function cancelWasmSimulation(reason = "WASM simulation cancelled"): void {
-  terminateAndRejectAll(new Error(reason));
 }
 
 function getOrCreateWorker(): Worker {

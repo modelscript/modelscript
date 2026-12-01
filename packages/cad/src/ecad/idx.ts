@@ -8,6 +8,7 @@
  * mounting holes, and 3D component placement/height envelopes.
  */
 
+import { escapeXml } from "../utils/xml.js";
 import type { BoardOutline, KeepoutRegion, PCBLayout } from "./gerber.js";
 import type { NetlistComponent } from "./netlist.js";
 
@@ -38,10 +39,6 @@ export interface IdxParseResult {
   diagnostics: string[];
 }
 
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
 function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
 }
@@ -57,7 +54,7 @@ export function exportToIdx(layout: PCBLayout, options?: IdxExportOptions): stri
 
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
-  lines.push(`<EDMDDataSet xmlns="http://www.prostep.org/EDMD/4.0" name="${esc(designName)}">`);
+  lines.push(`<EDMDDataSet xmlns="http://www.prostep.org/EDMD/4.0" name="${escapeXml(designName)}">`);
   lines.push(`  <Header>`);
   lines.push(`    <CreatorSystem>ModelScript ECAD-MCAD Engine</CreatorSystem>`);
   lines.push(`    <GlobalUnitLength>MILLIMETER</GlobalUnitLength>`);
@@ -82,7 +79,7 @@ export function exportToIdx(layout: PCBLayout, options?: IdxExportOptions): stri
   for (let i = 0; i < (layout.keepouts ?? []).length; i++) {
     const ko = layout.keepouts![i]!;
     const gType = ko.noComponents ? "KEEPOUT_AREA_COMPONENT" : "KEEPOUT_AREA_ROUTE";
-    lines.push(`    <Item id="KEEPOUT_${i + 1}" geometryType="${gType}" layer="${esc(ko.layer)}">`);
+    lines.push(`    <Item id="KEEPOUT_${i + 1}" geometryType="${gType}" layer="${escapeXml(ko.layer)}">`);
     lines.push(`      <PolyCurve>`);
     for (const [x, y] of ko.vertices) {
       lines.push(`        <Point x="${fmt(x)}" y="${fmt(y)}"/>`);
@@ -108,7 +105,7 @@ export function exportToIdx(layout: PCBLayout, options?: IdxExportOptions): stri
     const pkg = pl?.footprint ?? "SMD";
     const h = options?.componentHeightsMm?.[comp.name] ?? defaultHeight;
     lines.push(
-      `    <Item id="${esc(comp.name)}" geometryType="COMPONENT" refDes="${esc(comp.name)}" package="${esc(pkg)}" side="${side}" x="${fmt(pl?.x ?? 0)}" y="${fmt(pl?.y ?? 0)}" rotation="${fmt(pl?.angle ?? 0)}" height="${fmt(h)}"/>`,
+      `    <Item id="${escapeXml(comp.name)}" geometryType="COMPONENT" refDes="${escapeXml(comp.name)}" package="${escapeXml(pkg)}" side="${side}" x="${fmt(pl?.x ?? 0)}" y="${fmt(pl?.y ?? 0)}" rotation="${fmt(pl?.angle ?? 0)}" height="${fmt(h)}"/>`,
     );
   }
 

@@ -23,6 +23,7 @@ import {
 } from "@modelscript/runtime";
 import type { Diagnostic, Hover, Location, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { computeLineStarts, offsetToPosition } from "../bridge/position-index.js";
 import { LanguageRegistry, type LanguagePlugin, type WasmParserInstance } from "../registry/LanguageRegistry.js";
 import { printArenaExpression } from "../utils/arena-utils.js";
 
@@ -101,19 +102,6 @@ export const EDITOR_SEMANTIC_TOKEN_TYPES = [
   "namespace",
   "enumMember",
 ] as const;
-
-function positionFromOffset(text: string, offset: number): LspRuntimePosition {
-  const clamped = Math.max(0, Math.min(offset, text.length));
-  let line = 0;
-  let lastNl = -1;
-  for (let i = 0; i < clamped; i++) {
-    if (text.charCodeAt(i) === 10) {
-      line++;
-      lastNl = i;
-    }
-  }
-  return { line, character: clamped - lastNl - 1 };
-}
 
 function offsetFromPosition(doc: TextDocument, pos: LspRuntimePosition): number {
   return doc.offsetAt({ line: Math.max(0, pos.line), character: Math.max(0, pos.character) });
@@ -413,6 +401,7 @@ function encodeCstSemanticTokens(rootNode: unknown, source: string, plugin?: Lan
     ?.monarch;
   const typeKwSet = new Set<string>(monarch?.typeKeywords ?? Array.from(BUILTIN_TYPE_NAMES));
   const kwSet = new Set<string>(monarch?.keywords ?? []);
+  let sourceLineStarts: number[] | undefined;
   let safety = 0;
 
   while (stack.length > 0 && safety < 25_000) {
@@ -481,7 +470,7 @@ function encodeCstSemanticTokens(rootNode: unknown, source: string, plugin?: Lan
         if (typeIdx >= 0) {
           const pos = n.startPosition
             ? { line: n.startPosition.row, character: n.startPosition.column }
-            : positionFromOffset(source, start);
+            : offsetToPosition(source, start, (sourceLineStarts ??= computeLineStarts(source)));
           rawTokens.push({ line: pos.line, char: pos.character, len: end - start, typeIdx, mod });
         }
       }
@@ -721,14 +710,14 @@ export function buildLanguagePluginFromModule(opts: BuildLanguagePluginOptions):
 
   if (hoverFn) {
     customHandlers.hover = (offset: number, text: string, uri?: string) => {
-      const pos = positionFromOffset(text, offset);
+      const pos = offsetToPosition(text, offset);
       return (hoverFn(text, pos, uri) ?? null) as Hover | null;
     };
   }
 
   if (completeFn) {
     customHandlers.complete = (offset: number, text: string, uri?: string) => {
-      const pos = positionFromOffset(text, offset);
+      const pos = offsetToPosition(text, offset);
       const res = completeFn(text, pos, uri);
       return Array.isArray(res) ? res : [];
     };
@@ -736,14 +725,14 @@ export function buildLanguagePluginFromModule(opts: BuildLanguagePluginOptions):
 
   if (definitionFn) {
     customHandlers.definition = (offset: number, text: string, uri?: string) => {
-      const pos = positionFromOffset(text, offset);
+      const pos = offsetToPosition(text, offset);
       return (definitionFn(text, pos, uri) ?? null) as Location | Location[] | null;
     };
   }
 
   if (referencesFn) {
     customHandlers.references = (offset: number, text: string, uri?: string) => {
-      const pos = positionFromOffset(text, offset);
+      const pos = offsetToPosition(text, offset);
       const res = referencesFn(text, pos, uri);
       return Array.isArray(res) ? res : [];
     };

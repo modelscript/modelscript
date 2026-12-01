@@ -1,6 +1,6 @@
 ---
 title: Multi-Domain Theory Coordinator
-description: System architecture of the Nelson-Oppen and CDCL(T) Multi-Domain Theory Coordinator across 19 specialized engineering and logical theory oracles.
+description: System architecture of the Nelson-Oppen and CDCL(T) Multi-Domain Theory Coordinator across 22 specialized engineering and logical theory oracles.
 ---
 
 # Multi-Domain Theory Coordinator (Nelson-Oppen & CDCL(T))
@@ -22,7 +22,7 @@ No single solver understands all four representations. The **Theory Coordinator*
 
 ---
 
-## The 19 Domain Theory Oracles
+## The 22 Domain Theory Oracles
 
 `packages/runtime/src/formal/theory_coordinator.ts` defines the canonical `TheoryDomain` union:
 
@@ -38,7 +38,7 @@ export type TheoryDomain =
   | "custom";
 ```
 
-`packages/runtime/src/formal/oracles/index.ts` exports 19 specialized domain theory oracles implementing the `TheoryOracle` interface:
+`packages/runtime/src/formal/oracles/index.ts` exports 22 specialized domain theory oracles implementing the `TheoryOracle` interface:
 
 ```mermaid
 flowchart TB
@@ -70,6 +70,9 @@ flowchart TB
         T17["MarineMooringTheoryOracle (DNV-OS-E301)"]
         T18["PressureVesselOracle (ASME BPVC VIII-1)"]
         T19["TelecomTheoryOracle (Optical WDM & PTP)"]
+        T20["MotionSafetyOracle (Obstacle Clearance)"]
+        T21["PassivityTheoryOracle (Scattering / PR)"]
+        T22["ProbabilisticModelCheckingOracle (ROBDD / CTMC)"]
     end
 
     COORD <--> Core
@@ -77,27 +80,30 @@ flowchart TB
     COORD <--> Physical
 ```
 
-| #   | Oracle Class                | `TheoryDomain`       | Decision / Propagation Procedure                                                                                                                   |
-| :-- | :-------------------------- | :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `OntologyTheoryOracle`      | `ontology`           | $\mathcal{SROIQ}(\mathcal{D})$ Tableau reasoning over OWL 2 axioms, class disjointness, and property domains                                       |
-| 2   | `ConstraintTheoryOracle`    | `constraint`         | Interval arithmetic and relational constraint propagation over SysML v2 requirements                                                               |
-| 3   | `AbstractDomainOracle`      | `abstract_domain`    | Floyd-Warshall Difference Bound Matrix (DBM) closure over **Zone** ($x_i - x_j \le c$) and **Octagon** ($\pm x_i \pm x_j \le c$) domains           |
-| 4   | `SafetyTheoryOracle`        | `continuous_safety`  | Control Barrier Function (CBF) Lie-derivative positivity ($L_f B + L_g B \cdot u + \alpha(B) \ge 0$) and Taylor-model flowpipe safety              |
-| 5   | `SpatialPhysicsOracle`      | `spatial_physics`    | 3D CAD bounding-box, B-Rep minimum clearance distance, mass budget, and interference checks                                                        |
-| 6   | `CaeContractOracle`         | `spatial_physics`    | FEA structural safety factor ($\sigma_{\text{von Mises}} \le \sigma_{\text{yield}} / \text{SF}$) and CFD aerodynamic/thermal drag polar bounds     |
-| 7   | `CausalizationTheoryOracle` | `constraint`         | Hopcroft-Karp maximum bipartite matching ($O(E\sqrt{V})$), Tarjan BLT decomposition, and Pantelides DAE index reduction                            |
-| 8   | `DimensionalTheoryOracle`   | `constraint`         | Gaussian elimination over the 7-base SI unit exponent matrix $[\text{m}, \text{kg}, \text{s}, \text{A}, \text{K}, \text{mol}, \text{cd}]$          |
-| 9   | `EntailmentTheoryOracle`    | `constraint`         | Assume-Guarantee contract compatibility ($\bigwedge A_i \neq \bot$) and compositional refinement ($A_P \Rightarrow A_C \land G_C \Rightarrow G_P$) |
-| 10  | `FlowAlgebraOracle`         | `constraint`         | Acausal connection graph conservation ($\sum i_k = 0$ for flow variables, $v_1 = v_2 = \dots = v_n$ for potential variables)                       |
-| 11  | `ToleranceStackOracle`      | `spatial_physics`    | STEP AP242 GD&T 1D/3D tolerance chain stack-up via Worst-Case ($\sum t_i$) and Root-Sum-Square ($\sqrt{\sum t_i^2}$)                               |
-| 12  | `UqTheoryOracle`            | `dynamic_simulation` | Latin Hypercube Sampling (LHS), Polynomial Chaos Expansion (PCE) Sobol indices, and distribution-free conformal prediction bounds                  |
-| 13  | `ArrayTheoryOracle`         | `custom`             | McCarthy extensional theory of arrays ($T_A$) with read-over-write (`ROW1`/`ROW2`), congruence closure, and UndoTrail backtracking                 |
-| 14  | `BitVectorTheoryOracle`     | `custom`             | Arbitrary-width fixed-width bit-vector theory ($T_{BV}$) with exact `BigInt` intervals, known-bit masks, modular arithmetic, and bitwise ops       |
-| 15  | `StringTheoryOracle`        | `custom`             | Theory of strings and word equations ($T_S$) with concatenation propagation, prefix/suffix/contains predicates, and length-interval coupling       |
-| 16  | `PowerGridTheoryOracle`     | `constraint`         | AC power-flow bus voltage bounds, generator reactive capability, branch MVA thermal limits, and IEEE 2800 / NERC PRC-029 LVRT/HVRT ride-through    |
-| 17  | `MarineMooringTheoryOracle` | `spatial_physics`    | DNV-OS-E301 and DNV-ST-0119 intact/damaged mooring line safety factors, tension limits, and drag-embedment anchor uplift angle criteria            |
-| 18  | `PressureVesselOracle`      | `spatial_physics`    | ASME BPVC Section VIII Div 1 cylindrical shell (UG-27), formed head (UG-32), and hydrostatic test (UG-99) stress and thickness compliance          |
-| 19  | `TelecomTheoryOracle`       | `constraint`         | Optical WDM GSNR, chromatic dispersion, Kerr non-linear launch power limits, and ITU-T G.8275.1 / 3GPP 5G TDD PTP/SyncE timing budgets             |
+| #   | Oracle Class                       | `TheoryDomain`       | Decision / Propagation Procedure                                                                                                                    |
+| :-- | :--------------------------------- | :------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `OntologyTheoryOracle`             | `ontology`           | $\mathcal{SROIQ}(\mathcal{D})$ Tableau reasoning over OWL 2 axioms, class disjointness, and property domains                                        |
+| 2   | `ConstraintTheoryOracle`           | `constraint`         | Interval arithmetic and relational constraint propagation over SysML v2 requirements                                                                |
+| 3   | `AbstractDomainOracle`             | `abstract_domain`    | Floyd-Warshall Difference Bound Matrix (DBM) closure over **Zone** ($x_i - x_j \le c$) and **Octagon** ($\pm x_i \pm x_j \le c$) domains            |
+| 4   | `SafetyTheoryOracle`               | `continuous_safety`  | Control Barrier Function (CBF) Lie-derivative positivity ($L_f B + L_g B \cdot u + \alpha(B) \ge 0$) and Taylor-model flowpipe safety               |
+| 5   | `SpatialPhysicsOracle`             | `spatial_physics`    | 3D CAD bounding-box, B-Rep minimum clearance distance, mass budget, and interference checks                                                         |
+| 6   | `CaeContractOracle`                | `spatial_physics`    | FEA structural safety factor ($\sigma_{\text{von Mises}} \le \sigma_{\text{yield}} / \text{SF}$) and CFD aerodynamic/thermal drag polar bounds      |
+| 7   | `CausalizationTheoryOracle`        | `constraint`         | Hopcroft-Karp maximum bipartite matching ($O(E\sqrt{V})$), Tarjan BLT decomposition, and Pantelides DAE index reduction                             |
+| 8   | `DimensionalTheoryOracle`          | `constraint`         | Gaussian elimination over the 7-base SI unit exponent matrix $[\text{m}, \text{kg}, \text{s}, \text{A}, \text{K}, \text{mol}, \text{cd}]$           |
+| 9   | `EntailmentTheoryOracle`           | `constraint`         | Assume-Guarantee contract compatibility ($\bigwedge A_i \neq \bot$) and compositional refinement ($A_P \Rightarrow A_C \land G_C \Rightarrow G_P$)  |
+| 10  | `FlowAlgebraOracle`                | `constraint`         | Acausal connection graph conservation ($\sum i_k = 0$ for flow variables, $v_1 = v_2 = \dots = v_n$ for potential variables)                        |
+| 11  | `ToleranceStackOracle`             | `spatial_physics`    | STEP AP242 GD&T 1D/3D tolerance chain stack-up via Worst-Case ($\sum t_i$) and Root-Sum-Square ($\sqrt{\sum t_i^2}$)                                |
+| 12  | `UqTheoryOracle`                   | `dynamic_simulation` | Latin Hypercube Sampling (LHS), Polynomial Chaos Expansion (PCE) Sobol indices, and distribution-free conformal prediction bounds                   |
+| 13  | `ArrayTheoryOracle`                | `custom`             | McCarthy extensional theory of arrays ($T_A$) with read-over-write (`ROW1`/`ROW2`), congruence closure, and UndoTrail backtracking                  |
+| 14  | `BitVectorTheoryOracle`            | `custom`             | Arbitrary-width fixed-width bit-vector theory ($T_{BV}$) with exact `BigInt` intervals, known-bit masks, modular arithmetic, and bitwise ops        |
+| 15  | `StringTheoryOracle`               | `custom`             | Theory of strings and word equations ($T_S$) with concatenation propagation, prefix/suffix/contains predicates, and length-interval coupling        |
+| 16  | `PowerGridTheoryOracle`            | `constraint`         | AC power-flow bus voltage bounds, generator reactive capability, branch MVA thermal limits, and IEEE 2800 / NERC PRC-029 LVRT/HVRT ride-through     |
+| 17  | `MarineMooringTheoryOracle`        | `spatial_physics`    | DNV-OS-E301 and DNV-ST-0119 intact/damaged mooring line safety factors, tension limits, and drag-embedment anchor uplift angle criteria             |
+| 18  | `PressureVesselOracle`             | `spatial_physics`    | ASME BPVC Section VIII Div 1 cylindrical shell (UG-27), formed head (UG-32), and hydrostatic test (UG-99) stress and thickness compliance           |
+| 19  | `TelecomTheoryOracle`              | `constraint`         | Optical WDM GSNR, chromatic dispersion, Kerr non-linear launch power limits, and ITU-T G.8275.1 / 3GPP 5G TDD PTP/SyncE timing budgets              |
+| 20  | `MotionSafetyOracle`               | `spatial_physics`    | Trajectory waypoint and disturbance-tube obstacle clearance against sphere/box obstacles for URDF, OpenSCENARIO, and JSBSim autonomy                |
+| 21  | `PassivityTheoryOracle`            | `continuous_safety`  | Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and immittance positive-realness ($\text{Re}(Y(j\omega)) \ge 0$) for Touchstone/IBIS/SPICE |
+| 22  | `ProbabilisticModelCheckingOracle` | `dynamic_simulation` | Quantitative IEC 61508 SIL / ISO 26262 ASIL reliability verification via ROBDD Fault Trees and CTMC uniformization                                  |
 
 ---
 

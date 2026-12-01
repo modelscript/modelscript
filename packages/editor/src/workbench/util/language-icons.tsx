@@ -308,7 +308,7 @@ const ICON_PALETTE: Record<LanguageIconKey, PaletteEntry> = {
 
 /**
  * Resolves a language/domain icon key from an explicit language ID, a document URI/filename,
- * or a class/library name. Covers all 169 ModelScript languages via dedicated or domain-cluster icons.
+ * or a class/library name. Covers all 170 ModelScript languages via dedicated or domain-cluster icons.
  */
 export function resolveLanguageIconKey(
   language?: string | null,

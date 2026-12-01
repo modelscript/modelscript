@@ -27,9 +27,13 @@ DOE-2.1E / DOE-2.2 Building Description Language (BDL — LBNL, 1979) compiler, 
 # Validate and lint DOE-2 BDL models
 msx lint model.bdl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/doe2 test
+# Inspect parsed symbols and model summary
+msx inspect model.bdl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="doe2" />
 
 ---
 

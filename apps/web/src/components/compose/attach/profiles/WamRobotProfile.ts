@@ -21,7 +21,7 @@ export const wamRobotAttachProfile: AttachProfile<WamRobotAttachDraft> = {
       (head.includes('"urdfCode"') && (head.includes('"preTrainedWam"') || head.includes('"modelicaCode"'))),
   },
 
-  async prepare(file) {
+  async analyze(file) {
     const text = await file.text();
     let parsed: Record<string, unknown> = {};
     try {

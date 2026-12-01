@@ -86,8 +86,18 @@ export interface JsbsimDiagramCell {
   width?: number | undefined;
   height?: number | undefined;
   label?: string | undefined;
-  source?: { cell: string } | undefined;
-  target?: { cell: string } | undefined;
+  source?: { cell: string; port?: string } | undefined;
+  target?: { cell: string; port?: string } | undefined;
+  vertices?: { x: number; y: number }[] | undefined;
+  ports?:
+    | {
+        items: Array<{
+          id: string;
+          group?: string;
+          args?: { x?: number; y?: number };
+        }>;
+      }
+    | undefined;
   attrs?: Record<string, unknown> | undefined;
   data?: Record<string, unknown> | undefined;
 }
@@ -244,14 +254,26 @@ export function buildJsbsimDiagram(fdm: JsbsimFdmLike): JsbsimDiagramGraph {
   // 3. Horizontal Stabilizer
   const htailW = 120;
   const htailH = 26;
+  const htailX = cx - htailW / 2;
+  const htailY = cy + 105;
+  const tailPorts = norm.fcsChannels.map((_, idx) => {
+    const isUpper = idx < 2;
+    const relX = 112 - (idx % 3) * 12;
+    return {
+      id: `fcs_in_${idx}`,
+      group: isUpper ? "top" : "bottom",
+      args: { x: relX, y: isUpper ? 0 : htailH },
+    };
+  });
   cells.push({
     id: "tail_horizontal",
     shape: "rect",
-    x: cx - htailW / 2,
-    y: cy + 105,
+    x: htailX,
+    y: htailY,
     width: htailW,
     height: htailH,
     label: "H-Tail",
+    ...(tailPorts.length > 0 ? { ports: { items: tailPorts } } : {}),
     attrs: {
       body: { fill: "#0f172a", stroke: "#818cf8", strokeWidth: 1.5, rx: 4, ry: 4 },
       label: { fill: "#c7d2fe", fontSize: 8 },
@@ -348,32 +370,64 @@ export function buildJsbsimDiagram(fdm: JsbsimFdmLike): JsbsimDiagramGraph {
   });
 
   // 8. Flight Control System (FCS) Channels
+  // Position FCS blocks cleanly to the right of all airframe/wing/gear geometry and below the main wing
+  const maxAirframeRight = cells.reduce(
+    (max, c) => (c.x !== undefined ? Math.max(max, c.x + (c.width ?? 0)) : max),
+    cx + wingW / 2,
+  );
+  const fcsX = Math.max(cx + 250, maxAirframeRight + 74);
+  const fcsStartY = cy + 40;
+  const fcsStepY = 60;
+  const fcsHeight = 40;
+  const tailRight = htailX + htailW;
+  const corridorMidX = Math.round((tailRight + fcsX) / 2);
+
   norm.fcsChannels.forEach((ch, idx) => {
     const safeName = ch.name.replace(/[^A-Za-z0-9_-]/g, "_");
     const fcsId = `fcs_${safeName}`;
-    const fcsX = cx + 210;
-    const fcsY = cy - 40 + idx * 60;
-    const inputsLabel = ch.inputs.length > 0 ? ch.inputs.join(", ") : ch.output;
+    const fcsY = fcsStartY + idx * fcsStepY;
+    const displayName = ch.name.length > 18 ? `${ch.name.slice(0, 17)}…` : ch.name;
+    const countSuffix = ch.inputs.length > 0 ? ` (${ch.inputs.length} in)` : ch.output ? " (1 out)" : "";
+    const fcsLabel = `FCS: ${displayName}${countSuffix}`;
+    const fcsWidth = Math.min(240, Math.max(176, Math.ceil(fcsLabel.length * 8.2 + 36)));
+
     cells.push({
       id: fcsId,
       shape: "rect",
       x: fcsX,
       y: fcsY,
-      width: 170,
-      height: 44,
-      label: `FCS: ${ch.name}\n(${inputsLabel})`,
+      width: fcsWidth,
+      height: fcsHeight,
+      label: fcsLabel,
+      ports: {
+        items: [{ id: "out", group: "left", args: { x: 0, y: fcsHeight / 2 } }],
+      },
       attrs: {
         body: { fill: "#0f172a", stroke: "#a855f7", strokeWidth: 1.5, rx: 6, ry: 6 },
         label: { fill: "#e9d5ff", fontSize: 8, fontWeight: "600" },
       },
       data: { name: fcsId, channelName: ch.name, inputs: ch.inputs, output: ch.output },
     });
+
+    const fcsMidY = fcsY + fcsHeight / 2;
+    const isUpper = idx < 2;
+    const laneY = isUpper ? cy + 42 + idx * 36 : htailY + htailH + 29 + (idx - 2) * 38;
+    const tailPortRelX = 112 - (idx % 3) * 12;
+    const tailPortWorldX = htailX + tailPortRelX;
+    const rawEdgeLabel = ch.output || ch.name;
+    const edgeLabel = rawEdgeLabel.length > 22 ? `${rawEdgeLabel.slice(0, 21)}…` : rawEdgeLabel;
+
     cells.push({
       id: `edge_${fcsId}_tail`,
       shape: "edge",
-      source: { cell: fcsId },
-      target: { cell: "tail_horizontal" },
-      label: ch.output || ch.name,
+      source: { cell: fcsId, port: "out" },
+      target: { cell: "tail_horizontal", port: `fcs_in_${idx}` },
+      vertices: [
+        { x: corridorMidX, y: fcsMidY },
+        { x: corridorMidX, y: laneY },
+        { x: tailPortWorldX, y: laneY },
+      ],
+      label: edgeLabel,
       attrs: {
         line: { stroke: "#a855f7", strokeWidth: 1.5, strokeDasharray: "4 4" },
         label: { fill: "#d8b4fe", fontSize: 7 },

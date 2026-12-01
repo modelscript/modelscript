@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { lttbDecimate } from "@modelscript/simulate/charts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lttbDecimate } from "../../utils/lttb.js";
 
 export interface DataSeries {
   id: string;
@@ -134,76 +134,6 @@ export function psoutTracesToDataSeries(
       color: palette[idx % palette.length]!,
       points,
       unit: trace.unit,
-      yAxis: "left" as const,
-    };
-  });
-}
-
-export interface OlgaTplDatasetLike {
-  times: number[];
-  variables: { id: string; name: string; unit: string; variable?: string }[];
-  data: number[][]; // [varIndex][timeIndex]
-}
-
-/**
- * Converts an OLGA *.tpl trend dataset into DataSeries for TimeSeriesViewer.
- */
-export function olgaTplDatasetToDataSeries(
-  dataset: OlgaTplDatasetLike,
-  selectedVarIndices?: number[],
-  palette: string[] = DEFAULT_SERIES_PALETTE,
-): DataSeries[] {
-  const times = dataset.times;
-  const indices = selectedVarIndices ?? dataset.variables.map((_, i) => i).slice(0, 10);
-  return indices.map((varIdx, i) => {
-    const v = dataset.variables[varIdx];
-    const vals = dataset.data[varIdx] ?? [];
-    const points: { x: number; y: number }[] = [];
-    const len = Math.min(times.length, vals.length);
-    for (let t = 0; t < len; t++) {
-      points.push({ x: times[t]!, y: vals[t]! });
-    }
-    const unitUpper = (v?.unit || "").toUpperCase();
-    const isPressure = v?.variable === "PT" || unitUpper === "BAR" || unitUpper === "PA";
-    return {
-      id: v?.id ?? `var_${varIdx}`,
-      name: v?.name ?? `Variable ${varIdx + 1}`,
-      unit: v?.unit,
-      color: palette[i % palette.length]!,
-      points,
-      yAxis: isPressure ? ("left" as const) : ("right" as const),
-    };
-  });
-}
-
-export interface OlgaPplSnapshotLike {
-  time: number;
-  x: number[];
-  variables: Record<string, number[]>;
-}
-
-/**
- * Converts an OLGA *.ppl spatial profile snapshot into DataSeries for TimeSeriesViewer.
- */
-export function olgaPplSnapshotToDataSeries(
-  snapshot: OlgaPplSnapshotLike,
-  selectedVarNames?: string[],
-  palette: string[] = DEFAULT_SERIES_PALETTE,
-): DataSeries[] {
-  const x = snapshot.x;
-  const names = selectedVarNames ?? Object.keys(snapshot.variables).slice(0, 6);
-  return names.map((name, i) => {
-    const vals = snapshot.variables[name] ?? [];
-    const points: { x: number; y: number }[] = [];
-    const len = Math.min(x.length, vals.length);
-    for (let k = 0; k < len; k++) {
-      points.push({ x: x[k]!, y: vals[k]! });
-    }
-    return {
-      id: `profile_${name}`,
-      name,
-      color: palette[i % palette.length]!,
-      points,
       yAxis: "left" as const,
     };
   });

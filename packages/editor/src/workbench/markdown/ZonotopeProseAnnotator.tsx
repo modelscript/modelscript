@@ -9,17 +9,17 @@
  * `~ε` Paraphrase Neighborhood Peek popover inside the `ε_text` ball.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
-import { computeParaphraseNeighborhood, type ParaphraseVariant } from "../util/zonotope-feasibility.js";
-import { segmentProseForZonotope, splitIntoSentences, type ProseTokenSegment } from "../util/zonotope-prose-helpers.js";
 import {
   getGeneratorColor,
   REL_TYPE_SHORT_LABELS,
   type ZonotopeBrushMode,
   type ZonotopePendingOverride,
   type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
+import { computeParaphraseNeighborhood, type ParaphraseVariant } from "../util/zonotope-feasibility.js";
+import { segmentProseForZonotope, splitIntoSentences, type ProseTokenSegment } from "../util/zonotope-prose-helpers.js";
 
 export interface ZonotopeProseAnnotatorProps {
   content: string;

@@ -26,7 +26,7 @@ The `@modelscript/kicad` package (`languages/kicad`) provides native support for
 - **Hierarchical Schematic Netlist Extraction (`extractSheetRefs`, `extractHierarchicalNetlist`)**: Traverses multi-sheet KiCad hierarchies, resolving global, local, and hierarchical labels into a unified connectivity graph.
 - **DAE Lowering & SPICE Export (`lowerKiCadSchematicToDAE`, `lowerKiCadSchematicWithParasitics`, `exportKiCadSchematicToSpice`)**: Parses engineering values (`parseEngineeringValue`) and lowers schematic circuits directly into linear-memory `DAEBuilder` MNA equations or SPICE netlists, optionally back-annotating extracted PCB trace resistance, inductance, and capacitance (`parasitics.ts`).
 - **CAD & ECAD Bridge (`cad-bridge.ts`, `consistency.ts`)**: Bridges KiCad PCB layouts to `@modelscript/cad` for DRC, Gerber generation, and 3D clearance checks, and verifies schematic-to-PCB netlist consistency.
-- **Static Diagnostics (`lintKiCadBoard`, `lintKiCadSchematic`)**: Detects unresolved references (`K2001`–`K2003`), electrical/value errors (`K3001`, `K3003`), structural/layout violations (`K4001`–`K4003`), and board-level checks (`K5001`).
+- **Static Diagnostics (`lintKiCadBoard`, `lintKiCadSchematic`)**: Detects S-expression syntax errors (`K1001`–`K1002`), unresolved or duplicate references (`K2001`–`K2003`), ERC pin conflicts (`K3001`–`K3003`), structural/layout violations (`K4001`–`K4003`), and board-level checks (`K5001`).
 
 ---
 
@@ -45,6 +45,27 @@ const diagnostics = lintKiCadSchematic(sch);
 const dae = lowerKiCadSchematicToDAE(sch);
 const spiceNetlist = exportKiCadSchematicToSpice(sch);
 ```
+
+---
+
+## CLI Usage
+
+```bash
+# Run ERC/ECAD lints and PCB design rule checks
+msx kicad lint board.kicad_pcb
+msx kicad drc board.kicad_pcb
+
+# Extract RLGC trace parasitics and export to SPICE / IPC-2581
+msx kicad parasitics board.kicad_pcb
+msx kicad to-spice schematic.kicad_sch
+msx kicad to-ipc2581 board.kicad_pcb
+```
+
+---
+
+## Diagnostic Rules
+
+<LintRules lang="kicad" />
 
 ---
 

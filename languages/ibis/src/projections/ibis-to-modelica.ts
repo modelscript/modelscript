@@ -7,12 +7,13 @@
  * (R_pkg, L_pkg, C_pkg), die capacitance (C_comp), and switching driver characteristics.
  */
 
+import { resolveIbisModel } from "../parser/ibis-parser.js";
 import { calculateOutputResistance } from "../solvers/buffer-solver.js";
 import type { IbisDeck, IbisModel } from "../types.js";
 
 export function ibisToModelica(deck: IbisDeck, modelName?: string): string {
   const name = (modelName ?? (deck.models.keys().next().value || "IbisBuffer")).replace(/[^a-zA-Z0-9_]/g, "_");
-  const firstModel: IbisModel = deck.models.get(name) ??
+  const firstModel: IbisModel = resolveIbisModel(deck, name) ??
     deck.models.values().next().value ?? {
       name,
       modelType: "I/O",

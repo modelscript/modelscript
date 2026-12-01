@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, LinkExternalIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -11,7 +12,6 @@ import {
   type LinkedStudyJobItemPayload,
   type StudyDefinitionPayload,
 } from "../../api/compute";
-import Box from "../../components/Box";
 import {
   categorizeClassComponents,
   extractModelicaEquations,

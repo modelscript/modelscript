@@ -28,6 +28,12 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const Easy5Command: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "easy5 <action> [files...]",
@@ -123,21 +129,12 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
     const maxIter = (argv["max-iter"] as number) ?? 50;
     const tol = (argv["tol"] as number) ?? 1e-6;
 
-    if (files.length === 0) {
-      process.stderr.write("Error: No EASY5 file provided.\n");
-      process.exitCode = 1;
-      return;
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No EASY5 file provided.",
+      notFoundErrorMessage: (absPath) => `File not found: ${absPath}`,
+    });
 
-    for (const filePath of files) {
-      const resolved = path.resolve(filePath);
-      if (!fs.existsSync(resolved)) {
-        process.stderr.write(`File not found: ${filePath}\n`);
-        process.exitCode = 1;
-        continue;
-      }
-
-      const text = fs.readFileSync(resolved, "utf-8");
+    for (const { rawFile: filePath, absPath: resolved, content: text } of inputs) {
       const model = parseEasy5(text);
 
       switch (action) {
@@ -151,11 +148,12 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
             } else {
               process.stdout.write(`Linting ${filePath}:\n`);
               for (const d of diags) {
-                const prefix = d.severity === "error" ? "✖" : d.severity === "warning" ? "⚠" : "ℹ";
                 const code = typeof d.code === "number" ? `M${d.code}` : String(d.code);
-                process.stdout.write(`  ${prefix} [${code}] line ${d.line ?? 1}: ${d.message}\n`);
+                process.stdout.write(
+                  `  ${formatLintSeverity(d.severity, "icon")} [${code}] line ${d.line ?? 1}: ${d.message}\n`,
+                );
               }
-              if (diags.some((d) => d.severity === "error")) {
+              if (hasErrorDiagnostics(diags)) {
                 process.exitCode = 1;
               }
             }
@@ -273,12 +271,9 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
           const trimRes = trimEasy5(model, { maxIterations: maxIter, tolerance: tol });
           if (format === "json") {
             const jsonStr = JSON.stringify(trimRes, null, 2);
-            if (outPath) {
-              fs.writeFileSync(path.resolve(outPath), jsonStr, "utf-8");
-              process.stdout.write(`✔ Exported trim results to ${outPath}\n`);
-            } else {
-              process.stdout.write(jsonStr + "\n");
-            }
+            writeOrPreviewTextOutput(jsonStr, outPath, {
+              writtenMessage: (_resolvedPath, rawOut) => `✔ Exported trim results to ${rawOut}`,
+            });
           } else {
             process.stdout.write(`Operating Point Equilibrium (Trim) for ${model.name}:\n`);
             process.stdout.write(
@@ -300,8 +295,9 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
               }
             }
             if (outPath) {
-              fs.writeFileSync(path.resolve(outPath), JSON.stringify(trimRes, null, 2), "utf-8");
-              process.stdout.write(`✔ Exported trim results to ${outPath}\n`);
+              writeOrPreviewTextOutput(JSON.stringify(trimRes, null, 2), outPath, {
+                writtenMessage: (_resolvedPath, rawOut) => `✔ Exported trim results to ${rawOut}`,
+              });
             }
           }
           if (!trimRes.converged) {
@@ -312,23 +308,17 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
 
         case "to-modelica": {
           const moCode = easy5ToModelica(model);
-          if (outPath) {
-            fs.writeFileSync(path.resolve(outPath), moCode, "utf-8");
-            process.stdout.write(`✔ Exported Modelica code to ${outPath}\n`);
-          } else {
-            process.stdout.write(moCode + "\n");
-          }
+          writeOrPreviewTextOutput(moCode, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✔ Exported Modelica code to ${rawOut}`,
+          });
           break;
         }
 
         case "to-ssp": {
           const ssdXml = easy5ToSsp(model);
-          if (outPath) {
-            fs.writeFileSync(path.resolve(outPath), ssdXml, "utf-8");
-            process.stdout.write(`✔ Exported SSP XML to ${outPath}\n`);
-          } else {
-            process.stdout.write(ssdXml + "\n");
-          }
+          writeOrPreviewTextOutput(ssdXml, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✔ Exported SSP XML to ${rawOut}`,
+          });
           break;
         }
 
@@ -339,24 +329,22 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
           process.stdout.write(`  Variables : ${dae.varCount}\n`);
           process.stdout.write(`  Equations : ${dae.eqCount}\n`);
           if (outPath) {
-            fs.writeFileSync(
-              path.resolve(outPath),
+            writeOrPreviewTextOutput(
               JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2),
-              "utf-8",
+              outPath,
+              {
+                writtenMessage: (_resolvedPath, rawOut) => `✔ DAE metadata written to: ${rawOut}`,
+              },
             );
-            process.stdout.write(`✔ DAE metadata written to: ${outPath}\n`);
           }
           break;
         }
 
         case "diagram": {
           const svg = renderEasy5SchematicSvg(model);
-          if (outPath) {
-            fs.writeFileSync(path.resolve(outPath), svg, "utf-8");
-            process.stdout.write(`✔ Exported schematic SVG to ${outPath}\n`);
-          } else {
-            process.stdout.write(svg + "\n");
-          }
+          writeOrPreviewTextOutput(svg, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✔ Exported schematic SVG to ${rawOut}`,
+          });
           break;
         }
 
@@ -390,11 +378,13 @@ export const Easy5Command: CommandModule<Record<string, unknown>, Record<string,
           }
 
           if (outPath) {
-            fs.writeFileSync(path.resolve(outPath), result.updatedText, "utf-8");
-            process.stdout.write(`✔ Saved synchronized model to ${outPath}\n`);
+            writeOrPreviewTextOutput(result.updatedText, outPath, {
+              writtenMessage: (_resolvedPath, rawOut) => `✔ Saved synchronized model to ${rawOut}`,
+            });
           } else {
-            fs.writeFileSync(resolved, result.updatedText, "utf-8");
-            process.stdout.write(`✔ Updated in-place: ${filePath}\n`);
+            writeOrPreviewTextOutput(result.updatedText, resolved, {
+              writtenMessage: () => `✔ Updated in-place: ${filePath}`,
+            });
           }
           break;
         }

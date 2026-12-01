@@ -370,6 +370,7 @@ export class VerilogSimulator {
         const res = evalGatePrimitive(item.gateType, inVals);
         if (this.assignLValue(outExpr, new LogicVector([res]), state)) changed = true;
       } else if (item.kind === "always") {
+        if (item.sensitivity.length === 0) continue;
         const isSeq = item.sensitivity.some((s) => s.kind === "posedge" || s.kind === "negedge");
         if (isSeq) continue;
         const before = new Map<string, LogicVector>();

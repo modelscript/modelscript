@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { SyntaxNode as CstSyntaxNode, Tree as CstTree } from "@modelscript/dsl/utils";
 import type { CSTTree } from "@modelscript/runtime";
 import { TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { PositionIndex } from "../lsp-bridge.js";
 import type { CstNodeLike, CstTreeLike, XmlFallbackTree } from "../utils/ast-utils.js";
-import type { SyntaxNode as CstSyntaxNode, Tree as CstTree } from "../utils/cst-facade.js";
 import type { LineIndex } from "../utils/line-index.js";
 
 /** Structural view of a WASM parser facade stored on cached trees or plugins. */

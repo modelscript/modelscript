@@ -25,6 +25,8 @@ const SECTION_MAP: Record<string, { label: string; link: string }> = {
   trademark: { label: "Trademark Policy", link: "/trademark" },
   terms: { label: "Terms of Service", link: "/terms" },
   privacy: { label: "Privacy Policy", link: "/privacy" },
+  cookies: { label: "Cookie Policy", link: "/cookies" },
+  security: { label: "Security Policy", link: "/security" },
 };
 
 const cleanRoute = computed(() => {

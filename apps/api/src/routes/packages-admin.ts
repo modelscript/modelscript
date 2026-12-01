@@ -1,13 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { NextFunction, Request, Response, Router } from "express";
+import type { Request, RequestHandler, Response, Router } from "express";
 import { Router as createRouter } from "express";
 
 import type { LibraryDatabase } from "../database.js";
 import { matchesPackagePattern, optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import type { LibraryStorage } from "../storage.js";
 import { isValidFederatedPackageName } from "../util/federated-package.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 import { extractPkgAndVersion, isScopeInvalid } from "./packages-compliance.js";
+
+const PACKAGE_MOUNT_PATHS = ["/api/v1/packages", "/api/v1/libraries"] as const;
+
+const skipInvalidScope: RequestHandler = (req, _res, next) => {
+  if (isScopeInvalid(req)) {
+    next("route");
+    return;
+  }
+  next();
+};
+
+const PACKAGE_TRANSFER_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    package_name: { type: "string", required: true },
+    from_user_id: { type: "number", required: true },
+    to_user_id: { type: "number", required: true },
+    status: { type: "string", required: true },
+    created_at: { type: "string", required: true },
+    resolved_at: { type: "string", required: true, nullable: true },
+    from_username: { type: "string", required: true },
+    to_username: { type: "string", required: true },
+  },
+} as const;
+
+const PACKAGE_COLLABORATOR_SCHEMA = {
+  type: "object",
+  properties: {
+    library_name: { type: "string", required: true },
+    user_id: { type: "number", required: true },
+    username: { type: "string" },
+    permission: { type: "string", enum: ["admin", "write", "read"] as const, required: true },
+    created_at: { type: "string", required: true },
+  },
+} as const;
+
+const SUCCESS_MESSAGE_SCHEMA = {
+  type: "object",
+  properties: {
+    success: { type: "boolean", required: true },
+    message: { type: "string", required: true },
+  },
+} as const;
 
 export function isValidPackageName(name: string): boolean {
   return isValidFederatedPackageName(name);
@@ -46,52 +92,123 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * List pending transfers for the authenticated user.
    */
-  router.get("/transfers/pending", requireAuth, (req: Request, res: Response): void => {
-    const transfers = database.getPendingTransfers(req.user!.id);
-    res.json({ transfers });
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: "/transfers/pending",
+      summary: "List pending package ownership transfers",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      responses: {
+        200: {
+          description: "Pending package ownership transfers",
+          schema: {
+            type: "object",
+            properties: {
+              transfers: { type: "array", required: true, items: PACKAGE_TRANSFER_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, send }) => {
+      const transfers = database.getPendingTransfers(req.user!.id);
+      send(200, { transfers });
+    },
+  );
 
   /**
    * POST /api/v1/libraries/transfers/:id/accept
    *
    * Accept an incoming package transfer.
    */
-  router.post("/transfers/:id/accept", requireAuth, (req: Request, res: Response): void => {
-    const transferId = Number(req.params["id"]);
-    if (!transferId) {
-      res.status(400).json({ error: "Valid transfer ID is required" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: "/transfers/:id/accept",
+      summary: "Accept an incoming package ownership transfer",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Ownership transfer accepted",
+          schema: SUCCESS_MESSAGE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, params, send }) => {
+      const transferId = Number(params.id);
+      if (!transferId) {
+        res.status(400).json({ error: "Valid transfer ID is required" });
+        return;
+      }
 
-    const accepted = database.acceptPackageTransfer(transferId, req.user!.id);
-    if (!accepted) {
-      res.status(404).json({ error: "Transfer request not found or not pending for your account" });
-      return;
-    }
+      const accepted = database.acceptPackageTransfer(transferId, req.user!.id);
+      if (!accepted) {
+        res.status(404).json({ error: "Transfer request not found or not pending for your account" });
+        return;
+      }
 
-    res.json({ success: true, message: "Package ownership transferred successfully" });
-  });
+      send(200, { success: true, message: "Package ownership transferred successfully" });
+    },
+  );
 
   /**
    * POST /api/v1/libraries/transfers/:id/cancel
    *
    * Cancel an outgoing package transfer.
    */
-  router.post("/transfers/:id/cancel", requireAuth, (req: Request, res: Response): void => {
-    const transferId = Number(req.params["id"]);
-    if (!transferId) {
-      res.status(400).json({ error: "Valid transfer ID is required" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: "/transfers/:id/cancel",
+      summary: "Cancel an outgoing package ownership transfer",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Ownership transfer canceled",
+          schema: SUCCESS_MESSAGE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, params, send }) => {
+      const transferId = Number(params.id);
+      if (!transferId) {
+        res.status(400).json({ error: "Valid transfer ID is required" });
+        return;
+      }
 
-    const canceled = database.cancelPackageTransfer(transferId, req.user!.id);
-    if (!canceled) {
-      res.status(404).json({ error: "Transfer request not found or not initiated by you" });
-      return;
-    }
+      const canceled = database.cancelPackageTransfer(transferId, req.user!.id);
+      if (!canceled) {
+        res.status(404).json({ error: "Transfer request not found or not initiated by you" });
+        return;
+      }
 
-    res.json({ success: true, message: "Transfer canceled" });
-  });
+      send(200, { success: true, message: "Transfer canceled" });
+    },
+  );
 
   /**
    * GET /api/v1/libraries/:name/collaborators
@@ -99,11 +216,37 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * List all registered collaborators for a package.
    */
-  router.get(
-    ["/:name/collaborators", "/:scope/:name/collaborators"],
-    optionalAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/collaborators", "/:scope/:name/collaborators"],
+      summary: "List package collaborators",
+      tags: ["packages", "admin"],
+      middleware: [optionalAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "List of package collaborators",
+          schema: {
+            type: "object",
+            properties: {
+              package: { type: "string", required: true },
+              collaborators: { type: "array", required: true, items: PACKAGE_COLLABORATOR_SCHEMA },
+              canManage: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
       const { name } = extractPkgAndVersion(req);
       if (!name || !isValidPackageName(name)) {
         res.status(400).json({ error: "Valid package name is required" });
@@ -112,7 +255,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
 
       const collaborators = database.getPackageCollaborators(name);
       const canManage = Boolean(req.user && database.canUserManagePackage(name, req.user.id));
-      res.json({ package: name, collaborators, canManage });
+      send(200, { package: name, collaborators, canManage });
     },
   );
 
@@ -123,11 +266,39 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    * Add or update a collaborator for a package.
    * Requires package management permission (owner / org maintainer / collaborator with admin).
    */
-  router.post(
-    ["/:name/collaborators", "/:scope/:name/collaborators"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/collaborators", "/:scope/:name/collaborators"],
+      summary: "Add or update a package collaborator",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          username: { type: "string" },
+          userId: { type: "number" },
+          permission: { type: "string", enum: ["admin", "write", "read"] as const },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Collaborator updated",
+          schema: SUCCESS_MESSAGE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
       const { name } = extractPkgAndVersion(req);
       if (!name || !isValidPackageName(name)) {
         res.status(400).json({ error: "Valid package name is required" });
@@ -143,15 +314,15 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         return;
       }
 
-      const permission = (req.body?.permission ?? "write") as "admin" | "write" | "read";
+      const permission = (body?.permission ?? "write") as "admin" | "write" | "read";
       if (!["admin", "write", "read"].includes(permission)) {
         res.status(400).json({ error: "Permission must be 'admin', 'write', or 'read'" });
         return;
       }
 
-      let targetUserId = Number(req.body?.userId);
-      if (!targetUserId && req.body?.username) {
-        const targetUser = database.getUserByUsername(String(req.body.username).trim());
+      let targetUserId = Number(body?.userId);
+      if (!targetUserId && body?.username) {
+        const targetUser = database.getUserByUsername(String(body.username).trim());
         if (targetUser) targetUserId = targetUser.id;
       }
 
@@ -161,7 +332,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
       }
 
       database.addPackageCollaborator(name, targetUserId, permission);
-      res.json({ success: true, message: `Collaborator permission set to '${permission}'` });
+      send(200, { success: true, message: `Collaborator permission set to '${permission}'` });
     },
   );
 
@@ -171,13 +342,34 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * Remove a collaborator from a package.
    */
-  router.delete(
-    ["/:name/collaborators/:userId", "/:scope/:name/collaborators/:userId"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/collaborators/:userId", "/:scope/:name/collaborators/:userId"],
+      summary: "Remove a package collaborator",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          userId: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Collaborator removed",
+          schema: SUCCESS_MESSAGE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, params, send }) => {
       const { name } = extractPkgAndVersion(req);
-      const targetUserId = Number(req.params["userId"]);
+      const targetUserId = Number(params.userId);
 
       if (!name || !isValidPackageName(name) || !targetUserId) {
         res.status(400).json({ error: "Valid package name and target userId are required" });
@@ -199,7 +391,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         return;
       }
 
-      res.json({ success: true, message: "Collaborator removed successfully" });
+      send(200, { success: true, message: "Collaborator removed successfully" });
     },
   );
 
@@ -210,15 +402,55 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    * Deprecate a package release with an explanation message.
    * Requires maintainer/owner/admin authentication.
    */
-  router.post(
-    ["/:name/:version/deprecate", "/:scope/:name/:version/deprecate"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/:version/deprecate", "/:scope/:name/:version/deprecate"],
+      summary: "Deprecate a package release",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          version: { type: "string", required: true },
+        },
+      } as const,
+      query: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Release deprecated",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              name: { type: "string", required: true },
+              version: { type: "string", required: true },
+              isDeprecated: { type: "boolean", required: true },
+              deprecationReason: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, query, body, send }) => {
       const { name, version } = extractPkgAndVersion(req);
-      const reason = String(
-        req.body?.reason || req.query["reason"] || "This version has been deprecated by the author.",
-      );
+      const reason = String(body?.reason || query.reason || "This version has been deprecated by the author.");
 
       if (!name || !version || !isValidPackageName(name)) {
         res.status(400).json({ error: "Package name and version are required" });
@@ -240,7 +472,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         return;
       }
 
-      res.json({
+      send(200, {
         success: true,
         name,
         version,
@@ -256,11 +488,40 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * Clear deprecation status for a package release.
    */
-  router.delete(
-    ["/:name/:version/deprecate", "/:scope/:name/:version/deprecate"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/:version/deprecate", "/:scope/:name/:version/deprecate"],
+      summary: "Clear deprecation status for a package release",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          version: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Deprecation status cleared",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              name: { type: "string", required: true },
+              version: { type: "string", required: true },
+              isDeprecated: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
       const { name, version } = extractPkgAndVersion(req);
 
       if (!name || !version || !isValidPackageName(name)) {
@@ -283,7 +544,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         return;
       }
 
-      res.json({
+      send(200, {
         success: true,
         name,
         version,
@@ -298,13 +559,55 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * Yank a package release (tombstones download while keeping metadata for reproducibility).
    */
-  router.post(
-    ["/:name/:version/yank", "/:scope/:name/:version/yank"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/:version/yank", "/:scope/:name/:version/yank"],
+      summary: "Yank a package release",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          version: { type: "string", required: true },
+        },
+      } as const,
+      query: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          reason: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Release yanked",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              name: { type: "string", required: true },
+              version: { type: "string", required: true },
+              isYanked: { type: "boolean", required: true },
+              yankReason: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, query, body, send }) => {
       const { name, version } = extractPkgAndVersion(req);
-      const reason = String(req.body?.reason || req.query["reason"] || "This release has been yanked.");
+      const reason = String(body?.reason || query.reason || "This release has been yanked.");
 
       if (!name || !version || !isValidPackageName(name)) {
         res.status(400).json({ error: "Package name and version are required" });
@@ -335,7 +638,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         });
       }
 
-      res.json({
+      send(200, {
         success: true,
         name,
         version,
@@ -351,11 +654,40 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * Restore a previously yanked package release.
    */
-  router.post(
-    ["/:name/:version/unyank", "/:scope/:name/:version/unyank"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/:version/unyank", "/:scope/:name/:version/unyank"],
+      summary: "Restore (unyank) a package release",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+          version: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Release unyanked",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              name: { type: "string", required: true },
+              version: { type: "string", required: true },
+              isYanked: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
       const { name, version } = extractPkgAndVersion(req);
 
       if (!name || !version || !isValidPackageName(name)) {
@@ -378,7 +710,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
         return;
       }
 
-      res.json({
+      send(200, {
         success: true,
         name,
         version,
@@ -393,13 +725,49 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
    *
    * Initiate an ownership transfer of a package to another user.
    */
-  router.post(
-    ["/:name/transfer-ownership", "/:scope/:name/transfer-ownership"],
-    requireAuth,
-    (req: Request, res: Response, next: NextFunction): void => {
-      if (isScopeInvalid(req)) return next();
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: PACKAGE_MOUNT_PATHS,
+      path: ["/:name/transfer-ownership", "/:scope/:name/transfer-ownership"],
+      summary: "Initiate package ownership transfer",
+      tags: ["packages", "admin"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth, skipInvalidScope],
+      params: {
+        type: "object",
+        properties: {
+          scope: { type: "string" },
+          name: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          targetUsername: { type: "string" },
+          toUsername: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Ownership transfer initiated",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              transferId: { type: "number", required: true },
+              package: { type: "string", required: true },
+              toUser: { type: "string", required: true },
+              status: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
       const { name } = extractPkgAndVersion(req);
-      const targetUsername = String(req.body?.targetUsername || req.body?.toUsername || "");
+      const targetUsername = String(body?.targetUsername || body?.toUsername || "");
 
       if (!name || !targetUsername) {
         res.status(400).json({ error: "Package name and target username are required" });
@@ -427,7 +795,7 @@ export function packagesAdminRouter(_storage: LibraryStorage, database: LibraryD
       }
 
       const transferId = database.createPackageTransfer(name, req.user!.id, targetUser.id);
-      res.status(201).json({
+      send(201, {
         success: true,
         transferId,
         package: name,

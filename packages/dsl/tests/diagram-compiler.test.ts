@@ -7,7 +7,7 @@ import { compileDiagramConfigToPolyglot, type DiagramConfig } from "../src/dsl/l
 describe("compileDiagramConfigToPolyglot Compiler", () => {
   it("should compile node, edge, and port configurations into Polyglot GraphicsConfig", () => {
     const config: DiagramConfig = {
-      nodes: {
+      entities: {
         Block: {
           shape: "rect",
           label: "Block",
@@ -25,7 +25,7 @@ describe("compileDiagramConfigToPolyglot Compiler", () => {
           },
         },
       },
-      edges: {
+      connections: {
         Connection: {
           style: {
             stroke: "#38bdf8",

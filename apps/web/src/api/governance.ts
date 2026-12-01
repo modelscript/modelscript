@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 export interface ThreadProposalDto {
   id: number;
@@ -32,7 +32,7 @@ export const getThreadProposals = async (params?: {
   threadId?: string | undefined;
   status?: string | undefined;
 }): Promise<ThreadProposalDto[]> => {
-  const { data } = await api.get("/threads/proposals", { params });
+  const data = await typedApiRequest("get", "/api/v1/threads/proposals", params ? { query: params } : undefined);
   return data.proposals || [];
 };
 
@@ -44,7 +44,11 @@ export const createThreadProposal = async (payload: {
   diffSummary?: Record<string, unknown> | string | undefined;
   safetyStandard?: string | undefined;
 }): Promise<ThreadProposalDto> => {
-  const { data } = await api.post("/threads/proposals", payload);
+  const data = await typedApiRequest("post", "/api/v1/threads/proposals", {
+    body: payload as Omit<typeof payload, "diffSummary"> & {
+      diffSummary?: Record<string, unknown> | undefined;
+    },
+  });
   return data.proposal;
 };
 
@@ -57,13 +61,15 @@ export const reviewThreadProposal = async (
     safetyStandard?: string | undefined;
   },
 ): Promise<ThreadProposalDto> => {
-  const { data } = await api.post(`/threads/proposals/${id}/review`, payload);
+  const data = await typedApiRequest("post", "/api/v1/threads/proposals/{id}/review", {
+    params: { id: String(id) },
+    body: payload,
+  });
   return data.proposal;
 };
 
 export const getThreadAuditLogs = async (params?: {
   threadId?: string | undefined;
 }): Promise<{ auditLogs: ThreadAuditLogDto[]; verification: { valid: boolean; totalEntries: number } }> => {
-  const { data } = await api.get("/threads/audit-log", { params });
-  return data;
+  return typedApiRequest("get", "/api/v1/threads/audit-log", params ? { query: params } : undefined);
 };

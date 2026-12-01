@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — Geometrical Optics, Photonics & Beam Propagation Builder
  *
@@ -609,15 +611,6 @@ export function renderOpticalBenchSvg(data: OpticalSystemData, options?: Optical
 
   svg += `</svg>`;
   return svg;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 // ---------------------------------------------------------------------------

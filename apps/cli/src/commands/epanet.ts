@@ -21,6 +21,11 @@ import { calculateWaterNetworkSensitivities, WebGpuWaterScreener } from "@models
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "epanet <action> [files...]",
@@ -153,12 +158,9 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
       }
 
       const inp = serializeInp(net);
-      if (outFile) {
-        fs.writeFileSync(path.resolve(process.cwd(), outFile), inp, "utf-8");
-        console.log(`Successfully converted and exported EPANET .inp to ${outFile}`);
-      } else {
-        console.log(inp);
-      }
+      writeOrPreviewTextOutput(inp, outFile, {
+        writtenMessage: (_resolvedPath, rawOut) => `Successfully converted and exported EPANET .inp to ${rawOut}`,
+      });
       console.log(`\nConversion Summary:`);
       console.log(`  Junctions:  ${net.junctions.length}`);
       console.log(`  Pipes:      ${net.pipes.length}`);
@@ -304,14 +306,11 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
       return;
     }
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const net = parseInp(content, file);
 
       switch (action) {
@@ -348,7 +347,7 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
             console.log(`Found ${diags.length} diagnostic(s) in ${file}:`);
             for (const d of diags) {
               const loc = `${file}:${d.range.startLine}:${d.range.startColumn}`;
-              console.log(`  [${d.code}] [${d.severity.toUpperCase()}] ${loc} - ${d.message}`);
+              console.log(`  [${d.code}] ${formatLintSeverity(d.severity, "bracket")} ${loc} - ${d.message}`);
             }
           }
           break;
@@ -558,12 +557,9 @@ export const EpanetCommand: CommandModule<Record<string, unknown>, Record<string
 
         case "to-modelica": {
           const modelica = epanetToModelica(net);
-          if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), modelica, "utf-8");
-            console.log(`Saved Modelica.Fluid water distribution model to ${outFile}`);
-          } else {
-            console.log(modelica);
-          }
+          writeOrPreviewTextOutput(modelica, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica.Fluid water distribution model to ${rawOut}`,
+          });
           break;
         }
 

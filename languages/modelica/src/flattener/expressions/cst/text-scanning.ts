@@ -6,15 +6,17 @@
 
 import { VarType } from "@modelscript/runtime";
 import {
-  collapseAsciiWhitespace,
   isAsciiDigitsOnly,
   isAsciiIdentContinue,
   isAsciiIdentifier,
   isAsciiIdentStart,
   isAsciiWhitespaceCode,
 } from "../../../ascii.js";
+import { stripComments, stripOuterChar, tokenizeCommentStrippedWords } from "../../../cst-helpers.js";
 import { parseArrayLiteralElements } from "../eval.js";
 import type { ParsedRawLiteral } from "./types.js";
+
+export { stripComments, tokenizeCommentStrippedWords };
 
 export function stripArraySubscripts(s: string): string {
   let result = "";
@@ -26,24 +28,6 @@ export function stripArraySubscripts(s: string): string {
       if (depth > 0) depth--;
     } else if (depth === 0) {
       result += s[i];
-    }
-  }
-  return result;
-}
-
-export function stripComments(s: string): string {
-  let result = "";
-  let i = 0;
-  while (i < s.length) {
-    if (s[i] === "/" && s[i + 1] === "/") {
-      const nl = s.indexOf("\n", i + 2);
-      i = nl === -1 ? s.length : nl + 1;
-    } else if (s[i] === "/" && s[i + 1] === "*") {
-      const end = s.indexOf("*/", i + 2);
-      i = end === -1 ? s.length : end + 2;
-    } else {
-      result += s[i];
-      i++;
     }
   }
   return result;
@@ -283,18 +267,12 @@ export function stripLeadingDots(s: string): string {
 
 /** Strips a single leading and/or trailing `'` from a quoted Modelica operator/identifier. */
 export function stripOuterSingleQuotes(s: string): string {
-  let res = s;
-  if (res.startsWith("'")) res = res.slice(1);
-  if (res.endsWith("'")) res = res.slice(0, -1);
-  return res;
+  return stripOuterChar(s, "'");
 }
 
 /** Strips a single leading and/or trailing `"` from a string token. */
 export function stripOuterDoubleQuotes(s: string): string {
-  let res = s;
-  if (res.startsWith('"')) res = res.slice(1);
-  if (res.endsWith('"')) res = res.slice(0, -1);
-  return res;
+  return stripOuterChar(s, '"');
 }
 
 /** Strips a trailing `[...]` suffix from a component name if present (equivalent to `/\[.*\]$/`). */
@@ -477,12 +455,6 @@ export function stripAsciiWhitespace(s: string): string {
     }
   }
   return out;
-}
-
-/** Strips Modelica comments and splits remaining tokens by ASCII whitespace. */
-export function tokenizeCommentStrippedWords(s: string): string[] {
-  const collapsed = collapseAsciiWhitespace(stripComments(s));
-  return collapsed ? collapsed.split(" ") : [];
 }
 
 /** Trims `s`, removes a single leading `=`, and trims again. */

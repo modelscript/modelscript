@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: "Overview of the ModelScript computable digital thread platform, polyglot WebAssembly compiler, 13 Nelson-Oppen theory oracles, and {{metrics.languages}} documented engineering formats."
+description: "Overview of the ModelScript computable digital thread platform, polyglot WebAssembly compiler, 22 Nelson-Oppen theory oracles, and {{metrics.languages}} documented engineering formats."
 ---
 
 # Introduction
@@ -31,7 +31,7 @@ flowchart LR
     A["Architecture & Requirements<br/>(SysML v2 / ReqIF / OSCAL / OWL2)"] <-->|"Bidirectional TGG"| P["1D & Multibody Physics<br/>(Modelica / Simulink / PSCAD)"]
     P <-->|"Dynamic Kinematic & CSG Binding"| G["3D CAD, Metrology & Robotics<br/>(STEP / QIF / OpenSCAD / URDF)"]
     P <-->|"ROM Surrogates & Field Coupling"| C["Continuum CAE, Process & Bio/Med<br/>(FEA / CFD / OLGA / DICOM-RT)"]
-    A & P & G & C -->|"13 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
+    A & P & G & C -->|"22 Nelson-Oppen Theory Oracles"| V["SARIF Proof Manifests<br/>& Regulatory DHF Dossiers"]
     M["AI Agents (@modelscript/mcp)"] <-->|"Closed-Loop Synthesis"| P & V
 ```
 
@@ -62,9 +62,9 @@ Each language grammar compiles ahead-of-time via `@modelscript/dsl` (`buildParse
 
 Keep system architecture, electronics, CAD, and physics in permanent synchronization. Declarative Double-Pushout (DPO) Triple Graph Grammar rules propagate architectural changes (`SysML v2`) forward into physical simulation models (`Modelica`, `SPICE`, `STEP`), while back-annotating numerical sizing results back into system requirements — verified for confluence via static Critical Pair Analysis (CPA).
 
-### 4. Nelson-Oppen Multi-Theory Formal Verification (13 Theory Oracles)
+### 4. Nelson-Oppen Multi-Theory Formal Verification (22 Theory Oracles)
 
-Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson-Oppen coordinator (`@modelscript/runtime`) that exchanges equality facts, interval contractors, and conflict clauses across **13 specialized domain theory oracles**:
+Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson-Oppen coordinator (`@modelscript/runtime`) that exchanges equality facts, interval contractors, and conflict clauses across **22 specialized domain theory oracles**:
 
 1. **Ontology Theory (`OntologyTheoryOracle`)** — OWL2 Description Logic ($\mathcal{SROIQ}$) subsumption and disjointness
 2. **Interval Constraint Theory (`ConstraintTheoryOracle`)** — SysML v2 / KerML HC4 revise and $\delta$-complete contractors
@@ -73,16 +73,21 @@ Cross-domain verification is orchestrated by a $\text{CDCL}(\mathcal{T})$ Nelson
 5. **Dynamic Simulation (`DynamicSimulationOracle`)** — DAE trajectory evaluation and Signal Temporal Logic (STL) robustness $\rho(\phi, \mathbf{x}, t)$
 6. **3D Spatial Physics (`SpatialPhysicsOracle`)** — OpenCASCADE B-Rep minimum clearance, collision, and mass-property bounds
 7. **CAE Contracts (`CaeContractOracle`)** — Structural FEA von Mises yield margins and CFD aerodynamic envelope contracts
-8. **Causalization & Structural Matching (`CausalizationOracle`)** — Hopcroft-Karp matching, Pantelides DAE index, and algebraic loops
-9. **Dimensional Analysis (`DimensionalOracle`)** — 7-base SI dimension exponent vector algebra ($\mathbb{Q}^7$) and affine unit conversions
-10. **Assume-Guarantee Refinement (`EntailmentOracle`)** — Compositional contract refinement ($\mathcal{A}_2 \subseteq \mathcal{A}_1 \land \mathcal{G}_1 \subseteq \mathcal{G}_2$)
+8. **Causalization & Structural Matching (`CausalizationTheoryOracle`)** — Hopcroft-Karp matching, Pantelides DAE index, and algebraic loops
+9. **Dimensional Analysis (`DimensionalTheoryOracle`)** — 7-base SI dimension exponent vector algebra ($\mathbb{Q}^7$) and affine unit conversions
+10. **Assume-Guarantee Refinement (`EntailmentTheoryOracle`)** — Compositional contract refinement ($\mathcal{A}_2 \subseteq \mathcal{A}_1 \land \mathcal{G}_1 \subseteq \mathcal{G}_2$)
 11. **Flow Conservation (`FlowAlgebraOracle`)** — Kirchhoff and fluid stream conservation ($\sum f_i = 0$) across connector graphs
 12. **GD&T Tolerance Stack-Up (`ToleranceStackOracle`)** — Worst-case and RSS geometric tolerance stack-up from STEP AP242 PMI
-13. **Uncertainty Quantification (`UqOracle`)** — Split conformal prediction intervals and First-Order Reliability Method (FORM) $\beta$ indices
+13. **Uncertainty Quantification (`UqTheoryOracle`)** — Split conformal prediction intervals and First-Order Reliability Method (FORM) $\beta$ indices
+14. **SMT Core Theories (`ArrayTheoryOracle`, `BitVectorTheoryOracle`, `StringTheoryOracle`)** — McCarthy read-over-write arrays, modular fixed-width bitvectors, and regex/string length reasoning
+15. **Motion Safety (`MotionSafetyOracle`)** — Trajectory waypoint and disturbance tube obstacle clearance for robotics/autonomy
+16. **Passivity & Immittance (`PassivityTheoryOracle`)** — Scattering passivity ($\sigma_{\max}(S(j\omega)) \le 1$) and positive-realness checks
+17. **Probabilistic Model Checking (`ProbabilisticModelCheckingOracle`)** — Exact ROBDD fault trees and CTMC uniformization
+18. **Domain Infrastructure & Safety (`PowerGridTheoryOracle`, `MarineMooringTheoryOracle`, `PressureVesselOracle`, `TelecomTheoryOracle`, `SafetyTheoryOracle`)** — Grid $N-1$/thermal limits, DNV mooring safety factors, ASME vessel burst/buckling, DWDM/RF link budgets, and safety-gate invariants
 
 ### 5. Unified Multi-Language LSP & Incrementally Memoized Salsa Engine
 
-A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces through an incremental Salsa query engine (`fetch → deep_verify → execute → backdate`). Engineers get cross-language go-to-definition, hover equations, unit checking, schematic rendering, and suspect-link diagnostics in VS Code, Studio, and the native Tauri desktop app.
+A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces through an incremental Salsa query engine (`fetch → deep_verify → execute → backdate`). Engineers get cross-language go-to-definition, hover equations, unit checking, schematic rendering, and suspect-link diagnostics in VS Code and the browser Studio.
 
 ### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
 

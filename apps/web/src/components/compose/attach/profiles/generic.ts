@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { parseBinaryHdf5Buffer } from "../../../../util/tabular-data-parser";
-import type { AttachProfile } from "../types";
+import { parseBinaryHdf5Buffer } from "@modelscript/editor/internal/tabular-data-parser";
+import type { AttachChip, AttachProfile } from "../types";
 import { type ArtifactLibraryDependency, detectPolyglotDependencies } from "./dependency-detector";
 
 export interface GenericAttachDraft {
@@ -107,7 +107,7 @@ export const genericAttachProfile: AttachProfile<GenericAttachDraft> = {
       }
     }
 
-    const chips: Array<{ label: string; tone?: "neutral" | "success" | "warning" | "error" }> = [];
+    const chips: AttachChip[] = [];
     if (draft.textSnippet && isPolyglotCode) {
       try {
         const ext = lowerName.slice(lowerName.lastIndexOf("."));

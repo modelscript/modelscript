@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckCircleFillIcon,
   CpuIcon,
@@ -37,7 +38,6 @@ import {
   triggerRepoBotReviewApi,
   updateGitlabMergeRequestState,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { ModelScriptSemanticDiffStudio } from "../../../components/diff/ModelScriptSemanticDiffStudio";
 import { useToast } from "../../../components/ToastContext";
 import { reconstructTextsFromUnifiedPatch } from "../../../util/semantic-diff-engine";

@@ -199,3 +199,74 @@ test("APT Benchmark 3: DAE machining physics vs analytical formulas and WASM std
   assert.ok(relErr(wasmPcut, expectedPcut) < tolerance, `WASM cutting power relErr=${relErr(wasmPcut, expectedPcut)}`);
   assert.ok(relErr(wasmTorque, expectedTorque) < tolerance, `WASM torque relErr=${relErr(wasmTorque, expectedTorque)}`);
 });
+
+test("APT Benchmark 4: APT360 rotated cross-square (MATRIX/TRACUT, scalar exprs, TLLFT, CLRSRF, INDEX/COPY) exact length & bounds", () => {
+  const tolerance = 1e-6;
+  const source = [
+    "partno a square profile",
+    "machin/dxf",
+    "machin/pmill",
+    "clprnt",
+    "print/on",
+    "d1=5 $$overall length",
+    "d2=5 $$overall width",
+    "d3=.75 $$width of beam",
+    "d4=2.5 $$cl of cross beam",
+    "mat1=matrix/xyrot,45",
+    "l1=line/xaxis",
+    "l2=line/parlel,l1,ysmall,d1",
+    "l3=line/yaxis",
+    "l4=line/parlel,l3,xlarge,d2",
+    "l5=line/parlel,l1,ysmall,(d4-d3/2)",
+    "l6=line/parlel,l1,ysmall,(d4+d3/2)",
+    "l7=line/parlel,l3,xlarge,(d2/2-d3/2)",
+    "l8=line/parlel,l3,xlarge,(d2/2+d3/2)",
+    "pl1=plane/0,0,1,-.03",
+    "spt=point/-1,0,.3",
+    "clrsrf/(plane/0,0,1,.1)",
+    "cutter/0.5",
+    "index/1",
+    "tracut/mat1",
+    "rapid",
+    "from/spt",
+    "go/to,l5,on,pl1",
+    "tllft,golft/l5,to,l7",
+    "golft/l7,past,l1",
+    "gorgt/l1,past,l8",
+    "gorgt/l8,to,l5",
+    "golft/l5,past,l4",
+    "gorgt/l4,past,l6",
+    "gorgt/l6,to,l8",
+    "golft/l8,past,l2",
+    "gorgt/l2,past,l7",
+    "gorgt/l7,to,l6",
+    "golft/l6,past,l3",
+    "gorgt/l3,past,l5",
+    "rapid",
+    "clrsrf/now",
+    "rapid,goto/spt",
+    "tracut/nomore",
+    "index/1,nomore",
+    "copy/1,transl,6,0,0,2",
+    "fini",
+  ].join("\n");
+
+  const prog = parseAptProgram(source);
+  assert.equal(prog.parseErrors.length, 0);
+  const clData = solveAptToClData(prog);
+  assert.equal(clData.errors.length, 0);
+
+  // Single cross-profile cut length = 2.875 + 7*2.125 + 4*1.25 = 22.75 in;
+  // original + 2 COPY instances = 3 * 22.75 = 68.25 in.
+  assert.ok(
+    relErr(clData.totalCuttingLength, 68.25) < tolerance,
+    `totalCuttingLength=${clData.totalCuttingLength} expected=68.25`,
+  );
+
+  // Verify 45-degree symmetry around Y=0 and exact clearance/start Z bounds
+  assert.ok(Math.abs(clData.boundingBox.minY + clData.boundingBox.maxY) < tolerance);
+  assert.ok(Math.abs(clData.boundingBox.minZ - -0.03) < tolerance);
+  assert.ok(Math.abs(clData.boundingBox.maxZ - 0.3) < tolerance);
+  assert.ok(Math.abs(clData.boundingBox.minX - -Math.SQRT1_2) < tolerance);
+  assert.ok(Math.abs(clData.boundingBox.maxX - (8.375 * Math.SQRT1_2 + 12)) < tolerance);
+});

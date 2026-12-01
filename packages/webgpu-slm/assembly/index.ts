@@ -15,6 +15,8 @@ export {
   bpe_decode,
   bpe_get_token_bytes,
   bpe_get_vocab_size,
+  bpe_get_merge,
+  bpe_load_merges,
 } from "./bpe_tokenizer";
 
 export {
@@ -66,10 +68,16 @@ export {
 export {
   nano_init,
   nano_forward_loss,
+  nano_zero_grads,
+  nano_backward_accumulate,
+  nano_apply_adamw,
   nano_backward_adamw,
   nano_policy_logprobs,
   nano_rlvr_step,
   nano_forward_logits,
   nano_get_tensor_count,
   nano_get_tensor_info,
+  nano_get_weights_ptr,
+  nano_get_grads_ptr,
+  nano_get_param_count,
 } from "./cpu_fallback";

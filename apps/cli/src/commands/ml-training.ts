@@ -21,7 +21,22 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
 import { getApiUrl } from "../util/auth.js";
+
+async function runAndPrintJson(request: () => Promise<unknown>): Promise<void> {
+  try {
+    const data = await request();
+    console.log(JSON.stringify(data, null, 2));
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.log(JSON.stringify(err.body ?? { error: err.message }, null, 2));
+      process.exitCode = 1;
+      return;
+    }
+    throw err;
+  }
+}
 
 function inferDialect(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -418,12 +433,9 @@ export const MemoryCommand: CommandModule<{}, MemoryArgs> = {
         description: "Include verified social posts & RLHF Fix-It solutions",
       })) as unknown as CommandModule<{}, MemoryArgs>["builder"],
   handler: async (args) => {
-    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
+    const base = normalizeApiUrl(args.apiUrl || args.api);
     if (args.action === "stats") {
-      const res = await fetch(`${base}/api/v1/memory/stats`);
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      await runAndPrintJson(() => apiRequest(base, "get", "/api/v1/memory/stats"));
       return;
     }
 
@@ -448,21 +460,18 @@ export const MemoryCommand: CommandModule<{}, MemoryArgs> = {
           .filter(Boolean)
       : undefined;
 
-    const res = await fetch(`${base}/api/v1/memory/query`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mode: "hybrid",
-        textQuery: args.query,
-        packagePins,
-        dialects,
-        includeSocialPosts: args.includeSocial,
-        topK: args.topK,
+    await runAndPrintJson(() =>
+      apiRequest(base, "post", "/api/v1/memory/query", {
+        body: {
+          mode: "hybrid",
+          textQuery: args.query ?? "",
+          packagePins,
+          dialects,
+          includeSocialPosts: args.includeSocial,
+          topK: args.topK,
+        },
       }),
-    });
-    const data = await res.json();
-    console.log(JSON.stringify(data, null, 2));
-    if (!res.ok) process.exitCode = 1;
+    );
   },
 };
 
@@ -613,15 +622,6 @@ interface ModelCommandArgs {
   evalReport?: string | undefined;
 }
 
-function buildAuthHeaders(token?: string): Record<string, string> {
-  const resolved = token?.trim() || process.env["MODELSCRIPT_API_TOKEN"]?.trim();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (resolved) {
-    headers["Authorization"] = `Bearer ${resolved}`;
-  }
-  return headers;
-}
-
 function parseModelTargetRef(
   target?: string,
   nameOpt?: string,
@@ -698,20 +698,21 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
         description: "Path to FormalModelEvalReport JSON file to attach during promotion",
       })) as unknown as CommandModule<{}, ModelCommandArgs>["builder"],
   handler: async (args) => {
-    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
-    const headers = buildAuthHeaders(args.token);
+    const base = normalizeApiUrl(args.apiUrl || args.api);
+    const token = args.token?.trim() || undefined;
 
     if (args.action === "list") {
-      const params = new URLSearchParams();
-      if (args.kind) params.set("kind", args.kind);
-      if (args.stage) params.set("promotionStage", args.stage);
       const nameFilter = args.name?.trim() || args.target?.trim();
-      if (nameFilter) params.set("name", nameFilter);
-      const qs = params.toString();
-      const res = await fetch(`${base}/api/v1/models${qs ? `?${qs}` : ""}`, { headers });
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      await runAndPrintJson(() =>
+        apiRequest(base, "get", "/api/v1/models", {
+          token,
+          query: {
+            ...(args.kind ? { kind: args.kind } : {}),
+            ...(args.stage ? { promotionStage: args.stage } : {}),
+            ...(nameFilter ? { name: nameFilter } : {}),
+          },
+        }),
+      );
       return;
     }
 
@@ -724,20 +725,19 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
       return;
     }
 
-    const encodedName = encodeURIComponent(ref.name);
-    const encodedVersion = encodeURIComponent(ref.version);
-
     if (args.action === "inspect") {
-      const res = await fetch(`${base}/api/v1/models/${encodedName}/${encodedVersion}`, { headers });
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      await runAndPrintJson(() =>
+        apiRequest(base, "get", "/api/v1/models/{name}/{version}", {
+          token,
+          params: { name: ref.name, version: ref.version },
+        }),
+      );
       return;
     }
 
     if (args.action === "promote") {
-      const targetStage = args.stage || "production";
-      let evalReport: unknown;
+      const targetStage = (args.stage || "production") as "staging" | "production" | "deprecated";
+      let evalReport: Record<string, unknown> | undefined;
       if (args.evalReport) {
         const evalPath = path.resolve(args.evalReport);
         if (!fs.existsSync(evalPath)) {
@@ -745,20 +745,19 @@ export const ModelCommand: CommandModule<{}, ModelCommandArgs> = {
           process.exitCode = 1;
           return;
         }
-        evalReport = JSON.parse(fs.readFileSync(evalPath, "utf8"));
+        evalReport = JSON.parse(fs.readFileSync(evalPath, "utf8")) as Record<string, unknown>;
       }
 
-      const res = await fetch(`${base}/api/v1/models/${encodedName}/${encodedVersion}/promote`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          targetStage,
-          ...(evalReport !== undefined ? { evalReport } : {}),
+      await runAndPrintJson(() =>
+        apiRequest(base, "post", "/api/v1/models/{name}/{version}/promote", {
+          token,
+          params: { name: ref.name, version: ref.version },
+          body: {
+            targetStage,
+            ...(evalReport !== undefined ? { evalReport } : {}),
+          },
         }),
-      });
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      );
     }
   },
 };
@@ -818,19 +817,20 @@ export const RunsCommand: CommandModule<{}, RunsCommandArgs> = {
         description: "Filter training runs by backend (for list)",
       })) as unknown as CommandModule<{}, RunsCommandArgs>["builder"],
   handler: async (args) => {
-    const base = (args.apiUrl || args.api || getApiUrl()).replace(/\/+$/, "");
-    const headers = buildAuthHeaders(args.token);
+    const base = normalizeApiUrl(args.apiUrl || args.api);
+    const token = args.token?.trim() || undefined;
 
     if (args.action === "list") {
-      const params = new URLSearchParams();
-      if (args.status) params.set("status", args.status);
-      if (args.recipe) params.set("recipeName", args.recipe);
-      if (args.backend) params.set("backend", args.backend);
-      const qs = params.toString();
-      const res = await fetch(`${base}/api/v1/runs${qs ? `?${qs}` : ""}`, { headers });
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      await runAndPrintJson(() =>
+        apiRequest(base, "get", "/api/v1/runs", {
+          token,
+          query: {
+            ...(args.status ? { status: args.status } : {}),
+            ...(args.recipe ? { recipeName: args.recipe } : {}),
+            ...(args.backend ? { backend: args.backend } : {}),
+          },
+        }),
+      );
       return;
     }
 
@@ -841,10 +841,12 @@ export const RunsCommand: CommandModule<{}, RunsCommandArgs> = {
         process.exitCode = 1;
         return;
       }
-      const res = await fetch(`${base}/api/v1/runs/${encodeURIComponent(runUid)}`, { headers });
-      const data = await res.json();
-      console.log(JSON.stringify(data, null, 2));
-      if (!res.ok) process.exitCode = 1;
+      await runAndPrintJson(() =>
+        apiRequest(base, "get", "/api/v1/runs/{runUid}", {
+          token,
+          params: { runUid },
+        }),
+      );
     }
   },
 };

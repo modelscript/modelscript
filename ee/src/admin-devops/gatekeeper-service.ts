@@ -10,12 +10,20 @@
 
 import express, { type Request, type Response, type Router } from "express";
 import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
-import { runGatekeeperScreeningPipeline, type GatekeeperSubmissionPackage } from "./gatekeeper-pipeline.js";
+import {
+  runGatekeeperScreeningPipelineAsync,
+  type GatekeeperLiveEvaluator,
+  type GatekeeperSubmissionPackage,
+} from "./gatekeeper-pipeline.js";
+
+export interface GatekeeperRouterOptions {
+  liveEvaluator?: GatekeeperLiveEvaluator | undefined;
+}
 
 /**
  * Creates the Grid Code Gatekeeper Express router.
  */
-export function createGatekeeperRouter(): Router {
+export function createGatekeeperRouter(options?: GatekeeperRouterOptions): Router {
   const router = express.Router();
 
   router.get("/grid-gatekeeper/health", (_req: Request, res: Response): void => {
@@ -45,10 +53,14 @@ export function createGatekeeperRouter(): Router {
 
   router.post(
     "/grid-gatekeeper/evaluate",
-    express.json(),
+    express.json({ limit: "25mb" }),
     requireEnterpriseFeature("plm_connectors"),
-    requireAdminOrAuditor({ productionOnly: true, actionDescription: "evaluate grid gatekeeper submissions" }),
-    (req: Request, res: Response): void => {
+    requireAdminOrAuditor({
+      productionOnly: true,
+      actionDescription: "evaluate grid gatekeeper submissions",
+      allowedCiScope: "ci:gate",
+    }),
+    async (req: Request, res: Response): Promise<void> => {
       const pkg = req.body as Partial<GatekeeperSubmissionPackage>;
       if (!pkg || !pkg.plantName) {
         res.status(400).json({ error: "Missing required submission field: 'plantName'." });
@@ -72,10 +84,19 @@ export function createGatekeeperRouter(): Router {
         lvrtPass: pkg.lvrtPass,
         hvrtPass: pkg.hvrtPass,
         emtRmsNrmse: pkg.emtRmsNrmse,
+        rawPowerFlowContent: typeof pkg.rawPowerFlowContent === "string" ? pkg.rawPowerFlowContent : undefined,
+        dyrDynamicsContent: typeof pkg.dyrDynamicsContent === "string" ? pkg.dyrDynamicsContent : undefined,
+        pscadModelContent: typeof pkg.pscadModelContent === "string" ? pkg.pscadModelContent : undefined,
       };
 
-      const scorecard = runGatekeeperScreeningPipeline(submission);
-      res.json(scorecard);
+      try {
+        const scorecard = await runGatekeeperScreeningPipelineAsync(submission, options?.liveEvaluator);
+        res.json(scorecard);
+      } catch (err: unknown) {
+        res.status(500).json({
+          error: err instanceof Error ? err.message : "Failed to evaluate grid gatekeeper submission.",
+        });
+      }
     },
   );
 

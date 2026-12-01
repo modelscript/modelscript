@@ -16,6 +16,12 @@ import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const URDF_ACTIONS = [
   "inspect",
@@ -87,19 +93,11 @@ export const UrdfCommand: CommandModule<Record<string, unknown>, Record<string, 
     const files = (argv["files"] as string[]) ?? [];
     const out = resolveOutputPath(argv);
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const robot = parseUrdf(content);
 
       switch (action) {
@@ -124,9 +122,9 @@ export const UrdfCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log(`[URDF Linter] ${file}: ${diagnostics.length} diagnostic(s) found:`);
             for (const d of diagnostics) {
               const loc = `${d.range.startLine}:${d.range.startColumn}`;
-              console.log(`  [${loc}] [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+              console.log(`  [${loc}] [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
             }
-            if (diagnostics.some((d) => d.severity === "error")) {
+            if (hasErrorDiagnostics(diagnostics)) {
               process.exitCode = 1;
             }
           }
@@ -192,12 +190,9 @@ export const UrdfCommand: CommandModule<Record<string, unknown>, Record<string, 
               rows,
             };
             const jsonStr = JSON.stringify(jsonOut, null, 2);
-            if (out) {
-              fs.writeFileSync(path.resolve(process.cwd(), out), jsonStr, "utf-8");
-              console.log(`[URDF Simulation] Results written to ${out}`);
-            } else {
-              console.log(jsonStr);
-            }
+            writeOrPreviewTextOutput(jsonStr, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[URDF Simulation] Results written to ${rawOut}`,
+            });
           } else {
             const header = ["time", ...result.states].join(",");
             const rows: string[] = [header];
@@ -209,49 +204,38 @@ export const UrdfCommand: CommandModule<Record<string, unknown>, Record<string, 
               rows.push(row.join(","));
             }
             const csvStr = rows.join("\n");
-            if (out) {
-              fs.writeFileSync(path.resolve(process.cwd(), out), csvStr, "utf-8");
-              console.log(`[URDF Simulation] Results written to ${out}`);
-            } else {
-              console.log(csvStr);
-            }
+            writeOrPreviewTextOutput(csvStr, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[URDF Simulation] Results written to ${rawOut}`,
+            });
           }
           break;
         }
 
         case "to-modelica": {
           const mo = urdfToModelica(robot);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, mo, "utf-8");
-            console.log(`[URDF] Modelica model written to ${out}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[URDF] Modelica model written to ${rawOut}`,
+          });
           break;
         }
 
         case "to-simpack": {
           const simpack = urdfToSimpack(robot);
           const json = JSON.stringify(simpack, null, 2);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, json, "utf-8");
-            console.log(`[URDF] SIMPACK model written to ${out}`);
-          } else {
-            console.log(json);
-          }
+          writeOrPreviewTextOutput(json, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[URDF] SIMPACK model written to ${rawOut}`,
+          });
           break;
         }
 
         case "to-adams": {
           const adams = urdfToAdams(robot);
           if (out) {
-            const outPath = path.resolve(process.cwd(), out);
             const { serializeAdams } = await import("@modelscript/adams");
             const adm = serializeAdams(adams);
-            fs.writeFileSync(outPath, adm, "utf-8");
-            console.log(`[URDF] MSC Adams dataset written to ${out}`);
+            writeOrPreviewTextOutput(adm, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[URDF] MSC Adams dataset written to ${rawOut}`,
+            });
           } else {
             console.log(
               `[URDF -> MSC Adams] Generated ${adams.parts.size} parts, ${adams.joints.size} joints, ${adams.markers.size} markers.`,
@@ -290,13 +274,9 @@ export const UrdfCommand: CommandModule<Record<string, unknown>, Record<string, 
             }
           } else {
             const usda = urdfToUsd(robot, { stageName: robot.name });
-            if (out) {
-              const outPath = path.resolve(process.cwd(), out);
-              fs.writeFileSync(outPath, usda, "utf-8");
-              console.log(`[URDF -> OpenUSD] Scene written to ${out}`);
-            } else {
-              console.log(usda);
-            }
+            writeOrPreviewTextOutput(usda, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[URDF -> OpenUSD] Scene written to ${rawOut}`,
+            });
           }
           break;
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ApiHypergraphOverride, LinearConstraintSpec } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import CodeEditor from "@modelscript/editor/workbench/Code";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import type {
@@ -12,13 +13,10 @@ import {
   type AppliedCornerMutation,
   type WorstCaseCornerInput,
 } from "@modelscript/editor/workbench/util/worst-case-replay";
-import type {
-  ApiHypergraphOverride,
-  LinearConstraintSpec,
-} from "@modelscript/editor/workbench/util/zonotope-workbench-state";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { useTheme } from "../theme";
 import { usePageTitle } from "../util/title";
 
@@ -662,7 +660,7 @@ export const RlhfQueuePage: React.FC = () => {
 
       const res = await fetch(`/api/v1/rlhf/challenges/${challenge.id}/annotate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(payload),
       });
@@ -712,7 +710,7 @@ export const RlhfQueuePage: React.FC = () => {
       try {
         const res = await fetch(`/api/v1/rlhf/challenges/${challenge.id}/skip-or-flag`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
           credentials: "include",
           body: JSON.stringify({
             isFlag,

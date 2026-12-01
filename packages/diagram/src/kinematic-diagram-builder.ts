@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — Multibody Dynamics & Robotics Kinematic Schematic Builder.
  *
@@ -460,15 +462,6 @@ function getJointGlyph(type: string): string {
   if (lower.includes("cylind")) return "⊙";
   if (lower.includes("fixed") || lower.includes("weld")) return "✕";
   return "⚲";
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 export const renderKinematicDiagramSvg = renderKinematicSvg;

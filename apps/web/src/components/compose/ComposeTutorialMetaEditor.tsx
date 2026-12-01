@@ -347,6 +347,3 @@ export const ComposeTutorialMetaEditor: React.FC<ComposeTutorialMetaEditorProps>
     </div>
   );
 };
-
-export const ComposeArticleMetaEditor = ComposeTutorialMetaEditor;
-export type ComposeArticleMetaEditorProps = ComposeTutorialMetaEditorProps;

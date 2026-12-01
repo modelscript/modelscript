@@ -2,7 +2,12 @@
 
 import { Context } from "@modelscript/modelica/context";
 import { createWasmParser } from "@modelscript/modelica/parser";
-import { printArenaDAE, type SymbolEntry, type UnifiedWorkspace, type WorkspaceIndex } from "@modelscript/runtime";
+import {
+  printArenaDAE,
+  type LanguageWorkspaceIndex,
+  type SymbolEntry,
+  type UnifiedWorkspace,
+} from "@modelscript/runtime";
 import { snapshotMemory } from "@modelscript/simulate";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -174,8 +179,8 @@ export const Compile: CommandModule<{}, CompileArgs> = {
     let lastSnap = args.memoryProfile ? snapshotMemory(true) : null;
 
     let sysmlParser: { parse(text: string): { rootNode?: unknown } | null | undefined } | null = null;
-    let mIdx: WorkspaceIndex | null = null;
-    let sysmlIndex: WorkspaceIndex | null = null;
+    let mIdx: LanguageWorkspaceIndex | null = null;
+    let sysmlIndex: LanguageWorkspaceIndex | null = null;
 
     if (hasSysML) {
       const { createModelicaWorkspaceIndex } = await import("@modelscript/modelica/factory");
@@ -184,7 +189,7 @@ export const Compile: CommandModule<{}, CompileArgs> = {
       sysmlIndex = createSysML2WorkspaceIndex();
     }
 
-    type RegisterAstReturn = ReturnType<NonNullable<Parameters<WorkspaceIndex["register"]>[1]>>;
+    type RegisterAstReturn = ReturnType<NonNullable<Parameters<LanguageWorkspaceIndex["register"]>[1]>>;
 
     profiler.start("parsing");
     for (const p of paths) {

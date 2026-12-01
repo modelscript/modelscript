@@ -137,22 +137,40 @@ export function parseApdl(source: string): ApdlParsedDeck {
   const syntaxErrors: ApdlSyntaxError[] = [];
   let title = "Untitled APDL Model";
   let units = "SI";
+  let expectingFormatLine = false;
 
   for (let idx = 0; idx < lines.length; idx++) {
     const lineNum = idx + 1;
     const rawLine = lines[idx] ?? "";
+    // ANSYS legacy C*** / c*** comment lines comment out the entire line
+    if (/^\s*C\*\*\*/i.test(rawLine)) continue;
+
     const noComment = stripApdlComment(rawLine);
-    if (!noComment.trim()) continue;
+    const trimmedLine = noComment.trim();
+    if (!trimmedLine) continue;
+
+    // Fortran format specifier line immediately following *VWRITE / *VREAD / *MWRITE
+    if (expectingFormatLine) {
+      expectingFormatLine = false;
+      if (trimmedLine.startsWith("(")) {
+        const leadingWs = noComment.length - noComment.trimStart().length;
+        checkBalancedDelimiters(trimmedLine, lineNum, leadingWs + 1, syntaxErrors);
+        continue;
+      }
+    }
 
     const segments = splitDollarCommands(noComment);
     for (const seg of segments) {
       const trimmed = seg.text.trim();
       if (!trimmed) continue;
 
+      expectingFormatLine = false;
       const leadingWs = seg.text.length - seg.text.trimStart().length;
       const col = seg.colOffset + leadingWs + 1;
 
-      checkBalancedDelimiters(trimmed, lineNum, col, syntaxErrors);
+      if (!/^\/(?:TITLE|COM)\b/i.test(trimmed)) {
+        checkBalancedDelimiters(trimmed, lineNum, col, syntaxErrors);
+      }
 
       // Handle /TITLE specially so commas in the title text are preserved
       if (/^\/TITLE\b/i.test(trimmed)) {
@@ -411,6 +429,9 @@ export function parseApdl(source: string): ApdlParsedDeck {
         column: col,
         raw: trimmed,
       });
+      if (head === "*VWRITE" || head === "*VREAD" || head === "*MWRITE") {
+        expectingFormatLine = true;
+      }
     }
   }
 

@@ -51,6 +51,10 @@
     "./bundle-loader": {
       "types": "./dist/bundle-loader.d.ts",
       "default": "./dist/bundle-loader.js"
+    },
+    "./verifiers": {
+      "types": "./dist/verifiers.d.ts",
+      "default": "./dist/verifiers.js"
     }
   },
   "main": "./dist/index.js",

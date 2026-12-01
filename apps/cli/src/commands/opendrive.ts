@@ -8,9 +8,9 @@ import {
   renderOpenDriveSvg,
   sampleRoadTrack,
 } from "@modelscript/opendrive";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const OpenDriveCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "opendrive <action> [files...]",
@@ -51,19 +51,11 @@ export const OpenDriveCommand: CommandModule<Record<string, unknown>, Record<str
     const theme = (argv["theme"] as "dark" | "light") ?? "dark";
     const outFile = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const doc = parseOpenDrive(content, file);
 
       switch (action) {
@@ -106,23 +98,17 @@ export const OpenDriveCommand: CommandModule<Record<string, unknown>, Record<str
           }));
 
           const json = JSON.stringify(allTracks, null, 2);
-          if (outFile) {
-            fs.writeFileSync(outFile, json, "utf-8");
-            console.log(`Saved 3D track trajectories to ${outFile}`);
-          } else {
-            console.log(json);
-          }
+          writeOrPreviewTextOutput(json, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved 3D track trajectories to ${rawOut}`,
+          });
           break;
         }
 
         case "to-gensys": {
           const gensys = opendriveToGensys(doc, step);
-          if (outFile) {
-            fs.writeFileSync(outFile, gensys, "utf-8");
-            console.log(`Saved GENSYS track deck to ${outFile}`);
-          } else {
-            console.log(gensys);
-          }
+          writeOrPreviewTextOutput(gensys, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved GENSYS track deck to ${rawOut}`,
+          });
           break;
         }
 
@@ -136,12 +122,9 @@ export const OpenDriveCommand: CommandModule<Record<string, unknown>, Record<str
 
         case "render": {
           const svg = renderOpenDriveSvg(doc, { sampleStep: step, theme });
-          if (outFile) {
-            fs.writeFileSync(outFile, svg, "utf-8");
-            console.log(`Saved OpenDRIVE SVG road schematic to ${outFile}`);
-          } else {
-            console.log(svg);
-          }
+          writeOrPreviewTextOutput(svg, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved OpenDRIVE SVG road schematic to ${rawOut}`,
+          });
           break;
         }
 

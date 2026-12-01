@@ -6,6 +6,7 @@ export * from "./account";
 export * from "./admin";
 export * from "./artifacts";
 export * from "./billing";
+export type { ComputeProfileInfo } from "./billing";
 export * from "./bots";
 export * from "./client";
 export * from "./compute";
@@ -15,6 +16,7 @@ export * from "./packages";
 export * from "./references";
 export * from "./social";
 export * from "./spaces";
+export * from "./typed-client";
 export * from "./vcs";
 
 import { api } from "./client";

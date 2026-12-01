@@ -33,6 +33,7 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-actions.js";
 export * from "./lsp-validator.js";
+export * from "./ml/pscad-rlvr-benchmark.js";
 export * from "./model/definition-form.js";
 export * from "./model/pscad-model.js";
 export * from "./model/workspace-registry.js";

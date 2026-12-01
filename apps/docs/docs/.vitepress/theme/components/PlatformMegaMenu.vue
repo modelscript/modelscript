@@ -84,7 +84,7 @@ const columns = computed<MegaMenuColumn[]>(() => [
       },
       {
         name: "Formal Verification & SMT",
-        tagline: "13 Nelson-Oppen theories, CHC/IC3 & abstract domains",
+        tagline: "22 Nelson-Oppen theories, CHC/IC3 & abstract domains",
         href: "/architecture/theory-coordinator",
         icon: "shield",
         accent: "#34d399",

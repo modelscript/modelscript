@@ -1782,15 +1782,7 @@ end ${modelName};
     }
 
     const gateStatus = overallPassed ? "passed" : "failed";
-    this.db
-      .prepare(
-        `UPDATE space_eco_proposals
-         SET simulation_gate_status = ?,
-             simulation_summary_json = ?,
-             updated_at = datetime('now')
-         WHERE id = ? AND space_id = ?`,
-      )
-      .run(gateStatus, JSON.stringify(latestSummary), ecoId, spaceId);
+    this.updateEcoProposalSimulationGate(spaceId, ecoId, gateStatus, latestSummary);
 
     const updatedEco = this.getSpaceEcoProposals(spaceId).find((e) => e.id === ecoId)!;
     const simResult = this.getSpaceEcoSimulation(spaceId, ecoId);
@@ -2517,5 +2509,28 @@ end ${modelName};
       };
     });
     return { spaces };
+  }
+
+  /**
+   * Updates the simulation gate status and serialized summary JSON for an ECO proposal.
+   */
+  updateEcoProposalSimulationGate(
+    spaceId: string,
+    ecoId: string,
+    simulationGateStatus: string,
+    simulationSummary: Record<string, unknown> | string,
+  ): void {
+    const summaryJson = typeof simulationSummary === "string" ? simulationSummary : JSON.stringify(simulationSummary);
+    this.run(
+      `UPDATE space_eco_proposals
+       SET simulation_gate_status = ?,
+           simulation_summary_json = ?,
+           updated_at = datetime('now')
+       WHERE id = ? AND space_id = ?`,
+      simulationGateStatus,
+      summaryJson,
+      ecoId,
+      spaceId,
+    );
   }
 }

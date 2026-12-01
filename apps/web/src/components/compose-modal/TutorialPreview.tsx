@@ -170,6 +170,3 @@ export const TutorialPreview: React.FC<TutorialPreviewProps> = ({
     </div>
   );
 };
-
-export const ArticlePreview = TutorialPreview;
-export type ArticlePreviewProps = TutorialPreviewProps;

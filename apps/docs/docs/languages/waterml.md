@@ -83,6 +83,10 @@ msx waterml to-dae usgs_gauge_01646500.xml
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="waterml" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="waterml" />

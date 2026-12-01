@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — Neuroscience, Neural Electrophysiology & Spike Raster Builder
  *
@@ -534,15 +536,6 @@ export function renderNeuralSpikeSvg(
 
   svg += `</svg>`;
   return svg;
-}
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 // ---------------------------------------------------------------------------

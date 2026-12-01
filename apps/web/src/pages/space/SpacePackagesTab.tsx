@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -22,9 +24,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import { getLibraries, type LibraryListItem, type SpaceDetailResponse, type SpaceRole } from "../../api";
-import Box from "../../components/Box";
 import PublishPackageModal from "../../components/PublishPackageModal";
-import Spinner from "../../components/Spinner";
 import { useToast } from "../../components/ToastContext";
 import {
   CardList,

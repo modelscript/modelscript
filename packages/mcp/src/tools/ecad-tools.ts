@@ -567,4 +567,339 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
       () => ctx.sandboxLimits,
     ),
   );
+
+  server.tool(
+    "ecad_kicad_verify_formal",
+    "Run Nelson-Oppen 8-corner formal ECAD verification on a KiCad .kicad_pcb board (Z0, IPC-2221 ampacity, NEXT crosstalk, diff-pair skew), returning corner certificates, synthesized repairs, and a tamper-evident proof manifest.",
+    {
+      boardSource: z.string().describe("KiCad .kicad_pcb S-expression source"),
+      targetZ0Ohm: z.number().optional().describe("Target single-ended characteristic impedance in Ohms (default: 50)"),
+      z0TolOhm: z.number().optional().describe("Allowable Z0 tolerance band in Ohms (default: 5)"),
+      maxSkewMm: z.number().optional().describe("Maximum differential pair length skew in mm (default: 0.5)"),
+      maxCrosstalkNext: z
+        .number()
+        .optional()
+        .describe("Maximum allowable near-end crosstalk coefficient NEXT (default: 0.2)"),
+      netCurrentsA: z
+        .record(z.string(), z.number())
+        .optional()
+        .describe("Optional per-net current map in Amperes for IPC-2221 ampacity verification"),
+    },
+    withSandbox(
+      "ecad_kicad_verify_formal",
+      async (args: {
+        boardSource: string;
+        targetZ0Ohm?: number | undefined;
+        z0TolOhm?: number | undefined;
+        maxSkewMm?: number | undefined;
+        maxCrosstalkNext?: number | undefined;
+        netCurrentsA?: Record<string, number> | undefined;
+      }) => {
+        const { parseKiCadBoard, verifyKiCadBoardFormal } = await import("@modelscript/kicad");
+        const board = parseKiCadBoard(args.boardSource);
+        const report = verifyKiCadBoardFormal(board, {
+          ...(args.targetZ0Ohm !== undefined ? { targetZ0Ohm: args.targetZ0Ohm } : {}),
+          ...(args.z0TolOhm !== undefined ? { z0TolOhm: args.z0TolOhm } : {}),
+          ...(args.maxSkewMm !== undefined ? { maxSkewMm: args.maxSkewMm } : {}),
+          ...(args.maxCrosstalkNext !== undefined ? { maxCrosstalkNext: args.maxCrosstalkNext } : {}),
+          ...(args.netCurrentsA !== undefined ? { netCurrentsA: args.netCurrentsA } : {}),
+        });
+
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  sat: report.sat,
+                  summary: report.summary,
+                  certificates: report.certificates,
+                  repairs: report.repairs,
+                  skewDiagnosticsCount: report.skewDiagnosticsCount,
+                  proofManifest: report.proofManifest,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "ecad_kicad_eco_tgg",
+    "Build cross-domain TGG digital thread correspondences (schematic, PCB, Modelica, MCAD) and compute or apply a schematic-to-board forward Engineering Change Order (ECO).",
+    {
+      schematicSource: z.string().describe("KiCad .kicad_sch S-expression source"),
+      boardSource: z.string().describe("KiCad .kicad_pcb S-expression source"),
+      applyEco: z
+        .boolean()
+        .default(false)
+        .describe("Apply the forward ECO to the board and export updatedBoardSource (default: false)"),
+      modelicaPrefix: z
+        .string()
+        .optional()
+        .describe("Optional Modelica instance path prefix for TGG bindings (default: 'Board')"),
+    },
+    withSandbox(
+      "ecad_kicad_eco_tgg",
+      async (args: {
+        schematicSource: string;
+        boardSource: string;
+        applyEco?: boolean | undefined;
+        modelicaPrefix?: string | undefined;
+      }) => {
+        const applyEco = args.applyEco ?? false;
+        const {
+          parseKiCadSchematic,
+          parseKiCadBoard,
+          buildKiCadTggCorrespondences,
+          computeKiCadSchematicToBoardEco,
+          applyKiCadEcoToBoard,
+          kicadBoardToPcbLayout,
+          exportToKiCadPcb,
+        } = await import("@modelscript/kicad");
+
+        const schematic = parseKiCadSchematic(args.schematicSource);
+        const board = parseKiCadBoard(args.boardSource);
+        const thread = buildKiCadTggCorrespondences({
+          schematic,
+          board,
+          ...(args.modelicaPrefix !== undefined ? { modelicaPrefix: args.modelicaPrefix } : {}),
+        });
+        const eco = computeKiCadSchematicToBoardEco(schematic, board);
+
+        const payload: Record<string, unknown> = {
+          thread: {
+            links: thread.links,
+            unlinkedSchematicRefs: thread.unlinkedSchematicRefs,
+            unlinkedBoardRefs: thread.unlinkedBoardRefs,
+            modelicaBindings: thread.modelicaBindings,
+            mcadAnchors: thread.mcadAnchors,
+            tggRulesCount: thread.projectionTable?.getAllRules().length ?? 0,
+          },
+          eco,
+        };
+
+        if (applyEco) {
+          const updatedBoard = applyKiCadEcoToBoard(board, eco);
+          payload["updatedBoardSource"] = exportToKiCadPcb(kicadBoardToPcbLayout(updatedBoard));
+        }
+
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+        };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "ecad_kicad_si_thermal_stl",
+    "Run post-layout Touchstone S-parameter extraction (.s2p/.s4p), coupled 2D electro-thermal co-simulation, and/or SI/PI waveform STL robustness verification on a KiCad .kicad_pcb board.",
+    {
+      boardSource: z.string().describe("KiCad .kicad_pcb S-expression source"),
+      mode: z
+        .enum(["all", "touchstone", "thermal", "stl"])
+        .default("all")
+        .describe("Analysis mode: 'all', 'touchstone', 'thermal', or 'stl'"),
+      netA: z.string().optional().describe("Primary net name for Touchstone S-parameter extraction"),
+      netB: z.string().optional().describe("Optional coupled partner net name for 4-port (.s4p) Touchstone extraction"),
+      ambientTempC: z
+        .number()
+        .optional()
+        .describe("Ambient temperature in deg C for electro-thermal co-simulation (default: 25)"),
+      defaultCurrentA: z
+        .number()
+        .optional()
+        .describe("Default net current in Amperes for electro-thermal & STL checks (default: 0.5)"),
+      maxDroopV: z.number().optional().describe("Maximum allowable PDN rail voltage droop in Volts for STL check"),
+      maxOvershootV: z
+        .number()
+        .optional()
+        .describe("Maximum allowable signal overshoot voltage in Volts for STL check"),
+    },
+    withSandbox(
+      "ecad_kicad_si_thermal_stl",
+      async (args: {
+        boardSource: string;
+        mode?: "all" | "touchstone" | "thermal" | "stl" | undefined;
+        netA?: string | undefined;
+        netB?: string | undefined;
+        ambientTempC?: number | undefined;
+        defaultCurrentA?: number | undefined;
+        maxDroopV?: number | undefined;
+        maxOvershootV?: number | undefined;
+      }) => {
+        const mode = args.mode ?? "all";
+        const { parseKiCadBoard, exportBoardTouchstone, solveBoardElectroThermal, evaluateBoardSiPiStl } =
+          await import("@modelscript/kicad");
+
+        const board = parseKiCadBoard(args.boardSource);
+        const payload: Record<string, unknown> = { mode };
+
+        if (mode === "all" || mode === "touchstone") {
+          payload["touchstone"] = exportBoardTouchstone(board, {
+            ...(args.netA !== undefined ? { netA: args.netA } : {}),
+            ...(args.netB !== undefined ? { netB: args.netB } : {}),
+          });
+        }
+
+        if (mode === "all" || mode === "thermal") {
+          payload["thermal"] = solveBoardElectroThermal(board, {
+            ...(args.ambientTempC !== undefined ? { ambientTempC: args.ambientTempC } : {}),
+            ...(args.defaultCurrentA !== undefined ? { defaultCurrentA: args.defaultCurrentA } : {}),
+          });
+        }
+
+        if (mode === "all" || mode === "stl") {
+          const stl = evaluateBoardSiPiStl(board, {
+            ...(args.maxDroopV !== undefined ? { maxDroopV: args.maxDroopV } : {}),
+            ...(args.maxOvershootV !== undefined ? { maxOvershootV: args.maxOvershootV } : {}),
+            ...(args.defaultCurrentA !== undefined ? { netCurrentA: args.defaultCurrentA } : {}),
+          });
+          payload["stl"] = {
+            allSatisfied: stl.allSatisfied,
+            minRobustness: stl.minRobustness,
+            results: stl.results,
+            trace: {
+              time: Array.from(stl.trace.time),
+              signals: Object.fromEntries(Object.entries(stl.trace.signals).map(([k, v]) => [k, Array.from(v)])),
+            },
+          };
+        }
+
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }],
+        };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "ecad_kicad_rlvr_dataset",
+    "Compile a multi-domain KiCad training hypergraph or generate deterministic synthetic PCB fault-repair RLVR samples from a KiCad .kicad_pcb board.",
+    {
+      boardSource: z.string().describe("KiCad .kicad_pcb S-expression source"),
+      schematicSource: z
+        .string()
+        .optional()
+        .describe("Optional paired .kicad_sch S-expression source for sch_pcb_link hyperedges"),
+      mode: z
+        .enum(["hypergraph", "fault_repair"])
+        .default("hypergraph")
+        .describe("Generation mode: 'hypergraph' or 'fault_repair'"),
+      seed: z
+        .number()
+        .optional()
+        .describe("Deterministic PRNG seed for fault_repair dataset generation (default: 1337)"),
+      count: z.number().optional().describe("Number of fault-repair samples to generate in fault_repair mode"),
+    },
+    withSandbox(
+      "ecad_kicad_rlvr_dataset",
+      async (args: {
+        boardSource: string;
+        schematicSource?: string | undefined;
+        mode?: "hypergraph" | "fault_repair" | undefined;
+        seed?: number | undefined;
+        count?: number | undefined;
+      }) => {
+        const mode = args.mode ?? "hypergraph";
+        const { parseKiCadBoard, parseKiCadSchematic, compileKiCadHypergraph, generateKiCadFaultRepairDataset } =
+          await import("@modelscript/kicad");
+
+        const board = parseKiCadBoard(args.boardSource);
+
+        if (mode === "fault_repair") {
+          const samples = generateKiCadFaultRepairDataset(board, {
+            ...(args.seed !== undefined ? { seed: args.seed } : {}),
+            ...(args.count !== undefined ? { count: args.count } : {}),
+          });
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify({ mode: "fault_repair", count: samples.length, samples }, null, 2),
+              },
+            ],
+          };
+        }
+
+        const schematic = args.schematicSource !== undefined ? parseKiCadSchematic(args.schematicSource) : undefined;
+        const hypergraph =
+          schematic !== undefined ? compileKiCadHypergraph(board, schematic) : compileKiCadHypergraph(board);
+        return {
+          content: [{ type: "text" as const, text: JSON.stringify(hypergraph, null, 2) }],
+        };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
+
+  server.tool(
+    "ecad_kicad_repair",
+    "Run closed-loop CEGIS auto-repair on a KiCad .kicad_pcb board (zone pouring, trace width/ampacity sizing, diff-pair length matching, crosstalk spacing) until formal verification and DRC certify.",
+    {
+      boardSource: z.string().describe("KiCad .kicad_pcb S-expression source"),
+      targetZ0Ohm: z.number().optional().describe("Target single-ended impedance in ohms (default: 50)"),
+      z0TolOhm: z.number().optional().describe("Allowable Z0 tolerance in ohms (default: 10)"),
+      maxSkewMm: z.number().optional().describe("Maximum differential-pair length skew in mm (default: 0.5)"),
+      maxCrosstalkNext: z.number().optional().describe("Maximum NEXT crosstalk coupling ratio (default: 0.08)"),
+      minTraceWidthMm: z.number().optional().describe("Minimum copper trace width floor in mm"),
+      maxIterations: z.number().optional().describe("Maximum CEGIS repair iterations (default: 6)"),
+    },
+    withSandbox(
+      "ecad_kicad_repair",
+      async (args: {
+        boardSource: string;
+        targetZ0Ohm?: number | undefined;
+        z0TolOhm?: number | undefined;
+        maxSkewMm?: number | undefined;
+        maxCrosstalkNext?: number | undefined;
+        minTraceWidthMm?: number | undefined;
+        maxIterations?: number | undefined;
+      }) => {
+        const { parseKiCadBoard, repairKiCadBoard } = await import("@modelscript/kicad");
+        const board = parseKiCadBoard(args.boardSource);
+        const result = repairKiCadBoard(
+          board,
+          {
+            ...(args.targetZ0Ohm !== undefined ? { targetZ0Ohm: args.targetZ0Ohm } : {}),
+            ...(args.z0TolOhm !== undefined ? { z0TolOhm: args.z0TolOhm } : {}),
+            ...(args.maxSkewMm !== undefined ? { maxSkewMm: args.maxSkewMm } : {}),
+            ...(args.maxCrosstalkNext !== undefined ? { maxCrosstalkNext: args.maxCrosstalkNext } : {}),
+          },
+          {
+            ...(args.minTraceWidthMm !== undefined ? { minTraceWidthMm: args.minTraceWidthMm } : {}),
+            ...(args.maxIterations !== undefined ? { maxIterations: args.maxIterations } : {}),
+          },
+        );
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  converged: result.converged,
+                  initialSat: result.initialReport.sat,
+                  finalSat: result.finalReport.sat,
+                  appliedRepairs: result.appliedRepairs,
+                  iterations: result.iterations,
+                  proofManifest: result.proofManifest,
+                  repairedSource: result.repairedSource,
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        };
+      },
+      () => ctx.sandboxLimits,
+    ),
+  );
 }

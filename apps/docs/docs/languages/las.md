@@ -39,6 +39,20 @@ const modelicaPkg = parseLasToModelica(sourceText, "WellLogData");
 
 ---
 
+## CLI Usage
+
+```bash
+# Validate and inspect a CWLS LAS well-log file
+msx lint well_log.las
+msx inspect well_log.las
+```
+
+## Diagnostic Rules
+
+<LintRules lang="las" />
+
+---
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="las" />

@@ -16,8 +16,8 @@ flowchart TD
     DAE["Flat DAE Representation"] --> ROUTE{"Problem Type"}
 
     ROUTE -->|Unified Dispatch & Certificates| SOLVE_PKG["@modelscript/solve (Typed Problems, Outward Intervals, Scratch Pool)"]
-    ROUTE -->|Stiff / Non-Stiff ODE| SUNDIALS_CVODE["SUNDIALS CVODE (BDF & Adams-Moulton)"]
-    ROUTE -->|Index-1 DAE| SUNDIALS_IDA["SUNDIALS IDA (Variable-order BDF)"]
+    ROUTE -->|Stiff / Non-Stiff ODE| SUNDIALS_CVODE["SUNDIALS CVODE (WASM BDF + Dense)"]
+    ROUTE -->|Index-1 DAE| SUNDIALS_IDA["SUNDIALS IDA (Native C Target)"]
     ROUTE -->|Stiff Implicit / Rosenbrock / IMEX| STIFF_WASM["Radau IIA, Rodas4P/5P, TR-BDF2 & KenCarp4 IMEX"]
     ROUTE -->|Explicit / Symplectic / QSS / DDE| WASM_SOLVER["Tsit5, Verner, DOPRI5, SPRK, QSS, DDE & Jump Processes"]
     ROUTE -->|Batched / N-1 Grid Screening| WEBGPU["WebGPU Batched SIMD & Contingency Screener"]
@@ -40,10 +40,10 @@ flowchart TD
 
 ## 1. SUNDIALS CVODE, IDA, Stiff, Explicit & Specialized Integrators
 
-For high-precision industrial models, ModelScript integrates Lawrence Livermore National Laboratory's **SUNDIALS** suite compiled to WebAssembly alongside native stiff, explicit, symplectic, quantized-state, delay, stochastic, and PDE integrators:
+For high-precision industrial models, ModelScript integrates Lawrence Livermore National Laboratory's **SUNDIALS** suite alongside native stiff, explicit, symplectic, quantized-state, delay, stochastic, and PDE integrators:
 
-- **CVODE**: Solves Initial Value Problems (IVPs) for stiff and non-stiff systems of ordinary differential equations (ODEs). Uses Variable-Order Variable-Step-size Adams-Moulton methods for non-stiff systems and Backward Differentiation Formulas (BDF) for stiff systems.
-- **IDA**: Solves Initial Value Problems for implicit systems of differential-algebraic equations (DAEs) of index up to 1:
+- **CVODE (`sundials.wasm`)**: Compiled to WebAssembly (`sundials_wasm.c`) using Backward Differentiation Formulas (`CV_BDF`) and a dense linear solver (`sunlinsol_dense`) for stiff initial value problems (`CvodeSolver`, `CvodeDaeDirectSolver`, `CvodeFmuDirectSolver`).
+- **IDA (Native C / FMU Target)**: Integrated via the native C solver interface (`packages/simulate/src/solvers/sundials-interface.c`) for implicit Differential-Algebraic Equations of index up to 1:
   $$F(t, y, y') = 0$$
   where $t \in \mathbb{R}$ ($\text{s}$) is simulation time, $y \in \mathbb{R}^n$ is the combined differential-algebraic state vector, $y' = dy/dt \in \mathbb{R}^n/\text{s}$ is its time derivative, and $F(\cdot) \in \mathbb{R}^n$ is the implicit DAE residual vector. Includes dense and sparse linear solvers with adaptive step-size control.
 - **Radau IIA, Rodas4P/5P, TR-BDF2 & KenCarp4 IMEX**: L-stable 5th-order implicit Runge-Kutta (`radau-iia.ts`), 4th/5th-order Rosenbrock-Wanner (`rodas4p.ts`, `rodas5p.ts`), 2nd-order Trapezoidal-BDF2 (`trbdf2.ts`), and 4th-order Additive Runge-Kutta IMEX (`imex-kencarp4.ts`) integrators for stiff power-electronic, chemical kinetics, and thermal-hydraulic transients.

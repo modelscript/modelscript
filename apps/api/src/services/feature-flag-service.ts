@@ -10,26 +10,6 @@ interface CachedFlag {
   allowedRoles: string[];
 }
 
-const FLAG_ALIAS_GROUPS: Record<string, string[]> = {
-  repositories: ["git_repositories"],
-  git_repositories: ["repositories"],
-  spaces: ["spaces_hub"],
-  spaces_hub: ["spaces"],
-  billing: ["billing_stripe_live"],
-  billing_stripe_live: ["billing"],
-  ai_bots: ["bots", "bot_accounts"],
-  bots: ["ai_bots", "bot_accounts"],
-  bot_accounts: ["ai_bots", "bots"],
-  vr_rotunda: ["vr", "webxr_vr"],
-  vr: ["vr_rotunda", "webxr_vr"],
-  webxr_vr: ["vr_rotunda", "vr"],
-  ml_arena: ["ai_studio", "rlhf_arena"],
-  ai_studio: ["ml_arena", "rlhf_arena"],
-  rlhf_arena: ["ml_arena", "ai_studio"],
-  composer_ai_polish: ["ai_polish"],
-  ai_polish: ["composer_ai_polish"],
-};
-
 export class FeatureFlagService {
   readonly #db: LibraryDatabase;
   #cache: Map<string, CachedFlag> | null = null;
@@ -89,16 +69,13 @@ export class FeatureFlagService {
     } | null,
   ): boolean {
     const def: FeatureFlagDefinition | undefined = FEATURE_FLAGS[flagKey];
-    const candidateKeys = [flagKey, ...(FLAG_ALIAS_GROUPS[flagKey] ?? [])];
 
-    // 1. Explicit environment variable override takes top priority (checking key & aliases)
-    for (const key of candidateKeys) {
-      const envVal = process.env[`FEATURE_FLAG_${key.toUpperCase()}`];
-      if (envVal !== undefined) {
-        const normalized = envVal.toLowerCase().trim();
-        if (normalized === "true" || normalized === "1") return true;
-        if (normalized === "false" || normalized === "0") return false;
-      }
+    // 1. Explicit environment variable override takes top priority
+    const envVal = process.env[`FEATURE_FLAG_${flagKey.toUpperCase()}`];
+    if (envVal !== undefined) {
+      const normalized = envVal.toLowerCase().trim();
+      if (normalized === "true" || normalized === "1") return true;
+      if (normalized === "false" || normalized === "0") return false;
     }
 
     // 1b. Global dev enable-all override (e.g., FEATURE_FLAGS_ENABLE_ALL=true in `npm run dev`)
@@ -113,16 +90,7 @@ export class FeatureFlagService {
     }
 
     const cache = this.#loadCache();
-    let dbFlag = cache.get(flagKey);
-    if (!dbFlag) {
-      for (const alias of FLAG_ALIAS_GROUPS[flagKey] ?? []) {
-        const aliasFlag = cache.get(alias);
-        if (aliasFlag) {
-          dbFlag = aliasFlag;
-          break;
-        }
-      }
-    }
+    const dbFlag = cache.get(flagKey);
 
     const isEnabledInDb = dbFlag ? dbFlag.isEnabled : (def?.defaultValue ?? false);
     const allowedRoles = dbFlag?.allowedRoles?.length ? dbFlag.allowedRoles : (def?.allowedRoles ?? []);

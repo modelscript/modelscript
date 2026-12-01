@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { MarkGithubIcon, PlayIcon, PlusIcon, RepoIcon, SearchIcon, ShareAndroidIcon } from "@primer/octicons-react";
 import { Heading, Text } from "@primer/react";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
-import { getArtifactView, getPopularRepos, getPost, getRepos } from "../api";
+import {
+  getArtifactView,
+  getPopularRepos,
+  getPost,
+  getRepos,
+  type ArtifactViewRecord,
+  type SocialRepoRecord,
+} from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { ComposeContext, type ComposeInitialState } from "../components/ComposeContext";
 import { VsCodeIcon } from "../components/icons/VsCodeIcon";
-import Spinner from "../components/Spinner";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useTheme } from "../theme";
 import type { RepositoryDTO } from "../types/api";
@@ -319,9 +326,7 @@ export const IdeWorkspacePage: React.FC = () => {
   const { user, token } = useAuth();
   const { theme } = useTheme();
   const { openCompose } = useContext(ComposeContext);
-  const hasGitRepos = useFeatureFlag("git_repositories");
-  const hasLegacyRepos = useFeatureFlag("repositories");
-  const hasRepos = Boolean(hasGitRepos || hasLegacyRepos);
+  const hasRepos = useFeatureFlag("git_repositories");
 
   const sourceParam = searchParams.get("source");
   const titleParam = searchParams.get("title");
@@ -389,13 +394,16 @@ export const IdeWorkspacePage: React.FC = () => {
       getArtifactView(effectiveArtifactId)
         .then((data) => {
           if (!active) return;
-          const av = data?.artifactView || data;
+          const av = (data?.artifactView || data) as ArtifactViewRecord | undefined;
           if (av) {
             const config =
-              typeof av.view_config === "string" ? safeJsonParse(av.view_config, {}) : av.view_config || {};
+              typeof av.view_config === "string"
+                ? safeJsonParse<Record<string, unknown>>(av.view_config, {})
+                : ((av.view_config as Record<string, unknown> | undefined) ?? {});
+            const avName = typeof av["name"] === "string" ? av["name"] : undefined;
             setArtifactMetadata({
               id: av.id ?? effectiveArtifactId,
-              title: titleParam || av.title || av.name || `Artifact #${av.id ?? effectiveArtifactId}`,
+              title: titleParam || av.title || avName || `Artifact #${av.id ?? effectiveArtifactId}`,
               viewType: av.view_type || "modelica-code",
               viewConfig: config,
             });
@@ -467,10 +475,20 @@ export const IdeWorkspacePage: React.FC = () => {
       try {
         const res = token ? await getRepos() : await getPopularRepos(8);
         if (!active) return;
-        const list = res?.repos || [];
+        const toRepositoryDTO = (r: SocialRepoRecord): RepositoryDTO => ({
+          ...r,
+          id: r.id ?? `${r.namespace ?? ""}/${r.project ?? r.name ?? ""}`,
+          provider: r.provider ?? "local",
+          namespace: r.namespace ?? "",
+          project: r.project ?? r.name ?? "",
+          description: r.description ?? undefined,
+          avatar_url: r.avatar_url ?? undefined,
+          is_private: r.is_private === undefined ? undefined : Boolean(r.is_private),
+        });
+        const list = (res?.repos || []).map(toRepositoryDTO);
         if (list.length === 0 && token) {
           const fallback = await getPopularRepos(8);
-          if (active) setRepos(fallback?.repos || []);
+          if (active) setRepos((fallback?.repos || []).map(toRepositoryDTO));
         } else {
           setRepos(list.slice(0, 8));
         }

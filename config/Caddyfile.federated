@@ -19,9 +19,14 @@
         X-Frame-Options "SAMEORIGIN"
     }
 
-    # Block dotfile and scanner probes
-    @blocked path /.env /.env.* /.git /.git/* /wp-login.php /wp-admin* /xmlrpc.php /phpmyadmin*
-    respond @blocked 404
+    # Reject hidden dotfile probes (/.env, /.git/config, /live/.env, /.env.swp, etc.) and scanner scripts (/wp-login.php, etc.)
+    @blocked_probes {
+        not path /.well-known/*
+        path_regexp blocked_probe (?i)(?:^|/)\.(?:env|git|svn|hg|htaccess|htpasswd|DS_Store|npmrc|dockerenv)(?:$|[./])|\.(?:php|asp|aspx|jsp|cgi|swp|swo|bak)$|^/(?:wp-admin|wp-login\.php|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|adminer)(?:/|$)
+    }
+    handle @blocked_probes {
+        respond "Not Found" 404
+    }
 
     # Route ActivityPub federation, Git Smart HTTP, npm Registry, SysML v2 REST, and API traffic
     handle /api/* {

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { BeakerIcon, CheckCircleFillIcon, CpuIcon, GearIcon, PackageIcon, PlayIcon } from "@primer/octicons-react";
 import { Button, Label, Text, Truncate } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import { getDiagramUrl, getIconUrl } from "../../../api";
-import Box from "../../../components/Box";
 import { resolveTypeTargetUrl } from "../../../components/classTreeUtils";
 import InvertedSvg from "../../../components/InvertedSvg";
 import { useFeatureFlag } from "../../../FeatureFlagContext";

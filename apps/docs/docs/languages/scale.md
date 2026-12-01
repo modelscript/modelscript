@@ -34,9 +34,13 @@ npm run test --workspace=@modelscript/scale
 # Validate and lint SCALE / KENO / ORIGEN models
 msx lint model.scale
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/scale test
+# Inspect parsed symbols and model summary
+msx inspect model.scale
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="scale" />
 
 ---
 

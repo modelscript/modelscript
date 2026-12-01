@@ -24,7 +24,8 @@ describe("Modelica Conditional HeatPort LSP & Diagram Integration", () => {
 
     const docManager = new DocumentManager(null as any, () => null);
     const wm = new WorkspaceManager(docManager);
-    wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+    const moWs = wm.getWorkspaceIndex("modelica")!;
+    wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
 
     const filesToIndex = [
       [
@@ -77,7 +78,7 @@ describe("Modelica Conditional HeatPort LSP & Diagram Integration", () => {
       const uri = "file://" + fullPath;
       const tree = parser.parse(text);
       docManager.documentTrees.set(uri, tree);
-      wm.globalWorkspaceIndex.register(uri, () => tree.rootNode, pkg);
+      moWs.register!(uri, () => tree.rootNode, pkg);
     }
 
     const circuitSrc = `model TestCircuitHeated
@@ -90,7 +91,7 @@ describe("Modelica Conditional HeatPort LSP & Diagram Integration", () => {
     const circuitUri = "file:///workspace/TestCircuitHeated.mo";
     const circuitTree = parser.parse(circuitSrc);
     docManager.documentTrees.set(circuitUri, circuitTree);
-    wm.globalWorkspaceIndex.register(circuitUri, () => circuitTree.rootNode);
+    moWs.register!(circuitUri, () => circuitTree.rootNode);
 
     const circuitCls = wm.resolveModelicaClassInstance(circuitUri, "TestCircuitHeated");
     assert(circuitCls, "Circuit class instance must be resolved");

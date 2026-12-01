@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { resolveIbisModel } from "../parser/ibis-parser.js";
 import type { IbisDeck, IbisModel, TableRow } from "../types.js";
 
 /**
@@ -49,6 +50,10 @@ export function interpolateIvTable(table: TableRow[] | undefined, v: number): nu
 
 /**
  * Evaluates transient output buffer current at voltage v and logic state (0 = LOW, 1 = HIGH).
+ *
+ * Returns `iTotal` with positive = sourcing OUT of the pin (negative = sinking INTO the pin),
+ * while `iPullup`, `iPulldown`, and `iClamp` preserve the raw ANSI/EIA-656 table values
+ * (where positive table current flows INTO the pin).
  */
 export function evaluateBufferCurrent(
   model: IbisModel,
@@ -57,9 +62,9 @@ export function evaluateBufferCurrent(
 ): { iTotal: number; iPullup: number; iPulldown: number; iClamp: number } {
   const vcc = model.voltageRange.typ;
 
-  // Clamps always active
+  // Clamps always active (Power Clamp is Vcc-referenced: Vtable = Vcc - v)
   const iGndClamp = interpolateIvTable(model.gndClamp, v);
-  const iPwrClamp = interpolateIvTable(model.powerClamp, v - vcc);
+  const iPwrClamp = interpolateIvTable(model.powerClamp, vcc - v);
   const iClamp = iGndClamp + iPwrClamp;
 
   let iPullup = 0.0;
@@ -73,7 +78,8 @@ export function evaluateBufferCurrent(
     iPulldown = interpolateIvTable(model.pulldown, v);
   }
 
-  const iTotal = (logicState === 1 ? iPullup : -iPulldown) + iClamp;
+  // Per ANSI/EIA-656 IBIS, positive table currents flow INTO the pin; negate for pin sourcing current.
+  const iTotal = (logicState === 1 ? -iPullup : -iPulldown) - iClamp;
 
   return { iTotal, iPullup, iPulldown, iClamp };
 }
@@ -107,7 +113,7 @@ export function evalIbisBufferOutput(
   resistance: { rOnLow: number; rOnHigh: number };
   current: { iTotal: number; iPullup: number; iPulldown: number; iClamp: number };
 } | null {
-  const model = deck.models.get(modelName) ?? deck.models.values().next().value;
+  const model = resolveIbisModel(deck, modelName) ?? deck.models.values().next().value;
   if (!model) return null;
   return {
     modelName: model.name,

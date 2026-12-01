@@ -57,7 +57,6 @@
   "devDependencies": {
     "@types/dompurify": "^3.0.5",
     "@types/vscode": "^1.90.0",
-    "esbuild": "^0.28.1",
     "typescript": "^5.9.3",
     "vscode-uri": "^3.2.0"
   },

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { planTGGRules, type CompiledTGGPlan } from "@modelscript/dsl/codegen/compile_tgg.js";
+import { planTGGRules, type CompiledTGGPlan } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import type { PolyglotConfig, TGGRuleOptions } from "@modelscript/dsl/dsl/language.js";
 import assert from "node:assert";
 import { PolyglotTransformer, type PolyglotNode } from "./polyglot-transformer.js";

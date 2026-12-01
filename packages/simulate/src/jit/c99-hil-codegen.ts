@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { solveDenseLinearSystem } from "../control/linearize.js";
+import { invertDenseMatrix } from "@modelscript/runtime";
 
 export interface HilC99BranchSpec {
   fromNode: number;
@@ -51,17 +51,6 @@ export interface HilC99CodegenResult {
 function sanitizeCIdentifier(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_]/g, "_");
   return /^[a-zA-Z_]/.test(cleaned) ? cleaned : `msx_${cleaned}`;
-}
-
-/**
- * Inverts an N x N dense matrix via WASM-backed flat LU factorization (`solveDenseLinearSystem`).
- */
-function invertDenseMatrix(mat: Float64Array, n: number): Float64Array {
-  const eye = new Float64Array(n * n);
-  for (let i = 0; i < n; i++) {
-    eye[i * n + i] = 1.0;
-  }
-  return solveDenseLinearSystem(mat, eye, n, n, 1e-9).X;
 }
 
 function stampConductance(G: Float64Array, n: number, fromNode: number, toNode: number, g: number): void {
@@ -158,7 +147,11 @@ export function generateDeterministicHilC99(spec: HilC99NetworkSpec): HilC99Code
       const gSw = 1.0 / Math.max(1e-9, isClosed ? swSpec.rOn : swSpec.rOff);
       stampConductance(gMat, n, swSpec.fromNode, swSpec.toNode, gSw);
     }
-    gInvLut.push(invertDenseMatrix(gMat, n));
+    const gInv = invertDenseMatrix(gMat, n);
+    if (!gInv) {
+      throw new Error(`Singular nodal conductance matrix for switch mask 0x${mask.toString(16)}`);
+    }
+    gInvLut.push(gInv);
   }
 
   // Format LUT initializer

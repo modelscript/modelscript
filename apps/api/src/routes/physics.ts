@@ -16,6 +16,8 @@ import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
 import type { JobQueue } from "../jobs.js";
 import { optionalAuth } from "../middleware/auth-middleware.js";
+import { simulateRateLimiter } from "../middleware/rate-limiter.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import {
   assertComputeJobAccess,
   completeComputeJob,
@@ -29,6 +31,7 @@ import {
 import { HpcEngine } from "../services/hpc/hpc-engine.js";
 import type { HpcJobSpec } from "../services/hpc/hpc-types.js";
 import { enforceExportCompliance } from "../util/compliance.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const PHYSICS_CACHE_DIR = path.join(process.cwd(), "data", "physics-cache");
 const PHYSICS_UPLOAD_DIR = path.join(PHYSICS_CACHE_DIR, "uploads");
@@ -251,122 +254,184 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
   // ── Flatten a study class for dynamic UI parameters ──
 
-  router.get("/physics/flattenStudy", async (req, res) => {
-    const className = (req.query["className"] as string) || "";
-    const upper = className.toUpperCase();
-
-    // 1. Try to invoke StudyFlattener via Modelica Context if source or class is available
-    try {
-      const { StudyFlattener } = await import("@modelscript/modelica");
-      const { Context } = await import("@modelscript/modelica/context");
-      type ContextSingleton = {
-        queryEngine?: ConstructorParameters<typeof StudyFlattener>[0] & {
-          byName(name: string): { id: number }[] | undefined;
-        };
-      };
-      const ctxStatic = Context as unknown as {
-        current?: ContextSingleton | undefined;
-        defaultInstance?: ContextSingleton | undefined;
-      };
-      const defaultCtx = ctxStatic.current || ctxStatic.defaultInstance;
-      if (defaultCtx && defaultCtx.queryEngine) {
-        const symbols = defaultCtx.queryEngine.byName(className);
-        if (symbols && symbols.length > 0 && symbols[0]) {
-          const flattener = new StudyFlattener(defaultCtx.queryEngine);
-          const config = flattener.flatten(symbols[0].id);
-          return res.json(config);
-        }
-      }
-    } catch {
-      // Fall through to schema registry if Context/symbol is not loaded in memory
-    }
-
-    // 2. Structured schemas for built-in study types
-    if (upper.includes("CFD") || upper.endsWith("CFDSTUDY")) {
-      return res.json({
-        workflowClass: "ModelScript.Studies.CFD",
-        parameters: {
-          endTime: 1.0,
-          timeStep: 0.01,
-          fluidDensity: 1.225,
-          kinematicViscosity: 1.5e-5,
-          inletVelocity: 10.0,
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/physics/flattenStudy",
+      summary: "Flatten a physics/simulation study class for dynamic UI parameters",
+      tags: ["physics"],
+      query: {
+        type: "object",
+        properties: {
+          className: { type: "string" },
         },
-      });
-    }
-
-    if (upper.includes("OPTIMIZATION") || upper.endsWith("OPTIMIZATIONSTUDY")) {
-      return res.json({
-        workflowClass: "ModelScript.Studies.OptimizationStudy",
-        parameters: {
-          modelName: "",
-          stopTime: 1.0,
-          tolerance: 1e-4,
+      } as const,
+      responses: {
+        200: {
+          description: "Flattened study workflow class and parameters",
+          schema: {
+            type: "object",
+            properties: {
+              workflowClass: { type: "string" },
+              parameters: { type: "object", properties: {}, additionalProperties: true },
+            },
+            additionalProperties: true,
+          } as const,
         },
-      });
-    }
-
-    if (upper.includes("MONTECARLO") || upper.endsWith("MONTECARLOSTUDY") || upper.includes("UNCERTAINTY")) {
-      return res.json({
-        workflowClass: "ModelScript.Studies.MonteCarloStudy",
-        parameters: {
-          modelName: "",
-          samples: 100,
-          stopTime: 1.0,
-        },
-      });
-    }
-
-    if (upper.includes("PARAMETER") || upper.endsWith("PARAMETERSTUDY")) {
-      return res.json({
-        workflowClass: "ModelScript.Studies.ParameterStudy",
-        parameters: {
-          modelName: "",
-          stopTime: 1.0,
-        },
-      });
-    }
-
-    // Default to StaticStructuralFEA schema
-    return res.json({
-      workflowClass: "ModelScript.Studies.StaticStructuralFEA",
-      parameters: {
-        meshResolution: 0.01,
-        elementOrder: 2,
-        materialDensity: 7850,
-        youngsModulus: 200e9,
-        poissonsRatio: 0.3,
-        forceZ: -15.0,
       },
-    });
-  });
+    },
+    async ({ query, send }) => {
+      const className = query.className || "";
+      const upper = className.toUpperCase();
+
+      // 1. Try to invoke StudyFlattener via Modelica Context if source or class is available
+      try {
+        const { StudyFlattener } = await import("@modelscript/modelica");
+        const { Context } = await import("@modelscript/modelica/context");
+        type ContextSingleton = {
+          queryEngine?: ConstructorParameters<typeof StudyFlattener>[0] & {
+            byName(name: string): { id: number }[] | undefined;
+          };
+        };
+        const ctxStatic = Context as unknown as {
+          current?: ContextSingleton | undefined;
+          defaultInstance?: ContextSingleton | undefined;
+        };
+        const defaultCtx = ctxStatic.current || ctxStatic.defaultInstance;
+        if (defaultCtx && defaultCtx.queryEngine) {
+          const symbols = defaultCtx.queryEngine.byName(className);
+          if (symbols && symbols.length > 0 && symbols[0]) {
+            const flattener = new StudyFlattener(defaultCtx.queryEngine);
+            const config = flattener.flatten(symbols[0].id);
+            send(200, config as unknown as Record<string, unknown>);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to schema registry if Context/symbol is not loaded in memory
+      }
+
+      // 2. Structured schemas for built-in study types
+      if (upper.includes("CFD") || upper.endsWith("CFDSTUDY")) {
+        send(200, {
+          workflowClass: "ModelScript.Studies.CFD",
+          parameters: {
+            endTime: 1.0,
+            timeStep: 0.01,
+            fluidDensity: 1.225,
+            kinematicViscosity: 1.5e-5,
+            inletVelocity: 10.0,
+          },
+        });
+        return;
+      }
+
+      if (upper.includes("OPTIMIZATION") || upper.endsWith("OPTIMIZATIONSTUDY")) {
+        send(200, {
+          workflowClass: "ModelScript.Studies.OptimizationStudy",
+          parameters: {
+            modelName: "",
+            stopTime: 1.0,
+            tolerance: 1e-4,
+          },
+        });
+        return;
+      }
+
+      if (upper.includes("MONTECARLO") || upper.endsWith("MONTECARLOSTUDY") || upper.includes("UNCERTAINTY")) {
+        send(200, {
+          workflowClass: "ModelScript.Studies.MonteCarloStudy",
+          parameters: {
+            modelName: "",
+            samples: 100,
+            stopTime: 1.0,
+          },
+        });
+        return;
+      }
+
+      if (upper.includes("PARAMETER") || upper.endsWith("PARAMETERSTUDY")) {
+        send(200, {
+          workflowClass: "ModelScript.Studies.ParameterStudy",
+          parameters: {
+            modelName: "",
+            stopTime: 1.0,
+          },
+        });
+        return;
+      }
+
+      // Default to StaticStructuralFEA schema
+      send(200, {
+        workflowClass: "ModelScript.Studies.StaticStructuralFEA",
+        parameters: {
+          meshResolution: 0.01,
+          elementOrder: 2,
+          materialDensity: 7850,
+          youngsModulus: 200e9,
+          poissonsRatio: 0.3,
+          forceZ: -15.0,
+        },
+      });
+    },
+  );
 
   // ── Submit a physics simulation job ──
 
-  router.post(
-    "/physics/run",
-    enforceExportCompliance(() => database),
-    express.json(),
-    (req, res) => {
-      const { geometryHash, config } = req.body as {
-        geometryHash: string;
-        config: Record<string, unknown>;
-      };
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/physics/run",
+      summary: "Submit a physics FEA/CFD simulation job",
+      tags: ["physics"],
+      security: AUTH_SECURITY,
+      middleware: [simulateRateLimiter, enforceExportCompliance(() => database), express.json()],
+      body: {
+        type: "object",
+        properties: {
+          geometryHash: { type: "string" },
+          config: { type: "object", properties: {}, additionalProperties: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Physics simulation job accepted or returned from cache",
+          schema: {
+            type: "object",
+            properties: {
+              jobId: { type: "string", required: true },
+              status: { type: "string", required: true },
+              cached: { type: "boolean" },
+              resultDir: { type: "string" },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      const { geometryHash, config } = body ?? {};
 
       if (!geometryHash || !config) {
-        return res.status(400).json({ error: "Missing geometryHash or config." });
+        res.status(400).json({ error: "Missing geometryHash or config." });
+        return;
       }
 
       let safeGeometryHash: string;
       try {
         safeGeometryHash = sanitizeHash(geometryHash);
       } catch {
-        return res.status(400).json({ error: "Invalid geometryHash." });
+        res.status(400).json({ error: "Invalid geometryHash." });
+        return;
       }
 
       const cachedGeometry = geometryCachePath(safeGeometryHash);
       if (!fs.existsSync(cachedGeometry)) {
-        return res.status(404).json({ error: "Geometry not found in cache. Upload it first via /physics/upload." });
+        res.status(404).json({ error: "Geometry not found in cache. Upload it first via /physics/upload." });
+        return;
       }
 
       let simType = (config["type"] as string) || "unknown";
@@ -381,7 +446,8 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
       // Check if a result already exists for this exact config + geometry combination
       const resultDir = path.resolve(PHYSICS_CACHE_DIR, safeGeometryHash, safeConfigHash);
       if (!resultDir.startsWith(PHYSICS_CACHE_DIR + path.sep)) {
-        return res.status(400).json({ error: "Invalid result directory." });
+        res.status(400).json({ error: "Invalid result directory." });
+        return;
       }
 
       // Pre-flight sandboxing & quota check
@@ -399,12 +465,13 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
       if (fs.existsSync(cachedResult) && fs.existsSync(cachedScalars)) {
         database.updateJobStatus(dbJobId, "SUCCESS");
-        return res.json({
+        send(200, {
           jobId: dbJobId.toString(),
           status: "completed",
           cached: true,
           resultDir,
         });
+        return;
       }
 
       if (
@@ -536,25 +603,50 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
         }
       });
 
-      res.json({ jobId: dbJobId.toString(), status: "pending" });
-      return;
+      send(200, { jobId: dbJobId.toString(), status: "pending" });
     },
   );
 
   // ── Submit a CAM compilation job ──
 
-  router.post(
-    "/physics/run-cam",
-    enforceExportCompliance(() => database),
-    express.json(),
-    (req, res) => {
-      const { geometryHash, config } = req.body as {
-        geometryHash: string;
-        config: Record<string, unknown>;
-      };
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/physics/run-cam",
+      summary: "Submit a CAM toolpath generation job",
+      tags: ["physics"],
+      security: AUTH_SECURITY,
+      middleware: [simulateRateLimiter, enforceExportCompliance(() => database), express.json()],
+      body: {
+        type: "object",
+        properties: {
+          geometryHash: { type: "string" },
+          config: { type: "object", properties: {}, additionalProperties: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "CAM generation job accepted or returned from cache",
+          schema: {
+            type: "object",
+            properties: {
+              jobId: { type: "string", required: true },
+              status: { type: "string", required: true },
+              cached: { type: "boolean" },
+              resultDir: { type: "string" },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      const { geometryHash, config } = body ?? {};
 
       if (!geometryHash || !config) {
-        return res.status(400).json({ error: "Missing geometryHash or config." });
+        res.status(400).json({ error: "Missing geometryHash or config." });
+        return;
       }
 
       const preflight = runComputePreflight(req, res, database, {
@@ -568,19 +660,22 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
       try {
         safeGeometryHash = sanitizeHash(geometryHash);
       } catch {
-        return res.status(400).json({ error: "Invalid geometryHash." });
+        res.status(400).json({ error: "Invalid geometryHash." });
+        return;
       }
 
       const cachedGeometry = geometryCachePath(safeGeometryHash);
       if (!fs.existsSync(cachedGeometry)) {
-        return res.status(404).json({ error: "Geometry not found in cache. Upload it first via /physics/upload." });
+        res.status(404).json({ error: "Geometry not found in cache. Upload it first via /physics/upload." });
+        return;
       }
 
       const configHash = sha256(Buffer.from(JSON.stringify(config)));
       const safeConfigHash = sanitizeHash(configHash);
       const resultDir = path.resolve(PHYSICS_CACHE_DIR, safeGeometryHash, "cam_" + safeConfigHash);
       if (!resultDir.startsWith(PHYSICS_CACHE_DIR + path.sep)) {
-        return res.status(400).json({ error: "Invalid result directory." });
+        res.status(400).json({ error: "Invalid result directory." });
+        return;
       }
 
       // Create job in the database
@@ -589,12 +684,13 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
       if (fs.existsSync(cachedResult)) {
         database.updateJobStatus(dbJobId, "SUCCESS");
-        return res.json({
+        send(200, {
           jobId: dbJobId.toString(),
           status: "completed",
           cached: true,
           resultDir,
         });
+        return;
       }
 
       if (
@@ -653,8 +749,7 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
         camStatus.resultPath = cachedResult;
       }
 
-      res.json({ jobId: dbJobId.toString(), status: "pending" });
-      return;
+      send(200, { jobId: dbJobId.toString(), status: "pending" });
     },
   );
 
@@ -677,17 +772,70 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
   const lookupPhysicsStatus = (rawId: string) => lookupComputeJobStatus(jobQueue, rawId, ["physics", "cam"]);
 
-  router.get("/physics/:jobId", (req, res) => {
-    const status = lookupPhysicsStatus(req.params.jobId);
-    if (!status) {
-      return res.status(404).json({ error: "Job not found." });
-    }
-    if (!checkPhysicsJobAccess(req, res, req.params.jobId)) {
-      return;
-    }
-    res.json(formatComputeJobStatus(status));
-    return;
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/physics/:jobId",
+      summary: "Poll physics or CAM job status",
+      tags: ["physics"],
+      security: AUTH_SECURITY,
+      params: {
+        type: "object",
+        properties: {
+          jobId: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Physics job status",
+          schema: {
+            type: "object",
+            properties: {
+              status: {
+                type: "string",
+                enum: ["pending", "processing", "completed", "failed"] as const,
+                required: true,
+              },
+              error: { type: "string" },
+              resultPath: { type: "string" },
+              classesProcessed: { type: "number" },
+              logs: { type: "array", items: { type: "string" } },
+              profile: { type: "string" },
+              usage: { type: "object", properties: {}, additionalProperties: true },
+              retried: { type: "boolean" },
+              degraded: { type: "boolean" },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      const status = lookupPhysicsStatus(params.jobId);
+      if (!status) {
+        res.status(404).json({ error: "Job not found." });
+        return;
+      }
+      if (!checkPhysicsJobAccess(req, res, params.jobId)) {
+        return;
+      }
+      send(
+        200,
+        formatComputeJobStatus(status) as unknown as {
+          status: "pending" | "processing" | "completed" | "failed";
+          error?: string;
+          resultPath?: string;
+          classesProcessed?: number;
+          logs?: string[];
+          profile?: string;
+          usage?: Record<string, unknown>;
+          retried?: boolean;
+          degraded?: boolean;
+        },
+      );
+    },
+  );
 
   // ── Download full .vtu result ──
 
@@ -743,32 +891,66 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
   // ── Extract a specific scalar from the result (server-side) ──
 
-  router.get("/physics/:jobId/result/scalar", (req, res) => {
-    const status = lookupPhysicsStatus(req.params.jobId);
-    if (!status) return res.status(404).json({ error: "Job not found." });
-    if (!checkPhysicsJobAccess(req, res, req.params.jobId)) {
-      return;
-    }
-    if (status.status !== "completed" || !status.resultPath) {
-      return res.status(400).json({ error: "Job not completed yet." });
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/physics/:jobId/result/scalar",
+      summary: "Extract scalar result summary from a completed physics job",
+      tags: ["physics"],
+      security: AUTH_SECURITY,
+      params: {
+        type: "object",
+        properties: {
+          jobId: { type: "string", required: true },
+        },
+      } as const,
+      query: {
+        type: "object",
+        properties: {
+          field: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Scalar summary JSON",
+          schema: { type: "object", properties: {}, additionalProperties: true } as const,
+        },
+      },
+    },
+    ({ req, params, query, res, send }) => {
+      const status = lookupPhysicsStatus(params.jobId);
+      if (!status) {
+        res.status(404).json({ error: "Job not found." });
+        return;
+      }
+      if (!checkPhysicsJobAccess(req, res, params.jobId)) {
+        return;
+      }
+      if (status.status !== "completed" || !status.resultPath) {
+        res.status(400).json({ error: "Job not completed yet." });
+        return;
+      }
 
-    // Look for the pre-extracted scalars.json next to the result
-    const scalarsPath = path.join(path.dirname(status.resultPath), "scalars.json");
-    if (!fs.existsSync(scalarsPath)) {
-      return res.status(404).json({ error: "Scalar summary not available." });
-    }
+      // Look for the pre-extracted scalars.json next to the result
+      const scalarsPath = path.join(path.dirname(status.resultPath), "scalars.json");
+      if (!fs.existsSync(scalarsPath)) {
+        res.status(404).json({ error: "Scalar summary not available." });
+        return;
+      }
 
-    const scalars = JSON.parse(fs.readFileSync(scalarsPath, "utf8"));
-    const field = req.query["field"] as string | undefined;
+      const scalars = JSON.parse(fs.readFileSync(scalarsPath, "utf8")) as Record<string, unknown>;
+      const field = query.field;
 
-    if (field && scalars[field] !== undefined) {
-      return res.json({ [field]: scalars[field] });
-    }
+      if (field && scalars[field] !== undefined) {
+        send(200, { [field]: scalars[field] });
+        return;
+      }
 
-    res.json(scalars);
-    return;
-  });
+      send(200, scalars);
+    },
+  );
 
   return router;
 }

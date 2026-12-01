@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateSparseMatrix } from "@modelscript/dsl/codegen/sparse_matrix.js";
+import { generateSparseMatrix } from "@modelscript/dsl/codegen/analysis/sparse_matrix.js";
 
 describe("Sparse Matrix Generator", () => {
   test("generates valid CSR matrix AssemblyScript string", () => {

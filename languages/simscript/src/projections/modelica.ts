@@ -64,6 +64,7 @@ export function simscriptToModelica(model: SimscriptModel): string {
     lines.push(`  busy_${id} = rho_${id} * U_${id};`);
     lines.push(`  L_${id} = lambda_${id} * W_${id};`);
     lines.push(`  der(Q_${id}) = lambda_${id} - busy_${id} * mu_${id};`);
+    lines.push(`  L_${id} = Q_${id} + busy_${id};`);
   }
 
   for (const st of model.preamble.stats) {

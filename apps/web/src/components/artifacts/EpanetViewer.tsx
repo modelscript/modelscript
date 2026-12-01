@@ -7,15 +7,15 @@ import {
   type EpanetModelLike,
   type EpanetPipeLike,
 } from "@modelscript/diagram";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { parseInp, serializeInp, solveHydraulics } from "@modelscript/epanet";
 import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
 export interface EpanetViewerProps {
@@ -151,8 +151,8 @@ const EditRibbon = styled.div`
 `;
 
 export const EpanetViewer: React.FC<EpanetViewerProps> = ({ viewConfig, isFullScreen = false }) => {
-  const { colorMode } = useTheme();
-  const isDark = colorMode === "dark";
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
 
   const [localCode, setLocalCode] = useState<string>(viewConfig.code || "");
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -180,10 +180,20 @@ export const EpanetViewer: React.FC<EpanetViewerProps> = ({ viewConfig, isFullSc
           : (parsed.reservoirs[0]?.id ?? "R1");
       const newPipeId = `P${parsed.pipes.length + 1}`;
 
+      const emptyRange = {
+        startLine: 0,
+        startColumn: 0,
+        endLine: 0,
+        endColumn: 0,
+        startOffset: 0,
+        endOffset: 0,
+      };
+
       parsed.junctions.push({
         id: newId,
         elevation: 15.0,
         demand: newJuncDemand,
+        range: emptyRange,
       });
 
       parsed.pipes.push({
@@ -193,6 +203,9 @@ export const EpanetViewer: React.FC<EpanetViewerProps> = ({ viewConfig, isFullSc
         length: 400.0,
         diameter: newPipeDiameter,
         roughness: 110.0,
+        minorLoss: 0,
+        status: "OPEN",
+        range: emptyRange,
       });
 
       const updatedDeck = serializeInp(parsed);
@@ -483,12 +496,7 @@ export const EpanetViewer: React.FC<EpanetViewerProps> = ({ viewConfig, isFullSc
       {/* Main SVG Interactive Stage */}
       <Box flex={1} position="relative" overflow="hidden" display="flex">
         {sanitizedSvg ? (
-          <InteractiveSvgStage
-            svgMarkup={sanitizedSvg}
-            isFullScreen={isFullScreen}
-            showMinimapHud={false}
-            hasActiveFilter={false}
-          />
+          <InteractiveSvgStage svgMarkup={sanitizedSvg} isFullScreen={isFullScreen} />
         ) : (
           <Box flex={1} display="flex" alignItems="center" justifyContent="center">
             <Spinner />

@@ -50,9 +50,6 @@ test("changing variable from x to x1 triggers lint diagnostic", async () => {
   const wm = new WorkspaceManager(docManager);
   const parserService = new ParserService(mockConnection, wm);
   parserService.registerParser("modelica", parser, facade);
-  parserService.parser = parser;
-  parserService.facade = facade;
-  parserService.parserReady = true;
 
   const validationService = new ValidationService(mockConnection, docManager, wm, parserService);
 
@@ -62,7 +59,7 @@ test("changing variable from x to x1 triggers lint diagnostic", async () => {
     extensions: [".mo", ".mos"],
     parser,
     facade,
-    workspaceIndex: wm.globalWorkspaceIndex,
+    workspaceIndex: wm.getWorkspaceIndex("modelica"),
     disposables: [],
   };
   globalLanguageRegistry.register(plugin);

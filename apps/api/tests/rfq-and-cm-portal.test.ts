@@ -2,8 +2,10 @@
 
 import type { PCBLayout } from "@modelscript/cad/ecad";
 import express from "express";
+import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import { describe, it } from "node:test";
+import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { rfqRouter } from "../src/routes/rfq.js";
 import { RfqBundleGenerator } from "../src/services/rfq/rfq-bundle-generator.js";
 import { getSpaceDomainPreset } from "../src/services/spaces/domain-presets.js";
@@ -192,8 +194,15 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
     app.use(express.json());
     app.use("/api/v1/spaces", rfqRouter(eqService));
 
+    const userToken = jwt.sign(
+      { id: 1, username: "rfq_user", email: "rfq@test", role: "user", accountType: "user" },
+      JWT_SECRET,
+      { algorithm: "HS256", expiresIn: "1h" },
+    );
+    const authHeader = { Authorization: `Bearer ${userToken}` };
+
     const server = app.listen(0);
-    const address = server.address() as any;
+    const address = server.address() as { port: number };
     const port = address.port;
     const baseUrl = `http://127.0.0.1:${port}/api/v1/spaces/test-space`;
 
@@ -201,7 +210,7 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
       // 1. POST /rfq
       const rfqRes = await fetch(`${baseUrl}/rfq`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
           projectName: "RoboticsHub",
           revision: "1.0.0",
@@ -216,13 +225,13 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
       assert(rfqData.totalFilesGenerated > 5);
 
       // 2. GET /rfq/latest
-      const latestRes = await fetch(`${baseUrl}/rfq/latest`);
+      const latestRes = await fetch(`${baseUrl}/rfq/latest`, { headers: authHeader });
       assert.strictEqual(latestRes.status, 200);
       const latestData = (await latestRes.json()) as any;
       assert.strictEqual(latestData.manifest.project, "RoboticsHub");
 
       // 3. GET /rfq/download
-      const downloadRes = await fetch(`${baseUrl}/rfq/download`);
+      const downloadRes = await fetch(`${baseUrl}/rfq/download`, { headers: authHeader });
       assert.strictEqual(downloadRes.status, 200);
       assert.strictEqual(downloadRes.headers.get("content-type"), "application/x-tar");
       const downloadBytes = await downloadRes.arrayBuffer();
@@ -231,7 +240,7 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
       // 4. POST /eq
       const eqRes = await fetch(`${baseUrl}/eq`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
           revision: "1.0.0",
           boardCoordinates: [25.0, 15.0],
@@ -246,7 +255,7 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
       assert(eqData.id.startsWith("eq-"));
 
       // 5. GET /eq
-      const listRes = await fetch(`${baseUrl}/eq`);
+      const listRes = await fetch(`${baseUrl}/eq`, { headers: authHeader });
       assert.strictEqual(listRes.status, 200);
       const listData = (await listRes.json()) as any;
       assert.strictEqual(listData.totalQueries, 1);
@@ -254,7 +263,7 @@ describe("Smart RFQ Bundle Generator & ModelScript CM Portal Workflows", () => {
       // 6. PATCH /eq/:eqId
       const patchRes = await fetch(`${baseUrl}/eq/${eqData.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
           status: "approved_deviation",
           resolutionNotes: "Concur with EMS recommendation.",

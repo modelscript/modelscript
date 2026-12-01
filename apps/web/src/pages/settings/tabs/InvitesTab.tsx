@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   ArrowLeftIcon,
   CheckCircleFillIcon,
@@ -14,9 +16,7 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { generateUserInvite, getUserInvites } from "../../../api/admin";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
-import Spinner from "../../../components/Spinner";
 import { useToast } from "../../../components/ToastContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { getApiErrorMessage } from "../../../util/error";

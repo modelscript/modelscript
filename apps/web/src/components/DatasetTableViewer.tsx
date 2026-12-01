@@ -7,8 +7,8 @@
  * column statistics, and pagination to the unified CsvViewer artifact component.
  */
 
+import CsvViewer, { type DatasetColumn } from "@modelscript/editor/internal/CsvViewer";
 import React from "react";
-import CsvViewer, { type DatasetColumn } from "./artifacts/CsvViewer";
 
 export type { DatasetColumn };
 

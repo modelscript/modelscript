@@ -145,13 +145,6 @@ export function notifyCstWorkerSyncText(uri: string, langId: string, text: strin
   postOneWay({ type: "syncText", uri, langId, text, version });
 }
 
-/** Disposes the document's CST session in the Edit Worker. */
-export function notifyCstWorkerClose(uri: string): void {
-  openDocSnapshots.delete(uri);
-  if (!worker && !fallbackCore) return;
-  postOneWay({ type: "close", uri });
-}
-
 /** Pushes lightweight foreign-symbol metadata to the Edit Worker so cross-language drops need zero LSP lookup. */
 export function publishCstWorkerForeignSymbols(symbols: Record<string, PscadForeignDropInfo>): void {
   cachedForeignSymbols = { ...(cachedForeignSymbols ?? {}), ...symbols };

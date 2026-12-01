@@ -77,6 +77,10 @@ msx asm to-dae bsm1_plant.asm
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="asm" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="asm" />

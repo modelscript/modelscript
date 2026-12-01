@@ -85,9 +85,6 @@ export class WasmDaeCore {
   /** Compiler and flattener diagnostics collected during instantiation. */
   diagnostics: DaeDiagnostic[] = [];
 
-  /** No-op hook retained for backwards compatibility with legacy equation grouping passes. */
-  groupEquationsForParity(): void {}
-
   /** Simulation experiment parameters extracted from the `experiment(...)` annotation. */
   experiment: {
     startTime?: number | undefined;
@@ -253,13 +250,6 @@ export class WasmDaeCore {
   public homotopyLambda?: number | undefined;
   /** Indicates whether this arena has undergone destructive in-place simulation transformations. */
   public isMutatedBySim = false;
-  /** Backward-compatible accessor for isMutatedBySim. */
-  public get _mutatedBySim(): boolean {
-    return this.isMutatedBySim;
-  }
-  public set _mutatedBySim(val: boolean) {
-    this.isMutatedBySim = val;
-  }
 
   /** Host-side overrides for statement `data1` column values when mutated after creation. */
   protected stmtData1Overrides = new Map<number, number>();
@@ -600,7 +590,6 @@ export class WasmDaeCore {
           k,
           {
             ...v,
-            equations: [...v.equations],
             bodyEquations: [...v.bodyEquations],
             elseWhenClauses: v.elseWhenClauses.map((ew) => ({ ...ew, bodyEquations: [...ew.bodyEquations] })),
             ...(v.elseEquations ? { elseEquations: [...v.elseEquations] } : {}),
@@ -608,10 +597,7 @@ export class WasmDaeCore {
         ]),
       ),
       forMeta: new Map(
-        Array.from(this.forMeta.entries(), ([k, v]) => [
-          k,
-          { ...v, equations: [...v.equations], bodyEquations: [...v.bodyEquations] },
-        ]),
+        Array.from(this.forMeta.entries(), ([k, v]) => [k, { ...v, bodyEquations: [...v.bodyEquations] }]),
       ),
       ifMeta: new Map(
         Array.from(this.ifMeta.entries(), ([k, v]) => [

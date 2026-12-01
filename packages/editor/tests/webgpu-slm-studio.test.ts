@@ -4,6 +4,14 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
 import {
+  LOCAL_MODELS_STORAGE_KEY,
+  listLocalGgufModels,
+  listLocalModelIndexSync,
+  nextLocalModelVersion,
+  registerLocalGgufModel,
+  removeLocalGgufModel,
+} from "../src/internal/local-ai-runtime.js";
+import {
   computeSha256Hex,
   formatPackageCorpusBlock,
   parseHubRlvrEnvsPayload,
@@ -68,5 +76,78 @@ describe("WebGpuSlmStudioSection Stream 2 helpers", () => {
     assert.equal(envs[0]?.envId, "modelscript/dc-dc-buck-controller");
     assert.equal(envs[0]?.version, "1.2.0");
     assert.equal(envs[1]?.modality, "cad");
+  });
+
+  it("versions registered local GGUF models and syncs index to localStorage", async () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, String(v));
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+        clear: () => store.clear(),
+        key: (i: number) => Array.from(store.keys())[i] ?? null,
+        get length() {
+          return store.size;
+        },
+      },
+    });
+
+    try {
+      assert.equal(nextLocalModelVersion("modelica-nano"), "v1");
+      const v1 = nextLocalModelVersion("modelica-nano");
+      await registerLocalGgufModel({
+        modelId: `local-gguf/modelica-nano@${v1}:q4_0`,
+        modelName: "modelica-nano (q4_0)",
+        ggufBytes: new Uint8Array([0x47, 0x47, 0x55, 0x46]),
+        quantFormat: "q4_0",
+        createdAtIso: "2026-12-01T05:00:00.000Z",
+        version: v1,
+        baseName: "modelica-nano",
+        stage: "sft",
+        dialect: "modelica",
+      });
+
+      assert.equal(nextLocalModelVersion("modelica-nano"), "v2");
+      const v2 = nextLocalModelVersion("modelica-nano");
+      await registerLocalGgufModel({
+        modelId: `local-gguf/modelica-nano@${v2}:q4_0`,
+        modelName: "modelica-nano (q4_0)",
+        ggufBytes: new Uint8Array([0x47, 0x47, 0x55, 0x46, 1, 2]),
+        quantFormat: "q4_0",
+        createdAtIso: "2026-12-01T05:01:00.000Z",
+        version: v2,
+        baseName: "modelica-nano",
+        stage: "rlvr",
+        dialect: "modelica",
+        meanReward: 0.92,
+      });
+
+      const index = listLocalModelIndexSync();
+      assert.equal(index.length, 2);
+      assert.equal(index[0]?.version, "v2");
+      assert.equal(index[0]?.stage, "rlvr");
+      assert.equal(index[0]?.meanReward, 0.92);
+      assert.ok(store.get(LOCAL_MODELS_STORAGE_KEY)?.includes("modelica-nano@v2:q4_0"));
+
+      const all = await listLocalGgufModels();
+      assert.equal(all.length, 2);
+
+      await removeLocalGgufModel(`local-gguf/modelica-nano@${v1}:q4_0`);
+      await removeLocalGgufModel(`local-gguf/modelica-nano@${v2}:q4_0`);
+      assert.equal(listLocalModelIndexSync().length, 0);
+    } finally {
+      if (prevStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      } else {
+        Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
+      }
+    }
   });
 });

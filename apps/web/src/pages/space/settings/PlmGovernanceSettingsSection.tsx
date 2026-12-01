@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Button, Heading, Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import { StyledBox } from "../../workspace/styles";
 import { FieldDescription, FieldLabel, FormRow } from "./styles";
 import type { MinApproversOption } from "./types";

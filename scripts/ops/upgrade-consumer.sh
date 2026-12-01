@@ -14,6 +14,7 @@
 #   ./scripts/ops/upgrade-consumer.sh 0.2.0 ee/deploy/docker-compose.yml modelscript-appliance
 # ==============================================================================
 set -euo pipefail
+umask 077
 
 TARGET_TAG="${1:?Usage: $0 <target-tag> [compose-file] [service-name]}"
 COMPOSE_FILE="${2:-docker-compose.federated.yml}"
@@ -44,10 +45,39 @@ echo "   Service      : ${PRIMARY_SERVICE}"
 echo "   Target Tag   : ${TARGET_TAG}"
 echo "================================================================================"
 
-# 1. Capture currently running image tag for rollback
-PREV_IMAGE="$(${COMPOSE_CMD} ps --format '{{.Image}}' "${PRIMARY_SERVICE}" 2>/dev/null | head -n 1 || true)"
-PREV_TAG="${PREV_IMAGE##*:}"
-echo "==> Previous image: ${PREV_IMAGE:-none (fresh install)}"
+image_repo_from_ref() {
+  local ref="${1%%@*}"
+  if [[ "${ref##*/}" == *:* ]]; then
+    printf '%s\n' "${ref%:*}"
+  else
+    printf '%s\n' "${ref}"
+  fi
+}
+
+# 1. Capture currently running immutable container image IDs for rollback
+PREV_PRIMARY_CID="$(${COMPOSE_CMD} ps -q "${PRIMARY_SERVICE}" 2>/dev/null | head -n 1 || true)"
+PREV_PRIMARY_IMAGE_ID=""
+PREV_PRIMARY_IMAGE_REPO=""
+if [ -n "${PREV_PRIMARY_CID}" ]; then
+  PREV_PRIMARY_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_PRIMARY_CID}" 2>/dev/null || true)"
+  PREV_PRIMARY_IMAGE_REF="$(docker inspect --format '{{.Config.Image}}' "${PREV_PRIMARY_CID}" 2>/dev/null || true)"
+  if [ -n "${PREV_PRIMARY_IMAGE_REF}" ]; then
+    PREV_PRIMARY_IMAGE_REPO="$(image_repo_from_ref "${PREV_PRIMARY_IMAGE_REF}")"
+  fi
+fi
+
+PREV_WEB_CID="$(${COMPOSE_CMD} ps -q web 2>/dev/null | head -n 1 || true)"
+PREV_WEB_IMAGE_ID=""
+PREV_WEB_IMAGE_REPO=""
+if [ "${PRIMARY_SERVICE}" != "web" ] && [ -n "${PREV_WEB_CID}" ]; then
+  PREV_WEB_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_WEB_CID}" 2>/dev/null || true)"
+  PREV_WEB_IMAGE_REF="$(docker inspect --format '{{.Config.Image}}' "${PREV_WEB_CID}" 2>/dev/null || true)"
+  if [ -n "${PREV_WEB_IMAGE_REF}" ]; then
+    PREV_WEB_IMAGE_REPO="$(image_repo_from_ref "${PREV_WEB_IMAGE_REF}")"
+  fi
+fi
+
+echo "==> Previous ${PRIMARY_SERVICE} image ID: ${PREV_PRIMARY_IMAGE_ID:-none (fresh install)}"
 
 # 2. Atomic SQLite pre-upgrade backup (if container is running)
 mkdir -p "${BACKUP_DIR}"
@@ -67,7 +97,12 @@ if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^${PRIMA
   ' "upgrade-${TIMESTAMP}.db"
   ${COMPOSE_CMD} cp "${PRIMARY_SERVICE}:/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" "${BACKUP_FILE}"
   ${COMPOSE_CMD} exec -T "${PRIMARY_SERVICE}" rm -f "/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" >/dev/null 2>&1 || true
-  echo "✓ Backup saved to ${BACKUP_FILE}"
+  if [ ! -s "${BACKUP_FILE}" ]; then
+    echo "ERROR: Pre-upgrade backup failed or output file is empty: ${BACKUP_FILE}" >&2
+    exit 1
+  fi
+  sha256sum "${BACKUP_FILE}" | awk '{print $1}' > "${BACKUP_FILE}.sha256"
+  echo "✓ Backup saved to ${BACKUP_FILE} (SHA-256: $(cut -c1-12 "${BACKUP_FILE}.sha256")...)"
 fi
 
 # 3. Pull pinned target version
@@ -87,9 +122,17 @@ fi
 echo "🚨 Upgrade to ${TARGET_TAG} failed healthcheck! Initiating automatic rollback..."
 ${COMPOSE_CMD} logs --tail=80 "${PRIMARY_SERVICE}" || true
 
-if [ -n "${PREV_TAG}" ] && [ "${PREV_TAG}" != "${TARGET_TAG}" ]; then
-  echo "==> Rolling back to cached IMAGE_TAG=${PREV_TAG}..."
-  IMAGE_TAG="${PREV_TAG}" ${COMPOSE_CMD} up -d --pull never --wait --remove-orphans || true
+if [ -n "${PREV_PRIMARY_IMAGE_ID}" ] && [ -n "${PREV_PRIMARY_IMAGE_REPO}" ]; then
+  ROLLBACK_TAG="rollback-${TIMESTAMP}"
+  echo "==> Rolling back ${PRIMARY_SERVICE} to immutable image ID ${PREV_PRIMARY_IMAGE_ID} (tag ${ROLLBACK_TAG})..."
+  if docker tag "${PREV_PRIMARY_IMAGE_ID}" "${PREV_PRIMARY_IMAGE_REPO}:${ROLLBACK_TAG}" 2>/dev/null; then
+    if [ -n "${PREV_WEB_IMAGE_ID}" ] && [ -n "${PREV_WEB_IMAGE_REPO}" ] \
+      && docker tag "${PREV_WEB_IMAGE_ID}" "${PREV_WEB_IMAGE_REPO}:${ROLLBACK_TAG}" 2>/dev/null; then
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} up -d --pull never --wait --remove-orphans || true
+    else
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} up -d --pull never --wait --no-deps "${PRIMARY_SERVICE}" || true
+    fi
+  fi
 fi
 
 echo "Upgrade aborted. Pre-upgrade backup preserved at: ${BACKUP_FILE}" >&2

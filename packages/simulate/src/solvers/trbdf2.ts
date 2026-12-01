@@ -283,30 +283,33 @@ export function trbdf2(
 
   const solverType = options.linearSolver ?? "auto";
   const useSparse = solverType === "sparse" || (solverType === "auto" && n >= 25);
-  const wasm = !useSparse && n > 0 ? (getDefaultWasmExports() as TrBdf2WasmExports | null) : null;
-  const useWasmDense = Boolean(
-    !useSparse &&
-    n > 0 &&
-    wasm &&
-    typeof wasm.__new === "function" &&
-    typeof wasm.trbdf2_assemble_and_factor === "function" &&
-    typeof wasm.trbdf2_tr_stage_step === "function" &&
-    typeof wasm.trbdf2_bdf2_stage_step === "function" &&
-    typeof wasm.trbdf2_error_estimate === "function",
-  );
+  const useWasmDense = !useSparse && n > 0;
+  const wasm = useWasmDense ? (getDefaultWasmExports() as TrBdf2WasmExports | null) : null;
+  if (
+    useWasmDense &&
+    (!wasm ||
+      typeof wasm.trbdf2_assemble_and_factor !== "function" ||
+      typeof wasm.trbdf2_tr_stage_step !== "function" ||
+      typeof wasm.trbdf2_bdf2_stage_step !== "function" ||
+      typeof wasm.trbdf2_error_estimate !== "function")
+  ) {
+    throw new Error(
+      "trbdf2 dense mode requires WebAssembly runtime exports (trbdf2_assemble_and_factor, trbdf2_tr_stage_step, trbdf2_bdf2_stage_step, trbdf2_error_estimate)",
+    );
+  }
   const hasMass = massMatrix ? 1 : 0;
 
-  const delta = useWasmDense ? new Float64Array(0) : new Float64Array(n);
+  const delta = useSparse ? new Float64Array(n) : new Float64Array(0);
   const yGamma = new Array<number>(n);
   const yNew = new Array<number>(n);
   const yPertScratch = new Array<number>(n);
   const flatJ = new Float64Array(n * n);
-  const flatW = useWasmDense ? new Float64Array(0) : new Float64Array(n * n);
+  const flatW = useSparse ? new Float64Array(n * n) : new Float64Array(0);
   const JScratch: Float64Array[] = new Array(n);
-  const W: Float64Array[] = useWasmDense ? [] : new Array(n);
+  const W: Float64Array[] = useSparse ? new Array(n) : [];
   for (let i = 0; i < n; i++) {
     JScratch[i] = new Float64Array(flatJ.buffer, i * n * 8, n);
-    if (!useWasmDense) {
+    if (useSparse) {
       W[i] = new Float64Array(flatW.buffer, i * n * 8, n);
     }
   }
@@ -391,7 +394,7 @@ export function trbdf2(
         writeVecToWasm(wasm, y0Ptr, y, n);
         writeVecToWasm(wasm, f0Ptr, f0, n);
         new Float64Array(wasm.memory.buffer, yGammaPtr, n).set(new Float64Array(wasm.memory.buffer, y0Ptr, n));
-      } else {
+      } else if (useSparse) {
         // Form iteration matrix W = M - d * h * J
         for (let i = 0; i < n; i++) {
           for (let j = 0; j < n; j++) {
@@ -400,7 +403,7 @@ export function trbdf2(
           }
         }
 
-        // LU factorize W (sparse or dense according to dimension/option)
+        // LU factorize W (sparse linear solver path)
         solver = factorizeLinearMatrix(W, n, { linearSolver: options.linearSolver });
         stats.luFactorizations!++;
       }
@@ -436,7 +439,7 @@ export function trbdf2(
             rtol,
           );
           readVecFromWasm(wasm, yGammaPtr, yGamma, n);
-        } else {
+        } else if (useSparse) {
           // Residual R1 = (M * (yGamma - y0)) - (gamma * h / 2) * (f0 + fGamma)
           for (let i = 0; i < n; i++) {
             let My = 0;
@@ -509,7 +512,7 @@ export function trbdf2(
             rtol,
           );
           readVecFromWasm(wasm, yNewPtr, yNew, n);
-        } else {
+        } else if (useSparse) {
           // Residual R2 = M * (yNew - cGamma * yGamma + c0 * y0) - d * h * fNew
           for (let i = 0; i < n; i++) {
             let My = 0;
@@ -566,7 +569,7 @@ export function trbdf2(
           atol,
           rtol,
         );
-      } else {
+      } else if (useSparse) {
         for (let i = 0; i < n; i++) {
           const err_i =
             kErrScale * Math.abs((1.0 - gamma) * (f0[i] ?? 0) - (fGammaFinal[i] ?? 0) + gamma * (fNewFinal[i] ?? 0));

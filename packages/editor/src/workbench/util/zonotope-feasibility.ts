@@ -13,7 +13,7 @@ import type {
   ConstraintModality,
   LinearConstraintSpec,
   ModalityPerturbationBudgets,
-} from "./zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 
 // ---------------------------------------------------------------------------
 // Types

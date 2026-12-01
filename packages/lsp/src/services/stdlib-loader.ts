@@ -199,9 +199,9 @@ export function getOrCreateLoaderContextImpl(host: StdlibLoaderHost): LoaderCont
     },
     sharedFs: host.getSharedFs() ?? new BrowserFileSystem(),
     sharedContext: host.getSharedContext(),
-    globalWorkspaceIndex: host.workspaceManager.getWorkspaceIndex("modelica") ?? null,
-    sysml2WorkspaceIndex: host.workspaceManager.getWorkspaceIndex("sysml2") ?? null,
-    globalModelicaQueryEngine: host.workspaceManager.globalModelicaQueryEngine as
+    globalWorkspaceIndex: host.workspaceManager.getWorkspaceIndex?.("modelica") ?? null,
+    sysml2WorkspaceIndex: host.workspaceManager.getWorkspaceIndex?.("sysml2") ?? null,
+    globalModelicaQueryEngine: host.workspaceManager.getQueryEngine?.("modelica") as
       LoaderContext["globalModelicaQueryEngine"] | undefined,
     serverDistBase: host.getServerDistBase() || undefined,
     documentTrees: host.documentManager.documentTrees,
@@ -946,22 +946,21 @@ export async function initWasmParsersImpl(
         { getIndex?: (opts?: { eager?: boolean }) => SymbolIndex } | undefined;
       const unified = modelicaWs?.getIndex?.({ eager: true }) ?? host.workspaceManager.unifiedWorkspace?.getIndex?.();
       if (unified) {
-        host.workspaceManager.globalModelicaQueryEngine = createModelicaQueryEngine(
-          unified,
-          { getText: () => null, getNode: () => null },
-          cacheStore,
-          MAX_MEMOS,
+        host.workspaceManager.setQueryEngine(
+          "modelica",
+          createModelicaQueryEngine(unified, { getText: () => null, getNode: () => null }, cacheStore, MAX_MEMOS),
         );
       }
     } catch (qeErr: unknown) {
       const msg = qeErr instanceof Error ? qeErr.message : String(qeErr);
-      host.connection.console.warn(`[lsp] Failed to initialize globalModelicaQueryEngine: ${msg}`);
+      host.connection.console.warn(`[lsp] Failed to initialize Modelica QueryEngine: ${msg}`);
     }
+    const modelicaEngine = host.workspaceManager.getQueryEngine("modelica");
     const sharedContext = host.getSharedContext();
     if (sharedContext) {
-      sharedContext.queryEngine = host.workspaceManager.globalModelicaQueryEngine;
+      sharedContext.queryEngine = modelicaEngine;
     }
-    host.workspaceManager.globalModelicaQueryEngine?.updateTree(host.getSharedCstTreeWrapper());
+    modelicaEngine?.updateTree(host.getSharedCstTreeWrapper());
 
     if (typeof onParsersReady === "function") {
       try {

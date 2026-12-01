@@ -4,7 +4,9 @@ import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { CommandModule } from "yargs";
-import { getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 import { generateEd25519KeyPair, parseSshPublicKey, signChallengePoP } from "../util/signing.js";
 
 interface KeysListArgs {
@@ -263,17 +265,14 @@ async function handleAttestKey(args: {
     } catch {}
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
   const token = getToken();
 
   let resolvedUserId = args.userId;
   if (!resolvedUserId && token) {
     try {
-      const res = await fetch(`${apiUrl}/api/v1/auth/me`, { headers: getAuthHeaders() });
-      if (res.ok) {
-        const json = (await res.json()) as { user?: { id?: number } };
-        resolvedUserId = json.user?.id;
-      }
+      const json = await apiRequest(apiUrl, "get", "/api/v1/auth/me");
+      resolvedUserId = json.user?.id;
     } catch {}
   }
   if (!resolvedUserId) {
@@ -306,61 +305,55 @@ async function handleAttestKey(args: {
 }
 
 async function handleListKeys(args: KeysListArgs): Promise<void> {
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
   const token = getToken();
 
-  let targetUrl: string;
-  const headers: Record<string, string> = { Accept: "application/json" };
+  let targetUsername: string;
+  const reqToken = args.user ? "" : undefined;
 
   if (args.user) {
-    targetUrl = `${apiUrl}/api/v1/users/${encodeURIComponent(args.user)}/signing-keys`;
+    targetUsername = args.user;
   } else {
     if (!token) {
       console.error("Not logged in. Provide --user <username> or log in with 'msx login'.");
       process.exit(1);
     }
-    // Authenticated user inspects their own keys
-    Object.assign(headers, getAuthHeaders());
     // Get current username first
-    const meRes = await fetch(`${apiUrl}/api/v1/auth/me`, { headers });
-    if (!meRes.ok) {
-      console.error("Failed to authenticate. Run 'msx login'.");
-      process.exit(1);
+    let meJson: ApiPaths["/api/v1/auth/me"]["get"]["responses"][200];
+    try {
+      meJson = await apiRequest(apiUrl, "get", "/api/v1/auth/me");
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        console.error("Failed to authenticate. Run 'msx login'.");
+        process.exit(1);
+      }
+      throw err;
     }
-    const meJson = (await meRes.json()) as { user?: { username: string } };
     const username = meJson.user?.username;
     if (!username) {
       console.error("Could not resolve current username.");
       process.exit(1);
     }
-    targetUrl = `${apiUrl}/api/v1/users/${encodeURIComponent(username)}/signing-keys`;
+    targetUsername = username;
   }
 
-  const res = await fetch(targetUrl, { headers });
-  if (!res.ok) {
-    const errText = await res.text();
-    if (args.json) {
-      console.log(JSON.stringify({ error: errText }, null, 2));
-    } else {
-      console.error(`Failed to list keys: ${res.status} ${errText}`);
+  let data: ApiPaths["/api/v1/users/{username}/signing-keys"]["get"]["responses"][200];
+  try {
+    data = await apiRequest(apiUrl, "get", "/api/v1/users/{username}/signing-keys", {
+      params: { username: targetUsername },
+      ...(reqToken !== undefined ? { token: reqToken } : {}),
+    });
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      if (args.json) {
+        console.log(JSON.stringify({ error: err.message }, null, 2));
+      } else {
+        console.error(`Failed to list keys: ${err.status} ${err.message}`);
+      }
+      process.exit(1);
     }
-    process.exit(1);
+    throw err;
   }
-
-  const data = (await res.json()) as {
-    username: string;
-    signing_verified: boolean;
-    signing_policy_strict: boolean;
-    keys: Array<{
-      id: number;
-      fingerprint_sha256: string;
-      algo: string;
-      label?: string | null;
-      trust_level: string;
-      created_at: string;
-      public_key_openssh: string;
-    }>;
-  };
 
   if (args.json) {
     console.log(JSON.stringify(data, null, 2));
@@ -470,21 +463,19 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
-  const authHeaders = getAuthHeaders();
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
   // 1. Fetch challenge
-  const chalRes = await fetch(`${apiUrl}/api/v1/users/me/signing-challenge`, {
-    headers: { ...authHeaders, Accept: "application/json" },
-  });
-
-  if (!chalRes.ok) {
-    const errText = await chalRes.text();
-    console.error(`Failed to request challenge: ${chalRes.status} ${errText}`);
-    process.exit(1);
+  let chalData: ApiPaths["/api/v1/users/me/signing-challenge"]["get"]["responses"][200];
+  try {
+    chalData = await apiRequest(apiUrl, "get", "/api/v1/users/me/signing-challenge");
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Failed to request challenge: ${err.status} ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
   }
-
-  const chalData = (await chalRes.json()) as { challengeId?: string; challengeText?: string; challenge?: string };
   const challengeStr = chalData.challengeText || chalData.challenge || "";
 
   // 2. Sign challenge PoP
@@ -497,36 +488,35 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
   }
 
   // 3. Register key
-  const regRes = await fetch(`${apiUrl}/api/v1/users/me/signing-keys`, {
-    method: "POST",
-    headers: {
-      ...authHeaders,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({
-      publicKeyOpenSsh: pubKeyContent,
-      publicKeyOpenssh: pubKeyContent,
-      challengeId: chalData.challengeId || challengeStr,
-      challengeText: challengeStr,
-      challenge: challengeStr,
-      proofOfPossession,
-      signature: proofOfPossession,
-      label: args.label || "Ed25519 Signing Key",
-      algo: "ed25519",
-    }),
-  });
-
-  if (!regRes.ok) {
-    const errJson = (await regRes.json().catch(() => ({ error: "Registration failed" }))) as { error?: string };
-    console.error(`Key registration failed: ${errJson.error || regRes.statusText}`);
-    process.exit(1);
+  let raw: ApiPaths["/api/v1/users/me/signing-keys"]["post"]["responses"][201];
+  try {
+    raw = await apiRequest(apiUrl, "post", "/api/v1/users/me/signing-keys", {
+      body: {
+        publicKeyOpenSsh: pubKeyContent,
+        publicKeyOpenssh: pubKeyContent,
+        challengeId: chalData.challengeId || challengeStr,
+        challengeText: challengeStr,
+        challenge: challengeStr,
+        proofOfPossession,
+        signature: proofOfPossession,
+        label: args.label || "Ed25519 Signing Key",
+        algo: "ed25519",
+      },
+    });
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Key registration failed: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
   }
-
-  const result = (await regRes.json()) as {
-    key: { id: number; fingerprint_sha256: string; label: string };
-    signing_verified: boolean;
+  const maybeKey = "key" in raw && raw.key && typeof raw.key === "object" ? raw.key : undefined;
+  const keyObj = (maybeKey ?? raw) as {
+    id: number;
+    fingerprint_sha256: string;
+    label?: string | null;
   };
+  const result = maybeKey ? raw : { ...raw, key: keyObj };
 
   if (args.json) {
     console.log(JSON.stringify(result, null, 2));
@@ -534,8 +524,8 @@ async function handleRegisterKey(args: KeysRegisterArgs): Promise<void> {
   }
 
   console.log("\n✓ Key registered successfully!");
-  console.log(`  Key ID:      #${result.key.id}`);
-  console.log(`  Fingerprint: ${result.key.fingerprint_sha256}`);
+  console.log(`  Key ID:      #${keyObj.id}`);
+  console.log(`  Fingerprint: ${keyObj.fingerprint_sha256}`);
   console.log(`  Status:      Verified Account Active\n`);
   console.log("Your git pushes and posts can now be cryptographically verified.");
 }
@@ -547,21 +537,20 @@ async function handleRevokeKey(args: KeysRevokeArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
-  const authHeaders = getAuthHeaders();
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
-  const res = await fetch(`${apiUrl}/api/v1/users/me/signing-keys/${args.id}/revoke`, {
-    method: "POST",
-    headers: { ...authHeaders, Accept: "application/json" },
-  });
-
-  if (!res.ok) {
-    const errJson = (await res.json().catch(() => ({ error: "Revocation failed" }))) as { error?: string };
-    console.error(`Revocation failed: ${errJson.error || res.statusText}`);
-    process.exit(1);
+  let result: ApiPaths["/api/v1/users/me/signing-keys/{id}/revoke"]["post"]["responses"][200];
+  try {
+    result = await apiRequest(apiUrl, "post", "/api/v1/users/me/signing-keys/{id}/revoke", {
+      params: { id: String(args.id) },
+    });
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Revocation failed: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
   }
-
-  const result = await res.json();
   if (args.json) {
     console.log(JSON.stringify(result, null, 2));
     return;
@@ -577,27 +566,21 @@ async function handleSetPolicy(args: KeysPolicyArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
-  const authHeaders = getAuthHeaders();
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
   const strict = args.mode === "strict";
 
-  const res = await fetch(`${apiUrl}/api/v1/users/me/signing-policy`, {
-    method: "PUT",
-    headers: {
-      ...authHeaders,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({ strict }),
-  });
-
-  if (!res.ok) {
-    const errJson = (await res.json().catch(() => ({ error: "Failed to update policy" }))) as { error?: string };
-    console.error(`Policy update failed: ${errJson.error || res.statusText}`);
-    process.exit(1);
+  let result: ApiPaths["/api/v1/users/me/signing-policy"]["put"]["responses"][200];
+  try {
+    result = await apiRequest(apiUrl, "put", "/api/v1/users/me/signing-policy", {
+      body: { strict },
+    });
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Policy update failed: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
   }
-
-  const result = await res.json();
   if (args.json) {
     console.log(JSON.stringify(result, null, 2));
     return;

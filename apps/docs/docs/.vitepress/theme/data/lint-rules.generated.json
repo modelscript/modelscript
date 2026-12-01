@@ -3238,6 +3238,47 @@
     ]
   },
   {
+    "slug": "sparql",
+    "name": "SPARQL 1.1",
+    "packageName": "@modelscript/sparql",
+    "sources": [
+      "languages/sparql/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "S1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "SPARQL syntax error near '<snippet>'."
+      },
+      {
+        "code": "S2001",
+        "rule": "undeclared-prefix",
+        "severity": "error",
+        "message": "Undeclared prefix '<prefix>' in '<qname>'."
+      },
+      {
+        "code": "S2002",
+        "rule": "duplicate-prefix",
+        "severity": "warning",
+        "message": "Prefix '<prefix>' is declared more than once."
+      },
+      {
+        "code": "S3001",
+        "rule": "unbound-select-variable",
+        "severity": "warning",
+        "message": "Projected variable '?<varName>' is never bound in the WHERE clause."
+      },
+      {
+        "code": "S4001",
+        "rule": "disallowed-service",
+        "severity": "error",
+        "message": "Federated SPARQL SERVICE clauses are not permitted."
+      }
+    ]
+  },
+  {
     "slug": "step",
     "name": "STEP (ISO 10303)",
     "packageName": "@modelscript/step",
@@ -6213,6 +6254,723 @@
     ]
   },
   {
+    "slug": "matpower",
+    "name": "MATPOWER",
+    "packageName": "@modelscript/matpower",
+    "sources": [
+      "languages/matpower/src/errors.ts"
+    ],
+    "cli": "msx matpower lint",
+    "rules": [
+      {
+        "code": "MP2001",
+        "rule": "duplicate-bus",
+        "severity": "error",
+        "message": "Duplicate bus number '<busId>' found in mpc.bus."
+      },
+      {
+        "code": "MP2002",
+        "rule": "branch-unknown-bus",
+        "severity": "error",
+        "message": "Branch connects to nonexistent bus '<busId>'."
+      },
+      {
+        "code": "MP2003",
+        "rule": "gen-unknown-bus",
+        "severity": "error",
+        "message": "Generator is connected to nonexistent bus '<busId>'."
+      },
+      {
+        "code": "MP3001",
+        "rule": "no-slack-bus",
+        "severity": "error",
+        "message": "No reference/slack bus (type 3) defined in mpc.bus."
+      },
+      {
+        "code": "MP3002",
+        "rule": "multiple-slack-buses",
+        "severity": "warning",
+        "message": "Multiple reference/slack buses (type 3) defined in mpc.bus."
+      },
+      {
+        "code": "MP3003",
+        "rule": "zero-impedance",
+        "severity": "error",
+        "message": "Branch from bus '<fromBus>' to bus '<toBus>' has zero series impedance (R=0, X=0)."
+      },
+      {
+        "code": "MP3004",
+        "rule": "voltage-limits-inverted",
+        "severity": "error",
+        "message": "Bus '<busId>' has inverted voltage limits: Vmin (<vmin>) > Vmax (<vmax>)."
+      },
+      {
+        "code": "MP3005",
+        "rule": "gen-plimits-inverted",
+        "severity": "error",
+        "message": "Generator at bus '<busId>' has inverted active power limits: Pmin (<pmin> MW) > Pmax (<pmax> MW)."
+      },
+      {
+        "code": "MP3006",
+        "rule": "gen-qlimits-inverted",
+        "severity": "error",
+        "message": "Generator at bus '<busId>' has inverted reactive power limits: Qmin (<qmin> MVAr) > Qmax (<qmax> MVAr)."
+      },
+      {
+        "code": "MP4001",
+        "rule": "isolated-bus",
+        "severity": "warning",
+        "message": "Bus '<busId>' is electrically isolated with no active incident branches."
+      }
+    ]
+  },
+  {
+    "slug": "comtrade",
+    "name": "IEEE COMTRADE",
+    "packageName": "@modelscript/comtrade",
+    "sources": [
+      "languages/comtrade/src/errors.ts"
+    ],
+    "cli": "msx comtrade lint",
+    "rules": [
+      {
+        "code": "CT1001",
+        "rule": "index-mismatch",
+        "severity": "error",
+        "message": "Declared total channels (<nTotal>) does not match sum of analog (<nAnalog>) + digital (<nDigital>) channels."
+      },
+      {
+        "code": "CT2001",
+        "rule": "non-monotonic-time",
+        "severity": "error",
+        "message": "Retrograde/non-monotonic timestamp at sample <sampleIndex>: t=<tCurr> < tPrev=<tPrev>."
+      },
+      {
+        "code": "CT3001",
+        "rule": "channel-count-mismatch",
+        "severity": "error",
+        "message": "Data channel series count (<actualCount>) does not match CFG channel count (<expectedCount>)."
+      },
+      {
+        "code": "CT3002",
+        "rule": "invalid-line-frequency",
+        "severity": "error",
+        "message": "Invalid non-positive line frequency (<lineFreq> Hz). Expected 50 or 60 Hz."
+      },
+      {
+        "code": "CT4001",
+        "rule": "invalid-sample-rate",
+        "severity": "error",
+        "message": "No valid positive sampling rates defined in COMTRADE configuration or zero time samples."
+      }
+    ]
+  },
+  {
+    "slug": "scl",
+    "name": "IEC 61850 SCL",
+    "packageName": "@modelscript/scl",
+    "sources": [
+      "languages/scl/src/errors.ts"
+    ],
+    "cli": "msx scl lint",
+    "rules": [
+      {
+        "code": "SCL1001",
+        "rule": "invalid-header",
+        "severity": "error",
+        "message": "SCL document is missing a valid <Header id> attribute."
+      },
+      {
+        "code": "SCL2001",
+        "rule": "missing-required-ln",
+        "severity": "error",
+        "message": "IED '<iedName>' lacks mandatory logical node zero (LLN0)."
+      },
+      {
+        "code": "SCL2002",
+        "rule": "unbound-dataset",
+        "severity": "error",
+        "message": "GSEControl '<gseName>' in IED '<iedName>' references non-existent DataSet '<datSet>'."
+      },
+      {
+        "code": "SCL3001",
+        "rule": "missing-subnet-address",
+        "severity": "warning",
+        "message": "GOOSE control '<gseName>' on IED '<iedName>' lacks a <ConnectedAP> address entry in <Communication>."
+      },
+      {
+        "code": "SCL3002",
+        "rule": "trip-latency-violation",
+        "severity": "error",
+        "message": "GOOSE trip stream '<gseName>' in IED '<iedName>' minTime=<minTimeMs>ms exceeds IEC 61850-5 Type 1A 4ms trip latency limit."
+      },
+      {
+        "code": "SCL4001",
+        "rule": "equipment-missing-terminal",
+        "severity": "warning",
+        "message": "ConductingEquipment '<equipmentName>' in bay '<bayName>' has no defined <Terminal> connections."
+      }
+    ]
+  },
+  {
+    "slug": "atp",
+    "name": "ATP-EMTP",
+    "packageName": "@modelscript/atp",
+    "sources": [
+      "languages/atp/src/errors.ts"
+    ],
+    "cli": "msx atp lint",
+    "rules": [
+      {
+        "code": "ATP1001",
+        "rule": "invalid-control",
+        "severity": "error",
+        "message": "Invalid simulation control: deltaT (<deltaTSec>s) must be > 0 and < tMax (<tMaxSec>s)."
+      },
+      {
+        "code": "ATP2001",
+        "rule": "dangling-bus",
+        "severity": "warning",
+        "message": "Bus '<node>' is a dangling node with only 1 branch connection and no source injection."
+      },
+      {
+        "code": "ATP3001",
+        "rule": "negative-parameter",
+        "severity": "error",
+        "message": "Branch <node1>-<node2> has negative RLC parameter (<resistanceOhms>)."
+      },
+      {
+        "code": "ATP4001",
+        "rule": "switch-timing-violation",
+        "severity": "warning",
+        "message": "Switch <node1>-<node2> has close time (<tCloseSec>s) greater than open time (<tOpenSec>s)."
+      }
+    ]
+  },
+  {
+    "slug": "dnp3",
+    "name": "IEEE 1815 / DNP3",
+    "packageName": "@modelscript/dnp3",
+    "sources": [
+      "languages/dnp3/src/errors.ts"
+    ],
+    "cli": "msx dnp3 lint",
+    "rules": [
+      {
+        "code": "DNP1001",
+        "rule": "duplicate-point-index",
+        "severity": "error",
+        "message": "Duplicate point index <index> detected in <group> ('<pointName>')."
+      },
+      {
+        "code": "DNP2001",
+        "rule": "invalid-address",
+        "severity": "error",
+        "message": "Invalid DNP3 station address (<address>). DNP3 addresses must be between 0 and 65519."
+      },
+      {
+        "code": "DNP3001",
+        "rule": "invalid-scaling-deadband",
+        "severity": "error",
+        "message": "Analog input '<pointName>' [index <index>] has invalid deadband (<deadband>) or zero scaling multiplier."
+      },
+      {
+        "code": "DNP4001",
+        "rule": "inverted-limits",
+        "severity": "error",
+        "message": "Analog input '<pointName>' [index <index>] has minVal (<minVal>) greater than maxVal (<maxVal>)."
+      }
+    ]
+  },
+  {
+    "slug": "oneliner",
+    "name": "ASPEN OneLiner / CAPE",
+    "packageName": "@modelscript/oneliner",
+    "sources": [
+      "languages/oneliner/src/errors.ts"
+    ],
+    "cli": "msx oneliner lint",
+    "rules": [
+      {
+        "code": "OLX1001",
+        "rule": "duplicate-id",
+        "severity": "error",
+        "message": "Duplicate bus or branch ID detected: '<elementId>'."
+      },
+      {
+        "code": "OLX2001",
+        "rule": "unknown-bus",
+        "severity": "error",
+        "message": "Branch '<branchId>' references undefined terminal bus '<busId>'."
+      },
+      {
+        "code": "OLX3001",
+        "rule": "invalid-impedance",
+        "severity": "error",
+        "message": "Branch '<branchId>' has non-positive positive-sequence reactance X1=<x1>."
+      },
+      {
+        "code": "OLX4001",
+        "rule": "invalid-relay-setting",
+        "severity": "error",
+        "message": "Relay '<relayId>' has invalid pickup, time dial, or inverted distance zone reach (<setting>)."
+      }
+    ]
+  },
+  {
+    "slug": "sel",
+    "name": "SEL Relay Settings",
+    "packageName": "@modelscript/sel",
+    "sources": [
+      "languages/sel/src/errors.ts"
+    ],
+    "cli": "msx sel lint",
+    "rules": [
+      {
+        "code": "SEL1001",
+        "rule": "missing-relay-metadata",
+        "severity": "warning",
+        "message": "Relay identifier (RID) or relay model type is missing or using default placeholder."
+      },
+      {
+        "code": "SEL2001",
+        "rule": "undefined-selogic-reference",
+        "severity": "error",
+        "message": "Group <group>: Undefined Relay Word bit or equation reference '<token>' in '<target>'."
+      },
+      {
+        "code": "SEL3001",
+        "rule": "inverted-pickup-or-reach",
+        "severity": "error",
+        "message": "Group <group>: Instantaneous pickup 50P1P or distance zone reach ordering violates coordination bounds."
+      },
+      {
+        "code": "SEL4001",
+        "rule": "circular-selogic-dependency",
+        "severity": "error",
+        "message": "Group <group>: Circular SELogic dependency detected involving variable '<variable>'."
+      }
+    ]
+  },
+  {
+    "slug": "c37118",
+    "name": "IEEE C37.118 Synchrophasor",
+    "packageName": "@modelscript/c37118",
+    "sources": [
+      "languages/c37118/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "C37_2001",
+        "rule": "duplicate-phasor-name",
+        "severity": "error",
+        "message": "Duplicate phasor channel name '<channelName>'."
+      },
+      {
+        "code": "C37_3001",
+        "rule": "frequency-deviation",
+        "severity": "warning",
+        "message": "Frame '<timestamp>' frequency <freqHz> Hz deviates >5 Hz from nominal <fnom> Hz."
+      },
+      {
+        "code": "C37_1002",
+        "rule": "invalid-data-rate",
+        "severity": "error",
+        "message": "Invalid reporting rate <dataRate> frames/s; must be positive."
+      },
+      {
+        "code": "C37_1001",
+        "rule": "invalid-idcode",
+        "severity": "error",
+        "message": "Invalid PMU IDCODE <idcode>; must be in [1, 65534]."
+      },
+      {
+        "code": "C37_2002",
+        "rule": "non-positive-scale-factor",
+        "severity": "error",
+        "message": "Phasor channel '<channelName>' has non-positive scaleFactor (<scaleFactor>)."
+      },
+      {
+        "code": "C37_3002",
+        "rule": "rocof-threshold-exceeded",
+        "severity": "warning",
+        "message": "Frame '<timestamp>' ROCOF (<rocofHzPerSec> Hz/s) exceeds ±10 Hz/s threshold."
+      }
+    ]
+  },
+  {
+    "slug": "cyme",
+    "name": "Eaton CYME",
+    "packageName": "@modelscript/cyme",
+    "sources": [
+      "languages/cyme/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "CYME1001",
+        "rule": "empty-network",
+        "severity": "warning",
+        "message": "CYME network contains no nodes."
+      },
+      {
+        "code": "CYME2001",
+        "rule": "duplicate-node",
+        "severity": "error",
+        "message": "Duplicate NodeID '<nodeId>'."
+      },
+      {
+        "code": "CYME2002",
+        "rule": "unresolved-node",
+        "severity": "error",
+        "message": "Element '<elementId>' references unresolved NodeID '<nodeId>'."
+      },
+      {
+        "code": "CYME3001",
+        "rule": "non-positive-nominal-voltage",
+        "severity": "error",
+        "message": "Node '<nodeId>' has non-positive nominal voltage (<nominalKv> kV)."
+      },
+      {
+        "code": "CYME3002",
+        "rule": "negative-section-length",
+        "severity": "error",
+        "message": "Section '<sectionId>' has negative length (<lengthMeters> m)."
+      },
+      {
+        "code": "CYME4001",
+        "rule": "no-source-node",
+        "severity": "warning",
+        "message": "No substation Source node declared in CYME network."
+      }
+    ]
+  },
+  {
+    "slug": "gridlabd",
+    "name": "GridLAB-D",
+    "packageName": "@modelscript/gridlabd",
+    "sources": [
+      "languages/gridlabd/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "GLM1001",
+        "rule": "missing-clock",
+        "severity": "warning",
+        "message": "Missing 'clock' block; simulation time horizon is unspecified."
+      },
+      {
+        "code": "GLM1002",
+        "rule": "clock-missing-starttime",
+        "severity": "warning",
+        "message": "Clock block is missing 'starttime' (or 'timestamp')."
+      },
+      {
+        "code": "GLM2001",
+        "rule": "duplicate-object-name",
+        "severity": "error",
+        "message": "Duplicate object name '<objectName>' (previously declared at line <prevLine>)."
+      },
+      {
+        "code": "GLM2002",
+        "rule": "unresolved-reference",
+        "severity": "error",
+        "message": "Unresolved <refKind> '<refName>' on '<objName>'."
+      },
+      {
+        "code": "GLM3001",
+        "rule": "missing-powerflow-module",
+        "severity": "error",
+        "message": "Powerflow objects are present, but 'module powerflow;' is not declared."
+      },
+      {
+        "code": "GLM3002",
+        "rule": "missing-topology-endpoint",
+        "severity": "error",
+        "message": "Link or DER object '<objName>' (<className>) is missing required 'from'/'to' buses or 'parent' reference."
+      },
+      {
+        "code": "GLM3003",
+        "rule": "invalid-nominal-voltage",
+        "severity": "warning",
+        "message": "Powerflow node '<objName>' has missing or non-positive 'nominal_voltage'."
+      },
+      {
+        "code": "GLM3004",
+        "rule": "phase-mismatch",
+        "severity": "warning",
+        "message": "Phase '<phase>' on '<objName>' is not present on connected bus '<busName>'."
+      },
+      {
+        "code": "GLM4001",
+        "rule": "no-swing-bus",
+        "severity": "warning",
+        "message": "No 'bustype SWING' node found in powerflow network."
+      },
+      {
+        "code": "GLM4002",
+        "rule": "multiple-swing-buses",
+        "severity": "warning",
+        "message": "Multiple SWING buses declared (<buses>)."
+      }
+    ]
+  },
+  {
+    "slug": "iec104",
+    "name": "IEC 60870-5-104",
+    "packageName": "@modelscript/iec104",
+    "sources": [
+      "languages/iec104/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "IEC104_2002",
+        "rule": "duplicate-ioa",
+        "severity": "error",
+        "message": "Duplicate IOA <ioa> on point '<pointName>'."
+      },
+      {
+        "code": "IEC104_1003",
+        "rule": "invalid-apci-timeout",
+        "severity": "warning",
+        "message": "APCI timeout t1 (<t1>s) should exceed t2 (<t2>s)."
+      },
+      {
+        "code": "IEC104_1002",
+        "rule": "invalid-apci-window",
+        "severity": "error",
+        "message": "Invalid APCI window parameters (k=<k>, w=<w>); require 0 < w <= k."
+      },
+      {
+        "code": "IEC104_1001",
+        "rule": "invalid-common-address",
+        "severity": "error",
+        "message": "Invalid ASDU Common Address <commonAddress>; must be in [1, 65534]."
+      },
+      {
+        "code": "IEC104_2001",
+        "rule": "ioa-out-of-range",
+        "severity": "error",
+        "message": "Information Object Address (IOA) <ioa> for '<pointName>' is outside [1, 16777215]."
+      },
+      {
+        "code": "IEC104_3002",
+        "rule": "negative-deadband",
+        "severity": "error",
+        "message": "Point '<pointName>' (IOA <ioa>) has negative deadband (<deadband>)."
+      },
+      {
+        "code": "IEC104_3001",
+        "rule": "zero-scale-factor",
+        "severity": "warning",
+        "message": "Point '<pointName>' (IOA <ioa>) has zero scale factor."
+      }
+    ]
+  },
+  {
+    "slug": "plscadd",
+    "name": "PLS-CADD",
+    "packageName": "@modelscript/plscadd",
+    "sources": [
+      "languages/plscadd/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "PLSCADD1001",
+        "rule": "empty-model",
+        "severity": "warning",
+        "message": "PLS-CADD model contains no structures, spans, or terrain points."
+      },
+      {
+        "code": "PLSCADD2001",
+        "rule": "duplicate-structure-id",
+        "severity": "error",
+        "message": "Duplicate structure ID '<structureId>'."
+      },
+      {
+        "code": "PLSCADD2002",
+        "rule": "unresolved-reference",
+        "severity": "error",
+        "message": "Span '<spanId>' references unresolved structure or conductor '<target>'."
+      },
+      {
+        "code": "PLSCADD3001",
+        "rule": "non-positive-tension",
+        "severity": "error",
+        "message": "Span '<spanId>' has non-positive horizontal tension (<tensionN> N)."
+      },
+      {
+        "code": "PLSCADD4001",
+        "rule": "clearance-violation",
+        "severity": "error",
+        "message": "Span '<spanId>' ground clearance (<clearanceM> m) is below minimum required (<minClearanceM> m)."
+      },
+      {
+        "code": "PLSCADD4002",
+        "rule": "rated-tension-exceeded",
+        "severity": "error",
+        "message": "Span '<spanId>' tension (<tensionN> N) exceeds conductor '<conductorName>' rated strength (<ratedN> N)."
+      }
+    ]
+  },
+  {
+    "slug": "powerworld",
+    "name": "PowerWorld Simulator",
+    "packageName": "@modelscript/powerworld",
+    "sources": [
+      "languages/powerworld/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "PW1001",
+        "rule": "empty-aux-file",
+        "severity": "warning",
+        "message": "Empty PowerWorld .aux file: no DATA or SCRIPT blocks found."
+      },
+      {
+        "code": "PW2001",
+        "rule": "duplicate-bus-num",
+        "severity": "error",
+        "message": "Duplicate BusNum <busNum> (previously declared at line <prevLine>)."
+      },
+      {
+        "code": "PW2002",
+        "rule": "unresolved-bus-num",
+        "severity": "error",
+        "message": "Element '<elementId>' references unresolved BusNum <busNum>."
+      },
+      {
+        "code": "PW3001",
+        "rule": "invalid-electrical-parameter",
+        "severity": "error",
+        "message": "Bus <busNum> has non-positive nominal voltage (<nomVoltKv> kV) or branch has zero impedance (R=0, X=0)."
+      },
+      {
+        "code": "PW3002",
+        "rule": "invalid-generator-limits",
+        "severity": "error",
+        "message": "Generator '<genId>' at Bus <busNum> has GenMWMax (<mwMax>) < GenMWMin (<mwMin>) or out-of-range dispatch."
+      },
+      {
+        "code": "PW4001",
+        "rule": "no-slack-bus",
+        "severity": "warning",
+        "message": "No slack bus (BusSlack = YES) declared in Bus data."
+      },
+      {
+        "code": "PW4002",
+        "rule": "non-positive-thermal-rating",
+        "severity": "warning",
+        "message": "Branch <fromBus>-<toBus> (<circuit>) has non-positive thermal rating LineAMVA (<rateAMva>)."
+      }
+    ]
+  },
+  {
+    "slug": "pypsa",
+    "name": "PyPSA",
+    "packageName": "@modelscript/pypsa",
+    "sources": [
+      "languages/pypsa/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "PYPSA1001",
+        "rule": "empty-network",
+        "severity": "warning",
+        "message": "PyPSA network contains no buses."
+      },
+      {
+        "code": "PYPSA2001",
+        "rule": "duplicate-bus-name",
+        "severity": "error",
+        "message": "Duplicate bus name '<busName>'."
+      },
+      {
+        "code": "PYPSA2002",
+        "rule": "unresolved-bus",
+        "severity": "error",
+        "message": "Component '<componentName>' references unresolved bus '<busName>'."
+      },
+      {
+        "code": "PYPSA3001",
+        "rule": "non-positive-voltage",
+        "severity": "error",
+        "message": "Bus '<busName>' has non-positive nominal voltage (<vNomKv> kV)."
+      },
+      {
+        "code": "PYPSA3002",
+        "rule": "negative-p-nom",
+        "severity": "error",
+        "message": "Generator '<genName>' has negative p_nom (<pNomMw> MW)."
+      },
+      {
+        "code": "PYPSA3003",
+        "rule": "zero-impedance-line",
+        "severity": "warning",
+        "message": "Line '<lineName>' has zero impedance (r=0, x=0)."
+      },
+      {
+        "code": "PYPSA3004",
+        "rule": "invalid-storage-efficiency",
+        "severity": "error",
+        "message": "StorageUnit '<storageName>' efficiencies must be in (0, 1]."
+      }
+    ]
+  },
+  {
+    "slug": "rtds",
+    "name": "RTDS / RSCAD",
+    "packageName": "@modelscript/rtds",
+    "sources": [
+      "languages/rtds/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "RTDS1001",
+        "rule": "invalid-time-step",
+        "severity": "error",
+        "message": "Invalid RTDS TIME_STEP (<timeStepSec> s); must be positive."
+      },
+      {
+        "code": "RTDS1002",
+        "rule": "large-time-step",
+        "severity": "warning",
+        "message": "RTDS TIME_STEP (<timeStepUs> us) exceeds typical 50-100 us real-time EMT step."
+      },
+      {
+        "code": "RTDS2001",
+        "rule": "duplicate-component-name",
+        "severity": "error",
+        "message": "Duplicate component name '<componentName>'."
+      },
+      {
+        "code": "RTDS2002",
+        "rule": "unconnected-component",
+        "severity": "error",
+        "message": "Component '<componentName>' has no connected nodes."
+      },
+      {
+        "code": "RTDS3001",
+        "rule": "negative-rlc-parameter",
+        "severity": "error",
+        "message": "Component '<componentName>' has negative R/L/C parameter."
+      },
+      {
+        "code": "RTDS4001",
+        "rule": "missing-excitation-source",
+        "severity": "warning",
+        "message": "No SOURCE or IBR excitation component found in RTDS draft."
+      }
+    ]
+  },
+  {
     "slug": "olga",
     "name": "OLGA",
     "packageName": "@modelscript/olga",
@@ -6770,6 +7528,124 @@
     ]
   },
   {
+    "slug": "atopile",
+    "name": "atopile",
+    "packageName": "@modelscript/atopile",
+    "sources": [
+      "languages/atopile/src/errors.ts"
+    ],
+    "cli": "msx atopile lint",
+    "rules": [
+      {
+        "code": "A1001",
+        "rule": "parse-error",
+        "severity": "error",
+        "message": "Atopile syntax error: <detail>."
+      },
+      {
+        "code": "A2001",
+        "rule": "duplicate-declaration",
+        "severity": "error",
+        "message": "Duplicate atopile declaration '<name>'."
+      },
+      {
+        "code": "A2002",
+        "rule": "unresolved-type",
+        "severity": "error",
+        "message": "Unresolved type '<typeName>' for instance '<instanceName>' in '<blockName>'."
+      },
+      {
+        "code": "A3001",
+        "rule": "physical-constraint-violated",
+        "severity": "error",
+        "message": "Physical constraint violated: '<target>' (<raw>, range [<min>, <max>]) fails 'assert <target> <operator> <boundRaw>'."
+      }
+    ]
+  },
+  {
+    "slug": "kicad",
+    "name": "KiCad ECAD",
+    "packageName": "@modelscript/kicad",
+    "sources": [
+      "languages/kicad/src/errors.ts"
+    ],
+    "cli": "msx kicad lint",
+    "rules": [
+      {
+        "code": "K1001",
+        "rule": "kicad-syntax-error",
+        "severity": "error",
+        "message": "<detail>"
+      },
+      {
+        "code": "K1002",
+        "rule": "kicad-missing-root-sexpr",
+        "severity": "error",
+        "message": "Missing top-level '(<expectedRoot> ...)' S-expression."
+      },
+      {
+        "code": "K2001",
+        "rule": "kicad-duplicate-pcb-refdes",
+        "severity": "error",
+        "message": "Duplicate reference designator '<refDes>' on PCB."
+      },
+      {
+        "code": "K2002",
+        "rule": "kicad-duplicate-schematic-refdes",
+        "severity": "error",
+        "message": "Duplicate schematic reference designator '<refDes>'."
+      },
+      {
+        "code": "K2003",
+        "rule": "kicad-unresolved-lib-id",
+        "severity": "error",
+        "message": "Symbol '<symbolRef>' references lib_id '<libId>' which is not defined in lib_symbols."
+      },
+      {
+        "code": "K3001",
+        "rule": "kicad-erc-output-conflict",
+        "severity": "error",
+        "message": "ERC output conflict on net '<netName>': multiple output pins (<drivers>) connected together."
+      },
+      {
+        "code": "K3002",
+        "rule": "kicad-erc-unconnected-pin",
+        "severity": "warning",
+        "message": "ERC unconnected pin '<pinRef>' (<pinName>)."
+      },
+      {
+        "code": "K3003",
+        "rule": "kicad-erc-undriven-power-in",
+        "severity": "warning",
+        "message": "ERC power pin '<pinRef>' on net '<netName>' is not driven by a power_out pin or PWR_FLAG."
+      },
+      {
+        "code": "K4001",
+        "rule": "kicad-missing-pcb-refdes",
+        "severity": "warning",
+        "message": "Footprint '<libId>' is missing a Reference designator."
+      },
+      {
+        "code": "K4002",
+        "rule": "kicad-undeclared-net-id",
+        "severity": "error",
+        "message": "<target> references undeclared net ID '<netId>'."
+      },
+      {
+        "code": "K4003",
+        "rule": "kicad-missing-value-property",
+        "severity": "warning",
+        "message": "Component '<symbolRef>' is missing a Value property."
+      },
+      {
+        "code": "K5001",
+        "rule": "kicad-missing-edge-cuts-outline",
+        "severity": "warning",
+        "message": "Board is missing a closed outline on layer 'Edge.Cuts'."
+      }
+    ]
+  },
+  {
     "slug": "verilog-a",
     "name": "Verilog-A / AMS",
     "packageName": "@modelscript/verilog-a",
@@ -7308,7 +8184,7 @@
     "sources": [
       "languages/automationml/src/lints/rules.ts"
     ],
-    "cli": null,
+    "cli": "msx aml lint",
     "rules": [
       {
         "code": "M8301",
@@ -7806,6 +8682,135 @@
         "rule": "landgem-negative-waste-mass",
         "severity": "error",
         "message": "Waste acceptance in year <year> has negative mass (<mass> Mg). Waste mass must be non-negative."
+      }
+    ]
+  },
+  {
+    "slug": "hec-hms",
+    "name": "USACE HEC-HMS",
+    "packageName": "@modelscript/hec-hms",
+    "sources": [
+      "languages/hec-hms/src/errors.ts"
+    ],
+    "cli": "msx hec-hms lint",
+    "rules": [
+      {
+        "code": "HMS1001",
+        "rule": "invalid-area",
+        "severity": "error",
+        "message": "Subbasin '<name>' has invalid non-positive drainage area (<area>)."
+      },
+      {
+        "code": "HMS2001",
+        "rule": "unknown-downstream",
+        "severity": "error",
+        "message": "Element '<name>' references unknown downstream element '<downstream>'."
+      },
+      {
+        "code": "HMS2002",
+        "rule": "topological-cycle",
+        "severity": "error",
+        "message": "Drainage network contains a topological cycle involving element '<elementName>'."
+      },
+      {
+        "code": "HMS3001",
+        "rule": "invalid-curve-number",
+        "severity": "error",
+        "message": "Subbasin '<name>' has out-of-bounds Curve Number (<curveNumber>). Must be in (0, 100]."
+      },
+      {
+        "code": "HMS3002",
+        "rule": "invalid-muskingum-x",
+        "severity": "error",
+        "message": "Reach '<name>' has Muskingum X weighting factor (<x>) outside stable range [0.0, 0.5]."
+      },
+      {
+        "code": "HMS3003",
+        "rule": "invalid-muskingum-k",
+        "severity": "error",
+        "message": "Reach '<name>' has non-positive Muskingum travel time K (<k> hrs)."
+      }
+    ]
+  },
+  {
+    "slug": "waterml",
+    "name": "OGC WaterML 2.0",
+    "packageName": "@modelscript/waterml",
+    "sources": [
+      "languages/waterml/src/errors.ts"
+    ],
+    "cli": "msx waterml lint",
+    "rules": [
+      {
+        "code": "WML1001",
+        "rule": "empty-collection",
+        "severity": "error",
+        "message": "WaterML collection has an unspecified ID or contains no observation time series."
+      },
+      {
+        "code": "WML1002",
+        "rule": "missing-series-id",
+        "severity": "error",
+        "message": "Timeseries is missing a valid identifier (seriesId)."
+      },
+      {
+        "code": "WML2001",
+        "rule": "non-monotonic-time",
+        "severity": "error",
+        "message": "Non-monotonic timestamp detected at index <index>: <currTime> <= <prevTime>."
+      },
+      {
+        "code": "WML3001",
+        "rule": "negative-observation",
+        "severity": "warning",
+        "message": "Negative streamflow discharge (<value> <unit>) observed at index <index>."
+      },
+      {
+        "code": "WML4001",
+        "rule": "invalid-rating-curve",
+        "severity": "error",
+        "message": "Rating curve coefficient 'a' or exponent 'b' must be positive (got <value>)."
+      }
+    ]
+  },
+  {
+    "slug": "asm",
+    "name": "IWA Activated Sludge Models",
+    "packageName": "@modelscript/asm",
+    "sources": [
+      "languages/asm/src/errors.ts"
+    ],
+    "cli": "msx asm lint",
+    "rules": [
+      {
+        "code": "ASM1001",
+        "rule": "invalid-plant-name",
+        "severity": "error",
+        "message": "Wastewater plant must have a non-empty identifier name."
+      },
+      {
+        "code": "ASM2001",
+        "rule": "non-positive-volume",
+        "severity": "error",
+        "message": "Bioreactor '<reactorName>' has non-positive volume (<volumeM3> m3)."
+      },
+      {
+        "code": "ASM2002",
+        "rule": "missing-aeration",
+        "severity": "warning",
+        "message": "Aerobic bioreactor '<reactorName>' lacks positive aeration (kla <= 0 or do_target <= 0). Biomass may suffer oxygen starvation."
+      },
+      {
+        "code": "ASM3001",
+        "rule": "negative-concentration",
+        "severity": "error",
+        "message": "Influent component '<component>' has negative concentration (<value> g/m3)."
+      },
+      {
+        "code": "ASM4001",
+        "rule": "invalid-clarifier-geometry",
+        "severity": "error",
+        "message": "Clarifier '<clarifierName>' has non-positive dimensions (area=<areaM2> m2, depth=<heightM> m)."
       }
     ]
   },
@@ -15920,7 +16925,7 @@
     "sources": [
       "languages/modelscript/src/errors.ts"
     ],
-    "cli": null,
+    "cli": "msx hub",
     "rules": [
       {
         "code": "M1001",

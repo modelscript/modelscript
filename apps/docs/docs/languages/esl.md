@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **ESL** (European Space Agency Simul
 # Validate and lint ESL models
 msx lint model.esl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/esl test
+# Inspect parsed symbols and model summary
+msx inspect model.esl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="esl" />
 
 ---
 

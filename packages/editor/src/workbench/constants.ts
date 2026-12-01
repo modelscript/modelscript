@@ -186,21 +186,13 @@ export interface EditorLanguageInfo {
 export function isLanguageFlagEnabled(langIdOrFlagKey?: string, defaultEnabled = true): boolean {
   if (!langIdOrFlagKey) return defaultEnabled;
   const flagKey = langIdOrFlagKey.startsWith("lang_") ? langIdOrFlagKey : getLanguageFlagKey(langIdOrFlagKey);
-  const candidateKeys =
-    flagKey === "lang_modelscript" || flagKey === "lang_modelscript_msx"
-      ? ["lang_modelscript", "lang_modelscript_msx"]
-      : [flagKey];
   if (typeof window !== "undefined") {
     try {
       const params = new URLSearchParams(window.location.search);
-      for (const k of candidateKeys) {
-        const urlVal = params.get(`ff_${k}`);
-        if (urlVal !== null) return urlVal === "1" || urlVal.toLowerCase() === "true";
-      }
-      for (const k of candidateKeys) {
-        const stored = window.localStorage?.getItem(`ff_${k}`);
-        if (stored !== null) return stored === "1" || stored.toLowerCase() === "true";
-      }
+      const urlVal = params.get(`ff_${flagKey}`);
+      if (urlVal !== null) return urlVal === "1" || urlVal.toLowerCase() === "true";
+      const stored = window.localStorage?.getItem(`ff_${flagKey}`);
+      if (stored !== null) return stored === "1" || stored.toLowerCase() === "true";
     } catch {
       // ignore storage errors
     }
@@ -232,7 +224,7 @@ const BASE_EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = [
     ext: "msx",
     extensions: [".msx", ".modelscript"],
     family: "modelica",
-    featureFlag: "lang_modelscript_msx",
+    featureFlag: "lang_modelscript",
     hiddenByDefault: true,
     defaultCode: `model Oscillator
   parameter Real omega = 6.2831853;

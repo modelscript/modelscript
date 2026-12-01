@@ -4,10 +4,12 @@
  * @modelscript/igtl — PLUS Toolkit (.plus.xml) and OpenIGTLink (.igtl) Parser.
  *
  * Parses:
- * 1. PLUS Toolkit `<PlusConfiguration>` XML (devices, channels, `<CoordinateDefinitions>`,
+ * 1. OpenIGTLink v1/v2+ binary wire-protocol frames (58-byte header, ECMA-182 CRC-64,
+ *    TRANSFORM / POSITION / IMAGE / STATUS / STRING / TDATA payloads)
+ * 2. PLUS Toolkit `<PlusConfiguration>` XML (devices, channels, `<CoordinateDefinitions>`,
  *    `<PlusOpenIGTLinkServer>`, `<PivotCalibration>`, `<FiducialRegistration>`)
- * 2. OpenIGTLink `.igtl` message streams (XML or declarative `IGTL_TRANSFORM` / `TRANSFORM` syntax)
- * 3. JSON serialized representation
+ * 3. OpenIGTLink `.igtl` message streams (XML)
+ * 4. JSON serialized representation
  */
 
 import type { XmlElement } from "@modelscript/dsl/xml";
@@ -23,7 +25,19 @@ import type {
   IgtlTransformDefinition,
   Matrix4x4,
 } from "../types.js";
+import {
+  computeIgtlCrc64,
+  IGTL_CRC64_ECMA182_POLY,
+  IGTL_HEADER_SIZE,
+  isLikelyIgtlBinaryString,
+  isLikelyIgtlTextBytes,
+  latin1StringToBytes,
+  parseIgtlBinary,
+  type ParseIgtlBinaryOptions,
+} from "./binary.js";
 import { parseIgtlXmlDocument } from "./wasm-loader.js";
+
+export { computeIgtlCrc64, IGTL_CRC64_ECMA182_POLY, IGTL_HEADER_SIZE, parseIgtlBinary, type ParseIgtlBinaryOptions };
 
 export const IDENTITY_4X4: Matrix4x4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -129,11 +143,23 @@ function splitPlusTransformName(rawName: string): { from: string; to: string; ra
   return { from: rawName, to: "Reference", rawName };
 }
 
+const UTF8_TEXT_DECODER = new TextDecoder("utf-8", { fatal: false });
+
 export function parseIgtl(
-  text: string,
+  input: string | Uint8Array,
   sourceUri?: string,
-  options?: { cstTree?: { rootNode?: unknown } | null | undefined },
+  options?: { cstTree?: { rootNode?: unknown } | null | undefined; verifyCrc?: boolean | undefined },
 ): IgtlDocument {
+  if (input instanceof Uint8Array) {
+    if (!isLikelyIgtlTextBytes(input)) {
+      return parseIgtlBinary(input, { sourceUri, verifyCrc: options?.verifyCrc });
+    }
+    input = UTF8_TEXT_DECODER.decode(input);
+  } else if (isLikelyIgtlBinaryString(input)) {
+    return parseIgtlBinary(latin1StringToBytes(input), { sourceUri, verifyCrc: options?.verifyCrc });
+  }
+
+  const text = input;
   const trimmed = text.trim();
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     const parsed = JSON.parse(trimmed) as IgtlDocument;

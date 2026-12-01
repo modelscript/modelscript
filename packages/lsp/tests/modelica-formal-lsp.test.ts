@@ -77,7 +77,7 @@ end FormalControl;
         setAxioms: () => {},
       },
     },
-    globalWorkspaceIndex: {
+    getWorkspaceIndex: () => ({
       getFileIndex: (uri: string) => {
         if (uri === modelicaUri) {
           return {
@@ -114,7 +114,7 @@ end FormalControl;
         }
         return undefined;
       },
-    },
+    }),
   };
 
   const mockParserService: any = {};
@@ -421,7 +421,7 @@ end DaeModel;
       // Check CodeLens badges
       const daeWorkspaceManager: any = {
         getQueryEngine: () => undefined,
-        globalWorkspaceIndex: {
+        getWorkspaceIndex: () => ({
           getFileIndex: (uri: string) => {
             if (uri === daeUri) {
               return {
@@ -449,7 +449,7 @@ end DaeModel;
             }
             return undefined;
           },
-        },
+        }),
       };
 
       let codeLensHandler: any = null;

@@ -9,12 +9,12 @@ The **ModelScript Embed Service** and **Core TypeScript / WebAssembly SDK** allo
 
 ---
 
-## 1. Quick Start: Web Component (`<modelscript-viewer>`)
+## 1. Quick Start: Web Component (`<modelscript-viewer>` & `<modelscript-editor>`)
 
-The simplest and cleanest way to embed a ModelScript model in any modern web page or documentation framework is using the custom Web Component:
+The simplest and cleanest way to embed a ModelScript model in any modern web page or documentation framework is using the custom Web Components (`<modelscript-viewer>` and `<modelscript-editor>`, or progressive enhancement via `rehydrateEmbeds()`):
 
 ```html
-<script type="module" src="https://modelscript.org/static/embed.js"></script>
+<script type="module" src="https://modelscript.net/static/embed.js"></script>
 
 <modelscript-viewer
   dialect="modelica"
@@ -50,7 +50,7 @@ For Markdown documents, Notion, or environments where custom scripts are restric
 
 ```html
 <iframe
-  src="https://embed.modelscript.org/?view=diagram&theme=dark#m=<compressed-token>"
+  src="https://modelscript.net/embed/editor?view=diagram&theme=dark#m=<compressed-token>"
   width="100%"
   height="500"
   frameborder="0"
@@ -101,26 +101,38 @@ npm install @modelscript/react
 ```
 
 ```tsx
-import { BlackboxInspector, StepResponseTestbench, useCWasmCompiler } from "@modelscript/react";
+import { BlackboxInspector, StepResponseTestbench, type BlackboxVariable } from "@modelscript/react";
 
-export function SimulationDashboard({ fmuBuffer }: { fmuBuffer: ArrayBuffer }) {
-  const { compile, isCompiling } = useCWasmCompiler();
-
+export function SimulationDashboard({
+  fmuBuffer,
+  inputs,
+  outputs,
+}: {
+  fmuBuffer: ArrayBuffer;
+  inputs: BlackboxVariable[];
+  outputs: BlackboxVariable[];
+}) {
   return (
     <div className="dashboard-grid">
-      {/* Live inspection of FMU variables, inputs, and outputs */}
+      {/* Live inspection of FMU variables, inputs, outputs, and C-to-WASM compilation */}
       <BlackboxInspector
-        buffer={fmuBuffer}
-        onVariableChange={(name, val) => console.log(`Param ${name} updated to ${val}`)}
+        modelName="MotorController"
+        format="fmu"
+        binaryBuffer={fmuBuffer}
+        variables={[...inputs, ...outputs]}
+        hasCoSimulation
+        onCompiledWasm={(_runner, wasm) => console.log("Compiled WASM bytes:", wasm.byteLength)}
       />
 
-      {/* Dynamic step response testbench with automatic settling time & overshoot metrics */}
+      {/* Dynamic step response testbench with interactive input sliders & step execution */}
       <StepResponseTestbench
-        buffer={fmuBuffer}
-        inputVariable="voltage_in"
-        outputVariable="speed_out"
-        stepMagnitude={10.0}
-        stopTime={5.0}
+        modelName="MotorController"
+        inputs={inputs}
+        outputs={outputs}
+        onStep={async (t, dt, currentInputs) => {
+          console.log(`Step at t=${t}, dt=${dt}`, currentInputs);
+          return { speed_out: currentInputs["voltage_in"] ?? 0 };
+        }}
       />
     </div>
   );
@@ -203,7 +215,7 @@ Response:
   "title": "Interactive Model Simulation",
   "width": 800,
   "height": 500,
-  "html": "<iframe src=\"https://embed.modelscript.org/?embed=true#m=eJy...\" width=\"100%\" height=\"500\" frameborder=\"0\" loading=\"lazy\" allow=\"clipboard-write\" style=\"border-radius:12px;border:1px solid rgba(255,255,255,0.1);max-width:800px;\"></iframe>"
+  "html": "<iframe src=\"https://modelscript.net/embed/editor#m=eJy...\" width=\"100%\" height=\"500\" frameborder=\"0\" loading=\"lazy\" allow=\"clipboard-write\" style=\"border-radius:12px;border:1px solid rgba(255,255,255,0.1);max-width:800px;\"></iframe>"
 }
 ```
 

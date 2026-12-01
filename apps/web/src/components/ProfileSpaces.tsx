@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import React, { useCallback, useEffect, useState } from "react";
 import { listSpaces, type SpaceRecord } from "../api";
 import CreateSpaceModal from "./spaces/CreateSpaceModal";
 import SpaceCard from "./spaces/SpaceCard";
-import Spinner from "./Spinner";
 
 interface ProfileSpacesProps {
   username: string;

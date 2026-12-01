@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArrowLeftIcon, CheckCircleIcon, CodeIcon, GlobeIcon, RepoIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { getConnectedAccounts, initiateOAuthLink, unlinkConnectedAccount, type ConnectedAccount } from "../../../api";
 import { useAuth } from "../../../AuthContext";
-import Box from "../../../components/Box";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { getApiErrorMessage } from "../../../util/error";
 import { DangerButton, DetailSubtitle, FormLabel, Header, SaveButton, SecondaryButton } from "../settingsStyles";

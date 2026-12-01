@@ -7,7 +7,7 @@ description: "LLNL thin-wire Method-of-Moments antenna impedance & gain"
 
 **Package:** `@modelscript/nec2` · **Maturity:** `Alpha` · **Extensions:** `.nec`
 
-LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Beta** tier).
+LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Alpha** tier).
 
 ## Features
 
@@ -27,9 +27,13 @@ LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck 
 # Validate and lint NEC-2 models
 msx lint model.nec
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/nec2 test
+# Inspect parsed symbols and model summary
+msx inspect model.nec
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="nec2" />
 
 ---
 

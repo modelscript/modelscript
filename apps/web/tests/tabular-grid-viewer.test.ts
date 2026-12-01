@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { describe, it } from "node:test";
 import {
   applyPasteBlock,
   deleteGridColumn,
@@ -15,7 +11,11 @@ import {
   serializeGridToCsv,
   serializeRangeToTsv,
   updateGridCell,
-} from "../src/components/artifacts/tabular-grid-utils.js";
+} from "@modelscript/editor/internal/tabular-grid-utils";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
 
 describe("Tabular Grid Parser & Editor Helpers", () => {
   it("parses CSV with leading comments and preserves line numbers", () => {

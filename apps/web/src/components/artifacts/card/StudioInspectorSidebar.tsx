@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { XIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React from "react";
@@ -13,7 +14,6 @@ import {
   openArtifactInVsCodeWindow,
 } from "../../../util/editor-routing";
 import { sanitizeHttpUrl } from "../../../util/url";
-import Box from "../../Box";
 
 const InspectorContainer = styled(Box)`
   width: 320px;

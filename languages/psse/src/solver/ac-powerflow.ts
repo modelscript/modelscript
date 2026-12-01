@@ -205,7 +205,7 @@ function collectSwitchedShuntDiscreteSteps(sw: SwitchedShuntRecord): number[] {
     }
   }
   const unique = Array.from(new Set(steps.map((v) => Number(v.toFixed(6))))).sort((a, b) => a - b);
-  return unique.length > 0 ? unique : [sw.binit + sw.n1 * sw.b1];
+  return unique.length > 0 ? unique : [sw.binit];
 }
 
 type VscDcExtended = import("../types.js").VscDcRecord & {
@@ -676,7 +676,7 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
           continue;
         }
         const steps = shuntAllowedSteps[si]!;
-        const currentB = sw.binit + sw.n1 * sw.b1;
+        const currentB = sw.binit;
         let closestIdx = 0;
         let bestDist = Infinity;
         for (let idx = 0; idx < steps.length; idx++) {
@@ -689,9 +689,7 @@ export function solvePowerFlow(psseCase: PsseCase, options: PowerFlowOptions = {
         const nextIdx = Math.max(0, Math.min(steps.length - 1, closestIdx + dir));
         const nextB = steps[nextIdx]!;
         if (Math.abs(nextB - currentB) > 1e-6) {
-          // Encode exact stepped susceptance cleanly into binit with zero residual n1 multiplier
           sw.binit = nextB;
-          sw.n1 = 0;
           shuntLastDir[si] = dir;
           shuntAdjustments++;
           anyOuterChange = true;

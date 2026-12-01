@@ -5,8 +5,48 @@ import { Router as createRouter } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import { optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import { RepoBotReviewer } from "../services/ai/repo-bot-reviewer.js";
 import { sanitizeGitRef } from "../services/local-git-vault.js";
+import { publicErrorMessage } from "../util/http-error.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
+
+const LINKED_REPO_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    user_id: { type: "number", required: true },
+    provider: { type: "string", required: true },
+    namespace: { type: "string", required: true },
+    project: { type: "string", required: true },
+    external_id: { type: "string", required: true, nullable: true },
+    description: { type: "string", required: true, nullable: true },
+    avatar_url: { type: "string", required: true, nullable: true },
+    pinned: { type: "number", required: true },
+    created_at: { type: "string", required: true },
+    username: { type: "string" },
+    display_name: { type: "string", nullable: true },
+    repo_full_name: { type: "string" },
+    name: { type: "string" },
+    default_branch: { type: "string" },
+    visibility: { type: "string" },
+  },
+} as const;
+
+const REPO_WEBHOOK_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    repo_id: { type: "number", required: true },
+    provider: { type: "string", enum: ["github", "gitlab", "local", "custom"] as const, required: true },
+    secret: { type: "string", required: true },
+    events: { type: "string", required: true },
+    auto_publish: { type: "number", required: true },
+    tag_pattern: { type: "string", required: true },
+    is_active: { type: "number", required: true },
+    created_at: { type: "string", required: true },
+  },
+} as const;
 
 export function reposRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -21,53 +61,108 @@ export function reposRouter(database: LibraryDatabase): Router {
   /**
    * GET /api/v1/repos/popular
    */
-  router.get("/popular", (req: Request, res: Response) => {
-    const limit = Math.min(Math.max(1, Number(req.query["limit"]) || 50), 100);
-    try {
-      const repos = database.getPopularRepos(limit);
-      res.json({ repos });
-    } catch {
-      res.status(500).json({ error: "Failed to fetch popular repositories" });
-    }
-  });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/repos",
+      path: "/popular",
+      summary: "List popular linked repositories",
+      tags: ["repos"],
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string", description: "Maximum number of popular repositories to return (1-100)." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "List of popular repositories",
+          schema: {
+            type: "object",
+            properties: {
+              repos: { type: "array", required: true, items: LINKED_REPO_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ query, res, send }) => {
+      const limit = Math.min(Math.max(1, Number(query.limit) || 50), 100);
+      try {
+        const repos = database.getPopularRepos(limit);
+        send(200, { repos });
+      } catch {
+        res.status(500).json({ error: "Failed to fetch popular repositories" });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/repos
    */
-  router.get("/", optionalAuth, (req: Request, res: Response) => {
-    const queryUsername = typeof req.query["username"] === "string" ? req.query["username"].trim() : "";
-    if (queryUsername) {
-      const targetUser = database.getUserByUsername(queryUsername);
-      if (!targetUser) {
-        res.status(404).json({ error: "User not found" });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/repos",
+      path: "/",
+      summary: "List linked repositories",
+      tags: ["repos"],
+      middleware: [optionalAuth],
+      query: {
+        type: "object",
+        properties: {
+          username: { type: "string", description: "Filter linked repositories by username." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "List of linked repositories",
+          schema: {
+            type: "object",
+            properties: {
+              repos: { type: "array", required: true, items: LINKED_REPO_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, query, send }) => {
+      const queryUsername = typeof query.username === "string" ? query.username.trim() : "";
+      if (queryUsername) {
+        const targetUser = database.getUserByUsername(queryUsername);
+        if (!targetUser) {
+          res.status(404).json({ error: "User not found" });
+          return;
+        }
+        try {
+          const allRepos = database.getUserRepos(targetUser.id);
+          const canViewPrivate = req.user?.id === targetUser.id || req.user?.account_type === "admin";
+          const repos = canViewPrivate
+            ? allRepos
+            : allRepos.filter((r) => (r as { visibility?: string | undefined }).visibility !== "private");
+          send(200, { repos });
+        } catch {
+          res.status(500).json({ error: "Failed to fetch linked repositories" });
+        }
         return;
       }
+
+      if (!req.user) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+
+      const userId = req.user.id;
       try {
-        const allRepos = database.getUserRepos(targetUser.id);
-        const canViewPrivate = req.user?.id === targetUser.id || req.user?.account_type === "admin";
-        const repos = canViewPrivate
-          ? allRepos
-          : allRepos.filter((r) => (r as { visibility?: string | undefined }).visibility !== "private");
-        res.json({ repos });
+        const repos = database.getLinkedRepos(userId);
+        send(200, { repos });
       } catch {
         res.status(500).json({ error: "Failed to fetch linked repositories" });
       }
-      return;
-    }
-
-    if (!req.user) {
-      res.status(401).json({ error: "Authentication required" });
-      return;
-    }
-
-    const userId = req.user.id;
-    try {
-      const repos = database.getLinkedRepos(userId);
-      res.json({ repos });
-    } catch {
-      res.status(500).json({ error: "Failed to fetch linked repositories" });
-    }
-  });
+    },
+  );
 
   function isReservedActivityRepoName(value?: string | undefined): boolean {
     if (!value || typeof value !== "string") return false;
@@ -83,39 +178,78 @@ export function reposRouter(database: LibraryDatabase): Router {
   /**
    * POST /api/v1/repos
    */
-  router.post("/", requireAuth, (req: Request, res: Response) => {
-    if (!hasRepoScope(req, "repos:write")) {
-      res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-      return;
-    }
-    const userId = req.user!.id;
-    const { provider, external_repo_id, repo_full_name, default_branch, description, avatar_url } = req.body;
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/repos",
+      path: "/",
+      summary: "Link a Git repository",
+      tags: ["repos"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      body: {
+        type: "object",
+        properties: {
+          provider: { type: "string", required: true },
+          external_repo_id: { type: "string", required: true },
+          repo_full_name: { type: "string", required: true },
+          default_branch: { type: "string" },
+          description: { type: "string" },
+          avatar_url: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Linked repository created",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              repo: { ...LINKED_REPO_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, body, send }) => {
+      if (!hasRepoScope(req, "repos:write")) {
+        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
+        return;
+      }
+      const userId = req.user!.id;
+      const { provider, external_repo_id, repo_full_name, default_branch, description, avatar_url } = body ?? {};
 
-    if (!provider || !external_repo_id || !repo_full_name) {
-      res.status(400).json({ error: "Missing required fields" });
-      return;
-    }
+      if (!provider || !external_repo_id || !repo_full_name) {
+        res.status(400).json({ error: "Missing required fields" });
+        return;
+      }
 
-    if (isReservedActivityRepoName(String(repo_full_name)) || isReservedActivityRepoName(String(external_repo_id))) {
-      res.status(400).json({ error: "Repository name 'activity' is reserved for the personal activity vault" });
-      return;
-    }
+      if (isReservedActivityRepoName(String(repo_full_name)) || isReservedActivityRepoName(String(external_repo_id))) {
+        res.status(400).json({ error: "Repository name 'activity' is reserved for the personal activity vault" });
+        return;
+      }
 
-    try {
-      const repo = database.linkRepo(
-        userId,
-        provider,
-        external_repo_id,
-        repo_full_name,
-        sanitizeGitRef(default_branch, "main"),
-        description,
-        avatar_url,
-      );
-      res.status(201).json({ success: true, repo });
-    } catch {
-      res.status(500).json({ error: "Failed to link repository" });
-    }
-  });
+      try {
+        const repo = database.linkRepo(
+          userId,
+          provider,
+          external_repo_id,
+          repo_full_name,
+          sanitizeGitRef(default_branch, "main"),
+          description,
+          avatar_url,
+        );
+        if (!repo) {
+          res.status(500).json({ error: "Failed to link repository" });
+          return;
+        }
+        send(201, { success: true, repo });
+      } catch {
+        res.status(500).json({ error: "Failed to link repository" });
+      }
+    },
+  );
 
   /**
    * PUT / PATCH /api/v1/repos/:id
@@ -185,107 +319,236 @@ export function reposRouter(database: LibraryDatabase): Router {
   /**
    * DELETE /api/v1/repos/:id
    */
-  router.delete("/:id", requireAuth, (req: Request, res: Response) => {
-    if (!hasRepoScope(req, "repos:write")) {
-      res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-      return;
-    }
-    const userId = req.user!.id;
-    const repoId = String(req.params["id"] ?? "");
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: "/api/v1/repos",
+      path: "/:id",
+      summary: "Unlink a linked repository",
+      tags: ["repos"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Repository unlinked",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      if (!hasRepoScope(req, "repos:write")) {
+        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
+        return;
+      }
+      const userId = req.user!.id;
+      const repoId = String(params.id ?? "");
 
-    try {
-      database.unlinkRepo(userId, repoId);
-      res.json({ success: true });
-    } catch {
-      res.status(500).json({ error: "Failed to unlink repository" });
-    }
-  });
+      try {
+        database.unlinkRepo(userId, repoId);
+        send(200, { success: true });
+      } catch {
+        res.status(500).json({ error: "Failed to unlink repository" });
+      }
+    },
+  );
 
   /**
    * GET /api/v1/repos/:id/webhooks
    * List configured webhooks for a linked repository.
    */
-  router.get("/:id/webhooks", requireAuth, (req: Request, res: Response) => {
-    if (!hasRepoScope(req, "repos:read") && !hasRepoScope(req, "repos:write")) {
-      res.status(403).json({ error: "Insufficient token scope: requires 'repos:read'" });
-      return;
-    }
-    const rawId = String(req.params["id"] ?? "");
-    const repo = database.getLinkedRepoById(rawId, req.user!.id);
-    if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-      res.status(404).json({ error: "Repository not found or access denied" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/repos",
+      path: "/:id/webhooks",
+      summary: "List configured webhooks for a repository",
+      tags: ["repos"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Repository webhooks",
+          schema: {
+            type: "object",
+            properties: {
+              webhooks: { type: "array", required: true, items: REPO_WEBHOOK_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      if (!hasRepoScope(req, "repos:read") && !hasRepoScope(req, "repos:write")) {
+        res.status(403).json({ error: "Insufficient token scope: requires 'repos:read'" });
+        return;
+      }
+      const rawId = String(params.id ?? "");
+      const repo = database.getLinkedRepoById(rawId, req.user!.id);
+      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
+        res.status(404).json({ error: "Repository not found or access denied" });
+        return;
+      }
 
-    const webhooks = database.getRepoWebhooks(repo.id).map((wh) => ({
-      ...wh,
-      secret: wh.secret ? "***" : "",
-    }));
-    res.json({ webhooks });
-  });
+      const webhooks = database.getRepoWebhooks(repo.id).map((wh) => ({
+        ...wh,
+        secret: wh.secret ? "***" : "",
+      }));
+      send(200, { webhooks });
+    },
+  );
 
   /**
    * POST /api/v1/repos/:id/webhooks
    * Create a new webhook for automated CI/CD tag ingestion.
    */
-  router.post("/:id/webhooks", requireAuth, (req: Request, res: Response) => {
-    if (!hasRepoScope(req, "repos:write")) {
-      res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-      return;
-    }
-    const rawId = String(req.params["id"] ?? "");
-    const repo = database.getLinkedRepoById(rawId, req.user!.id);
-    if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-      res.status(404).json({ error: "Repository not found or access denied" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/repos",
+      path: "/:id/webhooks",
+      summary: "Create a webhook for CI/CD tag ingestion",
+      tags: ["repos"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          provider: { type: "string", enum: ["github", "gitlab", "local", "custom"] as const },
+          secret: { type: "string" },
+          events: { type: "array", items: { type: "string" } },
+          autoPublish: { type: "boolean" },
+          tagPattern: { type: "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Webhook created",
+          schema: {
+            type: "object",
+            properties: {
+              webhook: { ...REPO_WEBHOOK_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      if (!hasRepoScope(req, "repos:write")) {
+        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
+        return;
+      }
+      const rawId = String(params.id ?? "");
+      const repo = database.getLinkedRepoById(rawId, req.user!.id);
+      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
+        res.status(404).json({ error: "Repository not found or access denied" });
+        return;
+      }
 
-    const provider = (req.body?.provider || repo.provider || "github") as "github" | "gitlab" | "local" | "custom";
-    const secret = req.body?.secret || crypto.randomUUID();
-    const events = Array.isArray(req.body?.events) ? req.body.events : ["push", "release"];
-    const autoPublish = req.body?.autoPublish !== false;
-    const tagPattern = req.body?.tagPattern;
+      const provider = (body?.provider || repo.provider || "github") as "github" | "gitlab" | "local" | "custom";
+      const secret = body?.secret || crypto.randomUUID();
+      const events = Array.isArray(body?.events) ? body.events : ["push", "release"];
+      const autoPublish = body?.autoPublish !== false;
+      const tagPattern = body?.tagPattern;
 
-    try {
-      const webhook = database.createRepoWebhook({
-        repoId: repo.id,
-        provider,
-        secret,
-        events,
-        autoPublish,
-        tagPattern,
-      });
-      res.status(201).json({ webhook });
-    } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to create webhook" });
-    }
-  });
+      try {
+        const webhook = database.createRepoWebhook({
+          repoId: repo.id,
+          provider,
+          secret,
+          events,
+          autoPublish,
+          tagPattern,
+        });
+        send(201, { webhook });
+      } catch (err: unknown) {
+        console.error("[ReposRouter] Create webhook error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to create webhook") });
+      }
+    },
+  );
 
   /**
    * DELETE /api/v1/repos/:id/webhooks/:webhookId
    * Delete a webhook.
    */
-  router.delete("/:id/webhooks/:webhookId", requireAuth, (req: Request, res: Response) => {
-    if (!hasRepoScope(req, "repos:write")) {
-      res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
-      return;
-    }
-    const rawId = String(req.params["id"] ?? "");
-    const webhookId = Number(req.params["webhookId"]);
-    const repo = database.getLinkedRepoById(rawId, req.user!.id);
-    if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
-      res.status(404).json({ error: "Repository not found or access denied" });
-      return;
-    }
+  registerTypedRoute(
+    router,
+    {
+      method: "delete",
+      mountPath: "/api/v1/repos",
+      path: "/:id/webhooks/:webhookId",
+      summary: "Delete a repository webhook",
+      tags: ["repos"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+          webhookId: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Webhook deleted",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              message: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      if (!hasRepoScope(req, "repos:write")) {
+        res.status(403).json({ error: "Insufficient token scope: requires 'repos:write'" });
+        return;
+      }
+      const rawId = String(params.id ?? "");
+      const webhookId = Number(params.webhookId);
+      const repo = database.getLinkedRepoById(rawId, req.user!.id);
+      if (!repo || (repo.user_id !== req.user!.id && req.user!.account_type !== "admin")) {
+        res.status(404).json({ error: "Repository not found or access denied" });
+        return;
+      }
 
-    const deleted = database.deleteRepoWebhook(webhookId, repo.id);
-    if (!deleted) {
-      res.status(404).json({ error: "Webhook not found" });
-      return;
-    }
+      const deleted = database.deleteRepoWebhook(webhookId, repo.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Webhook not found" });
+        return;
+      }
 
-    res.json({ success: true, message: "Webhook deleted successfully" });
-  });
+      send(200, { success: true, message: "Webhook deleted successfully" });
+    },
+  );
 
   /**
    * POST /api/v1/repos/:id/reviews
@@ -340,7 +603,8 @@ export function reposRouter(database: LibraryDatabase): Router {
 
       res.status(201).json({ success: true, review: result });
     } catch (err: unknown) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Failed to run bot review" });
+      console.error("[ReposRouter] Run bot review error:", err);
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to run bot review") });
     }
   });
 

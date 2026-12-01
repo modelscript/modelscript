@@ -6,12 +6,18 @@
  * Converts ANY canonical `PCBLayout` (KiCad 5/6/7/8/9, atopile auto-layouts, Gerber artwork)
  * into multi-material PBR procedural 3D meshes (`PcbCadComponent[]`), structural 3D callout pins,
  * and an automatic Catmull-Rom `PcbCameraTour` flythrough built exclusively on the 5 general SE(3)
- * WASM geometry primitives in `pcb_kernel.wasm` plus optional external `.wrl`/`.obj` package meshes.
+ * WASM geometry primitives in `pcb_kernel.wasm` plus optional external `.wrl`/`.obj`/`.step` package meshes.
  */
 
 import type { BoardOutline, PCBLayout, PadDefinition, PcbModel3dSpec, TraceSegment, ViaDefinition } from "./gerber.js";
 import { IDENTITY_QUAT, PcbBucket, PcbWasmSceneArena, getPcbWasmArena, quatFromYaw } from "./pcb-wasm.js";
-import { type ParsedWrlShape, parseKiCadWrlShapes, parseObjAsWrlShapes, resolveModelAssetText } from "./vrml-loader.js";
+import {
+  type ParsedWrlShape,
+  parseKiCadWrlShapes,
+  parseObjAsWrlShapes,
+  parseStepAsWrlShapes,
+  resolveModelAssetText,
+} from "./vrml-loader.js";
 
 export type PcbSolderMaskColor = "green" | "purple" | "blue" | "black" | "red";
 
@@ -158,7 +164,7 @@ export interface Pcb3dSceneOptions {
   detailLevel?: PcbDetailLevel | undefined;
   /** Optional per-net normalized heat map (`[0..1]`, 0 = cool blue, 1 = hot red) for thermal/IR-drop trace overlay. */
   netHeatmap?: Record<string, number> | undefined;
-  /** Optional external `.wrl` / `.obj` package CAD assets keyed by path. */
+  /** Optional external `.wrl` / `.obj` / `.step` package CAD assets keyed by path. */
   modelAssets?: Readonly<Record<string, string>> | undefined;
 }
 
@@ -198,7 +204,7 @@ const THERMAL_RAMP_STOPS: ReadonlyArray<readonly [number, number, number, number
 /**
  * Samples the 5-stop thermal / IR-drop color ramp for a normalized heat value in `[0..1]`.
  */
-export function sampleThermalRampColor(heat: number): [number, number, number, number] {
+function sampleThermalRampColor(heat: number): [number, number, number, number] {
   const t = heat <= 0 ? 0 : heat >= 1 ? 1 : heat;
   for (let i = 0; i < THERMAL_RAMP_STOPS.length - 1; i++) {
     const a = THERMAL_RAMP_STOPS[i]!;
@@ -2341,7 +2347,7 @@ export function buildPcb3dScene(layout: PCBLayout, options?: Pcb3dSceneOptions):
     }
   }
 
-  // 5. Generic Top & Bottom Populated 3D Component Synthesis (External .wrl/.obj or SE(3) Procedural)
+  // 5. Generic Top & Bottom Populated 3D Component Synthesis (External .wrl/.obj/.step or SE(3) Procedural)
   const allCenters: PlacedCenterMm[] = [];
   for (const comp of layout.netlist.components) {
     if (comp.placement) allCenters.push({ name: comp.name, x: comp.placement.x, y: comp.placement.y });
@@ -2363,7 +2369,7 @@ export function buildPcb3dScene(layout: PCBLayout, options?: Pcb3dSceneOptions):
     const isBottom = isBottomLayer(pl.layer);
     const surfY = isBottom ? botY : topY;
 
-    // 5a. If an external .wrl / .obj model asset matches (model ...), render its exact triangles!
+    // 5a. If an external .wrl / .obj / .step model asset matches (model ...), render its exact triangles!
     let loadedExternal = false;
     if (options?.modelAssets && bom?.models3d && bom.models3d.length > 0) {
       let extMaxH = 0;
@@ -2371,7 +2377,12 @@ export function buildPcb3dScene(layout: PCBLayout, options?: Pcb3dSceneOptions):
       for (const mSpec of bom.models3d) {
         const asset = resolveModelAssetText(mSpec.path, options.modelAssets);
         if (!asset) continue;
-        const shapes = asset.ext === "wrl" ? parseKiCadWrlShapes(asset.text) : parseObjAsWrlShapes(asset.text);
+        const shapes =
+          asset.ext === "step"
+            ? parseStepAsWrlShapes(asset.text)
+            : asset.ext === "wrl"
+              ? parseKiCadWrlShapes(asset.text)
+              : parseObjAsWrlShapes(asset.text);
         if (shapes.length === 0) continue;
         const info = appendExternalModelShapes(
           shapes,

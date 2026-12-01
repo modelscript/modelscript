@@ -362,8 +362,11 @@ function parseNotebookFromContentUncached(
   existingNotebookMeta?: Partial<NotebookMetadata> | null,
 ): NotebookMetadata {
   if (existingNotebookMeta && Array.isArray(existingNotebookMeta.cells) && existingNotebookMeta.cells.length > 0) {
-    const validCells: NotebookCell[] = existingNotebookMeta.cells
-      .map((c: Partial<NotebookCell> & Record<string, unknown>, idx: number): NotebookCell | null => {
+    const rawCells: readonly unknown[] = existingNotebookMeta.cells;
+    const validCells: NotebookCell[] = rawCells
+      .map((raw, idx): NotebookCell | null => {
+        if (!raw || typeof raw !== "object") return null;
+        const c = raw as Partial<NotebookCell> & Record<string, unknown>;
         if (c.type === "markdown") {
           return {
             id: (typeof c.id === "string" && c.id) || createCellId(`md-${idx}`),
@@ -540,12 +543,6 @@ export function isNotebookPost(
   if (typeof post.content === "string" && /^#\s+[^\n]+\n+[\s\S]*\n##\s+/m.test(post.content)) return true;
   return false;
 }
-
-export const isArticlePost = isNotebookPost;
-export const parseArticleFromContent = parseNotebookFromContent;
-export const createStarterArticleCells = createStarterNotebookCells;
-export const extractArticleHeadings = extractNotebookHeadings;
-export const serializeArticleToMarkdown = serializeCellsToMarkdown;
 
 /**
  * Determines whether a post is a genuine long-form article / notebook

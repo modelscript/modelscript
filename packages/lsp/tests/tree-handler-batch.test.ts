@@ -41,14 +41,15 @@ test("test-tree-handler-batch-icons", async () => {
     read: () => resistorText,
   };
 
-  wm.unifiedWorkspace.registerWorkspace("modelica", wm.globalWorkspaceIndex);
+  const moWs = wm.getWorkspaceIndex("modelica")!;
+  wm.unifiedWorkspace.registerWorkspace("modelica", moWs);
   const tree = parser.parse(resistorText);
-  wm.globalWorkspaceIndex.register(
+  moWs.register!(
     "modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo",
     () => tree.rootNode,
     "Modelica.Electrical.Analog.Basic",
   );
-  wm.globalWorkspaceIndex.ensureIndexed("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
+  moWs.ensureIndexed!("modelica:/lib/Modelica/Electrical/Analog/Basic/Resistor.mo");
   wm.unifiedWorkspace.ensureChildrenIndexed("Modelica.Electrical.Analog.Basic");
 
   const handlers = new Map<string, (...args: any[]) => any>();

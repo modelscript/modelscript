@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express, { type Router } from "express";
-import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
-import { registerOpenApiOperation, validateBody, type ObjectSchema } from "../middleware/validate.js";
+import { billingRateLimiter } from "../middleware/rate-limiter.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import {
   createStripeCheckoutSession,
   createStripePaymentIntent,
@@ -17,6 +17,7 @@ import {
 import { resolveRequestUserId } from "../services/hpc/quota-guard.js";
 import { getClientIp } from "../util/client-ip.js";
 import { escapeHtml } from "../util/escape.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 function isSandboxTopupAllowed(): boolean {
   const nodeEnv = process.env["NODE_ENV"];
@@ -50,10 +51,10 @@ function safeTimingEqual(a: string, b: string): boolean {
   return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
-const BILLING_PAYMENT_INTENT_SCHEMA: ObjectSchema = {
+const BILLING_PAYMENT_INTENT_SCHEMA = {
   type: "object",
   description: "Stripe PaymentIntent creation payload with mandatory 3DS2 and Radar fraud checks.",
-  required: ["amount"],
+  required: ["amount"] as const,
   properties: {
     amount: {
       type: "number",
@@ -81,12 +82,12 @@ const BILLING_PAYMENT_INTENT_SCHEMA: ObjectSchema = {
       description: "Optional idempotency key to prevent duplicate PaymentIntent creation.",
     },
   },
-};
+} as const;
 
-const BILLING_TOPUP_SCHEMA: ObjectSchema = {
+const BILLING_TOPUP_SCHEMA = {
   type: "object",
   description: "Compute credit wallet top-up payload with anti-carding protections.",
-  required: ["amount"],
+  required: ["amount"] as const,
   properties: {
     amount: {
       type: "number",
@@ -112,201 +113,397 @@ const BILLING_TOPUP_SCHEMA: ObjectSchema = {
       description: "Simulate a declined card charge for anti-carding testing (non-production only).",
     },
   },
-};
+} as const;
 
-registerOpenApiOperation("post", "/api/v1/billing/payment-intent", {
-  summary: "Create a Stripe PaymentIntent with 3DS2 and Radar fraud checks",
-  tags: ["billing"],
-  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
-  requestBody: BILLING_PAYMENT_INTENT_SCHEMA,
-  responses: {
-    "201": { description: "PaymentIntent created with client secret and risk assessment." },
-    "400": { description: "Invalid top-up amount or payment intent parameters." },
-    "401": { description: "Unauthorized." },
-    "403": { description: "Blocked by Stripe Radar fraud rules." },
-    "429": { description: "Billing actions temporarily locked due to excessive failed attempts." },
+const BILLING_TRANSACTION_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "number", required: true },
+    user_id: { type: "number", required: true },
+    job_id: { type: "number", required: true, nullable: true },
+    amount: { type: "number", required: true },
+    balance_after: { type: "number", required: true },
+    type: { type: "string", required: true },
+    transaction_type: { type: "string" },
+    description: { type: "string", required: true },
+    metadata: { type: "string", nullable: true },
+    created_at: { type: "string", required: true },
   },
-});
+} as const;
 
-registerOpenApiOperation("post", "/api/v1/billing/topup", {
-  summary: "Top up the authenticated user's compute credit wallet",
-  tags: ["billing"],
-  security: [{ BearerAuth: [] }, { CookieAuth: [] }],
-  requestBody: BILLING_TOPUP_SCHEMA,
-  responses: {
-    "200": { description: "Credits added and updated wallet balance returned." },
-    "400": { description: "Invalid top-up amount or outside allowed credit bounds." },
-    "401": { description: "Unauthorized." },
-    "402": { description: "Payment declined by card issuer." },
-    "403": { description: "Direct sandbox top-up disabled in production or PaymentIntent verification failed." },
-    "409": { description: "PaymentIntent has already been settled." },
-    "429": { description: "Billing actions temporarily locked due to excessive failed attempts." },
+const COMPUTE_PROFILE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", required: true },
+    name: { type: "string", required: true },
+    description: { type: "string", required: true },
+    partition: { type: "string", required: true },
+    cpus: { type: "number", required: true },
+    memoryMb: { type: "number", required: true },
+    gpus: { type: "number" },
+    gpuType: { type: "string", enum: ["a100", "v100", "t4", "h100"] as const },
+    tasksPerNode: { type: "number" },
+    nodes: { type: "number" },
+    costCreditsPerHour: { type: "number", required: true },
+    maxWallClockMinutes: { type: "number" },
   },
-});
+} as const;
+
+const BILLING_WALLET_SUMMARY_SCHEMA = {
+  type: "object",
+  properties: {
+    total_spent: { type: "number", required: true },
+    total_jobs_dispatched: { type: "number", required: true },
+    total_cpu_core_hours: { type: "number", required: true },
+    total_gpu_hours: { type: "number", required: true },
+    creditBalance: { type: "number", required: true },
+  },
+} as const;
+
+const BILLING_SUMMARY_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    userId: { type: "number", required: true },
+    creditBalance: { type: "number", required: true },
+    totalSpent: { type: "number", required: true },
+    totalJobs: { type: "number", required: true },
+    totalCpuSeconds: { type: "number", required: true },
+    totalGpuSeconds: { type: "number", required: true },
+    profileUsage: {
+      type: "object",
+      required: true,
+      properties: {},
+      additionalProperties: {
+        type: "object",
+        properties: {
+          jobsCount: { type: "number", required: true },
+          costCredits: { type: "number", required: true },
+          cpuSeconds: { type: "number", required: true },
+        },
+      },
+    },
+    recentTransactions: { type: "array", required: true, items: BILLING_TRANSACTION_SCHEMA },
+    recent_transactions: { type: "array", required: true, items: BILLING_TRANSACTION_SCHEMA },
+    profiles: { type: "array", required: true, items: COMPUTE_PROFILE_SCHEMA },
+    activeTier: { type: "string", enum: ["free", "pro", "team", "enterprise"] as const, required: true },
+    subscriptionStatus: { type: "string", required: true },
+    billingCycle: { type: "string", enum: ["monthly", "annual"] as const, nullable: true, required: true },
+    wallet: { ...BILLING_WALLET_SUMMARY_SCHEMA, required: true },
+  },
+} as const;
 
 export function billingRouter(database: LibraryDatabase): Router {
   const router = express.Router();
 
-  const billingRateLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 30,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: () => process.env["NODE_ENV"] === "test",
-    message: { error: "Too many billing requests. Please try again later." },
-  });
-
   // ── GET /api/v1/billing/wallet ──
   // Current wallet balance, account tier, and summary stats
-  router.get("/billing/wallet", (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const summary = database.billing.getUserBillingSummary(userId);
-      res.json({
-        userId: summary.userId,
-        creditBalance: summary.creditBalance,
-        totalSpent: summary.totalSpent,
-        totalJobs: summary.totalJobs,
-        totalCpuSeconds: summary.totalCpuSeconds,
-        totalGpuSeconds: summary.totalGpuSeconds,
-        balance: summary.creditBalance,
-        total_spent: summary.totalSpent,
-        total_jobs_dispatched: summary.totalJobs,
-        total_cpu_core_hours: summary.wallet.total_cpu_core_hours,
-        total_gpu_hours: summary.wallet.total_gpu_hours,
-        activeTier: summary.activeTier,
-        subscriptionStatus: summary.subscriptionStatus,
-        billingCycle: summary.billingCycle,
-        wallet: summary.wallet,
-      });
-    } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/wallet error:", err);
-      res.status(500).json({ error: "Failed to load billing wallet" });
-    }
-    return;
-  });
-
-  // ── GET /api/v1/billing/transactions ──
-  // Chronological ledger of all credit deductions, grants, and top-ups
-  router.get("/billing/transactions", (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const limit = Math.min(100, Math.max(1, parseInt(req.query["limit"] as string, 10) || 50));
-      const offset = Math.max(0, parseInt(req.query["offset"] as string, 10) || 0);
-
-      const transactions = database.getUserTransactions(userId, limit, offset);
-      const total = database.getUserTransactionCount(userId);
-      res.json({
-        transactions,
-        total,
-        limit,
-        offset,
-        count: transactions.length,
-      });
-    } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/transactions error:", err);
-      res.status(500).json({ error: "Failed to load billing transactions" });
-    }
-    return;
-  });
-
-  // ── GET /api/v1/billing/usage ──
-  // Deep breakdown of compute consumption per profile and recent history
-  router.get("/billing/usage", (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const summary = database.billing.getUserBillingSummary(userId);
-      res.json(summary);
-    } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/usage error:", err);
-      res.status(500).json({ error: "Failed to load billing usage summary" });
-    }
-    return;
-  });
-
-  // ── GET /api/v1/billing/summary ──
-  // Full personal billing summary including persistent activeTier and subscriptionStatus
-  router.get("/billing/summary", (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const summary = database.billing.getUserBillingSummary(userId);
-      res.json(summary);
-    } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/summary error:", err);
-      res.status(500).json({ error: "Failed to load billing summary" });
-    }
-    return;
-  });
-
-  // ── POST /api/v1/billing/payment-intent ──
-  // Creates a Stripe Payment Intent enforcing mandatory 3D Secure 2 and Radar fraud rules
-  router.post(
-    "/billing/payment-intent",
-    billingRateLimiter,
-    express.json(),
-    validateBody(BILLING_PAYMENT_INTENT_SCHEMA),
-    async (req, res) => {
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/billing/wallet",
+      summary: "Get authenticated user's billing wallet",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      responses: {
+        200: {
+          description: "Wallet balance, account tier, and compute usage stats",
+          schema: {
+            type: "object",
+            properties: {
+              userId: { type: "number", required: true },
+              creditBalance: { type: "number", required: true },
+              totalSpent: { type: "number", required: true },
+              totalJobs: { type: "number", required: true },
+              totalCpuSeconds: { type: "number", required: true },
+              totalGpuSeconds: { type: "number", required: true },
+              total_spent: { type: "number", required: true },
+              total_jobs_dispatched: { type: "number", required: true },
+              total_cpu_core_hours: { type: "number", required: true },
+              total_gpu_hours: { type: "number", required: true },
+              activeTier: { type: "string", enum: ["free", "pro", "team", "enterprise"] as const, required: true },
+              subscriptionStatus: { type: "string", required: true },
+              billingCycle: { type: "string", enum: ["monthly", "annual"] as const, nullable: true, required: true },
+              wallet: { ...BILLING_WALLET_SUMMARY_SCHEMA, required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
       try {
         const userId = resolveRequestUserId(req, database);
         if (!userId) {
-          return res.status(401).json({ error: "Unauthorized" });
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
+
+        const summary = database.billing.getUserBillingSummary(userId);
+        const { balance: walletCreditBalance, ...walletRest } = summary.wallet;
+        send(200, {
+          userId: summary.userId,
+          creditBalance: summary.creditBalance,
+          totalSpent: summary.totalSpent,
+          totalJobs: summary.totalJobs,
+          totalCpuSeconds: summary.totalCpuSeconds,
+          totalGpuSeconds: summary.totalGpuSeconds,
+          total_spent: summary.totalSpent,
+          total_jobs_dispatched: summary.totalJobs,
+          total_cpu_core_hours: summary.wallet.total_cpu_core_hours,
+          total_gpu_hours: summary.wallet.total_gpu_hours,
+          activeTier: summary.activeTier,
+          subscriptionStatus: summary.subscriptionStatus,
+          billingCycle: summary.billingCycle,
+          wallet: {
+            ...walletRest,
+            creditBalance: walletCreditBalance,
+          },
+        });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] GET /billing/wallet error:", err);
+        res.status(500).json({ error: "Failed to load billing wallet" });
+      }
+    },
+  );
+
+  // ── GET /api/v1/billing/transactions ──
+  // Chronological ledger of all credit deductions, grants, and top-ups
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/billing/transactions",
+      summary: "List billing credit transactions",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string", description: "Maximum number of transactions to return (1-100)." },
+          offset: { type: "string", description: "Pagination offset." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Paginated billing transactions",
+          schema: {
+            type: "object",
+            properties: {
+              transactions: { type: "array", required: true, items: BILLING_TRANSACTION_SCHEMA },
+              total: { type: "number", required: true },
+              limit: { type: "number", required: true },
+              offset: { type: "number", required: true },
+              count: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, query, res, send }) => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
+
+        const limit = Math.min(100, Math.max(1, parseInt(query.limit ?? "", 10) || 50));
+        const offset = Math.max(0, parseInt(query.offset ?? "", 10) || 0);
+
+        const transactions = database.getUserTransactions(userId, limit, offset);
+        const total = database.getUserTransactionCount(userId);
+        send(200, {
+          transactions,
+          total,
+          limit,
+          offset,
+          count: transactions.length,
+        });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] GET /billing/transactions error:", err);
+        res.status(500).json({ error: "Failed to load billing transactions" });
+      }
+    },
+  );
+
+  // ── GET /api/v1/billing/usage ──
+  // Deep breakdown of compute consumption per profile and recent history
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/billing/usage",
+      summary: "Get compute usage breakdown",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      responses: {
+        200: {
+          description: "Compute usage breakdown and recent transactions",
+          schema: BILLING_SUMMARY_RESPONSE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, send }) => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
+
+        const summary = database.billing.getUserBillingSummary(userId);
+        const { balance: walletCreditBalance, ...walletRest } = summary.wallet;
+        send(200, {
+          ...summary,
+          wallet: {
+            ...walletRest,
+            creditBalance: walletCreditBalance,
+          },
+        });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] GET /billing/usage error:", err);
+        res.status(500).json({ error: "Failed to load billing usage summary" });
+      }
+    },
+  );
+
+  // ── GET /api/v1/billing/summary ──
+  // Full personal billing summary including persistent activeTier and subscriptionStatus
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/billing/summary",
+      summary: "Get full personal billing summary",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      responses: {
+        200: {
+          description: "Personal billing summary including tier and subscription status",
+          schema: BILLING_SUMMARY_RESPONSE_SCHEMA,
+        },
+      },
+    },
+    ({ req, res, send }) => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
+
+        const summary = database.billing.getUserBillingSummary(userId);
+        const { balance: walletCreditBalance, ...walletRest } = summary.wallet;
+        send(200, {
+          ...summary,
+          wallet: {
+            ...walletRest,
+            creditBalance: walletCreditBalance,
+          },
+        });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] GET /billing/summary error:", err);
+        res.status(500).json({ error: "Failed to load billing summary" });
+      }
+    },
+  );
+
+  // ── POST /api/v1/billing/payment-intent ──
+  // Creates a Stripe Payment Intent enforcing mandatory 3D Secure 2 and Radar fraud rules
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/billing/payment-intent",
+      summary: "Create a Stripe PaymentIntent with 3DS2 and Radar fraud checks",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      middleware: [billingRateLimiter, express.json()],
+      validateRequestBody: true,
+      body: BILLING_PAYMENT_INTENT_SCHEMA,
+      responses: {
+        201: {
+          description: "PaymentIntent created with client secret and risk assessment.",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              clientSecret: { type: "string", required: true },
+              paymentIntentId: { type: "string", required: true },
+              amountCents: { type: "number", required: true },
+              requires3DS: { type: "boolean", required: true },
+              status: {
+                type: "string",
+                enum: ["requires_action", "requires_payment_method", "succeeded"] as const,
+                required: true,
+              },
+              riskScore: { type: "number", required: true },
+              radarAction: { type: "string", enum: ["allow", "challenge_3ds", "block"] as const, required: true },
+            },
+          } as const,
+        },
+      },
+      errorResponses: {
+        "400": { description: "Invalid top-up amount or payment intent parameters." },
+        "401": { description: "Unauthorized." },
+        "403": { description: "Blocked by Stripe Radar fraud rules." },
+        "429": { description: "Billing actions temporarily locked due to excessive failed attempts." },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
         }
 
         const clientIp = getClientIp(req);
-        const amount = parseFloat(req.body.amount);
+        const amount = typeof body.amount === "number" ? body.amount : parseFloat(String(body.amount));
 
         const intent = await createStripePaymentIntent(
           {
             userId,
             amountCredits: amount,
             clientIp,
-            customerCountry: req.body.customerCountry,
-            cardCountry: req.body.cardCountry,
-            simulateRadarScore: req.body.simulateRadarScore,
-            idempotencyKey: (req.headers["idempotency-key"] as string) || req.body.idempotencyKey,
+            customerCountry: body.customerCountry,
+            cardCountry: body.cardCountry,
+            simulateRadarScore: body.simulateRadarScore,
+            idempotencyKey: (req.headers["idempotency-key"] as string) || body.idempotencyKey,
           },
           defaultPaymentGuard,
         );
 
-        res.status(201).json({
+        send(201, {
           success: true,
           ...intent,
         });
       } catch (err: unknown) {
         const errMessage = err instanceof Error ? err.message : "";
         if (errMessage.includes("Billing actions temporarily locked")) {
-          return res.status(429).json({ error: errMessage });
+          res.status(429).json({ error: errMessage });
+          return;
         }
         if (errMessage.includes("Stripe Radar")) {
-          return res.status(403).json({ error: errMessage });
+          res.status(403).json({ error: errMessage });
+          return;
         }
         if (
           errMessage.includes("Invalid top-up amount") ||
           errMessage.includes("exceeds maximum") ||
           errMessage.includes("disabled without STRIPE_SECRET_KEY")
         ) {
-          return res.status(400).json({ error: errMessage });
+          res.status(400).json({ error: errMessage });
+          return;
         }
         console.error("[BillingRouter] POST /billing/payment-intent error:", err);
         res.status(502).json({ error: "Failed to create payment intent. Please try again later." });
       }
-      return;
     },
   );
 
@@ -343,8 +540,7 @@ export function billingRouter(database: LibraryDatabase): Router {
     }
     const isLocalDevOrigin =
       process.env["NODE_ENV"] !== "production" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
-    const isTrustedModelscriptSubdomain = parsed.protocol === "https:" && parsed.hostname.endsWith(".modelscript.org");
-    if (!allowedOrigins.has(parsed.origin) && !isTrustedModelscriptSubdomain && !isLocalDevOrigin) {
+    if (!allowedOrigins.has(parsed.origin) && !isLocalDevOrigin) {
       throw new Error("Invalid redirect URL origin");
     }
     return parsed.toString();
@@ -352,140 +548,231 @@ export function billingRouter(database: LibraryDatabase): Router {
 
   // ── POST /api/v1/billing/checkout-session ──
   // Creates a Stripe Checkout Session with automatic VAT/sales tax and Tax ID collection
-  router.post("/billing/checkout-session", billingRateLimiter, express.json(), async (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const clientIp = getClientIp(req);
-      const amount = parseFloat(req.body.amount);
-      const orgId = req.body.orgId ? Number(req.body.orgId) : undefined;
-
-      if (orgId) {
-        const orgRole = database.getOrgMemberRole(orgId, userId);
-        if (!orgRole || (orgRole !== "owner" && orgRole !== "maintainer" && (orgRole as string) !== "admin")) {
-          return res
-            .status(403)
-            .json({ error: "Only organization owners or maintainers can top up organization credits." });
-        }
-      }
-
-      const session = await createStripeCheckoutSession(
-        {
-          userId,
-          orgId,
-          amountCredits: amount,
-          clientIp,
-          successUrl: resolveSafeRedirectUrl(req, req.body.successUrl, "/settings?tab=billing&checkout=success"),
-          cancelUrl: resolveSafeRedirectUrl(req, req.body.cancelUrl, "/settings?tab=billing&checkout=cancelled"),
-          idempotencyKey: (req.headers["idempotency-key"] as string) || req.body.idempotencyKey,
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/billing/checkout-session",
+      summary: "Create a Stripe Checkout Session for credit top-up",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      middleware: [billingRateLimiter, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          amount: { type: "number", required: true },
+          orgId: { type: "number" },
+          successUrl: { type: "string" },
+          cancelUrl: { type: "string" },
+          idempotencyKey: { type: "string" },
         },
-        defaultPaymentGuard,
-      );
+      } as const,
+      responses: {
+        201: {
+          description: "Stripe Checkout Session created",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              sessionId: { type: "string", required: true },
+              checkoutUrl: { type: "string", required: true },
+              amountCredits: { type: "number", required: true },
+              amountCents: { type: "number", required: true },
+              automaticTax: { type: "boolean", required: true },
+              taxIdCollection: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
 
-      res.status(201).json({
-        success: true,
-        ...session,
-      });
-    } catch (err: unknown) {
-      const errMessage = err instanceof Error ? err.message : "";
-      if (errMessage.includes("Billing actions temporarily locked")) {
-        return res.status(429).json({ error: errMessage });
+        const clientIp = getClientIp(req);
+        const amount = parseFloat(String(body?.amount));
+        const orgId = body?.orgId ? Number(body.orgId) : undefined;
+
+        if (orgId) {
+          const orgRole = database.getOrgMemberRole(orgId, userId);
+          if (!orgRole || (orgRole !== "owner" && orgRole !== "maintainer" && (orgRole as string) !== "admin")) {
+            res.status(403).json({ error: "Only organization owners or maintainers can top up organization credits." });
+            return;
+          }
+        }
+
+        const session = await createStripeCheckoutSession(
+          {
+            userId,
+            orgId,
+            amountCredits: amount,
+            clientIp,
+            successUrl: resolveSafeRedirectUrl(req, body?.successUrl, "/settings?tab=billing&checkout=success"),
+            cancelUrl: resolveSafeRedirectUrl(req, body?.cancelUrl, "/settings?tab=billing&checkout=cancelled"),
+            idempotencyKey: (req.headers["idempotency-key"] as string) || body?.idempotencyKey,
+          },
+          defaultPaymentGuard,
+        );
+
+        send(201, {
+          success: true,
+          ...session,
+        });
+      } catch (err: unknown) {
+        const errMessage = err instanceof Error ? err.message : "";
+        if (errMessage.includes("Billing actions temporarily locked")) {
+          res.status(429).json({ error: errMessage });
+          return;
+        }
+        if (
+          errMessage.includes("Invalid top-up amount") ||
+          errMessage.includes("exceeds maximum") ||
+          errMessage.includes("Invalid redirect URL") ||
+          errMessage.includes("disabled without STRIPE_SECRET_KEY")
+        ) {
+          res.status(400).json({ error: errMessage });
+          return;
+        }
+        console.error("[BillingRouter] POST /billing/checkout-session error:", err);
+        res.status(502).json({ error: "Failed to create checkout session. Please try again later." });
       }
-      if (
-        errMessage.includes("Invalid top-up amount") ||
-        errMessage.includes("exceeds maximum") ||
-        errMessage.includes("Invalid redirect URL") ||
-        errMessage.includes("disabled without STRIPE_SECRET_KEY")
-      ) {
-        return res.status(400).json({ error: errMessage });
-      }
-      console.error("[BillingRouter] POST /billing/checkout-session error:", err);
-      res.status(502).json({ error: "Failed to create checkout session. Please try again later." });
-    }
-    return;
-  });
+    },
+  );
 
   // ── POST /api/v1/billing/subscriptions/checkout ──
   // Creates a recurring Stripe Subscription Checkout Session for Pro / Team tiers
-  router.post("/billing/subscriptions/checkout", billingRateLimiter, express.json(), async (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const rawTier = req.body?.tier;
-      const rawCycle = req.body?.billingCycle;
-      if (rawTier !== "pro" && rawTier !== "team") {
-        return res.status(400).json({ error: "Invalid subscription tier. Must be 'pro' or 'team'." });
-      }
-      if (rawCycle !== "monthly" && rawCycle !== "annual") {
-        return res.status(400).json({ error: "Invalid billingCycle. Must be 'monthly' or 'annual'." });
-      }
-
-      let orgId: number | undefined;
-      if (req.body?.orgId !== undefined && req.body?.orgId !== null && req.body?.orgId !== "") {
-        const parsedOrgId = Number(req.body.orgId);
-        if (!Number.isInteger(parsedOrgId) || parsedOrgId <= 0) {
-          return res.status(400).json({ error: "Invalid organization ID" });
-        }
-        const orgRole = database.getOrgMemberRole(parsedOrgId, userId);
-        const reqUser = database.getUserById(userId);
-        if (
-          reqUser?.account_type !== "admin" &&
-          (!orgRole || (orgRole !== "owner" && orgRole !== "maintainer" && (orgRole as string) !== "admin"))
-        ) {
-          return res
-            .status(403)
-            .json({ error: "Only organization owners or maintainers can manage organization subscriptions." });
-        }
-        orgId = parsedOrgId;
-      }
-
-      const clientIp = getClientIp(req);
-      const session = await createStripeSubscriptionCheckoutSession(
-        {
-          userId,
-          orgId,
-          tier: rawTier,
-          billingCycle: rawCycle,
-          clientIp,
-          successUrl: resolveSafeRedirectUrl(
-            req,
-            req.body?.successUrl,
-            "/settings?tab=billing&checkout=success&kind=subscription",
-          ),
-          cancelUrl: resolveSafeRedirectUrl(req, req.body?.cancelUrl, "/settings?tab=billing&checkout=cancelled"),
-          idempotencyKey: (req.headers["idempotency-key"] as string) || req.body?.idempotencyKey,
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/billing/subscriptions/checkout",
+      summary: "Create a recurring Stripe Subscription Checkout Session",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      middleware: [billingRateLimiter, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          tier: { type: "string", enum: ["pro", "team"] as const, required: true },
+          billingCycle: { type: "string", enum: ["monthly", "annual"] as const, required: true },
+          orgId: { type: "number" },
+          successUrl: { type: "string" },
+          cancelUrl: { type: "string" },
+          idempotencyKey: { type: "string" },
         },
-        defaultPaymentGuard,
-      );
+      } as const,
+      responses: {
+        201: {
+          description: "Subscription checkout session created",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              sessionId: { type: "string", required: true },
+              checkoutUrl: { type: "string", required: true },
+              mode: { type: "string", enum: ["subscription"] as const, required: true },
+              tier: { type: "string", enum: ["pro", "team"] as const, required: true },
+              billingCycle: { type: "string", enum: ["monthly", "annual"] as const, required: true },
+              interval: { type: "string", enum: ["month", "year"] as const, required: true },
+              amountCents: { type: "number", required: true },
+              currency: { type: "string", enum: ["usd"] as const, required: true },
+              automaticTax: { type: "boolean", required: true },
+              taxIdCollection: { type: "boolean", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
 
-      res.status(201).json({
-        success: true,
-        ...session,
-      });
-    } catch (err: unknown) {
-      const errMessage = err instanceof Error ? err.message : "";
-      if (errMessage.includes("Billing actions temporarily locked")) {
-        return res.status(429).json({ error: errMessage });
+        const rawTier = body?.tier;
+        const rawCycle = body?.billingCycle;
+        if (rawTier !== "pro" && rawTier !== "team") {
+          res.status(400).json({ error: "Invalid subscription tier. Must be 'pro' or 'team'." });
+          return;
+        }
+        if (rawCycle !== "monthly" && rawCycle !== "annual") {
+          res.status(400).json({ error: "Invalid billingCycle. Must be 'monthly' or 'annual'." });
+          return;
+        }
+
+        let orgId: number | undefined;
+        const rawOrgId: unknown = body?.orgId;
+        if (rawOrgId !== undefined && rawOrgId !== null && rawOrgId !== "") {
+          const parsedOrgId = Number(rawOrgId);
+          if (!Number.isInteger(parsedOrgId) || parsedOrgId <= 0) {
+            res.status(400).json({ error: "Invalid organization ID" });
+            return;
+          }
+          const orgRole = database.getOrgMemberRole(parsedOrgId, userId);
+          const reqUser = database.getUserById(userId);
+          if (
+            reqUser?.account_type !== "admin" &&
+            (!orgRole || (orgRole !== "owner" && orgRole !== "maintainer" && (orgRole as string) !== "admin"))
+          ) {
+            res
+              .status(403)
+              .json({ error: "Only organization owners or maintainers can manage organization subscriptions." });
+            return;
+          }
+          orgId = parsedOrgId;
+        }
+
+        const clientIp = getClientIp(req);
+        const session = await createStripeSubscriptionCheckoutSession(
+          {
+            userId,
+            orgId,
+            tier: rawTier,
+            billingCycle: rawCycle,
+            clientIp,
+            successUrl: resolveSafeRedirectUrl(
+              req,
+              body?.successUrl,
+              "/settings?tab=billing&checkout=success&kind=subscription",
+            ),
+            cancelUrl: resolveSafeRedirectUrl(req, body?.cancelUrl, "/settings?tab=billing&checkout=cancelled"),
+            idempotencyKey: (req.headers["idempotency-key"] as string) || body?.idempotencyKey,
+          },
+          defaultPaymentGuard,
+        );
+
+        send(201, {
+          success: true,
+          ...session,
+        });
+      } catch (err: unknown) {
+        const errMessage = err instanceof Error ? err.message : "";
+        if (errMessage.includes("Billing actions temporarily locked")) {
+          res.status(429).json({ error: errMessage });
+          return;
+        }
+        if (
+          errMessage.includes("Invalid subscription tier") ||
+          errMessage.includes("Invalid billing cycle") ||
+          errMessage.includes("Invalid redirect URL") ||
+          errMessage.includes("disabled without STRIPE_SECRET_KEY")
+        ) {
+          res.status(400).json({ error: errMessage });
+          return;
+        }
+        console.error("[BillingRouter] POST /billing/subscriptions/checkout error:", err);
+        res.status(502).json({ error: "Failed to create subscription checkout session. Please try again later." });
       }
-      if (
-        errMessage.includes("Invalid subscription tier") ||
-        errMessage.includes("Invalid billing cycle") ||
-        errMessage.includes("Invalid redirect URL") ||
-        errMessage.includes("disabled without STRIPE_SECRET_KEY")
-      ) {
-        return res.status(400).json({ error: errMessage });
-      }
-      console.error("[BillingRouter] POST /billing/subscriptions/checkout error:", err);
-      res.status(502).json({ error: "Failed to create subscription checkout session. Please try again later." });
-    }
-    return;
-  });
+    },
+  );
 
   // ── GET /api/v1/billing/invoices/:txId ──
   // Generates a printable HTML tax invoice / receipt (or JSON representation) for a credit ledger transaction
@@ -652,40 +939,82 @@ export function billingRouter(database: LibraryDatabase): Router {
   });
 
   // ── GET /api/v1/billing/orgs/:orgId/wallet ──
+  // ── GET /api/v1/billing/orgs/:orgId/summary ──
   // Organization shared compute wallet balance, subscription tier, and ledger history
-  const handleOrgWalletOrSummary = (req: express.Request, res: express.Response) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: ["/billing/orgs/:orgId/wallet", "/billing/orgs/:orgId/summary"],
+      summary: "Get organization shared compute wallet and ledger summary",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      params: {
+        type: "object",
+        properties: {
+          orgId: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Organization shared wallet balance, tier, and recent transactions",
+          schema: {
+            type: "object",
+            properties: {
+              orgId: { type: "number", required: true },
+              name: { type: "string", required: true },
+              slug: { type: "string", required: true },
+              creditBalance: { type: "number", required: true },
+              totalSpent: { type: "number", required: true },
+              transactions: { type: "array", required: true, items: BILLING_TRANSACTION_SCHEMA },
+              activeTier: { type: "string", enum: ["free", "pro", "team", "enterprise"] as const },
+              subscriptionStatus: { type: "string" },
+              billingCycle: { type: "string", enum: ["monthly", "annual"] as const, nullable: true },
+              profiles: { type: "array", items: COMPUTE_PROFILE_SCHEMA },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }): void => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
+        }
+
+        const orgId = parseInt(String(params.orgId ?? ""), 10);
+        if (!Number.isFinite(orgId) || orgId <= 0) {
+          res.status(400).json({ error: "Invalid organization ID" });
+          return;
+        }
+
+        const memberRole = database.getOrgMemberRole(orgId, userId);
+        const reqUser = database.getUserById(userId);
+        if (!memberRole && reqUser?.account_type !== "admin") {
+          res.status(403).json({ error: "You must be a member of this organization to view its shared wallet" });
+          return;
+        }
+
+        const wallet = database.billing.getOrgWalletSummary(orgId);
+        if (!wallet) {
+          res.status(404).json({ error: "Organization not found" });
+          return;
+        }
+
+        const { balance: orgCreditBalance, ...walletRest } = wallet;
+        send(200, {
+          ...walletRest,
+          creditBalance: orgCreditBalance,
+        });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] GET /billing/orgs/:orgId/wallet error:", err);
+        res.status(500).json({ error: "Failed to load organization wallet" });
       }
-
-      const orgId = parseInt(String(req.params["orgId"] ?? ""), 10);
-      if (!Number.isFinite(orgId) || orgId <= 0) {
-        return res.status(400).json({ error: "Invalid organization ID" });
-      }
-
-      const memberRole = database.getOrgMemberRole(orgId, userId);
-      const reqUser = database.getUserById(userId);
-      if (!memberRole && reqUser?.account_type !== "admin") {
-        return res.status(403).json({ error: "You must be a member of this organization to view its shared wallet" });
-      }
-
-      const wallet = database.billing.getOrgWalletSummary(orgId);
-      if (!wallet) {
-        return res.status(404).json({ error: "Organization not found" });
-      }
-
-      res.json(wallet);
-    } catch (err: unknown) {
-      console.error("[BillingRouter] GET /billing/orgs/:orgId/wallet error:", err);
-      res.status(500).json({ error: "Failed to load organization wallet" });
-    }
-    return;
-  };
-
-  router.get("/billing/orgs/:orgId/wallet", handleOrgWalletOrSummary);
-  router.get("/billing/orgs/:orgId/summary", handleOrgWalletOrSummary);
+    },
+  );
 
   // ── POST /api/v1/billing/orgs/:orgId/topup ──
   // Top up an organization's shared compute wallet
@@ -761,7 +1090,7 @@ export function billingRouter(database: LibraryDatabase): Router {
         orgId,
         amountAdded: Math.round(amount * 100) / 100,
         newBalance,
-        balance: newBalance,
+        creditBalance: newBalance,
       });
     } catch (err: unknown) {
       console.error("[BillingRouter] POST /billing/orgs/:orgId/topup error:", err);
@@ -838,120 +1167,165 @@ export function billingRouter(database: LibraryDatabase): Router {
 
   // ── POST /api/v1/billing/topup ──
   // Instant wallet top-up with anti-carding protections & failure tracking
-  router.post("/billing/topup", billingRateLimiter, express.json(), async (req, res) => {
-    try {
-      const userId = resolveRequestUserId(req, database);
-      if (!userId) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const paymentIntentId = typeof req.body.paymentIntentId === "string" ? req.body.paymentIntentId.trim() : "";
-      if (!paymentIntentId && !isSandboxTopupAllowed()) {
-        return res.status(403).json({
-          error:
-            "Direct sandbox top-up is disabled in this environment. Use /api/v1/billing/payment-intent and Stripe webhook settlement.",
-        });
-      }
-
-      const clientIp = getClientIp(req);
-
-      // Anti-carding lockout check
-      if (defaultPaymentGuard.isLocked(`user:${userId}`) || defaultPaymentGuard.isLocked(`ip:${clientIp}`)) {
-        return res.status(429).json({
-          error: "Billing actions temporarily locked due to excessive failed attempts. Please try again in 24 hours.",
-        });
-      }
-
-      const amount = parseFloat(req.body.amount);
-      if (isNaN(amount) || amount <= 0) {
-        return res.status(400).json({ error: "Invalid top-up amount. Must be a positive number." });
-      }
-
-      // Minimum top-up threshold (prevents card testing micro-charges)
-      if (amount < PAYMENT_LIMITS.MIN_TOPUP_CREDITS) {
-        return res.status(400).json({
-          error: `Minimum top-up threshold is ${PAYMENT_LIMITS.MIN_TOPUP_CREDITS} credits.`,
-        });
-      }
-
-      if (amount > PAYMENT_LIMITS.MAX_TOPUP_CREDITS) {
-        return res.status(400).json({
-          error: `Maximum single top-up is ${PAYMENT_LIMITS.MAX_TOPUP_CREDITS.toLocaleString()} credits.`,
-        });
-      }
-
-      // If simulated payment failure is requested for testing
-      const allowSimulation =
-        process.env["NODE_ENV"] !== "production" || process.env["ALLOW_BILLING_SIMULATION"] === "true";
-      if (allowSimulation && req.body.simulatePaymentFailure === true) {
-        const failure = defaultPaymentGuard.recordFailure(`user:${userId}`);
-        defaultPaymentGuard.recordFailure(`ip:${clientIp}`);
-        return res.status(402).json({
-          error: "Payment declined by card issuer.",
-          locked: failure.locked,
-          failedAttempts: failure.count,
-        });
-      }
-
-      const description = (req.body.description as string) || "Credit top-up reload";
-      let newBalance: number;
-
-      if (paymentIntentId) {
-        if (database.hasProcessedStripeEvent(undefined, paymentIntentId)) {
-          return res.status(409).json({
-            error: `PaymentIntent '${paymentIntentId}' has already been settled.`,
-          });
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/billing/topup",
+      summary: "Top up the authenticated user's compute credit wallet",
+      tags: ["billing"],
+      security: AUTH_SECURITY,
+      middleware: [billingRateLimiter, express.json()],
+      body: BILLING_TOPUP_SCHEMA,
+      responses: {
+        200: {
+          description: "Credits added and updated wallet balance returned.",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              amountAdded: { type: "number", required: true },
+              newBalance: { type: "number", required: true },
+              creditBalance: { type: "number", required: true },
+              message: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+      errorResponses: {
+        "400": { description: "Invalid top-up amount or outside allowed credit bounds." },
+        "401": { description: "Unauthorized." },
+        "402": { description: "Payment declined by card issuer." },
+        "403": { description: "Direct sandbox top-up disabled in production or PaymentIntent verification failed." },
+        "409": { description: "PaymentIntent has already been settled." },
+        "429": { description: "Billing actions temporarily locked due to excessive failed attempts." },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      try {
+        const userId = resolveRequestUserId(req, database);
+        if (!userId) {
+          res.status(401).json({ error: "Unauthorized" });
+          return;
         }
-        const verification = await verifyStripePaymentIntent(paymentIntentId, userId, amount);
-        if (!verification.verified) {
-          return res.status(403).json({
-            error: verification.reason || "Unable to verify PaymentIntent.",
+
+        const paymentIntentId = typeof body?.paymentIntentId === "string" ? body.paymentIntentId.trim() : "";
+        if (!paymentIntentId && !isSandboxTopupAllowed()) {
+          res.status(403).json({
+            error:
+              "Direct sandbox top-up is disabled in this environment. Use /api/v1/billing/payment-intent and Stripe webhook settlement.",
           });
+          return;
         }
-        const settlement = database.billing.settleStripeCreditGrant({
-          eventId: `topup_${paymentIntentId}`,
-          paymentIntentId,
-          userId,
-          amount,
-          type: "top_up",
-          description,
-          metadata: {
-            paymentMethod: req.body.paymentMethod || "sandbox_card",
+
+        const clientIp = getClientIp(req);
+
+        // Anti-carding lockout check
+        if (defaultPaymentGuard.isLocked(`user:${userId}`) || defaultPaymentGuard.isLocked(`ip:${clientIp}`)) {
+          res.status(429).json({
+            error: "Billing actions temporarily locked due to excessive failed attempts. Please try again in 24 hours.",
+          });
+          return;
+        }
+
+        const amount = parseFloat(String(body?.amount));
+        if (isNaN(amount) || amount <= 0) {
+          res.status(400).json({ error: "Invalid top-up amount. Must be a positive number." });
+          return;
+        }
+
+        // Minimum top-up threshold (prevents card testing micro-charges)
+        if (amount < PAYMENT_LIMITS.MIN_TOPUP_CREDITS) {
+          res.status(400).json({
+            error: `Minimum top-up threshold is ${PAYMENT_LIMITS.MIN_TOPUP_CREDITS} credits.`,
+          });
+          return;
+        }
+
+        if (amount > PAYMENT_LIMITS.MAX_TOPUP_CREDITS) {
+          res.status(400).json({
+            error: `Maximum single top-up is ${PAYMENT_LIMITS.MAX_TOPUP_CREDITS.toLocaleString()} credits.`,
+          });
+          return;
+        }
+
+        // If simulated payment failure is requested for testing
+        const allowSimulation =
+          process.env["NODE_ENV"] !== "production" || process.env["ALLOW_BILLING_SIMULATION"] === "true";
+        if (allowSimulation && body?.simulatePaymentFailure === true) {
+          const failure = defaultPaymentGuard.recordFailure(`user:${userId}`);
+          defaultPaymentGuard.recordFailure(`ip:${clientIp}`);
+          res.status(402).json({
+            error: "Payment declined by card issuer.",
+            locked: failure.locked,
+            failedAttempts: failure.count,
+          });
+          return;
+        }
+
+        const description = (body?.description as string) || "Credit top-up reload";
+        let newBalance: number;
+
+        if (paymentIntentId) {
+          if (database.hasProcessedStripeEvent(undefined, paymentIntentId)) {
+            res.status(409).json({
+              error: `PaymentIntent '${paymentIntentId}' has already been settled.`,
+            });
+            return;
+          }
+          const verification = await verifyStripePaymentIntent(paymentIntentId, userId, amount);
+          if (!verification.verified) {
+            res.status(403).json({
+              error: verification.reason || "Unable to verify PaymentIntent.",
+            });
+            return;
+          }
+          const settlement = database.billing.settleStripeCreditGrant({
+            eventId: `topup_${paymentIntentId}`,
             paymentIntentId,
+            userId,
+            amount,
+            type: "top_up",
+            description,
+            metadata: {
+              paymentMethod: body?.paymentMethod || "sandbox_card",
+              paymentIntentId,
+              antiCardingVerified: true,
+            },
+          });
+          if (settlement.duplicate || settlement.newBalance === undefined) {
+            res.status(409).json({
+              error: `PaymentIntent '${paymentIntentId}' has already been settled.`,
+            });
+            return;
+          }
+          newBalance = settlement.newBalance;
+        } else {
+          newBalance = database.grantUserCredits(userId, amount, "top_up", description, {
+            paymentMethod: body?.paymentMethod || "sandbox_card",
             antiCardingVerified: true,
-          },
-        });
-        if (settlement.duplicate || settlement.newBalance === undefined) {
-          return res.status(409).json({
-            error: `PaymentIntent '${paymentIntentId}' has already been settled.`,
           });
         }
-        newBalance = settlement.newBalance;
-      } else {
-        newBalance = database.grantUserCredits(userId, amount, "top_up", description, {
-          paymentMethod: req.body.paymentMethod || "sandbox_card",
-          antiCardingVerified: true,
+
+        // Clear failure counter on successful topup
+        defaultPaymentGuard.clear(`user:${userId}`);
+        defaultPaymentGuard.clear(`ip:${clientIp}`);
+
+        const roundedAmount = Math.round(amount * 100) / 100;
+        send(200, {
+          success: true,
+          amountAdded: roundedAmount,
+          newBalance,
+          creditBalance: newBalance,
+          message: `Successfully added ${roundedAmount.toFixed(1)} credits to your wallet.`,
         });
+      } catch (err: unknown) {
+        console.error("[BillingRouter] POST /billing/topup error:", err);
+        res.status(500).json({ error: "Failed to process wallet top-up" });
       }
-
-      // Clear failure counter on successful topup
-      defaultPaymentGuard.clear(`user:${userId}`);
-      defaultPaymentGuard.clear(`ip:${clientIp}`);
-
-      const roundedAmount = Math.round(amount * 100) / 100;
-      res.json({
-        success: true,
-        amountAdded: roundedAmount,
-        newBalance,
-        balance: newBalance,
-        message: `Successfully added ${roundedAmount.toFixed(1)} credits to your wallet.`,
-      });
-    } catch (err: unknown) {
-      console.error("[BillingRouter] POST /billing/topup error:", err);
-      res.status(500).json({ error: "Failed to process wallet top-up" });
-    }
-    return;
-  });
+    },
+  );
 
   return router;
 }

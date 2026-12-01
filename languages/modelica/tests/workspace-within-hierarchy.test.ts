@@ -107,11 +107,9 @@ end ChildSim;`;
     queryEngine: qe,
     documentManager: { documentTrees: docTrees },
     workspaceManager: {
-      globalWorkspaceIndex: ws,
       getWorkspaceIndex: () => ws,
     },
     parserService: {
-      parser,
       getParser: () => parser,
     },
     notifyProgress: () => {},

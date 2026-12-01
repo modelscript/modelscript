@@ -380,10 +380,7 @@ export function saturateArenaEquations(arena: DAEBuilder): SimplificationStats {
     equationsSimplified: 0,
   };
 
-  const simplifyBodyList = (
-    bodyList?: { kind: EqKind; lhsExprId: number; rhsExprId: number }[],
-    legacyList?: { kind: EqKind; lhs: number; rhs: number }[],
-  ): boolean => {
+  const simplifyBodyList = (bodyList?: { kind: EqKind; lhsExprId: number; rhsExprId: number }[]): boolean => {
     let changed = false;
     if (bodyList) {
       for (let i = 0; i < bodyList.length; i++) {
@@ -394,10 +391,6 @@ export function saturateArenaEquations(arena: DAEBuilder): SimplificationStats {
           if (nLhs !== b.lhsExprId || nRhs !== b.rhsExprId) {
             b.lhsExprId = nLhs;
             b.rhsExprId = nRhs;
-            if (legacyList && legacyList[i]) {
-              legacyList[i]!.lhs = nLhs;
-              legacyList[i]!.rhs = nRhs;
-            }
             changed = true;
           }
         }
@@ -432,7 +425,7 @@ export function saturateArenaEquations(arena: DAEBuilder): SimplificationStats {
           meta.rangeExprId = nRange;
           changed = true;
         }
-        if (simplifyBodyList(meta.bodyEquations, meta.equations)) changed = true;
+        if (simplifyBodyList(meta.bodyEquations)) changed = true;
         if (changed) stats.equationsSimplified++;
       }
     } else if (kind === EqKind.If) {
@@ -451,7 +444,7 @@ export function saturateArenaEquations(arena: DAEBuilder): SimplificationStats {
             clause.conditionExprId = nClauseCond;
             changed = true;
           }
-          if (simplifyBodyList(clause.bodyEquations, clause.equations)) changed = true;
+          if (simplifyBodyList(clause.bodyEquations)) changed = true;
         }
         if (simplifyBodyList(meta.elseEquations)) changed = true;
         if (changed) stats.equationsSimplified++;
@@ -465,14 +458,14 @@ export function saturateArenaEquations(arena: DAEBuilder): SimplificationStats {
           meta.conditionExprId = nCond;
           changed = true;
         }
-        if (simplifyBodyList(meta.bodyEquations, meta.equations)) changed = true;
+        if (simplifyBodyList(meta.bodyEquations)) changed = true;
         for (const clause of meta.elseWhenClauses) {
           const nClauseCond = simplifyArenaExpr(arena, clause.conditionExprId, stats);
           if (nClauseCond !== clause.conditionExprId) {
             clause.conditionExprId = nClauseCond;
             changed = true;
           }
-          if (simplifyBodyList(clause.bodyEquations, clause.equations)) changed = true;
+          if (simplifyBodyList(clause.bodyEquations)) changed = true;
         }
         if (simplifyBodyList(meta.elseEquations)) changed = true;
         if (changed) stats.equationsSimplified++;

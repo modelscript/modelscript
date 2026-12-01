@@ -467,12 +467,8 @@ export async function validateStepDocumentImpl(
       );
 
       const unifiedIndex = ctx.workspaceManager.unifiedWorkspace.getIndex();
-      if (ctx.workspaceManager.globalModelicaQueryEngine) {
-        ctx.workspaceManager.globalModelicaQueryEngine.updateIndex(unifiedIndex);
-      }
-      if (ctx.workspaceManager.globalSysML2QueryEngine) {
-        ctx.workspaceManager.globalSysML2QueryEngine.updateIndex(unifiedIndex);
-      }
+      ctx.workspaceManager.getQueryEngine("modelica")?.updateIndex(unifiedIndex);
+      ctx.workspaceManager.getQueryEngine("sysml2")?.updateIndex(unifiedIndex);
 
       let engine = ctx.workspaceManager.getQueryEngine("step");
       if (!engine) {

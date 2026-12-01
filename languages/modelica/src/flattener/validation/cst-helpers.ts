@@ -2,9 +2,14 @@
 
 import { type QueryDB, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
 import { type SyntaxNode } from "../../../src-gen/bindings.js";
+import { findAncestorByType } from "../../cst-helpers.js";
 import { tokenizeCommentStrippedWords } from "../expressions/cst-utils.js";
 import { cstOf } from "./diagnostics.js";
 import { CLASS_SPEC_KEYWORDS, PRIMITIVE_BUILTIN_TYPES, type CompInfo, type ModItem } from "./types.js";
+
+export function findAncestor(node: SyntaxNode | null, typeName: string, maxHops = 5): SyntaxNode | null {
+  return findAncestorByType(node, typeName, maxHops);
+}
 
 export function getHeaderText(classCst: SyntaxNode): string {
   const txt = classCst.text ?? "";
@@ -193,15 +198,6 @@ export function collectComponentPrefixWords(
     }
   }
   return prefixes;
-}
-
-export function findAncestor(node: SyntaxNode | null, typeName: string, maxHops = 5): SyntaxNode | null {
-  let cur = node;
-  for (let i = 0; i < maxHops && cur; i++) {
-    if (cur.type === typeName) return cur;
-    cur = cur.parent;
-  }
-  return null;
 }
 
 export function getCompInfo(

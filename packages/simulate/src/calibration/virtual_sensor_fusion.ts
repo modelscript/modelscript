@@ -16,6 +16,8 @@
  * where M = H * Phi in R^{S x k}.
  */
 
+import { invertDenseMatrix } from "@modelscript/runtime";
+
 export interface VirtualSensorConfig {
   /** Total number of 3D spatial field nodes (e.g. 1000 - 100000). */
   totalFieldNodes: number;
@@ -132,7 +134,7 @@ export class VirtualSensorFusion {
     }
 
     // Invert G
-    const invG = this.invertMatrix(G, k);
+    const invG = invertDenseMatrix(G, k, 1e-14) ?? new Float64Array(k * k);
 
     // Pre-multiply estimatorMatrix = invG * M^T in R^{k x S}
     this.estimatorMatrix = new Float64Array(k * S);
@@ -224,59 +226,5 @@ export class VirtualSensorFusion {
       alarmStatus: alarm,
       executionTimeUs: durationUs,
     };
-  }
-
-  private invertMatrix(A: Float64Array, n: number): Float64Array {
-    const aug = new Float64Array(n * 2 * n);
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        aug[i * (2 * n) + j] = A[i * n + j]!;
-      }
-      aug[i * (2 * n) + (n + i)] = 1.0;
-    }
-
-    for (let col = 0; col < n; col++) {
-      let maxVal = Math.abs(aug[col * (2 * n) + col]!);
-      let maxRow = col;
-      for (let r = col + 1; r < n; r++) {
-        const val = Math.abs(aug[r * (2 * n) + col]!);
-        if (val > maxVal) {
-          maxVal = val;
-          maxRow = r;
-        }
-      }
-
-      if (maxRow !== col) {
-        for (let c = 0; c < 2 * n; c++) {
-          const tmp = aug[col * (2 * n) + c]!;
-          aug[col * (2 * n) + c] = aug[maxRow * (2 * n) + c]!;
-          aug[maxRow * (2 * n) + c] = tmp;
-        }
-      }
-
-      const pivot = aug[col * (2 * n) + col]!;
-      const invPivot = Math.abs(pivot) > 1e-14 ? 1.0 / pivot : 1.0;
-      for (let c = 0; c < 2 * n; c++) {
-        aug[col * (2 * n) + c] = aug[col * (2 * n) + c]! * invPivot;
-      }
-
-      for (let r = 0; r < n; r++) {
-        if (r === col) continue;
-        const factor = aug[r * (2 * n) + col]!;
-        if (Math.abs(factor) > 1e-15) {
-          for (let c = 0; c < 2 * n; c++) {
-            aug[r * (2 * n) + c] = aug[r * (2 * n) + c]! - factor * aug[col * (2 * n) + c]!;
-          }
-        }
-      }
-    }
-
-    const inv = new Float64Array(n * n);
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        inv[i * n + j] = aug[i * (2 * n) + (n + j)]!;
-      }
-    }
-    return inv;
   }
 }

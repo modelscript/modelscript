@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import bcrypt from "bcryptjs";
-import { Router as createRouter, type Request, type Response, type Router } from "express";
+import { Router as createRouter, type Router } from "express";
 import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
-import { registerOpenApiOperation, validateBody, type ObjectSchema } from "../../middleware/validate.js";
+import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { publicErrorMessage } from "../../util/http-error.js";
 import {
   parsePasswordResetTokenPayload,
   signPasswordResetToken,
   verifyPasswordResetToken,
 } from "../../util/password-reset.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
+import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { isScopedApiToken, setSessionCookie } from "./auth-helpers.js";
 
-const FORGOT_PASSWORD_SCHEMA: ObjectSchema = {
+const FORGOT_PASSWORD_SCHEMA = {
   type: "object",
   description: "Self-service password reset request payload.",
-  required: ["email"],
+  required: ["email"] as const,
   properties: {
     email: {
       type: "string",
@@ -30,12 +32,12 @@ const FORGOT_PASSWORD_SCHEMA: ObjectSchema = {
       description: "Account email address to send a password reset link to.",
     },
   },
-};
+} as const;
 
-const RESET_PASSWORD_SCHEMA: ObjectSchema = {
+const RESET_PASSWORD_SCHEMA = {
   type: "object",
   description: "Password reset confirmation payload.",
-  required: ["token", "newPassword"],
+  required: ["token", "newPassword"] as const,
   properties: {
     token: {
       type: "string",
@@ -51,30 +53,7 @@ const RESET_PASSWORD_SCHEMA: ObjectSchema = {
       description: "New account password (8 to 72 bytes UTF-8).",
     },
   },
-};
-
-registerOpenApiOperation("post", "/api/v1/auth/forgot-password", {
-  summary: "Request a self-service password reset link",
-  tags: ["auth"],
-  requestBody: FORGOT_PASSWORD_SCHEMA,
-  responses: {
-    "200": { description: "Generic confirmation returned regardless of whether the email exists." },
-    "400": { description: "Email address is missing or invalid." },
-    "429": { description: "Rate limit exceeded." },
-  },
-});
-
-registerOpenApiOperation("post", "/api/v1/auth/reset-password", {
-  summary: "Complete a password reset using a signed recovery token",
-  tags: ["auth"],
-  requestBody: RESET_PASSWORD_SCHEMA,
-  responses: {
-    "200": { description: "Password updated and existing sessions revoked." },
-    "400": { description: "Invalid or expired reset token, or invalid new password." },
-    "403": { description: "Account is suspended or blocked." },
-    "429": { description: "Rate limit exceeded." },
-  },
-});
+} as const;
 
 export function createPasswordRecoveryRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -85,12 +64,37 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
    * Initiates self-service password reset.
    * Returns generic 200 message to prevent user enumeration.
    */
-  router.post(
-    "/forgot-password",
-    authRateLimiter,
-    validateBody(FORGOT_PASSWORD_SCHEMA),
-    async (req: Request, res: Response): Promise<void> => {
-      const { email } = req.body || {};
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/forgot-password",
+      summary: "Request a self-service password reset link",
+      tags: ["auth"],
+      middleware: [authRateLimiter],
+      validateRequestBody: true,
+      body: FORGOT_PASSWORD_SCHEMA,
+      responses: {
+        200: {
+          description: "Generic confirmation returned regardless of whether the email exists.",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              message: { type: "string", required: true },
+              resetToken: { type: "string" },
+            },
+          } as const,
+        },
+      },
+      errorResponses: {
+        "400": { description: "Email address is missing or invalid." },
+        "429": { description: "Rate limit exceeded." },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      const { email } = body || {};
       if (!email || typeof email !== "string") {
         res.status(400).json({ error: "Email address is required" });
         return;
@@ -125,15 +129,14 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
         const isTest = process.env["NODE_ENV"] === "test";
         const tokenPayload = isTest ? resetToken : undefined;
 
-        res.status(200).json({
+        send(200, {
           success: true,
           message: "If an account exists with this email address, a password reset link has been sent.",
           ...(tokenPayload ? { resetToken: tokenPayload } : {}),
         });
       } catch (err: unknown) {
-        res
-          .status(500)
-          .json({ error: err instanceof Error ? err.message : "Failed to process password reset request" });
+        console.error("[AuthPassword] Forgot password error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to process password reset request") });
       }
     },
   );
@@ -144,12 +147,37 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
    * Validates signed reset token and updates the user's password.
    * Automatically increments token_version to invalidate existing sessions.
    */
-  router.post(
-    "/reset-password",
-    authRateLimiter,
-    validateBody(RESET_PASSWORD_SCHEMA),
-    async (req: Request, res: Response): Promise<void> => {
-      const { token, newPassword } = req.body || {};
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1/auth",
+      path: "/reset-password",
+      summary: "Complete a password reset using a signed recovery token",
+      tags: ["auth"],
+      middleware: [authRateLimiter],
+      validateRequestBody: true,
+      body: RESET_PASSWORD_SCHEMA,
+      responses: {
+        200: {
+          description: "Password updated and existing sessions revoked.",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              message: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+      errorResponses: {
+        "400": { description: "Invalid or expired reset token, or invalid new password." },
+        "403": { description: "Account is suspended or blocked." },
+        "429": { description: "Rate limit exceeded." },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      const { token, newPassword } = body || {};
 
       if (!token || typeof token !== "string") {
         res.status(400).json({ error: "Reset token is required" });
@@ -210,12 +238,13 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
           skipEmail: true,
         });
 
-        res.status(200).json({
+        send(200, {
           success: true,
           message: "Your password has been reset successfully. Please sign in with your new password.",
         });
       } catch (err: unknown) {
-        res.status(500).json({ error: err instanceof Error ? err.message : "Failed to reset password" });
+        console.error("[AuthPassword] Reset password error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to reset password") });
       }
     },
   );
@@ -226,73 +255,106 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
    * Changes or initial-sets account password.
    * Increments token_version to invalidate all existing sessions and returns a refreshed token.
    */
-  router.put("/password", authRateLimiter, requireAuth, async (req: Request, res: Response): Promise<void> => {
-    if (isScopedApiToken(req)) {
-      res.status(403).json({ error: "Personal access tokens cannot change account passwords" });
-      return;
-    }
-    const { oldPassword, newPassword } = req.body;
-    const userId = req.user!.id;
-    const currentUser = database.getUserById(userId);
-    if (currentUser?.account_type === "bot" || req.user?.accountType === "bot" || req.user?.account_type === "bot") {
-      res.status(403).json({ error: "Bot service accounts cannot set an interactive login password" });
-      return;
-    }
-
-    if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8) {
-      res.status(400).json({ error: "New password must be at least 8 characters" });
-      return;
-    }
-    if (Buffer.byteLength(newPassword, "utf8") > 72) {
-      res.status(400).json({ error: "New password must not exceed 72 bytes" });
-      return;
-    }
-
-    try {
-      const hash = database.getPasswordHash(userId);
-      // If user already has a password, verify old password
-      if (hash) {
-        if (!oldPassword || typeof oldPassword !== "string" || Buffer.byteLength(oldPassword, "utf8") > 72) {
-          res.status(400).json({ error: "Current password is required" });
-          return;
-        }
-        if (!(await bcrypt.compare(oldPassword, hash))) {
-          res.status(401).json({ error: "Incorrect old password" });
-          return;
-        }
+  registerTypedRoute(
+    router,
+    {
+      method: "put",
+      mountPath: "/api/v1/auth",
+      path: "/password",
+      summary: "Change or set account password",
+      tags: ["auth"],
+      security: AUTH_SECURITY,
+      middleware: [authRateLimiter, requireAuth],
+      body: {
+        type: "object",
+        properties: {
+          oldPassword: { type: "string" },
+          newPassword: { type: "string" },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Password updated and refreshed session token issued",
+          schema: {
+            type: "object",
+            properties: {
+              success: { type: "boolean", required: true },
+              token: { type: "string", required: true },
+              message: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    async ({ req, res, body, send }): Promise<void> => {
+      if (isScopedApiToken(req)) {
+        res.status(403).json({ error: "Personal access tokens cannot change account passwords" });
+        return;
+      }
+      const { oldPassword, newPassword } = body ?? {};
+      const userId = req.user!.id;
+      const currentUser = database.getUserById(userId);
+      if (currentUser?.account_type === "bot" || req.user?.accountType === "bot" || req.user?.account_type === "bot") {
+        res.status(403).json({ error: "Bot service accounts cannot set an interactive login password" });
+        return;
       }
 
-      const newHash = await bcrypt.hash(newPassword, 10);
-      database.updatePassword(userId, newHash);
+      if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8) {
+        res.status(400).json({ error: "New password must be at least 8 characters" });
+        return;
+      }
+      if (Buffer.byteLength(newPassword, "utf8") > 72) {
+        res.status(400).json({ error: "New password must not exceed 72 bytes" });
+        return;
+      }
 
-      const user = database.getUserById(userId);
-      const newToken = jwt.sign(
-        { id: user!.id, username: user!.username, email: user!.email, tokenVersion: user!.token_version ?? 1 },
-        JWT_SECRET,
-        { expiresIn: "7d" },
-      );
+      try {
+        const hash = database.getPasswordHash(userId);
+        // If user already has a password, verify old password
+        if (hash) {
+          if (!oldPassword || typeof oldPassword !== "string" || Buffer.byteLength(oldPassword, "utf8") > 72) {
+            res.status(400).json({ error: "Current password is required" });
+            return;
+          }
+          if (!(await bcrypt.compare(oldPassword, hash))) {
+            res.status(401).json({ error: "Incorrect old password" });
+            return;
+          }
+        }
 
-      setSessionCookie(res, newToken);
+        const newHash = await bcrypt.hash(newPassword, 10);
+        database.updatePassword(userId, newHash);
 
-      database.logAudit({
-        actorId: userId,
-        action: "auth_password_changed",
-        resourceType: "auth",
-        resourceId: String(userId),
-        ipAddress: getClientIp(req),
-      });
+        const user = database.getUserById(userId);
+        const newToken = jwt.sign(
+          { id: user!.id, username: user!.username, email: user!.email, tokenVersion: user!.token_version ?? 1 },
+          JWT_SECRET,
+          { expiresIn: "7d" },
+        );
 
-      database.createNotification(userId, userId, "security_alert", null, {
-        title: "Account Password Changed",
-        description: "Your account password was changed and other active sessions were revoked.",
-        skipEmail: true,
-      });
+        setSessionCookie(res, newToken);
 
-      res.json({ success: true, token: newToken, message: "Password updated successfully" });
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : "Password change failed" });
-    }
-  });
+        database.logAudit({
+          actorId: userId,
+          action: "auth_password_changed",
+          resourceType: "auth",
+          resourceId: String(userId),
+          ipAddress: getClientIp(req),
+        });
+
+        database.createNotification(userId, userId, "security_alert", null, {
+          title: "Account Password Changed",
+          description: "Your account password was changed and other active sessions were revoked.",
+          skipEmail: true,
+        });
+
+        send(200, { success: true, token: newToken, message: "Password updated successfully" });
+      } catch (err) {
+        console.error("[AuthPassword] Change password error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Password change failed") });
+      }
+    },
+  );
 
   return router;
 }

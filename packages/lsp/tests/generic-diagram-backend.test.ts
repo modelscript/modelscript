@@ -26,7 +26,7 @@ test("GenericDSLDiagramBackend & Diagram Dispatch", async (t) => {
     getDiagramConfig: (uri) =>
       uri === dummyDocUri
         ? {
-            nodes: {
+            entities: {
               Step: {
                 label: "Step",
                 shape: "rect",
@@ -423,7 +423,7 @@ test("GenericDSLDiagramBackend & Diagram Dispatch", async (t) => {
     const backend = new GenericDSLDiagramBackend({
       getDocumentText: (uri) => (uri === childUri ? "block Subsystem {}" : "block Main {}"),
       getDiagramConfig: () => ({
-        nodes: { Block: { shape: "rect" } },
+        entities: { Block: { shape: "rect" } },
       }),
       getSymbolIndex: () => mockSymbolIndex,
       layoutStorage,
@@ -635,7 +635,7 @@ test("GenericDSLDiagramBackend & Diagram Dispatch", async (t) => {
     async () => {
       const emptySupportedBackend = new GenericDSLDiagramBackend({
         getDocumentText: () => "// just comments, no components",
-        getDiagramConfig: () => ({ nodes: {} }),
+        getDiagramConfig: () => ({ entities: {} }),
       });
 
       const data = await emptySupportedBackend.getData({

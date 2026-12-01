@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckCircleIcon, DownloadIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import React, { useState } from "react";
 import type { AdminAuditChainVerification } from "../../../api";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, FilterPill, Input, Table, TableWrapper } from "../styles";
 import type { AdminAuditLog } from "../types";
 
@@ -216,11 +216,14 @@ export const AdminAuditLogsTab: React.FC<AdminAuditLogsTabProps> = ({
                             }}
                           >
                             {(() => {
-                              try {
-                                return JSON.stringify(JSON.parse(log.details), null, 2);
-                              } catch {
-                                return log.details;
+                              if (typeof log.details === "string") {
+                                try {
+                                  return JSON.stringify(JSON.parse(log.details), null, 2);
+                                } catch {
+                                  return log.details;
+                                }
                               }
+                              return JSON.stringify(log.details, null, 2);
                             })()}
                           </pre>
                         </td>

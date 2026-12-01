@@ -81,6 +81,10 @@ msx scl to-dae substation.scd
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="scl" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="scl" />

@@ -10,6 +10,7 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/ampl-rlvr-benchmark.js";
 export * from "./mps/index.js";
 export * from "./nl/index.js";
 export * from "./parser/index.js";

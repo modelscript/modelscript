@@ -25,7 +25,7 @@ import {
   type SparseCCSMatrix,
   type SparseLU,
 } from "@modelscript/runtime";
-import { getLengthScale } from "../parser/opendss-parser.js";
+import { getLengthScale, lookupCaseInsensitive } from "../parser/opendss-parser.js";
 import { synthesizeLineGeometry } from "../physics/carson-kron.js";
 import type { DssDeck } from "../types.js";
 import type {
@@ -86,10 +86,17 @@ export interface OpenDssYbusModel {
 }
 
 /**
- * Parses node key string (e.g. "SubBus.1" -> { bus: "SubBus", phase: 1 }).
+ * Normalizes an OpenDSS bus identifier for case-insensitive lookup.
+ */
+function normalizeBusKey(bus: string): string {
+  return bus.trim().toLowerCase();
+}
+
+/**
+ * Parses node key string (e.g. "SubBus.1" -> "subbus.1") using case-insensitive bus naming.
  */
 function makeNodeKey(bus: string, phase: number): string {
-  return `${bus.trim()}.${phase}`;
+  return `${normalizeBusKey(bus)}.${phase}`;
 }
 
 /**
@@ -219,47 +226,101 @@ function invertComplexSquareMatrix(r: number[][], x: number[][]): { g: number[][
  *   [ B   G ] [ V_imag ]   [ I_imag ]
  */
 export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOptions = {}): OpenDssYbusModel {
-  const busBaseKv = new Map<string, number>();
+  const canonicalBusNames = new Map<string, string>();
+  const registerBusName = (bus: string): string => {
+    const trimmed = bus.trim();
+    const key = normalizeBusKey(trimmed);
+    const existing = canonicalBusNames.get(key);
+    if (existing !== undefined) return existing;
+    canonicalBusNames.set(key, trimmed);
+    return trimmed;
+  };
 
-  // 1. Determine base kV per bus
+  const busBaseKvByKey = new Map<string, number>();
+
+  // 1. Determine base kV per bus (case-insensitive)
   if (deck.circuit) {
-    busBaseKv.set(deck.circuit.bus1, deck.circuit.baseKv);
+    registerBusName(deck.circuit.bus1);
+    busBaseKvByKey.set(normalizeBusKey(deck.circuit.bus1), deck.circuit.baseKv);
   }
   for (const [, xfmr] of deck.transformers) {
     for (let w = 0; w < xfmr.buses.length; w++) {
       const b = xfmr.buses[w];
       const kv = xfmr.kvs[w];
-      if (b && kv !== undefined && !busBaseKv.has(b)) {
-        busBaseKv.set(b, kv);
+      if (b && kv !== undefined) {
+        registerBusName(b);
+        const key = normalizeBusKey(b);
+        if (!busBaseKvByKey.has(key)) {
+          busBaseKvByKey.set(key, kv);
+        }
       }
     }
   }
-  for (const [, line] of deck.lines) {
-    const kv1 = busBaseKv.get(line.bus1) ?? 12.47;
-    const kv2 = busBaseKv.get(line.bus2) ?? 12.47;
-    if (!busBaseKv.has(line.bus1)) busBaseKv.set(line.bus1, kv1);
-    if (!busBaseKv.has(line.bus2)) busBaseKv.set(line.bus2, kv2);
+  // Propagate known voltage bases across lines (handles arbitrary declaration order/direction)
+  let baseKvPropagated = true;
+  while (baseKvPropagated) {
+    baseKvPropagated = false;
+    for (const [, line] of deck.lines) {
+      registerBusName(line.bus1);
+      registerBusName(line.bus2);
+      const k1 = normalizeBusKey(line.bus1);
+      const k2 = normalizeBusKey(line.bus2);
+      const kv1 = busBaseKvByKey.get(k1);
+      const kv2 = busBaseKvByKey.get(k2);
+      if (kv1 !== undefined && kv2 === undefined) {
+        busBaseKvByKey.set(k2, kv1);
+        baseKvPropagated = true;
+      } else if (kv2 !== undefined && kv1 === undefined) {
+        busBaseKvByKey.set(k1, kv2);
+        baseKvPropagated = true;
+      }
+    }
   }
   for (const [, l] of deck.loads) {
-    if (!busBaseKv.has(l.bus1)) busBaseKv.set(l.bus1, l.kv);
+    registerBusName(l.bus1);
+    const key = normalizeBusKey(l.bus1);
+    if (!busBaseKvByKey.has(key)) busBaseKvByKey.set(key, l.kv);
   }
   for (const [, pv] of deck.pvSystems) {
-    if (!busBaseKv.has(pv.bus1)) busBaseKv.set(pv.bus1, pv.kv);
+    registerBusName(pv.bus1);
+    const key = normalizeBusKey(pv.bus1);
+    if (!busBaseKvByKey.has(key)) busBaseKvByKey.set(key, pv.kv);
+  }
+  for (const [, cap] of deck.capacitors) {
+    registerBusName(cap.bus1);
+    const key = normalizeBusKey(cap.bus1);
+    if (!busBaseKvByKey.has(key)) busBaseKvByKey.set(key, cap.kv);
+  }
+  if (deck.generators) {
+    for (const [, gen] of deck.generators) {
+      registerBusName(gen.bus1);
+      const key = normalizeBusKey(gen.bus1);
+      if (!busBaseKvByKey.has(key)) busBaseKvByKey.set(key, gen.kv);
+    }
+  }
+  for (const [, line] of deck.lines) {
+    const k1 = normalizeBusKey(line.bus1);
+    const k2 = normalizeBusKey(line.bus2);
+    if (!busBaseKvByKey.has(k1)) busBaseKvByKey.set(k1, 12.47);
+    if (!busBaseKvByKey.has(k2)) busBaseKvByKey.set(k2, 12.47);
   }
 
   // 2. Discover all connected bus nodes (1=A, 2=B, 3=C)
   const busPhaseSet = new Map<string, Set<number>>();
   const touchBusPhase = (bus: string, phase: number) => {
-    let s = busPhaseSet.get(bus);
+    registerBusName(bus);
+    const key = normalizeBusKey(bus);
+    let s = busPhaseSet.get(key);
     if (!s) {
       s = new Set();
-      busPhaseSet.set(bus, s);
+      busPhaseSet.set(key, s);
     }
     s.add(phase);
   };
 
   // Slack bus phases
   const slackBus = deck.circuit?.bus1 ?? "SourceBus";
+  const slackBusKey = normalizeBusKey(slackBus);
   const slackPhases = deck.circuit?.phases ?? 3;
   for (let p = 1; p <= Math.min(3, slackPhases); p++) touchBusPhase(slackBus, p);
 
@@ -290,7 +351,7 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
     }
   }
 
-  // Shunt elements (Loads, PV, Storage, Capacitors)
+  // Shunt elements (Loads, PV, Storage, Capacitors, Generators)
   for (const [, l] of deck.loads) {
     const nodes = l.phaseNodes && l.phaseNodes.length > 0 ? l.phaseNodes : l.phases === 1 ? [1] : [1, 2, 3];
     for (const p of nodes) if (p >= 1 && p <= 3) touchBusPhase(l.bus1, p);
@@ -307,18 +368,27 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
     const nodes = cap.phaseNodes && cap.phaseNodes.length > 0 ? cap.phaseNodes : cap.phases === 1 ? [1] : [1, 2, 3];
     for (const p of nodes) if (p >= 1 && p <= 3) touchBusPhase(cap.bus1, p);
   }
+  if (deck.generators) {
+    for (const [, gen] of deck.generators) {
+      const nodes = gen.phaseNodes && gen.phaseNodes.length > 0 ? gen.phaseNodes : gen.phases === 1 ? [1] : [1, 2, 3];
+      for (const p of nodes) if (p >= 1 && p <= 3) touchBusPhase(gen.bus1, p);
+    }
+  }
 
   // 3. Number unknown nodes
   const nodes: OpenDssNodeInfo[] = [];
   const nodeMap = new Map<string, number>();
   const busNodesMap = new Map<string, number[]>();
+  const busBaseKv = new Map<string, number>();
 
   const cPu = deck.circuit?.pu ?? 1.0;
   const cAngleDeg = deck.circuit?.angle ?? 0.0;
   const cAngleRad = (cAngleDeg * Math.PI) / 180;
 
-  for (const [busName, phases] of busPhaseSet) {
-    const baseKv = busBaseKv.get(busName) ?? 12.47;
+  for (const [busKey, phases] of busPhaseSet) {
+    const busName = canonicalBusNames.get(busKey) ?? busKey;
+    const baseKv = busBaseKvByKey.get(busKey) ?? 12.47;
+    busBaseKv.set(busName, baseKv);
     const baseKvLn = baseKv / Math.sqrt(3);
     const baseV = baseKvLn * 1000;
     const indices: number[] = [];
@@ -326,7 +396,7 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
     const sortedPhases = Array.from(phases).sort((a, b) => a - b);
     for (const ph of sortedPhases) {
       const idx = nodes.length;
-      const isSlack = busName === slackBus;
+      const isSlack = busKey === slackBusKey;
 
       let phOffsetRad = 0;
       if (ph === 1) phOffsetRad = 0;
@@ -383,9 +453,7 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
   const omega = 2 * Math.PI * (deck.circuit?.frequency ?? 60);
 
   for (const [, line] of deck.lines) {
-    const lc = line.lineCode ? deck.lineCodes.get(line.lineCode) : undefined;
-    const lenScale = getLengthScale(line.units, lc?.units);
-    const len = Math.max(1e-6, line.length * lenScale);
+    const lc = line.lineCode ? lookupCaseInsensitive(deck.lineCodes, line.lineCode) : undefined;
     const r1 = line.r1 ?? lc?.r1 ?? 0.1;
     const x1 = line.x1 ?? lc?.x1 ?? 0.4;
     const r0 = line.r0 ?? lc?.r0 ?? r1 * 2.5;
@@ -394,14 +462,18 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
 
     let rmatrix = line.rmatrix ?? lc?.rmatrix;
     let xmatrix = line.xmatrix ?? lc?.xmatrix;
+    let matrixUnits = lc?.units;
     if (!rmatrix && !line.r1 && line.geometry && deck.lineGeometries) {
-      const geom = deck.lineGeometries.get(line.geometry);
+      const geom = lookupCaseInsensitive(deck.lineGeometries, line.geometry);
       if (geom) {
         const synth = synthesizeLineGeometry(geom, deck);
         rmatrix = synth.rmatrix;
         xmatrix = synth.xmatrix;
+        matrixUnits = "km";
       }
     }
+    const lenScale = getLengthScale(line.units, matrixUnits);
+    const len = Math.max(1e-6, line.length * lenScale);
 
     const nodes1 =
       line.phaseNodes1 && line.phaseNodes1.length > 0 ? line.phaseNodes1 : line.phases === 1 ? [1] : [1, 2, 3];
@@ -487,7 +559,7 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
 
     const kv1 = xfmr.kvs[0] ?? 115.0;
     const kv2 = xfmr.kvs[1] ?? 12.47;
-    const customTaps = _options.transformerTaps?.get(xfmr.name);
+    const customTaps = lookupCaseInsensitive(_options.transformerTaps, xfmr.name);
     const tap1 = customTaps?.[0] ?? xfmr.taps?.[0] ?? 1.0;
     const tap2 = customTaps?.[1] ?? xfmr.taps?.[1] ?? 1.0;
     const kva = xfmr.kvas[1] ?? xfmr.kvas[0] ?? 10000.0;
@@ -544,8 +616,11 @@ export function buildOpenDssYbus(deck: DssDeck, _options: AdmittancePowerFlowOpt
   }
 
   // 7. Stamp Shunt Capacitors
+  const switchedOffCapKeys = new Set(
+    Array.from(_options.switchedOffCapacitors ?? []).map((s) => s.trim().toLowerCase()),
+  );
   for (const [capName, cap] of deck.capacitors) {
-    if (_options.switchedOffCapacitors?.has(capName)) continue;
+    if (switchedOffCapKeys.has(capName.trim().toLowerCase())) continue;
     const nodesList = cap.phaseNodes && cap.phaseNodes.length > 0 ? cap.phaseNodes : cap.phases === 1 ? [1] : [1, 2, 3];
     const nPh = nodesList.length;
     const qPhaseVar = (cap.kvar * 1000) / nPh;
@@ -843,11 +918,23 @@ function solveAdmittanceSinglePass(deck: DssDeck, options: AdmittancePowerFlowOp
   let lossesKw = 0;
 
   for (const [, line] of deck.lines) {
-    const lc = line.lineCode ? deck.lineCodes.get(line.lineCode) : undefined;
-    const lenScale = getLengthScale(line.units, lc?.units);
+    const lc = line.lineCode ? lookupCaseInsensitive(deck.lineCodes, line.lineCode) : undefined;
+    let r1 = line.r1 ?? lc?.r1 ?? lc?.rmatrix?.[0]?.[0];
+    let x1 = line.x1 ?? lc?.x1 ?? lc?.xmatrix?.[0]?.[0];
+    let matrixUnits = lc?.units;
+    if (r1 === undefined && line.geometry && deck.lineGeometries) {
+      const geom = lookupCaseInsensitive(deck.lineGeometries, line.geometry);
+      if (geom) {
+        const synth = synthesizeLineGeometry(geom, deck);
+        r1 = synth.rmatrix[0]?.[0];
+        x1 = synth.xmatrix[0]?.[0];
+        matrixUnits = "km";
+      }
+    }
+    r1 = r1 ?? 0.1;
+    x1 = x1 ?? 0.4;
+    const lenScale = getLengthScale(line.units, matrixUnits);
     const len = Math.max(1e-6, line.length * lenScale);
-    const r1 = line.r1 ?? lc?.r1 ?? lc?.rmatrix?.[0]?.[0] ?? 0.1;
-    const x1 = line.x1 ?? lc?.x1 ?? lc?.xmatrix?.[0]?.[0] ?? 0.4;
     const rTot = r1 * len;
     const xTot = x1 * len;
     const zSq = rTot * rTot + xTot * xTot;
@@ -940,18 +1027,19 @@ function solveAdmittanceSinglePass(deck: DssDeck, options: AdmittancePowerFlowOp
     const baseKv = model.busBaseKv.get(busName) ?? 12.47;
     const vuf = computeVuf(vMagPuA, vMagPuB, vMagPuC);
 
-    // Sum bus active & reactive loads
+    // Sum bus active & reactive loads (case-insensitive bus matching)
+    const busKey = normalizeBusKey(busName);
     let bKwLoad = 0;
     let bKvarLoad = 0;
     let bKwGen = 0;
     for (const [, l] of deck.loads) {
-      if (l.bus1 === busName) {
+      if (normalizeBusKey(l.bus1) === busKey) {
         bKwLoad += l.kw;
         bKvarLoad += l.kvar;
       }
     }
     for (const [, pv] of deck.pvSystems) {
-      if (pv.bus1 === busName) {
+      if (normalizeBusKey(pv.bus1) === busKey) {
         bKwGen += pv.pmpp;
       }
     }
@@ -1019,15 +1107,16 @@ export function solveAdmittancePowerFlow(deck: DssDeck, options: AdmittancePower
 
     if (deck.regControls) {
       for (const [rcName, rc] of deck.regControls) {
-        const xfmr = deck.transformers.get(rc.transformer);
+        const xfmr = lookupCaseInsensitive(deck.transformers, rc.transformer);
+        const xfmrKey = xfmr?.name ?? rc.transformer;
         const monBus = rc.bus ?? (xfmr && xfmr.buses[rc.winding - 1]) ?? "SubBus";
-        const busRes = finalResult.buses.get(monBus);
+        const busRes = lookupCaseInsensitive(finalResult.buses, monBus);
         if (!busRes) continue;
 
         const baseKv = xfmr?.kvs[rc.winding - 1] ?? 12.47;
         const vLn = (baseKv * 1000) / Math.sqrt(3);
         const vSec = (busRes.vMagPu * vLn) / rc.ptRatio;
-        const cur = activeTaps.get(rc.transformer) ?? [1.0, 1.0];
+        const cur = lookupCaseInsensitive(activeTaps, xfmrKey) ?? [1.0, 1.0];
         const wIdx = rc.winding === 1 ? 0 : 1;
         const oldTap = cur[wIdx] ?? 1.0;
 
@@ -1035,7 +1124,7 @@ export function solveAdmittancePowerFlow(deck: DssDeck, options: AdmittancePower
           const newTap = Math.min(1.1, oldTap + 0.00625);
           if (Math.abs(newTap - oldTap) > 1e-5) {
             cur[wIdx] = newTap;
-            activeTaps.set(rc.transformer, cur);
+            activeTaps.set(xfmrKey, cur);
             actions.push(`RegControl.${rcName}: step up tap to ${newTap.toFixed(5)} on ${rc.transformer}`);
             controlChanged = true;
           }
@@ -1043,7 +1132,7 @@ export function solveAdmittancePowerFlow(deck: DssDeck, options: AdmittancePower
           const newTap = Math.max(0.9, oldTap - 0.00625);
           if (Math.abs(newTap - oldTap) > 1e-5) {
             cur[wIdx] = newTap;
-            activeTaps.set(rc.transformer, cur);
+            activeTaps.set(xfmrKey, cur);
             actions.push(`RegControl.${rcName}: step down tap to ${newTap.toFixed(5)} on ${rc.transformer}`);
             controlChanged = true;
           }
@@ -1053,20 +1142,21 @@ export function solveAdmittancePowerFlow(deck: DssDeck, options: AdmittancePower
 
     if (deck.capControls) {
       for (const [ccName, cc] of deck.capControls) {
-        const cap = deck.capacitors.get(cc.capacitor);
+        const cap = lookupCaseInsensitive(deck.capacitors, cc.capacitor);
         if (!cap) continue;
-        const busRes = finalResult.buses.get(cap.bus1);
+        const busRes = lookupCaseInsensitive(finalResult.buses, cap.bus1);
         if (!busRes) continue;
 
         const vLn = (cap.kv * 1000) / Math.sqrt(3);
         const vSec = (busRes.vMagPu * vLn) / (cc.ptRatio ?? 60.0);
+        const capKey = cap.name;
         if (cc.type === "voltage") {
-          if (vSec < cc.onSetting && switchedOffCaps.has(cc.capacitor)) {
-            switchedOffCaps.delete(cc.capacitor);
+          if (vSec < cc.onSetting && switchedOffCaps.has(capKey)) {
+            switchedOffCaps.delete(capKey);
             actions.push(`CapControl.${ccName}: switched ON capacitor ${cc.capacitor}`);
             controlChanged = true;
-          } else if (vSec > cc.offSetting && !switchedOffCaps.has(cc.capacitor)) {
-            switchedOffCaps.add(cc.capacitor);
+          } else if (vSec > cc.offSetting && !switchedOffCaps.has(capKey)) {
+            switchedOffCaps.add(capKey);
             actions.push(`CapControl.${ccName}: switched OFF capacitor ${cc.capacitor}`);
             controlChanged = true;
           }
@@ -1107,7 +1197,7 @@ export function solveAdmittanceQsts(
   options: AdmittancePowerFlowOptions = {},
 ): QstsSimulationResult {
   const shapes = deck.loadShapes ?? new Map();
-  let selectedShape = loadShapeName ? shapes.get(loadShapeName) : undefined;
+  let selectedShape = loadShapeName ? lookupCaseInsensitive(shapes, loadShapeName) : undefined;
   if (!selectedShape) {
     const first = shapes.values().next().value;
     selectedShape = first ?? {
@@ -1145,7 +1235,7 @@ export function solveAdmittanceQsts(
     const scaledLoads = new Map(deck.loads);
     for (const [name, load] of deck.loads) {
       const shapeKey = load.daily ?? load.duty ?? load.yearly;
-      const loadShape = shapeKey ? shapes.get(shapeKey) : selectedShape;
+      const loadShape = shapeKey ? lookupCaseInsensitive(shapes, shapeKey) : selectedShape;
       const pScale = loadShape ? (loadShape.mult[idx % loadShape.mult.length] ?? m) : m;
       const qScale = loadShape && loadShape.qmult ? (loadShape.qmult[idx % loadShape.qmult.length] ?? pScale) : qm;
       scaledLoads.set(name, {
@@ -1158,7 +1248,7 @@ export function solveAdmittanceQsts(
     const scaledPvs = new Map(deck.pvSystems);
     for (const [name, pv] of deck.pvSystems) {
       const shapeKey = pv.daily ?? pv.duty ?? pv.yearly;
-      const pvShape = shapeKey ? shapes.get(shapeKey) : undefined;
+      const pvShape = shapeKey ? lookupCaseInsensitive(shapes, shapeKey) : undefined;
       if (pvShape) {
         const pvScale = pvShape.mult[idx % pvShape.mult.length] ?? 1.0;
         scaledPvs.set(name, {

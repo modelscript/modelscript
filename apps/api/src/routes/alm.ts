@@ -25,6 +25,8 @@ import {
   type RemoteDependencySpec,
 } from "@modelscript/runtime";
 import { Router, json, type Request, type Response } from "express";
+import { requireAuth } from "../middleware/auth-middleware.js";
+import { safePublicFetch } from "../util/ssrf.js";
 
 function extractProxyAuth(req: Request): AuthContext {
   const bodyAuth = (req.body?.auth ?? {}) as AuthContext;
@@ -35,18 +37,26 @@ function extractProxyAuth(req: Request): AuthContext {
     password: bodyAuth.password,
     oauth2: bodyAuth.oauth2,
     headers: bodyAuth.headers,
+    fetchImpl: safePublicFetch as typeof fetch,
   };
 }
 
 export function almRouter(): Router {
   const router = Router();
-  router.use(json({ limit: "2mb" }));
+  router.use(
+    json({
+      limit: "2mb",
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer | string }).rawBody = buf;
+      },
+    }),
+  );
 
   router.get("/protocols", (_req: Request, res: Response) => {
     res.json({ protocols: globalAlmConnectorRegistry.listProtocols() });
   });
 
-  router.post("/discover", async (req: Request, res: Response) => {
+  router.post("/discover", requireAuth, async (req: Request, res: Response) => {
     try {
       const { packageName, spec } = req.body as { packageName?: string; spec?: string | RemoteDependencySpec };
       if (!spec) {
@@ -73,7 +83,7 @@ export function almRouter(): Router {
     }
   });
 
-  router.post("/pull", async (req: Request, res: Response) => {
+  router.post("/pull", requireAuth, async (req: Request, res: Response) => {
     try {
       const { packageName, spec, prevState, conflictStrategy, existingLocalContent } = req.body as {
         packageName?: string;
@@ -119,7 +129,7 @@ export function almRouter(): Router {
     }
   });
 
-  router.post("/push", async (req: Request, res: Response) => {
+  router.post("/push", requireAuth, async (req: Request, res: Response) => {
     try {
       const { packageName, spec, links, verificationRuns, edits } = req.body as {
         packageName?: string;
@@ -163,16 +173,18 @@ export function almRouter(): Router {
   router.post("/webhook/:protocol", async (req: Request, res: Response) => {
     const protocol = String(req.params["protocol"] ?? "").toLowerCase();
     const secret = process.env["ALM_WEBHOOK_SECRET"];
+    if (!secret && process.env["NODE_ENV"] === "production") {
+      res.status(503).json({ error: "ALM webhook receiver is not configured (ALM_WEBHOOK_SECRET missing)." });
+      return;
+    }
     if (secret) {
       const crypto = await import("node:crypto");
       const rawSig =
         (typeof req.headers["x-hub-signature-256"] === "string" && req.headers["x-hub-signature-256"]) ||
         (typeof req.headers["x-modelscript-signature"] === "string" && req.headers["x-modelscript-signature"]) ||
         "";
-      const expected = `sha256=${crypto
-        .createHmac("sha256", secret)
-        .update(JSON.stringify(req.body ?? {}))
-        .digest("hex")}`;
+      const rawPayload = (req as Request & { rawBody?: Buffer | string }).rawBody ?? JSON.stringify(req.body ?? {});
+      const expected = `sha256=${crypto.createHmac("sha256", secret).update(rawPayload).digest("hex")}`;
       const a = Buffer.from(rawSig);
       const b = Buffer.from(expected);
       if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {

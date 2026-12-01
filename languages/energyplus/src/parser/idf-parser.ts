@@ -136,29 +136,42 @@ export function parseIdf(source: string, filename?: string): EnergyPlusDocument 
       case "ROOFCEILING:DETAILED":
       case "FLOOR:DETAILED": {
         const name = getFieldStr(fields, 0, "Surface");
-        const rawType = getFieldStr(fields, 1, "Wall");
+        const hasSurfaceTypeField = typeUpper === "BUILDINGSURFACE:DETAILED";
         let surfaceType: IdfSurfaceType = "Wall";
-        if (rawType.equalsIgnoreCase("Roof") || typeUpper === "ROOFCEILING:DETAILED") {
+        if (typeUpper === "ROOFCEILING:DETAILED") {
           surfaceType = "Roof";
-        } else if (rawType.equalsIgnoreCase("Floor") || typeUpper === "FLOOR:DETAILED") {
+        } else if (typeUpper === "FLOOR:DETAILED") {
           surfaceType = "Floor";
-        } else if (rawType.equalsIgnoreCase("Ceiling")) {
-          surfaceType = "Ceiling";
+        } else if (hasSurfaceTypeField) {
+          const rawType = getFieldStr(fields, 1, "Wall");
+          if (rawType.equalsIgnoreCase("Roof")) {
+            surfaceType = "Roof";
+          } else if (rawType.equalsIgnoreCase("Floor")) {
+            surfaceType = "Floor";
+          } else if (rawType.equalsIgnoreCase("Ceiling")) {
+            surfaceType = "Ceiling";
+          }
         }
 
-        const constructionName = getFieldStr(fields, 2, "");
-        const zoneName = getFieldStr(fields, 3, "");
-        const boundaryCondition = getFieldStr(fields, 4, "Outdoors") as IdfBoundaryCondition;
-        const outsideObj = getFieldStrOpt(fields, 5);
-        const sunExpRaw = getFieldStr(fields, 6, "SunExposed");
-        const windExpRaw = getFieldStr(fields, 7, "WindExposed");
+        const constructionIdx = hasSurfaceTypeField ? 2 : 1;
+        const zoneIdx = hasSurfaceTypeField ? 3 : 2;
+        const obcBaseIdx = hasSurfaceTypeField ? 4 : 3;
+        // EnergyPlus v9.6+/v22+ inserted optional `Space Name` before `Outside Boundary Condition`.
+        const shift = resolveSurfaceSpaceFieldShift(fields, obcBaseIdx);
+
+        const constructionName = getFieldStr(fields, constructionIdx, "");
+        const zoneName = getFieldStr(fields, zoneIdx, "");
+        const boundaryCondition = getFieldStr(fields, obcBaseIdx + shift, "Outdoors") as IdfBoundaryCondition;
+        const outsideObj = getFieldStrOpt(fields, obcBaseIdx + 1 + shift);
+        const sunExpRaw = getFieldStr(fields, obcBaseIdx + 2 + shift, "SunExposed");
+        const windExpRaw = getFieldStr(fields, obcBaseIdx + 3 + shift, "WindExposed");
         const sunExposure = sunExpRaw.equalsIgnoreCase("SunExposed") ? "SunExposed" : "NoSun";
         const windExposure = windExpRaw.equalsIgnoreCase("WindExposed") ? "WindExposed" : "NoWind";
-        const viewFactorToGround = getFieldNumOpt(fields, 8);
-        const numVertices = getFieldNum(fields, 9, 0);
+        const viewFactorToGround = getFieldNumOpt(fields, obcBaseIdx + 4 + shift);
+        const numVertices = getFieldNum(fields, obcBaseIdx + 5 + shift, 0);
 
         const vertices: IdfVertex3D[] = [];
-        let vertIdx = 10;
+        let vertIdx = obcBaseIdx + 6 + shift;
         while (vertIdx + 2 < fields.length) {
           const vx = getFieldNum(fields, vertIdx, 0.0);
           const vy = getFieldNum(fields, vertIdx + 1, 0.0);
@@ -194,14 +207,20 @@ export function parseIdf(source: string, filename?: string): EnergyPlusDocument 
         const buildingSurfaceName = getFieldStr(fields, 3, "");
         const outsideObj = getFieldStrOpt(fields, 4);
 
+        const { vertStart, numVertices } =
+          typeUpper === "FENESTRATIONSURFACE:DETAILED"
+            ? resolveFenestrationVertexLayout(fields)
+            : { vertStart: 9, numVertices: 0 };
+
         const vertices: IdfVertex3D[] = [];
-        let vertIdx = 9;
+        let vertIdx = vertStart;
         while (vertIdx + 2 < fields.length) {
           const vx = getFieldNum(fields, vertIdx, 0.0);
           const vy = getFieldNum(fields, vertIdx + 1, 0.0);
           const vz = getFieldNum(fields, vertIdx + 2, 0.0);
           vertices.push({ x: vx, y: vy, z: vz });
           vertIdx += 3;
+          if (numVertices > 0 && vertices.length >= numVertices) break;
         }
 
         doc.fenestrations.push({
@@ -502,6 +521,108 @@ function getFieldNumOpt(fields: RawIdfField[], index: number): number | undefine
   if (!f || f.value.length === 0) return undefined;
   const num = parseFloat(f.value);
   return isNaN(num) ? undefined : num;
+}
+
+const KNOWN_OUTSIDE_BOUNDARY_CONDITIONS = new Set<string>([
+  "outdoors",
+  "ground",
+  "surface",
+  "adiabatic",
+  "zone",
+  "othersidecoefficients",
+  "othersideconditionsmodel",
+  "groundfcfactormethod",
+  "groundslabpreprocessoraverage",
+  "groundslabpreprocessorcore",
+  "groundslabpreprocessorperimeter",
+  "groundbasementpreprocessoraveragewall",
+  "groundbasementpreprocessoraveragefloor",
+  "foundation",
+]);
+
+function isKnownOutsideBoundaryCondition(value: string): boolean {
+  return value.length > 0 && KNOWN_OUTSIDE_BOUNDARY_CONDITIONS.has(value.toLowerCase());
+}
+
+function isSunExposureKeyword(value: string): boolean {
+  const lower = value.toLowerCase();
+  return lower === "sunexposed" || lower === "nosun";
+}
+
+function isWindExposureKeyword(value: string): boolean {
+  const lower = value.toLowerCase();
+  return lower === "windexposed" || lower === "nowind";
+}
+
+/**
+ * Detects whether a detailed surface object includes the EnergyPlus v9.6+/v24+
+ * `Space Name` field right before `Outside Boundary Condition`.
+ * Returns `0` for pre-v9.6 layouts and `1` for v9.6+ shifted layouts.
+ */
+function resolveSurfaceSpaceFieldShift(fields: RawIdfField[], obcBaseIdx: number): number {
+  const baseVal = getFieldStr(fields, obcBaseIdx, "");
+  const shiftedVal = getFieldStr(fields, obcBaseIdx + 1, "");
+  const baseIsObc = isKnownOutsideBoundaryCondition(baseVal);
+  const shiftedIsObc = isKnownOutsideBoundaryCondition(shiftedVal);
+
+  if (baseIsObc && !shiftedIsObc) return 0;
+  if (!baseIsObc && shiftedIsObc) return 1;
+
+  const unshiftedExposure =
+    isSunExposureKeyword(getFieldStr(fields, obcBaseIdx + 2, "")) ||
+    isWindExposureKeyword(getFieldStr(fields, obcBaseIdx + 3, ""));
+  const shiftedExposure =
+    isSunExposureKeyword(getFieldStr(fields, obcBaseIdx + 3, "")) ||
+    isWindExposureKeyword(getFieldStr(fields, obcBaseIdx + 4, ""));
+
+  if (shiftedExposure && !unshiftedExposure) return 1;
+  if (unshiftedExposure && !shiftedExposure) return 0;
+
+  if (!baseIsObc && !shiftedIsObc) {
+    const unshiftedVertStart = obcBaseIdx + 6;
+    const shiftedVertStart = obcBaseIdx + 7;
+    if (fields.length > shiftedVertStart) {
+      const rem0 = fields.length - unshiftedVertStart;
+      const rem1 = fields.length - shiftedVertStart;
+      const n0 = getFieldNum(fields, unshiftedVertStart - 1, -1);
+      const n1 = getFieldNum(fields, shiftedVertStart - 1, -1);
+      if (Number.isInteger(n1) && n1 >= 3 && rem1 === n1 * 3 && !(Number.isInteger(n0) && n0 >= 3 && rem0 === n0 * 3)) {
+        return 1;
+      }
+      if (rem1 >= 9 && rem1 % 3 === 0 && rem0 % 3 !== 0) {
+        return 1;
+      }
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * Resolves vertex start offset for `FenestrationSurface:Detailed` across
+ * v9.0+ (9 header fields, vertices at 9+) and pre-v9.0 (10 header fields with
+ * `Shading Control Name`, vertices at 10+).
+ */
+function resolveFenestrationVertexLayout(fields: RawIdfField[]): { vertStart: number; numVertices: number } {
+  const n8 = getFieldNum(fields, 8, -1);
+  const n9 = getFieldNum(fields, 9, -1);
+
+  if (fields.length >= 18) {
+    const remFrom9 = fields.length - 9;
+    const remFrom10 = fields.length - 10;
+
+    if (Number.isInteger(n8) && n8 >= 3 && remFrom9 === n8 * 3) {
+      return { vertStart: 9, numVertices: n8 };
+    }
+    if (Number.isInteger(n9) && n9 >= 3 && remFrom10 === n9 * 3) {
+      return { vertStart: 10, numVertices: n9 };
+    }
+    if (remFrom10 >= 9 && remFrom10 % 3 === 0 && remFrom9 % 3 !== 0) {
+      return { vertStart: 10, numVertices: Number.isInteger(n9) && n9 > 0 ? n9 : 0 };
+    }
+  }
+
+  return { vertStart: 9, numVertices: Number.isInteger(n8) && n8 > 0 ? n8 : 0 };
 }
 
 /**

@@ -533,7 +533,7 @@ const { targets: languageWasmTargets, manifest: languagesManifest } = discoverLa
 /**
  * Discovers declarative `language({ ui: { panels, stencils, simulationCards } })`
  * contributions across `languages/*` and exposes them via `virtual:modelscript-language-ui`
- * as lazy-loaded `import(...)` factories for ModelScript and ModelScript Artifact viewers.
+ * as lazy-loaded `import(...)` factories for ModelScript Editor and Artifact viewers.
  */
 function computeLanguageUiFingerprint(languagesRoot: string): { fingerprint: string; uiDirs: string[] } {
   if (!fs.existsSync(languagesRoot)) return { fingerprint: "empty", uiDirs: [] };

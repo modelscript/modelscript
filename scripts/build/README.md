@@ -11,14 +11,12 @@ flowchart TD
 
     AS["AssemblyScript Kernels\n(assembly/*.ts)"] --> BLW["build-language-wasm.js\n(6 solver kernels + 30 stdlibs)"]
     BLW --> BCS["build-cleanroom-stdlib.js\n(zero-I/O base64 TS + modelscript.yaml)"]
-    WIRE["wire-cleanroom-autoregister.mjs"] -. scaffolds .-> BCS
 
     ASC["asc-cache.js\n(--import preload)"] -. caches .-> TESTS["scripts/ci/test-runner.js\n(.cache/asc-tests/)"]
 
     CAT["stdlibs.catalog.json\n(182 libraries / 8 packs)"] --> SYNC["sync-stdlibs.ts"]
     MSL["download-msl.cjs"] --> ARCH["scripts/*.zip\n(gitignored bundles)"]
     SYNC --> ARCH
-    ARCH --> ICONS["prebake-msl-icons.ts\n(packages/lsp/assets/msl-icons.json.gz)"]
 ```
 
 ## Quick Reference
@@ -31,9 +29,6 @@ flowchart TD
 | [`asc-cache.js`](./asc-cache.js) | `--import scripts/build/asc-cache.js` (auto-injected by `test-runner.js`) | Transparently cache dynamically compiled AssemblyScript test parsers in `.cache/asc-tests/`. |
 | [`sync-stdlibs.ts`](./sync-stdlibs.ts) | `npx tsx scripts/build/sync-stdlibs.ts --pack=core` | Download, repack, and verify standard library `.zip` bundles from `stdlibs.catalog.json` for IDE/web/CI builds. |
 | [`download-msl.cjs`](./download-msl.cjs) | `node scripts/build/download-msl.cjs --version=4.1.0 --extract` | Fetch and extract Modelica Standard Library (`ModelicaStandardLibrary_v4.1.0.zip`) for tests, MSL verification, and IDE bundles. |
-| [`download-sysml2.cjs`](./download-sysml2.cjs) | `node scripts/build/download-sysml2.cjs` | Standalone helper to fetch and trim SysML v2 `2026-03` library zip (superseded by `sync-stdlibs.ts --pack=core`). |
-| [`prebake-msl-icons.ts`](./prebake-msl-icons.ts) | `npx tsx scripts/build/prebake-msl-icons.ts` | Regenerate `packages/lsp/assets/msl-icons.json.gz` from an MSL `lsp-bundle.zip` with viewBox padding. |
-| [`wire-cleanroom-autoregister.mjs`](./wire-cleanroom-autoregister.mjs) | `node scripts/build/wire-cleanroom-autoregister.mjs` | Maintenance scaffolding script to wire cleanroom stdlib auto-registration into `languages/*/src/language.ts`. |
 
 ---
 
@@ -103,26 +98,3 @@ flowchart TD
 - **How it works:** Reuses an existing archive or local OpenModelica library (`~/.openmodelica/libraries/Modelica <version>+maint.om`) if available; otherwise downloads from GitHub releases and, with `--extract`, unpacks into `--outDir` (default `scripts/msl`) with a `Modelica` symlink.
 - **CLI flags:** `--version=<semver>` (default `"4.1.0"`), `--extract` / `-x`, `--outDir=<path>` (default `scripts/msl`).
 - **Callers:** `.github/workflows/ci.yml`, `.github/workflows/nightly.yml`, `.github/workflows/release.yml`, `scripts/ci/ci-local.sh`, and `packages/lsp/tests/editor-load-example-model.test.ts`.
-
----
-
-### [`download-sysml2.cjs`](./download-sysml2.cjs)
-
-- **Purpose:** Standalone legacy helper that downloads SysML v2 Release `2026-03`, strips non-library files (~63 MB → ~50 KB), and writes `scripts/SysML-v2-Release-2026-03.zip`.
-- **When to use:** Prefer [`sync-stdlibs.ts`](./sync-stdlibs.ts) (`--pack=core` or `--lang=sysml2`), which implements the same `sysml-library-only` repack flow with catalog verification.
-
----
-
-### [`prebake-msl-icons.ts`](./prebake-msl-icons.ts)
-
-- **Purpose:** Pre-bakes MSL 4.1.0 SVG component icons from `data/libraries/Modelica/4.1.0/lsp-bundle.zip` into gzip-compressed `packages/lsp/assets/msl-icons.json.gz` (and `packages/lsp/dist/msl-icons.json.gz` if `dist/` exists), adding 2.5% viewBox padding to icons with negative coordinates to prevent SVG clipping.
-- **When to use:** Maintainer-only script run when regenerating the committed MSL icon bundle consumed by `@modelscript/lsp`, `languages/modelica`, and `apps/web`.
-- **Note:** Currently resolves `repoRoot` as `resolve(__dirname, "..")` (`scripts/`) rather than `resolve(__dirname, "../..")` after being moved into `scripts/build/`; verify/update that path before running.
-
----
-
-### [`wire-cleanroom-autoregister.mjs`](./wire-cleanroom-autoregister.mjs)
-
-- **Purpose:** Idempotent scaffolding script that injects `import { register*StdLib } from "./catalog/library-package-adapter.js"` and its registration call into `languages/<lang>/src/language.ts` across the 30 cleanroom-stdlib languages.
-- **When to use:** Developer maintenance script when onboarding or bulk-updating cleanroom stdlib auto-registration.
-- **Note:** Currently resolves `ROOT` as `new URL("..", import.meta.url)` (`scripts/`) rather than `"../.."` after being moved into `scripts/build/`; verify/update that path before running.

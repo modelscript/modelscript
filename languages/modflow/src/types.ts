@@ -17,11 +17,14 @@ export interface DiscretizationData {
 }
 
 export interface NpfData {
-  k: number;      // horizontal hydraulic conductivity (m/day or m/s)
-  k33: number;    // vertical hydraulic conductivity
-  ss: number;     // specific storage (1/m)
-  sy: number;     // specific yield (dimensionless)
+  k: number; // horizontal hydraulic conductivity (m/day or m/s)
+  k33: number; // vertical hydraulic conductivity
+  ss: number; // specific storage (1/m)
+  sy: number; // specific yield (dimensionless)
   icelltype?: number | undefined; // 0 = confined, 1 = convertible/unconfined
+  kLayers?: number[] | undefined;
+  k33Layers?: number[] | undefined;
+  icelltypeLayers?: number[] | undefined;
 }
 
 export interface WellData {
@@ -34,8 +37,8 @@ export interface WellData {
 export interface RiverData {
   cell: GridCell;
   stage: number; // river stage water level
-  cond: number;  // riverbed hydraulic conductance (m^2/day or m^2/s)
-  rbot: number;  // elevation of bottom of riverbed
+  cond: number; // riverbed hydraulic conductance (m^2/day or m^2/s)
+  rbot: number; // elevation of bottom of riverbed
   line?: number | undefined;
 }
 
@@ -74,4 +77,10 @@ export interface AquiferBalanceSummary {
   meanAquiferHead: number;
   maxDrawdown: number;
   cellBudgets: CellBudget[];
+  heads?: number[][][] | undefined;
+  totalIn?: number | undefined;
+  totalOut?: number | undefined;
+  maxResidual?: number | undefined;
+  converged?: boolean | undefined;
+  iterations?: number | undefined;
 }

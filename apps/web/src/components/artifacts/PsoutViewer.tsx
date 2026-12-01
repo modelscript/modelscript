@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import IndexedCanvasPlot from "@modelscript/editor/internal/IndexedCanvasPlot";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { readPscadPsout } from "@modelscript/pscad";
 import type { IndexedDataset } from "@modelscript/simulate/charts";
@@ -8,10 +11,7 @@ import { Button, Text } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
-import IndexedCanvasPlot from "./IndexedCanvasPlot";
 import { highlightPolyglotLine } from "./PolyglotArtifactViewer";
 
 export interface PsoutViewerProps {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Auto-generated examples covering all 169 supported engineering languages & data formats.
+// Auto-generated examples covering all 170 supported engineering languages & data formats.
 
 import type { HeroExample } from "./constants";
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { offsetToPosition, type TextPosition } from "../bridge/position-index.js";
 import { findCstNodesByType, type CstNodeLike, type CstTreeLike } from "../utils/ast-utils.js";
 import { isIdentContCode, isWsCode, readIdentAt, skipWs } from "../utils/lexical-utils.js";
 
@@ -17,10 +18,7 @@ function cstNodeEnd(node: CstNodeLike): number {
   return node.endIndex ?? node.endOffset ?? 0;
 }
 
-export interface TextPosition {
-  line: number;
-  character: number;
-}
+export type { TextPosition };
 
 export interface TextRange {
   start: TextPosition;
@@ -367,30 +365,7 @@ export class CstLinkSynthesizer {
    * Helper to convert byte offset to 0-indexed line and character.
    */
   static offsetToPosition(text: string, offset: number): TextPosition {
-    const clamped = Math.max(0, Math.min(offset, text.length));
-    let line = 0;
-    let character = 0;
-    for (let i = 0; i < clamped; i++) {
-      const code = text.charCodeAt(i);
-      if (code === 13) {
-        if (i + 1 < text.length && text.charCodeAt(i + 1) === 10) {
-          if (i + 1 < clamped) {
-            i++;
-            line++;
-            character = 0;
-          }
-        } else {
-          line++;
-          character = 0;
-        }
-      } else if (code === 10) {
-        line++;
-        character = 0;
-      } else {
-        character++;
-      }
-    }
-    return { line, character };
+    return offsetToPosition(text, offset);
   }
 
   /**

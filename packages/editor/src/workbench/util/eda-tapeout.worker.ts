@@ -21,6 +21,7 @@ import type { ElectroThermalResult } from "@modelscript/eda/signoff";
 import type { AffineStaResult } from "@modelscript/eda/sta";
 import { gdsiiToDieShotDataUrl, type GdsiiDieStyle } from "@modelscript/gdsii";
 import type { GdsiiCadComponent, GdsiiCameraTour } from "@modelscript/gdsii/cad";
+import { createBundledSky130PdkProvider } from "@modelscript/pdk-sky130";
 
 export interface InitCancelBufferRequest {
   op: "initCancelBuffer";
@@ -50,6 +51,7 @@ export interface StudioWorkerRequest {
   placerMode?: "auto" | "force" | "electrostatic" | undefined;
   utilization?: number | undefined;
   aspectRatio?: number | undefined;
+  techProfile?: "modern" | "classic" | "vintage-nmos" | undefined;
   clockPeriodNs?: number | undefined;
   verifyLec?: boolean | undefined;
   dieStyle?: GdsiiDieStyle | undefined;
@@ -177,6 +179,11 @@ function getActivePdkProvider(pdkId?: string, customManifest?: PdkManifest): Pdk
     activeProviderKey = nextKey;
     return activeProvider;
   }
+  if (id === "sky130A" && !customManifest) {
+    activeProvider = createBundledSky130PdkProvider();
+    activeProviderKey = nextKey;
+    return activeProvider;
+  }
   const manifest = customManifest ?? BUILTIN_PDK_MANIFESTS[id];
   if (!manifest) {
     throw new Error(`Unknown PDK '${id}'.`);
@@ -269,6 +276,7 @@ async function handleStudioRequest(req: StudioWorkerRequest): Promise<void> {
     placerMode: req.placerMode,
     utilization: req.utilization,
     aspectRatio: req.aspectRatio,
+    techProfile: req.techProfile,
     clockPeriodNs: req.clockPeriodNs ?? 2.5,
     verifyLec: req.verifyLec ?? true,
     dieStyle,
@@ -385,6 +393,11 @@ async function handleStudioRequest(req: StudioWorkerRequest): Promise<void> {
     const usedFoundryCells = new Set<string>([fillerName, ioPadName]);
     for (const c of pass1Result.tapeout.placement.cells) {
       usedFoundryCells.add(c.macro.name);
+    }
+    if (pass1Result.tapeout.placement.tapCells) {
+      for (const t of pass1Result.tapeout.placement.tapCells) {
+        usedFoundryCells.add(t.name);
+      }
     }
     const queryList = [...usedFoundryCells];
 

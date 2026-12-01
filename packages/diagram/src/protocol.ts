@@ -376,20 +376,22 @@ export interface DiagramNode {
   data?: DiagramNodeData | undefined;
 }
 
+export type DiagramEdgeEndpoint =
+  | {
+      cell: string;
+      port: string;
+      anchor: string | { name: string; args?: { dx?: number; dy?: number } };
+      connectionPoint: { name: string };
+    }
+  | {
+      x: number;
+      y: number;
+    };
+
 export interface DiagramEdge {
   id: string;
-  source: {
-    cell: string;
-    port: string;
-    anchor: string | { name: string; args?: { dx?: number; dy?: number } };
-    connectionPoint: { name: string };
-  };
-  target: {
-    cell: string;
-    port: string;
-    anchor: string | { name: string; args?: { dx?: number; dy?: number } };
-    connectionPoint: { name: string };
-  };
+  source: DiagramEdgeEndpoint;
+  target: DiagramEdgeEndpoint;
   vertices?: { x: number; y: number }[] | undefined;
   connector?: string | undefined;
   router?: string | { name: string; args?: Record<string, unknown> | undefined } | undefined;
@@ -781,17 +783,8 @@ export interface DiagramBackendHost {
   getDocumentText?: ((uri: string) => string | undefined) | undefined;
   /** Optional unified workspace symbol index for cross-file lookups. */
   getUnifiedIndex?: (() => unknown) | undefined;
-  /** Optional legacy dispatch bag (for backwards-compatible call sites). */
-  generic?:
-    | (Partial<DiagramBackend> & {
-        deps?: { getDocumentText?: (uri: string) => string | undefined; getUnifiedIndex?: () => unknown };
-      })
-    | undefined;
-  modelica?:
-    | (Partial<DiagramBackend> & {
-        deps?: { getDocumentText?: (uri: string) => string | undefined; getUnifiedIndex?: () => unknown };
-      })
-    | undefined;
+  /** Optional fallback layout-edit handler (e.g. generic sidecar layout persistence). */
+  applyEdits?: DiagramBackend["applyEdits"] | undefined;
   /** Optional cross-language drop helpers supplied by the polyglot LSP host. */
   crossLanguageDrop?:
     | {
@@ -807,17 +800,12 @@ export interface DiagramBackendHost {
 
 /**
  * Helper for language diagram backends to read document text from the host's
- * in-memory buffer (supporting both `host.getDocumentText` and legacy `generic`/`modelica` deps).
+ * in-memory buffer.
  */
 export function getHostDocumentText(host: DiagramBackendHost | undefined, uri: string): string | undefined {
   if (!host) return undefined;
   const direct = host.getDocumentText?.(uri);
-  if (typeof direct === "string") return direct;
-  const fromGeneric = host.generic?.deps?.getDocumentText?.(uri);
-  if (typeof fromGeneric === "string") return fromGeneric;
-  const fromModelica = host.modelica?.deps?.getDocumentText?.(uri);
-  if (typeof fromModelica === "string") return fromModelica;
-  return undefined;
+  return typeof direct === "string" ? direct : undefined;
 }
 
 /**

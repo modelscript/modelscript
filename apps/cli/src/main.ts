@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yargs, { type ArgumentsCamelCase, type Argv, type CommandBuilder, type CommandModule } from "yargs";
-import { loadCliEnterpriseModule } from "./ee-loader.js";
+import { enforceEnterpriseCliEntitlement } from "./util/entitlement.js";
 
 process.on("uncaughtException", (err) => {
   console.error("[msx] Uncaught Exception:", err instanceof Error ? (err.stack ?? err.message) : String(err));
@@ -19,63 +19,6 @@ process.on("unhandledRejection", (reason) => {
   );
   process.exit(1);
 });
-
-const ENTERPRISE_CLI_COMMANDS = new Set([
-  "autosar",
-  "plcopen",
-  "oslc",
-  "reqif",
-  "ddp",
-  "simulink",
-  "gtsuite",
-  "adams",
-  "easy5",
-  "rocets",
-  "aspen",
-  "olga",
-  "relap5",
-  "eclipse",
-  "psse",
-  "pslf",
-  "powerfactory",
-  "pf",
-  "dossier",
-  "gatekeeper",
-  "dhf",
-]);
-
-async function enforceEnterpriseCliEntitlement(commandSpec: string | readonly string[]): Promise<void> {
-  const rawCmd = Array.isArray(commandSpec) ? String(commandSpec[0] ?? "") : String(commandSpec);
-  const subcommand = rawCmd.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  if (!ENTERPRISE_CLI_COMMANDS.has(subcommand)) {
-    return;
-  }
-
-  const editionEnv = (process.env["MSX_EDITION"] || "").toLowerCase().trim();
-  if (editionEnv === "ce" || editionEnv === "community") {
-    console.error(
-      `[Enterprise Edition Required] 'msx ${subcommand}' is an Enterprise Edition feature and is disabled when MSX_EDITION=ce.`,
-    );
-    process.exit(1);
-  }
-
-  const eeMod = await loadCliEnterpriseModule();
-  if (eeMod) {
-    if (typeof eeMod.verifyEnterpriseCliCommand === "function") {
-      const check = eeMod.verifyEnterpriseCliCommand(subcommand);
-      if (!check.allowed) {
-        console.error(`[Enterprise License Required] ${check.reason ?? "License check failed."}`);
-        process.exit(1);
-      }
-    }
-    return;
-  }
-
-  console.error(
-    `[Enterprise Edition Required] 'msx ${subcommand}' requires ModelScript Enterprise Edition (@modelscript/ee), which is disabled or not included in this distribution.`,
-  );
-  process.exit(1);
-}
 
 /**
  * Wraps a `yargs` `CommandModule` with dynamic `import()` lazy loading so that CLI startup
@@ -945,14 +888,7 @@ await yargs(rawArgs)
       "Inspect, solve, lint, and visualize DIgSILENT PowerFactory models (.dz, .pfd, .xml)",
       () => import("./commands/powerfactory.js"),
       "PowerFactoryCommand",
-    ),
-  )
-  .command(
-    lazy(
-      "pf <action> [files..]",
-      "Alias for 'powerfactory' command",
-      () => import("./commands/powerfactory.js"),
-      "PowerFactoryCommand",
+      ["pf"],
     ),
   )
   .command(
@@ -1444,6 +1380,118 @@ await yargs(rawArgs)
       "Start headless HTTP RLVR evaluation daemon for Python Gymnasium/GRPO/veRL/TRL SDKs",
       () => import("./commands/rlvr-serve.js"),
       "RlvrServeCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "org <action> [target]",
+      "Manage organizations and organization memberships (list, create, show, members, add-member)",
+      () => import("./commands/org.js"),
+      "OrgCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "space <action> [target]",
+      "Manage engineering spaces, issues, and ECOs (list, my, create, show, issues, ecos)",
+      () => import("./commands/space.js"),
+      "SpaceCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "billing <action>",
+      "Inspect compute credit wallet, usage, transactions, and billing summary",
+      () => import("./commands/billing.js"),
+      "BillingCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "rlvr-hub <action> [env]",
+      "Browse ModelScript RLVR Hub environments and certified leaderboards",
+      () => import("./commands/rlvr-hub.js"),
+      "RlvrHubCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "repo <action> [target] [subtarget]",
+      "Manage linked Git repositories and CI/CD webhooks (popular, list, link, unlink, webhooks, add-webhook, rm-webhook)",
+      () => import("./commands/repo.js"),
+      "RepoCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "twin <action> [target] [subtarget]",
+      "Manage operational digital twins and Physics PR proposals (list, create, show, proposals, approve, reject)",
+      () => import("./commands/twin.js"),
+      "TwinCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "ssh-key <action> [target]",
+      "Manage SSH/PEM public keys for account authentication (list, add, delete)",
+      () => import("./commands/ssh-key.js"),
+      "SshKeyCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "pkg-admin <action> [target] [subtarget]",
+      "Manage package collaborators and ownership transfers (collaborators, add-collaborator, rm-collaborator, transfer, transfers, accept-transfer, cancel-transfer)",
+      () => import("./commands/pkg-admin.js"),
+      "PkgAdminCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "ref <action> [target]",
+      "Search scholarly references, resolve citation URNs, and inspect reference libraries (search, facets, resolve, library, collections)",
+      () => import("./commands/ref.js"),
+      "RefCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "rlhf <action> [target]",
+      "Inspect RLHF arena challenges, annotation queue, campaigns, leaderboard, and reputation (challenges, queue, campaigns, leaderboard, reputation)",
+      () => import("./commands/rlhf.js"),
+      "RlhfCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "social <action> [target]",
+      "Browse social timelines, trending topics, notifications, bookmarks, and publish posts (explore, timeline, trending, post, notifications, bookmarks)",
+      () => import("./commands/social.js"),
+      "SocialCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "cae <action> [target]",
+      "Inspect CAE compute profiles, cluster status, HPC jobs, and parametric sweeps (profiles, status, jobs, job, sweeps, cancel)",
+      () => import("./commands/cae.js"),
+      "CaeCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "ci <action> [paths..]",
+      "Run headless polyglot CI/CD verification gates, SARIF/JUnit/dossier reports, and air-gap bundles (gate, airgap-bundle)",
+      () => import("./commands/ci.js"),
+      "Ci",
+    ),
+  )
+  .command(
+    lazy(
+      "sweep <action> [paths..]",
+      "Plan, shard, and dispatch headless polyglot parameter sweeps locally or to ModelScript HPC (templates, run)",
+      () => import("./commands/sweep.js"),
+      "Sweep",
     ),
   )
   .strictCommands()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, CheckCircleIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Dialog } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
@@ -75,7 +76,6 @@ import {
   type AdminWaitlistEntry,
 } from "../api";
 import { setAdminSudoToken, type SudoRequiredEventDetail } from "../api/client";
-import Box from "../components/Box";
 import { usePageTitle } from "../util/title";
 import {
   ActionButton,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BeakerIcon,
   BookIcon,
@@ -13,7 +14,6 @@ import { Heading, IconButton, Label } from "@primer/react";
 import React from "react";
 import styledImport from "styled-components";
 import { getIconUrl, type ClassSummary } from "../../../api";
-import Box from "../../../components/Box";
 import Breadcrumbs from "../../../components/Breadcrumbs";
 import { getClassKindFallbackIcon } from "../../../components/ClassTree";
 import { useFeatureFlag } from "../../../FeatureFlagContext";

@@ -13,9 +13,13 @@
 
 import { lintDnp3Profile, lowerDnp3ToDae, parseDnp3, processTelemetryStream, writeDnp3Xml } from "@modelscript/dnp3";
 import { printArenaDAE } from "@modelscript/runtime";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "dnp3 <action> [files...]",
@@ -45,22 +49,14 @@ export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, 
   },
   handler: async (argv) => {
     const action = String(argv["action"] ?? "summary");
-    const rawFiles = (argv["files"] as string[]) ?? [];
+    const rawFiles = (argv["files"] as string[] | undefined) ?? [];
+    const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one DNP3 file (.dnp3, .xml, .json) is required.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one DNP3 file (.dnp3, .xml, .json) is required.",
+    });
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, absPath: filePath, baseName, content } of inputs) {
       const profile = parseDnp3(content);
 
       if (action === "lint") {
@@ -70,8 +66,7 @@ export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, 
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
-            console.log(`  [${sev}] [${d.code}] ${d.message}`);
+            console.log(`  ${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}`);
           }
         }
         continue;
@@ -95,11 +90,12 @@ export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, 
       }
 
       if (action === "process-telemetry") {
-        if (profile.analogInputs.length === 0) {
+        const firstAi = profile.analogInputs[0];
+        if (!firstAi) {
           console.error("Error: No analog inputs configured in DNP3 profile.");
           process.exit(1);
         }
-        const ai = { ...profile.analogInputs[0]! };
+        const ai = { ...firstAi };
         if (typeof argv["deadband"] === "number") {
           ai.deadband = argv["deadband"];
         }
@@ -115,24 +111,21 @@ export const Dnp3Command: CommandModule<Record<string, unknown>, Record<string, 
 
       if (action === "to-xml") {
         const xmlText = writeDnp3Xml(profile);
-        const outPath = argv["out"]
-          ? path.resolve(process.cwd(), String(argv["out"]))
-          : path.join(path.dirname(filePath), `${baseName}.xml`);
-        fs.writeFileSync(outPath, xmlText, "utf-8");
-        console.log(`Successfully exported IEEE 1815 XML profile to:\n  ${outPath}`);
+        const outTarget = outArg ?? path.join(path.dirname(filePath), `${baseName}.xml`);
+        writeOrPreviewTextOutput(xmlText, outTarget, {
+          writtenMessage: (resolvedPath) => `Successfully exported IEEE 1815 XML profile to:\n  ${resolvedPath}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerDnp3ToDae(profile);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered DNP3 profile to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (resolvedPath) => `Successfully lowered DNP3 profile to DAE arena:\n  ${resolvedPath}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

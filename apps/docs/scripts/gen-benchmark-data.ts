@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import * as prettier from "prettier";
 
 import { getBenchmarkCatalog, type PolyglotBenchmarkBaseline } from "@modelscript/exchange/catalog";
-import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { ALL_POLYGLOT_LANGUAGES, LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../..");
@@ -75,14 +75,28 @@ function buildPayload(): DocsBenchmarksPayload {
     }
   }
 
+  const tierBySlug = new Map(ALL_POLYGLOT_LANGUAGES.map((l) => [l.slug, l.tier]));
   const languages = baseline.languages
     .filter((l) => documentedSlugs.has(l.slug))
+    .map((l) => ({
+      ...l,
+      tier: tierBySlug.get(l.slug) ?? l.tier,
+    }))
     .sort((a, b) => (order.get(a.slug) ?? 999) - (order.get(b.slug) ?? 999));
+
+  const betaCount = languages.filter((l) => l.tier === "beta").length;
+  const alphaCount = languages.filter((l) => l.tier === "alpha").length;
+  const preAlphaCount = languages.filter((l) => l.tier === "pre-alpha").length;
 
   return {
     schemaVersion: baseline.schemaVersion,
     provenance: baseline.provenance,
-    aggregate: baseline.aggregate,
+    aggregate: {
+      ...baseline.aggregate,
+      betaCount,
+      alphaCount,
+      preAlphaCount,
+    },
     catalogById,
     languages,
   };

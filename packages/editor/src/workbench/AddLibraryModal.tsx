@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  buildGenericSchematicSvg,
+  CURATED_PACKAGES,
+  DOMAIN_FILTERS,
+  GALLERY_COMPONENTS,
+  inferDomainForFqn,
+  type EngineeringDomainId,
+  type GalleryComponentItem,
+  type PackageComponentSummary,
+  type RegistryPackage,
+} from "@modelscript/rotunda/componentGalleryCatalog";
+import {
   CheckIcon,
   CodeIcon,
   CopyIcon,
@@ -21,17 +32,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { useDropzone } from "react-dropzone";
 import { useEditorToast as useToast } from "../host";
-import {
-  buildGenericSchematicSvg,
-  CURATED_PACKAGES,
-  DOMAIN_FILTERS,
-  GALLERY_COMPONENTS,
-  inferDomainForFqn,
-  type EngineeringDomainId,
-  type GalleryComponentItem,
-  type PackageComponentSummary,
-  type RegistryPackage,
-} from "./componentGalleryCatalog";
 import { startPlacement } from "./placement";
 import { publishCstWorkerForeignSymbols } from "./util/cst-edit-client";
 import type { Translations } from "./util/i18n";

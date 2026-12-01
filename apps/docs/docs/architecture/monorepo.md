@@ -31,14 +31,14 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` ({{metrics.languages}} documented domain formats across `Beta` [{{metrics.betaLanguages}}], `Alpha` [{{metrics.alphaLanguages}}], and `Pre-Alpha` [{{metrics.preAlphaLanguages}}] tiers) and `packages/{dsl,runtime,solve,simulate,cad,diagram,exchange,lsp,mcp,sdk}`.
-- **Rule:** Pure computation, formal theory, parsers, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
-- **Independence:** Can be compiled and embedded in any JavaScript, Node.js, WebAssembly, or desktop runtime.
+- **Directories:** `languages/*` ({{metrics.languages}} documented domain formats across `Beta` [{{metrics.betaLanguages}}], `Alpha` [{{metrics.alphaLanguages}}], and `Pre-Alpha` [{{metrics.preAlphaLanguages}}] tiers) and `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk-sky130,pdk-gf180mcu,pdk-ihp-sg13g2,diagram,exchange,lsp,mcp,rlvr-core,rlvr-py,webgpu-slm,ml-trainer,sdk}`.
+- **Rule:** Pure computation, formal theory, parsers, PDK manifests, RLVR rubrics, ML kernels, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
+- **Independence:** Can be compiled and embedded in any JavaScript, Node.js, Python, WebAssembly, or native runtime.
 
 ### Layer 2: Developer Tooling & Surfaces
 
-- **Directories:** `apps/cli`, `apps/ide`, `apps/docs`, `packages/{ide,editor,examples}`.
-- **Rule:** User-facing toolchains, embeddable editor components, reference workspaces, and documentation. Imports from Layer 1 to expose commands (`msx`), IDE extensions, and the reference manual.
+- **Directories:** `apps/cli`, `apps/ide`, `apps/docs`, `packages/{ide,ide-packager,editor,canvas,cad-viewer,rotunda,examples}`.
+- **Rule:** User-facing toolchains, spatial/WebXR canvases, embeddable editor components, reference workspaces, and documentation. Imports from Layer 1 to expose commands (`msx`), IDE extensions, and the reference manual.
 
 ### Layer 3: ModelScript Network
 

@@ -146,132 +146,6 @@ function ensureCoreTriggersAndCounters(db: Database.Database, isMultiDb: boolean
   }
 }
 
-function reconcileLegacyColumns(db: Database.Database): void {
-  try {
-    const classCols = (db.prepare(`PRAGMA table_info(classes)`).all() as { name: string }[]).map((c) => c.name);
-    if (!classCols.includes("icon_hash")) {
-      db.exec(`ALTER TABLE classes ADD COLUMN icon_hash TEXT;`);
-    }
-    if (!classCols.includes("diagram_hash")) {
-      db.exec(`ALTER TABLE classes ADD COLUMN diagram_hash TEXT;`);
-    }
-  } catch {
-    // Idempotent classes column migration
-  }
-
-  try {
-    const userCols = (db.prepare(`PRAGMA table_info(users)`).all() as { name: string }[]).map((c) => c.name);
-    if (!userCols.includes("signing_verified")) {
-      db.exec(`ALTER TABLE users ADD COLUMN signing_verified INTEGER NOT NULL DEFAULT 0;`);
-    }
-    if (!userCols.includes("signing_policy_strict")) {
-      db.exec(`ALTER TABLE users ADD COLUMN signing_policy_strict INTEGER NOT NULL DEFAULT 0;`);
-    }
-    if (!userCols.includes("branch_tip_oid")) {
-      db.exec(`ALTER TABLE users ADD COLUMN branch_tip_oid TEXT;`);
-    }
-    db.exec(`DELETE FROM _modelscript_migrations WHERE name = '0002_account_signing_keys';`);
-  } catch {
-    // Idempotent users signing column migration
-  }
-
-  try {
-    const notifCols = (db.prepare(`PRAGMA table_info(notifications)`).all() as { name: string }[]).map((c) => c.name);
-    if (!notifCols.includes("archived")) {
-      db.exec(`ALTER TABLE notifications ADD COLUMN archived INTEGER DEFAULT 0;`);
-    }
-    if (!notifCols.includes("starred")) {
-      db.exec(`ALTER TABLE notifications ADD COLUMN starred INTEGER DEFAULT 0;`);
-    }
-  } catch {
-    // Idempotent notifications column migration
-  }
-
-  try {
-    const issueCols = (db.prepare(`PRAGMA table_info(space_issues)`).all() as { name: string }[]).map((c) => c.name);
-    if (!issueCols.includes("external_source")) {
-      db.exec(`ALTER TABLE space_issues ADD COLUMN external_source TEXT DEFAULT NULL;`);
-    }
-    if (!issueCols.includes("external_key")) {
-      db.exec(`ALTER TABLE space_issues ADD COLUMN external_key TEXT DEFAULT NULL;`);
-    }
-    if (!issueCols.includes("external_url")) {
-      db.exec(`ALTER TABLE space_issues ADD COLUMN external_url TEXT DEFAULT NULL;`);
-    }
-    if (!issueCols.includes("external_updated_at")) {
-      db.exec(`ALTER TABLE space_issues ADD COLUMN external_updated_at TEXT DEFAULT NULL;`);
-    }
-    if (!issueCols.includes("sync_status")) {
-      db.exec(`ALTER TABLE space_issues ADD COLUMN sync_status TEXT DEFAULT 'synced';`);
-    }
-    db.exec(
-      `CREATE INDEX IF NOT EXISTS idx_space_issues_external ON space_issues(space_id, external_source, external_key);`,
-    );
-  } catch {
-    // Idempotent space_issues column migration
-  }
-
-  try {
-    const txCols = (db.prepare(`PRAGMA table_info(credit_transactions)`).all() as { name: string }[]).map(
-      (c) => c.name,
-    );
-    if (txCols.length > 0) {
-      if (!txCols.includes("org_id")) {
-        db.exec(
-          `ALTER TABLE credit_transactions ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL;`,
-        );
-        db.exec(`
-          UPDATE credit_transactions
-          SET org_id = CAST(json_extract(metadata, '$.orgId') AS INTEGER)
-          WHERE org_id IS NULL
-            AND json_valid(metadata)
-            AND json_extract(metadata, '$.orgId') IS NOT NULL;
-        `);
-      }
-      db.exec(`
-        CREATE INDEX IF NOT EXISTS idx_credit_transactions_org_id ON credit_transactions(org_id, id DESC);
-        CREATE INDEX IF NOT EXISTS idx_credit_transactions_user_personal ON credit_transactions(user_id, org_id, id DESC);
-      `);
-    }
-  } catch {
-    // Idempotent credit_transactions org_id column migration
-  }
-
-  try {
-    const holdCols = (db.prepare(`PRAGMA table_info(credit_escrow_holds)`).all() as { name: string }[]).map(
-      (c) => c.name,
-    );
-    if (holdCols.length > 0) {
-      if (!holdCols.includes("org_id")) {
-        db.exec(
-          `ALTER TABLE credit_escrow_holds ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL;`,
-        );
-        db.exec(`
-          UPDATE credit_escrow_holds
-          SET org_id = CAST(json_extract(metadata, '$.orgId') AS INTEGER)
-          WHERE org_id IS NULL
-            AND json_valid(metadata)
-            AND json_extract(metadata, '$.orgId') IS NOT NULL;
-        `);
-      }
-      db.exec(`
-        CREATE INDEX IF NOT EXISTS idx_credit_escrow_holds_org_status ON credit_escrow_holds(org_id, job_id, status);
-      `);
-      try {
-        db.exec(`
-          CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_escrow_holds_active_unique
-          ON credit_escrow_holds(job_id, COALESCE(org_id, 0), user_id)
-          WHERE status = 'held' AND job_id IS NOT NULL;
-        `);
-      } catch {
-        // Skip unique active-hold index if legacy duplicate held rows exist
-      }
-    }
-  } catch {
-    // Idempotent credit_escrow_holds org_id column migration
-  }
-}
-
 function sanitizeLegacyDescriptionsAndModifiers(db: Database.Database): void {
   // Sanitize any previously indexed class/component descriptions that leaked raw Modelica annotation(...) clauses
   // or annotation-internal modifier rows (Placement, Dialog, Icon, Documentation, etc.).
@@ -403,23 +277,18 @@ function reconcileFeatureFlags(db: Database.Database): void {
       insertFlagStmt.run(flag.key, flag.defaultValue ? 1 : 0, allowedRoles);
     }
 
-    // Reconcile git_repositories and repositories flags in existing databases where pre-0.1.0 seeded them as enabled
+    // Reconcile git_repositories flag in existing databases where pre-0.1.0 seeded it as enabled
     db.prepare(
       `UPDATE feature_flags
        SET is_enabled = 0, allowed_roles = 'admin,beta_tester', updated_at = datetime('now')
-       WHERE flag_key IN ('git_repositories', 'repositories')
+       WHERE flag_key = 'git_repositories'
          AND (allowed_roles = '' OR allowed_roles IS NULL)`,
     ).run();
 
-    // Ensure references and scientific_references are initialized and disabled
+    // Ensure references is initialized and disabled
     db.prepare(
       `INSERT INTO feature_flags (flag_key, is_enabled, rollout_percentage, allowed_roles, updated_at)
        VALUES ('references', 0, 100, 'admin,beta_tester', datetime('now'))
-       ON CONFLICT(flag_key) DO NOTHING`,
-    ).run();
-    db.prepare(
-      `INSERT INTO feature_flags (flag_key, is_enabled, rollout_percentage, allowed_roles, updated_at)
-       VALUES ('scientific_references', 0, 100, 'admin,beta_tester', datetime('now'))
        ON CONFLICT(flag_key) DO NOTHING`,
     ).run();
 
@@ -427,8 +296,18 @@ function reconcileFeatureFlags(db: Database.Database): void {
     db.prepare(
       `UPDATE feature_flags
        SET is_enabled = 0, allowed_roles = 'admin,beta_tester', updated_at = datetime('now')
-       WHERE flag_key IN ('spaces_hub', 'space_chat', 'spaces', 'chat')
+       WHERE flag_key IN ('spaces_hub', 'space_chat')
          AND (allowed_roles = 'admin,beta_tester,user,guest' OR allowed_roles = '' OR allowed_roles IS NULL)`,
+    ).run();
+
+    // Remove legacy feature-flag alias rows superseded by canonical flag keys
+    db.prepare(
+      `DELETE FROM feature_flags
+       WHERE flag_key IN (
+         'repositories', 'scientific_references', 'spaces', 'chat', 'orgs', 'user_invites',
+         'billing', 'ai_bots', 'bots', 'ai_polish', 'ai_studio', 'rlhf_arena',
+         'vr', 'webxr_vr', 'rss_feeds', 'trending_topic_dismissal'
+       )`,
     ).run();
   } catch {
     // Best-effort feature flag reconciliation
@@ -638,7 +517,6 @@ export function reconcileDatabaseSchema(db: Database.Database, options: SchemaRe
 
   backfillActivityPubAndEd25519Keys(db);
   ensureCoreTriggersAndCounters(db, options.isMultiDb);
-  reconcileLegacyColumns(db);
   sanitizeLegacyDescriptionsAndModifiers(db);
   reconcilePackageDistTagsAndMetadata(db, options.setDistTag);
   reconcileFeatureFlags(db);

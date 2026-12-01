@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getSpaceDetail } from "../api";
-import Spinner from "../components/Spinner";
 import NotFoundPage from "./NotFoundPage";
 import PackageDetailPage from "./PackageDetailPage";
 import SpacePage from "./SpacePage";

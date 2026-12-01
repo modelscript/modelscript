@@ -39,6 +39,9 @@ data:
   TRUSTED_PROXY_IPS: "127.0.0.1/32,::1/128"
   ENTERPRISE_ADMIN_GROUPS: "AD-Transmission-Planning-Admins,Engineering-Admins,Admins"
   NODE_OPTIONS: "--max-old-space-size=4096"
+  MSX_AIRGAP_OFFLINE_BUNDLE_DIR: "/var/lib/modelscript/offline-bundle"
+  MSX_HPC_DISPATCH_MODE: "k8s-indexed-job"
+  MSX_CI_OIDC_ENFORCED: "true"
   OLLAMA_BASE_URL: "http://ollama.modelscript-system.svc.cluster.local:11434"
   OLLAMA_MODEL: "qwen3:8b"
 ---
@@ -138,7 +141,7 @@ spec:
               memory: "6Gi"
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -158,6 +161,8 @@ spec:
             - name: ceii-vault
               mountPath: /app/apps/api/storage
               subPath: storage
+            - name: tmp
+              mountPath: /tmp
           startupProbe:
             httpGet:
               path: /health
@@ -175,10 +180,10 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 3
           readinessProbe:
-            # Use /health rather than license-gated /api/v1/compliance/airgap so
+            # Use /health/ready rather than license-gated /api/v1/compliance/airgap so
             # operators can still access the UI/API to renew an expired license.
             httpGet:
-              path: /health
+              path: /health/ready
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 10
@@ -189,6 +194,8 @@ spec:
         - name: ceii-vault
           persistentVolumeClaim:
             claimName: modelscript-ceii-vault-pvc
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -237,6 +244,9 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: oauth2-proxy
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: modelscript-hpc-worker
       ports:
         - protocol: TCP
           port: 8080
@@ -246,6 +256,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
       ports:
         - protocol: UDP
           port: 53
@@ -258,16 +271,174 @@ spec:
         - protocol: TCP
           port: 11434
 ---
-apiVersion: policy/v1
-kind: PodDisruptionBudget
+apiVersion: v1
+kind: ServiceAccount
 metadata:
-  name: modelscript-appliance-pdb
+  name: modelscript-hpc-worker
   namespace: modelscript-system
   labels:
-    app.kubernetes.io/name: modelscript-appliance
+    app.kubernetes.io/name: modelscript-hpc-worker
+    app.kubernetes.io/part-of: modelscript-enterprise
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: modelscript-offline-bundle-pvc
+  namespace: modelscript-system
+  labels:
+    app.kubernetes.io/name: modelscript-offline-bundle
+    app.kubernetes.io/part-of: modelscript-enterprise
 spec:
-  minAvailable: 1
+  accessModes:
+    - ReadOnlyMany
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modelscript-hpc-worker
+  namespace: modelscript-system
+  labels:
+    app.kubernetes.io/name: modelscript-hpc-worker
+    app.kubernetes.io/component: compute-worker
+    app.kubernetes.io/part-of: modelscript-enterprise
+spec:
+  replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: modelscript-appliance
+      app.kubernetes.io/name: modelscript-hpc-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: modelscript-hpc-worker
+        app.kubernetes.io/component: compute-worker
+        app.kubernetes.io/part-of: modelscript-enterprise
+    spec:
+      serviceAccountName: modelscript-hpc-worker
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      # Hardened Restricted Pod Security Context (NERC CIP-007 / Air-Gapped Compute)
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hpc-worker
+          image: ghcr.io/modelscript/hpc-worker:0.1.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: modelscript-appliance-config
+          env:
+            - name: AIRGAP_ENFORCED
+              value: "true"
+            - name: ENTERPRISE_APPLIANCE
+              value: "true"
+            - name: MSX_AIRGAP_OFFLINE_BUNDLE_DIR
+              value: "/var/lib/modelscript/offline-bundle"
+            - name: MSX_CONTROL_PLANE_URL
+              value: "http://modelscript-appliance-service.modelscript-system.svc.cluster.local:8080"
+          resources:
+            requests:
+              cpu: "1000m"
+              memory: "2Gi"
+            limits:
+              cpu: "4000m"
+              memory: "8Gi"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: offline-bundle
+              mountPath: /var/lib/modelscript/offline-bundle
+              readOnly: true
+            - name: worker-tmp
+              mountPath: /tmp
+      volumes:
+        - name: offline-bundle
+          persistentVolumeClaim:
+            claimName: modelscript-offline-bundle-pvc
+            readOnly: true
+        - name: worker-tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: modelscript-hpc-worker-zero-egress
+  namespace: modelscript-system
+  labels:
+    app.kubernetes.io/name: modelscript-hpc-worker
+    app.kubernetes.io/part-of: modelscript-enterprise
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: modelscript-hpc-worker
+  policyTypes:
+    - Ingress
+    - Egress
+  # Pull-based compute worker rejects all unsolicited inbound connections
+  ingress: []
+  egress:
+    # Allow cluster-internal DNS resolution only (for control-plane & artifact store service names)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow egress strictly to the modelscript-appliance control plane
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: modelscript-appliance
+      ports:
+        - protocol: TCP
+          port: 8080
+    # Allow egress strictly to the internal offline artifact store (no external internet egress)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: modelscript-artifact-store
+      ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 9000
+# NOTE: PodDisruptionBudget with minAvailable: 1 on a single-replica (replicas: 1) SQLite
+# StatefulSet blocks voluntary node drains and Kubernetes cluster upgrades.
+# Uncomment this PodDisruptionBudget only after scaling to replicas >= 2 backed by an
+# external HA database.
+# ---
+# apiVersion: policy/v1
+# kind: PodDisruptionBudget
+# metadata:
+#   name: modelscript-appliance-pdb
+#   namespace: modelscript-system
+#   labels:
+#     app.kubernetes.io/name: modelscript-appliance
+# spec:
+#   minAvailable: 1
+#   selector:
+#     matchLabels:
+#       app.kubernetes.io/name: modelscript-appliance
 

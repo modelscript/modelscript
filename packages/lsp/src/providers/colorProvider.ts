@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import { Color, ColorInformation, ColorPresentation, Connection, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import type { SyntaxNode, Tree } from "../utils/cst-facade.js";
 import { isDigitCode, skipWs } from "../utils/lexical-utils.js";
 
 const COLOR_FIELDS = new Set(["color", "lineColor", "fillColor", "textColor"]);

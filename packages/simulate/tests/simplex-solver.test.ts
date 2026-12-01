@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateSimplex } from "@modelscript/dsl/codegen/simplex.js";
+import { generateSimplex } from "@modelscript/dsl/codegen/analysis/simplex.js";
 
 describe("Simplex LP Solver Generator", () => {
   test("generates LRA Simplex tableau implementation in AssemblyScript", () => {

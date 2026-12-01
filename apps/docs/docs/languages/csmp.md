@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **CSMP/360 & CSSL-67** (IBM Continuo
 # Validate and lint CSMP / CSSL-67 models
 msx lint model.csmp
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/csmp test
+# Inspect parsed symbols and model summary
+msx inspect model.csmp
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="csmp" />
 
 ---
 

@@ -14,13 +14,7 @@ import { evaluateReqIfDecompositionEntailment, formatReqIfContract } from "./tab
 import type { ReqIfSpecHierarchy, SourceSpan } from "./types.js";
 
 export type ReqIfDiagramEdgeKind =
-  | "satisfies"
-  | "verifies"
-  | "refines"
-  | "allocates"
-  | "derives"
-  | "conflicts"
-  | "hierarchy";
+  "satisfies" | "verifies" | "refines" | "allocates" | "derives" | "conflicts" | "hierarchy";
 
 export interface ReqIfDiagramNode {
   id: string;
@@ -61,7 +55,7 @@ export interface ReqIfDiagramModel {
  * Declarative 2D Diagram configuration for `reqifLanguage`.
  */
 export const reqifDiagramConfig: DiagramConfig = {
-  nodes: {
+  entities: {
     "SPEC-OBJECT": {
       role: "node",
       shape: "rect",
@@ -91,7 +85,7 @@ export const reqifDiagramConfig: DiagramConfig = {
       },
     },
   },
-  edges: {
+  connections: {
     "SPEC-RELATION": {
       source: "SOURCE",
       target: "TARGET",

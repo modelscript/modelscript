@@ -449,7 +449,11 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                 name,
                 version,
                 description: libraryDetail?.description || packument?.description,
-                author: packageOwner || currentManifest?.author?.name,
+                author:
+                  packageOwner ||
+                  (typeof currentManifest?.author === "string"
+                    ? currentManifest.author
+                    : currentManifest?.author?.name),
                 license: currentManifest?.license,
                 publishedAt,
               })}

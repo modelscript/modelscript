@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
+import { generateTypes } from "@modelscript/dsl/codegen/emitters/types.js";
 import { generateCodeGraphBridge } from "@modelscript/dsl/codegen/graph.js";
-import { generateTypes } from "@modelscript/dsl/codegen/types.js";
 import expect from "expect";
 import { describe, it } from "node:test";
 

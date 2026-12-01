@@ -140,7 +140,7 @@ Implemented in `EmtSolver` (`packages/simulate/src/solvers/emt/emt-solver.ts`), 
 Implemented in `TaylorModel` (`packages/runtime/src/analysis/wasm_taylor_model.ts`), validated Taylor Model arithmetic bounds all trajectories of a non-linear ODE/DAE system subject to uncertain initial sets $x(0) \in X_0$ and parameter intervals without wrapping-effect blowup:
 
 - **Polynomial + Interval Remainder Representation**: Represents each state reachable tube over normalized domain $\mathbf{z} \in [-1, 1]^d$ as a multivariate polynomial $P_k(\mathbf{z})$ of order $k$ plus a sound interval remainder $I = [\underline{r}, \overline{r}]$, where truncated higher-order terms ($> k$) are conservatively swept into $I$.
-- **Picard-Lindelöf Validated Operator**: Evaluates the contractive Picard integral operator $\mathcal{P}(X)(t) = X_0 + \int_0^t f(s, X(s))\,ds$ directly on Taylor models to construct guaranteed continuous-time flowpipes consumed by `SafetyTheoryOracle` and SysML v2 hybrid state-machine reachability (`hybrid-flowpipe-bridge.ts`).
+- **Picard-Lindelöf Validated Operator**: Evaluates the contractive Picard integral operator $\mathcal{P}(X)(t) = X_0 + \int_0^t f(s, X(s))\,ds$ directly on Taylor models to construct guaranteed continuous-time flowpipes consumed by `SafetyTheoryOracle` and SysML v2 hybrid state-machine reachability (`languages/sysml2/src/hybrid-flowpipe-bridge.ts`).
 
 ---
 
@@ -182,17 +182,30 @@ Implemented in `packages/simulate/src/solvers/powerflow/webgpu-batched-contingen
 
 [`packages/solve/`](https://github.com/modelscript/modelscript/tree/main/packages/solve/) (`@modelscript/solve`) provides a shared SciML-inspired interface (`problems.ts`, `algorithms.ts`, `solve.ts`), IEEE-754 outward-rounded intervals (`outward-interval.ts`), formal verification certificates (`certificate.ts`), and scoped WASM scratch pools (`wasm-scratch-pool.ts`). On top of this foundation, `packages/simulate/src/solvers/` provides additional specialized integrators:
 
-| Solver Module      | Method Family & Target Domain                                                                                       |
-| :----------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `radau-iia.ts`     | 3-stage, 5th-order L-stable implicit Runge-Kutta (Radau IIA) for very stiff ODEs and index-1/2 DAEs                 |
-| `rodas5p.ts`       | 5th-order L-stable Rosenbrock-Wanner method for stiff systems requiring tighter tolerances than Rodas4P             |
-| `imex-kencarp4.ts` | Kennedy-Carpenter 4th-order Additive Runge-Kutta (IMEX) splitting stiff linear/diffusion and non-stiff advection    |
-| `verner.ts`        | High-order explicit Verner Runge-Kutta pairs (`Vern6`/`Vern7`/`Vern8`/`Vern9`) with lazy dense interpolation        |
-| `sprk.ts`          | Symplectic Partitioned Runge-Kutta (Störmer-Verlet / Yoshida) preserving energy and phase volume in Hamiltonian ODE |
-| `qss-solver.ts`    | Event-driven Quantized State Systems (QSS1/QSS2/LIQSS) for sparse, loosely coupled hybrid and discrete-event models |
-| `dde-solver.ts`    | Delay Differential Equations (DDE) using method-of-steps with continuous Hermite history interpolation              |
-| `jump-process.ts`  | Gillespie Direct SSA and Tau-Leaping solvers for discrete stochastic chemical kinetics and biological networks      |
-| `pde-mol.ts`       | 1D/2D PDE Method-of-Lines spatial discretization (finite difference / WENO) coupled to stiff/IMEX time integrators  |
+| Solver Module            | Method Family & Target Domain                                                                                       |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `radau-iia.ts`           | 3-stage, 5th-order L-stable implicit Runge-Kutta (Radau IIA) for very stiff ODEs and index-1/2 DAEs                 |
+| `rodas5p.ts`             | 5th-order L-stable Rosenbrock-Wanner method for stiff systems requiring tighter tolerances than Rodas4P             |
+| `imex-kencarp4.ts`       | Kennedy-Carpenter 4th-order Additive Runge-Kutta (IMEX) splitting stiff linear/diffusion and non-stiff advection    |
+| `verner.ts`              | High-order explicit Verner Runge-Kutta pairs (`Vern6`/`Vern7`/`Vern8`/`Vern9`) with lazy dense interpolation        |
+| `sprk.ts`                | Symplectic Partitioned Runge-Kutta (Störmer-Verlet / Yoshida) preserving energy and phase volume in Hamiltonian ODE |
+| `qss-solver.ts`          | Event-driven Quantized State Systems (QSS1/QSS2/LIQSS) for sparse, loosely coupled hybrid and discrete-event models |
+| `dde-solver.ts`          | Delay Differential Equations (DDE) using method-of-steps with continuous Hermite history interpolation              |
+| `jump-process.ts`        | Gillespie Direct SSA and Tau-Leaping solvers for discrete stochastic chemical kinetics and biological networks      |
+| `pde-mol.ts`             | 1D/2D PDE Method-of-Lines spatial discretization (finite difference / WENO) coupled to stiff/IMEX time integrators  |
+| `des-engine.ts`          | Binary-heap event-calendar **Discrete-Event Simulation** (`DiscreteEventEngine`), M/M/c Erlang-C, and Jackson nets  |
+| `ran-coverage-solver.ts` | 3D urban AABB ray-tracing, 3GPP TR 38.901 antennas, and ITU-R P.526 Deygout diffraction (WGSL WebGPU + CPU)         |
+
+### Domain-Specific Solver Suites (`packages/simulate/src/solvers/`)
+
+| Subdirectory      | Implemented Solvers & Capabilities                                                                                   |
+| :---------------- | :------------------------------------------------------------------------------------------------------------------- |
+| `opf/`            | Direct DC/AC-OPF, Branch-and-Bound MILP Unit Commitment, LODF N-1 SCOPF, multi-period/stochastic OPF, ExaGO bridge   |
+| `protection/`     | Arc-flash incident energy (`arc-flash.ts`), distance relay impedance zones (`distance-protection.ts`), relay schemas |
+| `water/`          | Pipe hydraulic sensitivity (`hydraulic-sensitivity.ts`) and WebGPU batched water network screening                   |
+| `bio/`            | Systems biology and Flux Balance Analysis / kinetics (`systems-biology.ts`, `bio-advanced.ts`)                       |
+| `medical/`        | Pencil-beam radiation dose transport and DVH evaluation (`dose-transport.ts`)                                        |
+| `em/` & `cables/` | Electromagnetic field kernels (`electromagnetics.ts`) and power cable ampacity/thermal sizing (`cable-sizing.ts`)    |
 
 ---
 

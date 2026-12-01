@@ -13,9 +13,6 @@
  * - `msx ran fresnel --freq <GHz> --dist <km> --tx-height <m> --rx-height <m>`
  */
 
-import fs from "node:fs";
-import path from "node:path";
-import type { CommandModule } from "yargs";
 import {
   computeEmitterExclusionBoundary,
   computeFsplDb,
@@ -34,6 +31,9 @@ import {
   type ProposedTowerStructure,
   type RfEmitterConfig,
 } from "@modelscript/ran";
+import path from "node:path";
+import type { CommandModule } from "yargs";
+import { resolveCliInputFiles } from "../util/language-command-helpers.js";
 
 export const RanCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "ran <action> [files...]",
@@ -198,7 +198,9 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         console.log(`Fade Margin:           ${budget.fadeMarginDb.toFixed(2)} dB`);
         console.log(`Annual Availability:   ${budget.availabilityPercent.toFixed(4)} %`);
         console.log(`Annual Outage Time:    ${budget.unavailabilityMinutesPerYear.toFixed(1)} minutes/year`);
-        console.log(`Five-Nines Verdict:    ${budget.availabilityPercent >= 99.999 ? "✓ MEETS 99.999% SLA (Five-Nines)" : "FAIL (Under 99.999%)"}`);
+        console.log(
+          `Five-Nines Verdict:    ${budget.availabilityPercent >= 99.999 ? "✓ MEETS 99.999% SLA (Five-Nines)" : "FAIL (Under 99.999%)"}`,
+        );
         return;
       }
 
@@ -228,9 +230,15 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         console.log(`Carrier Frequency:          ${freqGhz.toFixed(4)} GHz (${polarization}-Polarization)`);
         console.log(`Path Length:                ${pathKm.toFixed(2)} km (${(pathKm * 0.621371).toFixed(2)} miles)`);
         console.log(`Emission Designator:        ${emissionDesignator} (Digital QAM)`);
-        console.log(`Transmitter Power:          +${txPowerDbm.toFixed(1)} dBm (${Math.pow(10, (txPowerDbm - 30) / 10).toFixed(3)} W)`);
-        console.log(`Antenna Gain (Site A/B):    ${txGainDbi.toFixed(1)} dBi / ${Number(argv["rx-gain"] ?? 38.0).toFixed(1)} dBi`);
-        console.log(`Maximum EIRP:               +${eirpDbm.toFixed(1)} dBm (Complies with FCC Part 101 ceiling: 55 dBm)`);
+        console.log(
+          `Transmitter Power:          +${txPowerDbm.toFixed(1)} dBm (${Math.pow(10, (txPowerDbm - 30) / 10).toFixed(3)} W)`,
+        );
+        console.log(
+          `Antenna Gain (Site A/B):    ${txGainDbi.toFixed(1)} dBi / ${Number(argv["rx-gain"] ?? 38.0).toFixed(1)} dBi`,
+        );
+        console.log(
+          `Maximum EIRP:               +${eirpDbm.toFixed(1)} dBm (Complies with FCC Part 101 ceiling: 55 dBm)`,
+        );
         console.log(`Frequency Stability:        ±0.001% (±10 ppm)`);
         console.log(`Coordination Status:        NOTICE_DISPATCHED (30-day response window active)`);
         console.log(`================================================================\n`);
@@ -277,7 +285,15 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         };
 
         const boundary = computeEmitterExclusionBoundary(emitter, 2.56, standard);
-        const siteReport = evaluateSiteMpe([emitter], [[0, 5, 2], [0, 15, 2], [0, 30, 2]], { standard });
+        const siteReport = evaluateSiteMpe(
+          [emitter],
+          [
+            [0, 5, 2],
+            [0, 15, 2],
+            [0, 30, 2],
+          ],
+          { standard },
+        );
 
         console.log(`\n=== ${standardTitle} RF Safety (MPE) Evaluation ===`);
         console.log(`Standard:                  ${standard}`);
@@ -286,22 +302,30 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         console.log(`General Pop Limit:         ${boundary.generalPopThresholdMwCm2.toFixed(4)} mW/cm²`);
         console.log(`Occupational Limit:        ${boundary.occupationalThresholdMwCm2.toFixed(4)} mW/cm²`);
         console.log(`----------------------------------------------------------------`);
-        console.log(`Main-Beam Exclusion (GenPop): ${boundary.mainBeamExclusionDistanceGeneralPopMeters.toFixed(2)} meters`);
-        console.log(`Main-Beam Exclusion (Occ):    ${boundary.mainBeamExclusionDistanceOccupationalMeters.toFixed(2)} meters`);
-        console.log(`Rear Exclusion Boundary:      ${boundary.rearExclusionDistanceGeneralPopMeters.toFixed(2)} meters`);
+        console.log(
+          `Main-Beam Exclusion (GenPop): ${boundary.mainBeamExclusionDistanceGeneralPopMeters.toFixed(2)} meters`,
+        );
+        console.log(
+          `Main-Beam Exclusion (Occ):    ${boundary.mainBeamExclusionDistanceOccupationalMeters.toFixed(2)} meters`,
+        );
+        console.log(
+          `Rear Exclusion Boundary:      ${boundary.rearExclusionDistanceGeneralPopMeters.toFixed(2)} meters`,
+        );
         console.log(`Max Total Exposure Ratio (TER): ${siteReport.maxTerGeneralPopulation.toFixed(2)}`);
         console.log(`Required Safety Signage:      ${siteReport.requiredSignageNotice}`);
-        console.log(`Compliance Verdict:           ${siteReport.isSiteCompliantWithoutMitigation ? "✓ Compliant without mitigation" : "⚠ Barriers/Warning signs required"}`);
+        console.log(
+          `Compliance Verdict:           ${siteReport.isSiteCompliantWithoutMitigation ? "✓ Compliant without mitigation" : "⚠ Barriers/Warning signs required"}`,
+        );
         return;
       }
 
       case "airspace":
       case "faa": {
-        const heightMeters = Number(argv["height-m"] ?? (Number(argv["height"] ?? 195.0) / 3.28084));
-        const elevMeters = Number(argv["elev-m"] ?? (Number(argv["elev"] ?? 150.0) / 3.28084));
+        const heightMeters = Number(argv["height-m"] ?? Number(argv["height"] ?? 195.0) / 3.28084);
+        const elevMeters = Number(argv["elev-m"] ?? Number(argv["elev"] ?? 150.0) / 3.28084);
         const lat = Number(argv["lat"] ?? 40.7128);
         const lon = Number(argv["lon"] ?? -74.006);
-        const regulator = String(argv["regulator"] ?? (argv["standard"] ?? "faa")).toLowerCase();
+        const regulator = String(argv["regulator"] ?? argv["standard"] ?? "faa").toLowerCase();
 
         if (regulator.includes("icao")) {
           const cdgAirport: IcaoAerodromeConfig = {
@@ -324,10 +348,14 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
           const result = evaluateIcaoAirspaceObstruction(structure, cdgAirport);
           console.log(`\n=== ICAO Annex 14 Volume I Obstacle Limitation Surfaces (OLS) Evaluation ===`);
           console.log(`Structure Coordinates:     ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
-          console.log(`Height AGL / Tip MSL:      ${heightMeters.toFixed(1)} m / ${result.overallTipElevationMslMeters.toFixed(1)} m`);
+          console.log(
+            `Height AGL / Tip MSL:      ${heightMeters.toFixed(1)} m / ${result.overallTipElevationMslMeters.toFixed(1)} m`,
+          );
           console.log(`Distance to Aerodrome:     ${(result.distanceToAerodromeMeters / 1000).toFixed(2)} km`);
           console.log(`Obstruction Severity:      ${result.obstructionSeverity}`);
-          console.log(`Notification Mandatory:    ${result.isNotificationMandatory ? "✓ YES (ICAO_NOTIFICATION_REQUIRED)" : "No"}`);
+          console.log(
+            `Notification Mandatory:    ${result.isNotificationMandatory ? "✓ YES (ICAO_NOTIFICATION_REQUIRED)" : "No"}`,
+          );
           console.log(`e-TOD Category:            ${result.regulatorySubmissionData.eTodArea}`);
           console.log(`Summary:                   ${result.regulatorySubmissionData.summaryText}`);
           return;
@@ -354,10 +382,16 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
           const result = evaluateTransportCanadaAirspaceObstruction(structure, pearsonAirport);
           console.log(`\n=== Transport Canada CAR 601.23 & Standard 621 Obstruction Evaluation ===`);
           console.log(`Structure Coordinates:     ${lat.toFixed(5)}, ${lon.toFixed(5)}`);
-          console.log(`Height AGL:                ${heightMeters.toFixed(1)} m (${(heightMeters * 3.28084).toFixed(1)} ft)`);
+          console.log(
+            `Height AGL:                ${heightMeters.toFixed(1)} m (${(heightMeters * 3.28084).toFixed(1)} ft)`,
+          );
           console.log(`Distance to Aerodrome:     ${(result.distanceToAerodromeMeters / 1000).toFixed(2)} km`);
-          console.log(`NAV CANADA LUP Required:   ${result.regulatorySubmissionData.navCanadaLupRequired ? "✓ YES (LUP_SUBMISSION_MANDATORY)" : "No"}`);
-          console.log(`Standard 621 Lighting:     ${result.regulatorySubmissionData.standard621LightingRequired ? "YES (Required)" : "No"}`);
+          console.log(
+            `NAV CANADA LUP Required:   ${result.regulatorySubmissionData.navCanadaLupRequired ? "✓ YES (LUP_SUBMISSION_MANDATORY)" : "No"}`,
+          );
+          console.log(
+            `Standard 621 Lighting:     ${result.regulatorySubmissionData.standard621LightingRequired ? "YES (Required)" : "No"}`,
+          );
           console.log(`Summary:                   ${result.regulatorySubmissionData.summaryText}`);
           return;
         }
@@ -377,14 +411,22 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         const result = evaluateFaaPart77Notice(structure, []);
 
         console.log(`\n=== FAA 14 CFR Part 77 Airspace Obstruction Evaluation ===`);
-        console.log(`Structure Coordinates:     ${result.form74601Data.latitudeFormatted}, ${result.form74601Data.longitudeFormatted}`);
+        console.log(
+          `Structure Coordinates:     ${result.form74601Data.latitudeFormatted}, ${result.form74601Data.longitudeFormatted}`,
+        );
         console.log(`Ground Elevation (AMSL):   ${elevAmslFeet.toFixed(1)} ft`);
         console.log(`Structure Height (AGL):    ${heightAglFeet.toFixed(1)} ft`);
         console.log(`Total Overall Height:      ${result.totalOverallHeightAmslFeet.toFixed(1)} ft AMSL`);
         console.log(`----------------------------------------------------------------`);
-        console.log(`Exceeds 200 ft Baseline:   ${result.obstructionStandardFindings.exceeds200FtAglThreshold ? "YES" : "No"}`);
-        console.log(`Exceeds 499 ft Ceiling:    ${result.obstructionStandardFindings.exceeds499FtAglGeneralCeiling ? "YES" : "No"}`);
-        console.log(`FAA Form 7460-1 Required:  ${result.requiresFaaNotice ? "✓ YES (NOTICE_REQUIRED)" : "No (NOTICE_NOT_REQUIRED)"}`);
+        console.log(
+          `Exceeds 200 ft Baseline:   ${result.obstructionStandardFindings.exceeds200FtAglThreshold ? "YES" : "No"}`,
+        );
+        console.log(
+          `Exceeds 499 ft Ceiling:    ${result.obstructionStandardFindings.exceeds499FtAglGeneralCeiling ? "YES" : "No"}`,
+        );
+        console.log(
+          `FAA Form 7460-1 Required:  ${result.requiresFaaNotice ? "✓ YES (NOTICE_REQUIRED)" : "No (NOTICE_NOT_REQUIRED)"}`,
+        );
         console.log(`Recommended Lighting:      ${result.form74601Data.recommendedMarkingAndLighting}`);
         return;
       }
@@ -418,24 +460,19 @@ export const RanCommand: CommandModule<Record<string, unknown>, Record<string, u
         console.log(`Midpoint 1st Fresnel F1: ${result.midpointFresnelRadiusMeters.toFixed(2)} meters`);
         console.log(`Clearance Ratio (F1):    ${(result.minClearanceRatio * 100).toFixed(1)} % (Target: >= 60% F1)`);
         console.log(`LOS Obstructed:          ${result.isObstructed ? "YES (Path Blocked)" : "No (Clear Path)"}`);
-        console.log(`Adequate Clearance:      ${result.minClearanceRatio >= 0.60 ? "✓ ADEQUATE (>= 60% F1)" : "⚠ INADEQUATE"}`);
+        console.log(
+          `Adequate Clearance:      ${result.minClearanceRatio >= 0.6 ? "✓ ADEQUATE (>= 60% F1)" : "⚠ INADEQUATE"}`,
+        );
         return;
       }
 
       case "antenna": {
-        if (files.length === 0) {
-          console.error("[ran] No antenna pattern file (.adf or .pat) specified.");
-          process.exit(1);
-        }
+        const inputs = resolveCliInputFiles(files, {
+          emptyErrorMessage: "[ran] No antenna pattern file (.adf or .pat) specified.",
+          notFoundErrorMessage: (absPath) => `[ran] File not found: ${absPath}`,
+        });
 
-        for (const file of files) {
-          const absPath = path.resolve(process.cwd(), file);
-          if (!fs.existsSync(absPath)) {
-            console.error(`[ran] File not found: ${absPath}`);
-            process.exit(1);
-          }
-
-          const raw = fs.readFileSync(absPath, "utf-8");
+        for (const { rawFile: file, content: raw } of inputs) {
           const isAdf = file.toLowerCase().endsWith(".adf") || raw.includes("REVNUM:");
           const pat = isAdf ? parseNsmaAdf(raw, path.basename(file)) : parsePlanetPat(raw, path.basename(file));
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { DiffIcon, SlidersIcon, SyncIcon, XIcon } from "@primer/octicons-react";
 import { Button, IconButton, SegmentedControl, Text } from "@primer/react";
 import { Canvas } from "@react-three/fiber";
@@ -9,7 +10,6 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { convertCadGeometry } from "../../api";
 import { useThemeTokens } from "../../theme-tokens";
-import Spinner from "../Spinner";
 import { SafeOrbitControls } from "./SafeOrbitControls";
 
 export interface CadDiffViewerProps {
@@ -695,21 +695,29 @@ export const CadDiffViewer: React.FC<CadDiffViewerProps> = ({
             </MetricsCard>
           )}
 
-          {baseStats && headStats && (
-            <MetricsCard>
-              <span>
-                Base: <strong>{baseStats.triangles.toLocaleString()}</strong> △
-              </span>
-              <span>
-                Head: <strong>{headStats.triangles.toLocaleString()}</strong> △
-              </span>
-              <span
-                style={{ color: triangleDelta >= 0 ? tokens.status.pass.fg : tokens.status.fail.fg, fontWeight: 600 }}
-              >
-                {triangleDelta >= 0 ? `+${triangleDelta.toLocaleString()}` : triangleDelta.toLocaleString()} △
-              </span>
-            </MetricsCard>
-          )}
+          {baseStats &&
+            headStats &&
+            (() => {
+              const triangleDelta = headStats.triangles - baseStats.triangles;
+              return (
+                <MetricsCard>
+                  <span>
+                    Base: <strong>{baseStats.triangles.toLocaleString()}</strong> △
+                  </span>
+                  <span>
+                    Head: <strong>{headStats.triangles.toLocaleString()}</strong> △
+                  </span>
+                  <span
+                    style={{
+                      color: triangleDelta >= 0 ? tokens.status.pass.fg : tokens.status.fail.fg,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {triangleDelta >= 0 ? `+${triangleDelta.toLocaleString()}` : triangleDelta.toLocaleString()} △
+                  </span>
+                </MetricsCard>
+              );
+            })()}
         </FloatingMetricsBar>
       </CanvasWrapper>
     </ViewerContainer>

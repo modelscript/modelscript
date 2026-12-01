@@ -559,19 +559,11 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
           eq.lhsExprId = rewriteAliasExpr(eq.lhsExprId);
           eq.rhsExprId = rewriteAliasExpr(eq.rhsExprId);
         }
-        for (const eq of whenMeta.equations) {
-          eq.lhs = rewriteAliasExpr(eq.lhs);
-          eq.rhs = rewriteAliasExpr(eq.rhs);
-        }
         for (const ew of whenMeta.elseWhenClauses) {
           ew.conditionExprId = rewriteAliasExpr(ew.conditionExprId);
           for (const eq of ew.bodyEquations) {
             eq.lhsExprId = rewriteAliasExpr(eq.lhsExprId);
             eq.rhsExprId = rewriteAliasExpr(eq.rhsExprId);
-          }
-          for (const eq of ew.equations) {
-            eq.lhs = rewriteAliasExpr(eq.lhs);
-            eq.rhs = rewriteAliasExpr(eq.rhs);
           }
         }
         if (whenMeta.elseEquations) {
@@ -589,10 +581,6 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
           eq.lhsExprId = rewriteAliasExpr(eq.lhsExprId);
           eq.rhsExprId = rewriteAliasExpr(eq.rhsExprId);
         }
-        for (const eq of forMeta.equations) {
-          eq.lhs = rewriteAliasExpr(eq.lhs);
-          eq.rhs = rewriteAliasExpr(eq.rhs);
-        }
       }
 
       const ifMeta = dae.getIfEquationMeta(i);
@@ -607,10 +595,6 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
           for (const eq of ei.bodyEquations) {
             eq.lhsExprId = rewriteAliasExpr(eq.lhsExprId);
             eq.rhsExprId = rewriteAliasExpr(eq.rhsExprId);
-          }
-          for (const eq of ei.equations) {
-            eq.lhs = rewriteAliasExpr(eq.lhs);
-            eq.rhs = rewriteAliasExpr(eq.rhs);
           }
         }
         if (ifMeta.elseEquations) {

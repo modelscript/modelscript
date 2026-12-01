@@ -274,7 +274,7 @@ export function parseSwmm(source: string): SwmmDeck {
       }
 
       case "WEIRS": {
-        // Name FromNode ToNode Type Offset Cd ...
+        // Name FromNode ToNode Type Offset Cd [FlapGate] [EndCon] [EndCoeff] [Surcharge] [RoadWidth] [RoadSurf]
         if (tokens.length >= 6) {
           const id = tokens[0]!.text.toUpperCase();
           if (seenLinks.has(id)) {
@@ -286,6 +286,12 @@ export function parseSwmm(source: string): SwmmDeck {
           const typeStr = tokens[3]!.text.toUpperCase();
           const offset = parseFloat(tokens[4]!.text);
           const cd = parseFloat(tokens[5]!.text);
+          const flapGate = tokens.length > 6 ? tokens[6]!.text.toUpperCase() === "YES" : undefined;
+          const endCon = tokens.length > 7 ? parseInt(tokens[7]!.text, 10) : undefined;
+          const endCoeff = tokens.length > 8 ? parseFloat(tokens[8]!.text) : undefined;
+          const canSurcharge = tokens.length > 9 ? tokens[9]!.text.toUpperCase() === "YES" : undefined;
+          const roadWidth = tokens.length > 10 ? parseFloat(tokens[10]!.text) : undefined;
+          const roadSurf = tokens.length > 11 ? tokens[11]!.text.toUpperCase() : undefined;
 
           deck.weirs.set(id, {
             id,
@@ -294,6 +300,12 @@ export function parseSwmm(source: string): SwmmDeck {
             type: typeStr as SwmmWeir["type"],
             offset: isNaN(offset) ? 0.0 : offset,
             dischargeCoeff: isNaN(cd) ? 3.33 : cd,
+            flapGate,
+            endContractions: endCon != null && !isNaN(endCon) ? endCon : undefined,
+            endCoeff: endCoeff != null && !isNaN(endCoeff) ? endCoeff : undefined,
+            canSurcharge,
+            roadWidth: roadWidth != null && !isNaN(roadWidth) ? roadWidth : undefined,
+            roadSurf,
             range: fullLineRange,
           });
         }
@@ -474,6 +486,19 @@ export function serializeSwmm(deck: SwmmDeck): string {
     for (const [id, c] of deck.conduits) {
       out.push(
         `${id.padEnd(16, " ")} ${c.inletNode.padEnd(16, " ")} ${c.outletNode.padEnd(16, " ")} ${c.length.toFixed(2).padEnd(10, " ")} ${c.roughness.toFixed(4).padEnd(10, " ")} ${(c.inOffset ?? 0).toFixed(2).padEnd(10, " ")} ${(c.outOffset ?? 0).toFixed(2)}`,
+      );
+    }
+    out.push("");
+  }
+
+  if (deck.weirs.size > 0) {
+    out.push("[WEIRS]");
+    out.push(
+      ";;Name           From Node        To Node          Type         CrestHt    Qcoeff     FlapGate   EndCon     EndCoeff   Surcharge",
+    );
+    for (const [, w] of deck.weirs) {
+      out.push(
+        `${w.id.padEnd(16, " ")} ${w.inletNode.padEnd(16, " ")} ${w.outletNode.padEnd(16, " ")} ${w.type.padEnd(12, " ")} ${w.offset.toFixed(2).padEnd(10, " ")} ${w.dischargeCoeff.toFixed(3).padEnd(10, " ")} ${(w.flapGate ? "YES" : "NO").padEnd(10, " ")} ${String(w.endContractions ?? 0).padEnd(10, " ")} ${(w.endCoeff ?? 0).toFixed(2).padEnd(10, " ")} ${w.canSurcharge ? "YES" : "NO"}`,
       );
     }
     out.push("");

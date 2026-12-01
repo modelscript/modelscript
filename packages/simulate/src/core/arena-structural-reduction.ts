@@ -1289,13 +1289,64 @@ export function reduceArenaAffineStateConstraints(
   if (!canHaveAffineStateConstraint) return;
 
   // Identify flow-coupled generalized force/torque variables structurally from connector flow flags
-  // and multi-term non-state force/torque balances (e.g. tau = tau_c + tau_d)
-  const flowCoupledVars = new Set<number>();
+  // and multi-term non-state force/torque balances (e.g. tau = tau_c + tau_d), without poisoning
+  // kinematic potential variables across constitutive equations (e.g. spring.tau = c * spring.phi_rel).
+  const directFlowVars = new Set<number>();
   for (let v = 0; v < arena.varCount; v++) {
     if (!arena.isVarRemoved(v) && arena.isVarFlow(v)) {
-      flowCoupledVars.add(v);
+      directFlowVars.add(v);
     }
   }
+  const initialFlowSeeds = new Set<number>(directFlowVars);
+  if (initialFlowSeeds.size > 0) {
+    for (let idx = 0; idx < affineCandidateEqs.length; idx++) {
+      const eqIdx = affineCandidateEqs[idx]!;
+      eqVarsScratch.clear();
+      collectExprNonParamVars(arena.getEqLhs(eqIdx), eqVarsScratch);
+      collectExprNonParamVars(arena.getEqRhs(eqIdx), eqVarsScratch);
+      let touchesState = false;
+      let touchesSeedFlow = false;
+      for (const v of eqVarsScratch) {
+        if (allDerVars.has(v)) touchesState = true;
+        if (initialFlowSeeds.has(v)) touchesSeedFlow = true;
+      }
+      if (!touchesState && touchesSeedFlow) {
+        for (const v of eqVarsScratch) {
+          directFlowVars.add(v);
+        }
+      }
+    }
+  }
+
+  const potentialVars = new Set<number>(activeCandidateStates);
+  let potChanged = potentialVars.size > 0;
+  while (potChanged) {
+    potChanged = false;
+    for (let idx = 0; idx < affineCandidateEqs.length; idx++) {
+      const eqIdx = affineCandidateEqs[idx]!;
+      eqVarsScratch.clear();
+      collectExprNonParamVars(arena.getEqLhs(eqIdx), eqVarsScratch);
+      collectExprNonParamVars(arena.getEqRhs(eqIdx), eqVarsScratch);
+      let touchesDirectFlow = false;
+      let touchesVel = false;
+      let touchesPot = false;
+      for (const v of eqVarsScratch) {
+        if (directFlowVars.has(v)) touchesDirectFlow = true;
+        if (isDerAliasTarget.has(v)) touchesVel = true;
+        if (potentialVars.has(v)) touchesPot = true;
+      }
+      if (!touchesDirectFlow && !touchesVel && touchesPot) {
+        for (const v of eqVarsScratch) {
+          if (!potentialVars.has(v)) {
+            potentialVars.add(v);
+            potChanged = true;
+          }
+        }
+      }
+    }
+  }
+
+  const flowCoupledVars = new Set<number>(directFlowVars);
   let flowChanged = flowCoupledVars.size > 0;
   while (flowChanged) {
     flowChanged = false;
@@ -1305,12 +1356,14 @@ export function reduceArenaAffineStateConstraints(
       collectExprNonParamVars(arena.getEqLhs(eqIdx), eqVarsScratch);
       collectExprNonParamVars(arena.getEqRhs(eqIdx), eqVarsScratch);
       let touchesState = false;
+      let touchesPot = false;
       let touchesFlow = false;
       for (const v of eqVarsScratch) {
         if (allDerVars.has(v)) touchesState = true;
+        if (potentialVars.has(v)) touchesPot = true;
         if (flowCoupledVars.has(v)) touchesFlow = true;
       }
-      if (!touchesState && touchesFlow) {
+      if (!touchesState && !touchesPot && touchesFlow) {
         for (const v of eqVarsScratch) {
           if (!flowCoupledVars.has(v)) {
             flowCoupledVars.add(v);

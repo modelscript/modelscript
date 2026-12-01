@@ -4,8 +4,19 @@ import express, { Router as createRouter, type Request, type Response, type Rout
 import crypto from "node:crypto";
 
 import type { LibraryDatabase } from "../../database.js";
+import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { defaultOidcService } from "../../services/oidc.js";
+import { publicErrorMessage } from "../../util/http-error.js";
 import { issueOAuthExchangeCode, setSessionCookie } from "./auth-helpers.js";
+
+function safeDecodeCookie(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
 
 export function createOidcRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -54,14 +65,11 @@ export function createOidcRouter(database: LibraryDatabase): Router {
 
     const cookieHeader = req.headers.cookie || "";
     const oidcCookieMatch = cookieHeader.match(/(?:^|;\s*)oidc_state=([^;]+)/);
-    const cookieState =
-      req.cookies?.["oidc_state"] || (oidcCookieMatch?.[1] ? decodeURIComponent(oidcCookieMatch[1]) : undefined);
+    const cookieState = req.cookies?.["oidc_state"] || safeDecodeCookie(oidcCookieMatch?.[1]);
     res.clearCookie("oidc_state", { path: "/" });
 
     const oidcNonceCookieMatch = cookieHeader.match(/(?:^|;\s*)oidc_nonce=([^;]+)/);
-    const cookieNonce =
-      req.cookies?.["oidc_nonce"] ||
-      (oidcNonceCookieMatch?.[1] ? decodeURIComponent(oidcNonceCookieMatch[1]) : undefined);
+    const cookieNonce = req.cookies?.["oidc_nonce"] || safeDecodeCookie(oidcNonceCookieMatch?.[1]);
     res.clearCookie("oidc_nonce", { path: "/" });
 
     if (cookieState && state !== cookieState) {
@@ -91,7 +99,13 @@ export function createOidcRouter(database: LibraryDatabase): Router {
           claims = defaultOidcService.extractClaims(tokenData.idToken);
         }
       }
-      if (cookieNonce && (!claims || (claims as { nonce?: string }).nonce !== cookieNonce)) {
+      const claimNonce = (claims as { nonce?: string } | undefined)?.nonce;
+      if (process.env["NODE_ENV"] === "production") {
+        if (!cookieNonce || !claimNonce || claimNonce !== cookieNonce) {
+          res.status(400).json({ error: "Invalid or missing OIDC nonce in idToken" });
+          return;
+        }
+      } else if (cookieNonce && (!claimNonce || claimNonce !== cookieNonce)) {
         res.status(400).json({ error: "Invalid or missing OIDC nonce in idToken" });
         return;
       }
@@ -112,11 +126,11 @@ export function createOidcRouter(database: LibraryDatabase): Router {
         res.status(403).json({ error: err instanceof Error ? err.message : "Account is blocked" });
         return;
       }
-      res.status(500).json({ error: err instanceof Error ? err.message : "OIDC authentication failed" });
+      res.status(500).json({ error: publicErrorMessage(err, "OIDC authentication failed") });
     }
   });
 
-  router.post("/oidc/token", express.json(), async (req: Request, res: Response) => {
+  router.post("/oidc/token", authRateLimiter, express.json(), async (req: Request, res: Response) => {
     const { idToken } = req.body || {};
     if (!idToken || typeof idToken !== "string") {
       res.status(400).json({ error: "idToken is required" });

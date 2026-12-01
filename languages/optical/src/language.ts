@@ -24,9 +24,11 @@ export const opticalLanguage = language({
       return Boolean(
         text &&
         (text.includes("network-name") ||
+          text.includes("network_name") ||
           text.includes("openroadm") ||
           text.includes("node-type") ||
-          text.includes("attenuation-db-per-km")),
+          text.includes("attenuation-db-per-km") ||
+          (text.includes('"elements"') && text.includes('"connections"'))),
       );
     },
   },

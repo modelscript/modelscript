@@ -124,7 +124,16 @@
     }
   },
   "release": {
-    "projects": ["packages/*", "!packages/ide", "!packages/native", "!packages/examples/*", "languages/*", "apps/cli"],
+    "projects": [
+      "packages/*",
+      "!packages/ide",
+      "!packages/native",
+      "!packages/ml-trainer",
+      "!packages/rlvr-py",
+      "!packages/examples/*",
+      "languages/*",
+      "apps/cli"
+    ],
     "projectsRelationship": "fixed",
     "version": {
       "conventionalCommits": true,

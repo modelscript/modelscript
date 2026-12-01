@@ -20,41 +20,6 @@ function isSeedNetworkDownloadAllowed(): boolean {
   return true;
 }
 
-function zipFolderToBuffer(dir: string, ignorePatterns: string[]): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const zipfile = new yazl.ZipFile();
-    const chunks: Buffer[] = [];
-    zipfile.outputStream.on("data", (chunk: Buffer) => chunks.push(chunk));
-    zipfile.outputStream.on("end", () => resolve(Buffer.concat(chunks)));
-    zipfile.outputStream.on("error", reject);
-
-    const addDirectory = (currentDir: string, zipPathPrefix = "") => {
-      const entries = fs.readdirSync(currentDir, { withFileTypes: true });
-      for (const entry of entries) {
-        // Simple ignore check
-        const relPath = zipPathPrefix ? `${zipPathPrefix}/${entry.name}` : entry.name;
-
-        // Check if relPath matches any ignore pattern (basic prefix/substring check)
-        const shouldIgnore = ignorePatterns.some(
-          (p) => relPath === p || relPath.startsWith(p + "/") || entry.name === p || entry.name.startsWith(p + "/"),
-        );
-
-        if (shouldIgnore) continue;
-
-        const fullPath = path.join(currentDir, entry.name);
-        if (entry.isDirectory()) {
-          addDirectory(fullPath, relPath);
-        } else if (entry.isFile()) {
-          zipfile.addFile(fullPath, relPath);
-        }
-      }
-    };
-
-    addDirectory(dir);
-    zipfile.end();
-  });
-}
-
 function zipSysmlStdlibToBuffer(stdlibDir: string, version: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const zipfile = new yazl.ZipFile();
@@ -90,144 +55,6 @@ function zipSysmlStdlibToBuffer(stdlibDir: string, version: string): Promise<Buf
     }
     zipfile.end();
   });
-}
-
-export async function seedExamplePackages(
-  storage: LibraryStorage,
-  database: LibraryDatabase,
-  jobQueue: JobQueue,
-): Promise<void> {
-  if (process.env["SEED_TOY_EXAMPLES"] !== "true") {
-    return;
-  }
-  const thisDir = path.dirname(fileURLToPath(import.meta.url));
-  const examplesDirCandidates = [
-    path.resolve(thisDir, "../../../../packages/examples"),
-    path.resolve(thisDir, "../../../packages/examples"),
-    path.resolve("packages/examples"),
-  ];
-  const examplesDir = examplesDirCandidates.find((p) => fs.existsSync(p));
-  if (!examplesDir) return;
-
-  const packages = fs.readdirSync(examplesDir, { withFileTypes: true });
-  for (const pkgEntry of packages) {
-    if (!pkgEntry.isDirectory()) continue;
-
-    const pkgDir = path.join(examplesDir, pkgEntry.name);
-    const pkgJsonPath = path.join(pkgDir, "package.json");
-    const msJsonPath = path.join(pkgDir, "modelscript.json");
-    const manifestPath = fs.existsSync(pkgJsonPath) ? pkgJsonPath : fs.existsSync(msJsonPath) ? msJsonPath : null;
-    if (!manifestPath) continue;
-
-    const manifestStr = fs.readFileSync(manifestPath, "utf-8");
-    const manifest = JSON.parse(manifestStr) as Record<string, unknown>;
-    const name = typeof manifest["name"] === "string" ? manifest["name"] : null;
-    const version = typeof manifest["version"] === "string" ? manifest["version"] : null;
-
-    if (!name || !version) {
-      console.warn(`[Seed] Example ${pkgEntry.name} is missing name or version in manifest. Skipping.`);
-      continue;
-    }
-
-    // Check if already seeded in both database and storage
-    const existingPkg = database.getPackage(name);
-    if (existingPkg) {
-      const existingVer = database.getPackageVersion(existingPkg.id, version);
-      if (existingVer && storage.exists(name, version)) {
-        const contentHash = storage.getContentHash(name, version) ?? `sha256:${existingVer.tarball_shasum}`;
-        database.saveLibraryRelease({
-          libraryName: name,
-          libraryVersion: version,
-          contentHash,
-          signature: null,
-          publishedBy: null,
-        });
-        continue;
-      }
-    }
-
-    console.log(`[Seed] Loading example package: ${name}@${version}`);
-
-    // Parse .modelscriptignore
-    const ignorePath = path.join(pkgDir, ".modelscriptignore");
-    const ignorePatterns = ["node_modules", "dist", ".git"];
-    if (fs.existsSync(ignorePath)) {
-      const lines = fs.readFileSync(ignorePath, "utf-8").split("\n");
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed && !trimmed.startsWith("#")) {
-          ignorePatterns.push(trimmed.replace(/\/$/, ""));
-        }
-      }
-    }
-
-    // Zip and store
-    const zipBuffer = await zipFolderToBuffer(pkgDir, ignorePatterns);
-    try {
-      await storage.store(name, version, zipBuffer);
-    } catch (err: unknown) {
-      const errObj = err as { name?: string | undefined; message?: string | undefined };
-      if (errObj?.name !== "ConflictError" && !errObj?.message?.includes("already exists")) {
-        throw err;
-      }
-    }
-    const libraryPath = await storage.extractLibrary(name, version);
-
-    // Register in database
-    const { id: packageId } = database.getOrCreatePackage(name);
-    const readmeText = fs.existsSync(path.join(pkgDir, "README.md"))
-      ? fs.readFileSync(path.join(pkgDir, "README.md"), "utf-8")
-      : null;
-
-    const shasum = crypto.createHash("sha1").update(zipBuffer).digest("hex");
-    const sha256 = crypto.createHash("sha256").update(zipBuffer).digest("hex");
-    if (!database.getPackageVersion(packageId, version)) {
-      database.storePackageVersion(
-        packageId,
-        version,
-        `file://${pkgDir}`,
-        shasum,
-        null,
-        zipBuffer.length,
-        manifestStr,
-        null,
-        null,
-      );
-    }
-    const currentExampleLatest = database.getDistTags(packageId)["latest"];
-    const isLatest =
-      !currentExampleLatest ||
-      !semver.valid(currentExampleLatest) ||
-      !semver.valid(version) ||
-      semver.gte(version, currentExampleLatest);
-    if (isLatest) {
-      database.setDistTag(packageId, "latest", version);
-      database.updatePackageMeta(packageId, {
-        description: typeof manifest["description"] === "string" ? manifest["description"] : null,
-        readme: readmeText,
-        license: typeof manifest["license"] === "string" ? manifest["license"] : null,
-      });
-    }
-    database.saveLibraryRelease({
-      libraryName: name,
-      libraryVersion: version,
-      contentHash: `sha256:${sha256}`,
-      signature: null,
-      publishedBy: null,
-    });
-
-    // Enqueue job to process Modelica classes, SVGs, and scan artifacts
-    const jobKey = `${name}@${version}`;
-    const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
-    const workerScript = fileURLToPath(new URL(`../publish-worker${ext}`, import.meta.url));
-    jobQueue.enqueueProcess(jobKey, workerScript, {
-      name,
-      version,
-      libraryPath,
-      storageDir: storage.dataDir,
-      dbDir: database.dbDir,
-    });
-  }
 }
 
 import { getStdlibsByPack, type StdlibEntry, type StdlibPackId } from "@modelscript/exchange/catalog";
@@ -880,7 +707,7 @@ function parseCleanroomManifest(yamlText: string): {
  * Publishes all built-in cleanroom standard libraries (`languages/<lang>/assets/<lang>-std-lib`)
  * to the local package registry so they are available by default in flagship deployments.
  */
-export async function seedCleanroomStdlibs(
+async function seedCleanroomStdlibs(
   storage: LibraryStorage,
   database: LibraryDatabase,
   repoRoot: string,

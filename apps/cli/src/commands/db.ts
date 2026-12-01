@@ -3,7 +3,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken } from "../util/auth.js";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, normalizeApiUrl, verifyAdminSudo } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
+
+interface SupportPreflightCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+  remediation?: string | undefined;
+}
+
+interface SupportPreflightReport {
+  readyForProduction: boolean;
+  checks: SupportPreflightCheck[];
+}
 
 interface DbArgs {
   action?: string | undefined;
@@ -14,6 +29,8 @@ interface DbArgs {
   keep?: number | undefined;
   apiUrl?: string | undefined;
   db?: string | undefined;
+  sudoToken?: string | undefined;
+  sudoPassword?: string | undefined;
 }
 
 interface MigrationRecord {
@@ -260,6 +277,14 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
       .option("api-url", {
         type: "string",
         describe: "ModelScript API server URL",
+      })
+      .option("sudo-token", {
+        type: "string",
+        describe: "Admin step-up sudo token (or set MODELSCRIPT_SUDO_TOKEN)",
+      })
+      .option("sudo-password", {
+        type: "string",
+        describe: "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)",
       }) as unknown as Argv<DbArgs>;
   },
   handler: async (args: ArgumentsCamelCase<DbArgs>) => {
@@ -269,29 +294,23 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
     }
 
     const action = args.action;
-    const apiUrl = args.apiUrl || getApiUrl();
+    const apiUrl = normalizeApiUrl(args.apiUrl);
     const token = getToken();
+    let sudoToken = (args.sudoToken || process.env["MODELSCRIPT_SUDO_TOKEN"] || "").trim() || undefined;
+    const sudoPassword = (args.sudoPassword || process.env["MODELSCRIPT_SUDO_PASSWORD"] || "").trim() || undefined;
 
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
+    if (!sudoToken && sudoPassword && token && (action === "restore" || action === "rollback")) {
+      try {
+        sudoToken = await verifyAdminSudo(apiUrl, token, { password: sudoPassword });
+      } catch (err: unknown) {
+        console.error(c.red(err instanceof Error ? err.message : String(err)));
+        process.exit(1);
+      }
     }
 
     if (action === "status") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/db/status`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Failed to fetch database status: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as {
-          currentVersion: string | null;
-          applied: { name: string; applied_at: string; execution_ms: number }[];
-          pending: { name: string }[];
-        };
+        const data = await apiRequest(apiUrl, "get", "/api/v1/admin/db/status", { token, sudoToken });
 
         console.log(c.bold("\nModelScript Database Status:"));
         console.log(
@@ -318,6 +337,10 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.dim("\nRun 'msx db upgrade' to apply pending migrations."));
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Failed to fetch database status: ${err.message}`));
+          process.exit(1);
+        }
         console.error(
           c.red(
             `Could not connect to ModelScript API at ${apiUrl}: ${err instanceof Error ? err.message : String(err)}`,
@@ -328,22 +351,14 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
     } else if (action === "upgrade") {
       try {
         console.log(c.bold(`Connecting to ${apiUrl} to initiate database upgrade...`));
-        const res = await fetch(`${apiUrl}/api/v1/admin/db/upgrade`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
+        const data = await apiRequest(apiUrl, "post", "/api/v1/admin/db/upgrade", {
+          token,
+          sudoToken,
+          body: {
             dryRun: Boolean(args.dryRun),
             skipBackup: Boolean(args.skipBackup),
-          }),
+          },
         });
-
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Database upgrade failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-
-        const data = (await res.json()) as { appliedCount: number; backupPath: string | null };
         if (args.dryRun) {
           console.log(c.yellow(`[Dry-Run] ${data.appliedCount} migration(s) are pending and would be applied.`));
         } else {
@@ -353,42 +368,35 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.green(`[Success] Applied ${data.appliedCount} migration(s). Database is fully upgraded.`));
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Database upgrade failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Upgrade request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "verify") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/db/verify`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Integrity check failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-
-        const data = (await res.json()) as { foreignKeysOk: boolean; integrityOk: boolean };
+        const data = await apiRequest(apiUrl, "get", "/api/v1/admin/db/verify", { token, sudoToken });
         console.log(c.bold("\nDatabase Physical & Relational Integrity:"));
         console.log(`  Foreign Key Relations:  ${data.foreignKeysOk ? c.green("VALID") : c.red("INCONSISTENT")}`);
         console.log(`  Physical Table Storage: ${data.integrityOk ? c.green("HEALTHY") : c.red("CORRUPTED")}\n`);
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Integrity check failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Verify request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "backup") {
       try {
         console.log(c.bold(`Creating online SQLite WAL snapshot backup via ${apiUrl}...`));
-        const res = await fetch(`${apiUrl}/api/v1/admin/backups`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ label: args.label }),
+        const data = await apiRequest(apiUrl, "post", "/api/v1/admin/backups", {
+          token,
+          sudoToken,
+          body: { label: args.label },
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Hot backup failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as {
-          backup: { fileName: string; backupPath: string; sizeBytes: number; createdAt: string; sha256?: string };
-        };
         console.log(c.green(`✔ Hot backup created: ${data.backup.fileName}`));
         console.log(`  Path:    ${data.backup.backupPath}`);
         console.log(`  Size:    ${(data.backup.sizeBytes / 1024).toFixed(1)} KB`);
@@ -396,20 +404,16 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(`  SHA-256: ${c.dim(data.backup.sha256)}`);
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Hot backup failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Backup request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "backups") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/backups`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Failed to list backups: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as {
-          backups: { fileName: string; sizeBytes: number; createdAt: string; sha256?: string }[];
-        };
+        const data = await apiRequest(apiUrl, "get", "/api/v1/admin/backups", { token, sudoToken });
         console.log(c.bold(`\nAvailable Hot Backups (${data.backups.length}):`));
         for (const b of data.backups) {
           const kb = (b.sizeBytes / 1024).toFixed(1);
@@ -417,6 +421,10 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(`  • ${c.green(b.fileName)} (${kb} KB, ${b.createdAt})${c.dim(hashPreview)}`);
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Failed to list backups: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Backups list failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
@@ -427,57 +435,40 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
       }
       try {
         console.log(c.yellow(`Restoring live database from snapshot '${args.file}'...`));
-        const res = await fetch(`${apiUrl}/api/v1/admin/backups/${encodeURIComponent(args.file)}/restore`, {
-          method: "POST",
-          headers,
+        const data = await apiRequest(apiUrl, "post", "/api/v1/admin/backups/{fileName}/restore", {
+          token,
+          sudoToken,
+          params: { fileName: args.file },
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Restore failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as {
-          restoredFrom: string;
-          preRestoreBackup: string;
-          tablesRestored: number;
-        };
         console.log(c.green(`✔ Restored ${data.tablesRestored} table(s) from ${data.restoredFrom}.`));
         console.log(c.dim(`  Pre-restore safety snapshot saved as: ${data.preRestoreBackup}`));
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Restore failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Restore request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "prune") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/backups/prune`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ keepCount: args.keep ?? 7 }),
+        const data = await apiRequest(apiUrl, "post", "/api/v1/admin/backups/prune", {
+          token,
+          sudoToken,
+          body: { keepCount: args.keep ?? 7 },
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Prune failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as { deletedCount: number; keepCount: number };
         console.log(c.green(`✔ Pruned ${data.deletedCount} old snapshot(s) (retaining latest ${data.keepCount}).`));
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Prune failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Prune request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "export-bundle") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/bundle/export`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Bundle export failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const bundle = (await res.json()) as {
-          exportedAt: string;
-          snapshot: { fileName: string; sizeBytes: number; sha256: string };
-          bundleSha256: string;
-        };
+        const bundle = await apiRequest(apiUrl, "get", "/api/v1/admin/bundle/export", { token, sudoToken });
         if (args.file) {
           const fs = await import("node:fs");
           fs.writeFileSync(args.file, JSON.stringify(bundle, null, 2), "utf8");
@@ -490,6 +481,10 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         );
         console.log(`  Bundle SHA256: ${c.dim(bundle.bundleSha256)}`);
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Bundle export failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Bundle export request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
@@ -501,60 +496,28 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
       try {
         const fs = await import("node:fs");
         const raw = fs.readFileSync(args.file, "utf8");
-        const res = await fetch(`${apiUrl}/api/v1/admin/bundle/import`, {
-          method: "POST",
-          headers,
-          body: raw,
+        const parsedBundle = JSON.parse(raw) as ApiPaths["/api/v1/admin/bundle/import"]["post"]["body"];
+        const data = await apiRequest(apiUrl, "post", "/api/v1/admin/bundle/import", {
+          token,
+          sudoToken,
+          body: parsedBundle,
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Bundle import failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const data = (await res.json()) as {
-          importedDomains: number;
-          importedFlags: number;
-          importedQuarantines: number;
-        };
         console.log(
           c.green(
             `✔ Imported bundle (${data.importedDomains} federation domains, ${data.importedFlags} flags, ${data.importedQuarantines} quarantines).`,
           ),
         );
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Bundle import failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Bundle import request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "doctor" || action === "support-bundle") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/system/support-bundle`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Diagnostics check failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const bundle = (await res.json()) as {
-          generatedAt: string;
-          edition: string;
-          runtime: { nodeVersion: string; platform: string; arch: string; uptimeSeconds: number };
-          database: {
-            schemaVersion: string | null;
-            pendingMigrations: number;
-            integrity: { foreignKeysOk: boolean; integrityOk: boolean };
-            diagnostics: { dbSizeBytes: number; walSizeBytes: number };
-          };
-          auditChain: { valid: boolean; totalEntries: number };
-          preflight: {
-            readyForProduction: boolean;
-            checks: {
-              id: string;
-              label: string;
-              status: "pass" | "warn" | "fail";
-              detail: string;
-              remediation?: string;
-            }[];
-          };
-        };
+        const bundle = await apiRequest(apiUrl, "get", "/api/v1/admin/system/support-bundle", { token, sudoToken });
 
         if (args.file || action === "support-bundle") {
           const fs = await import("node:fs");
@@ -563,9 +526,10 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.green(`✔ Exported redacted support diagnostics bundle to ${outPath}`));
         }
 
+        const preflight = bundle.preflight as unknown as SupportPreflightReport;
         console.log(c.bold(`\nModelScript Hub Doctor Report (${bundle.edition.toUpperCase()} Edition):`));
         console.log(
-          `  Production Readiness: ${bundle.preflight.readyForProduction ? c.green("PASS") : c.yellow("WARNINGS / ACTION NEEDED")}`,
+          `  Production Readiness: ${preflight.readyForProduction ? c.green("PASS") : c.yellow("WARNINGS / ACTION NEEDED")}`,
         );
         console.log(
           `  Database Schema:      ${bundle.database.schemaVersion || "none"} (${bundle.database.pendingMigrations} pending)`,
@@ -577,7 +541,7 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           `  Audit Hash Chain:     ${bundle.auditChain.valid ? c.green(`VALID (${bundle.auditChain.totalEntries} entries)`) : c.red("TAMPERED / BROKEN")}\n`,
         );
         console.log(c.bold("Preflight Checks:"));
-        for (const chk of bundle.preflight.checks) {
+        for (const chk of preflight.checks) {
           const badge =
             chk.status === "pass" ? c.green("✔ PASS") : chk.status === "warn" ? c.yellow("⚠ WARN") : c.red("✖ FAIL");
           console.log(`  ${badge}  ${c.bold(chk.label)}: ${chk.detail}`);
@@ -587,23 +551,16 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         }
         console.log("");
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Diagnostics check failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Doctor request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "plan") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/db/status`, { headers });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Failed to fetch migration plan: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const status = (await res.json()) as {
-          currentVersion: string | null;
-          targetVersion: string | null;
-          pendingCount: number;
-          pending: { id: string; name: string }[];
-        };
+        const status = await apiRequest(apiUrl, "get", "/api/v1/admin/db/status", { token, sudoToken });
         if (status.pendingCount === 0) {
           console.log(c.green(`✔ Schema is up to date (${status.currentVersion ?? "Empty"}). Nothing to plan.`));
           return;
@@ -614,25 +571,20 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
         }
         console.log("");
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Failed to fetch migration plan: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Plan request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }
     } else if (action === "rollback") {
       try {
-        const res = await fetch(`${apiUrl}/api/v1/admin/db/rollback`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ skipBackup: args.skipBackup }),
+        const result = await apiRequest(apiUrl, "post", "/api/v1/admin/db/rollback", {
+          token,
+          sudoToken,
+          body: { skipBackup: args.skipBackup },
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string | undefined };
-          console.error(c.red(`Rollback failed: ${body.error || res.statusText}`));
-          process.exit(1);
-        }
-        const result = (await res.json()) as {
-          rolledBack: string | null;
-          backupPath: string | null;
-        };
         if (result.backupPath) {
           console.log(c.dim(`Created pre-flight snapshot: ${result.backupPath}`));
         }
@@ -642,6 +594,10 @@ export const Db: CommandModule<Record<string, unknown>, DbArgs> = {
           console.log(c.yellow("No applied migrations to roll back."));
         }
       } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          console.error(c.red(`Rollback failed: ${err.message}`));
+          process.exit(1);
+        }
         console.error(c.red(`Rollback request failed: ${err instanceof Error ? err.message : String(err)}`));
         process.exit(1);
       }

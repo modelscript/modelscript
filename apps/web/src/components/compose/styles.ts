@@ -230,13 +230,6 @@ export const TimestampButton = styled.button.attrs({ type: "button" })`
   }
 `;
 
-export const NotebookContainer = styled.div`
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  flex: 1;
-`;
-
 export const NotebookPageOverlay = styled.div<{ $inline?: boolean | undefined }>`
   position: ${(props) => (props.$inline ? "relative" : "fixed")};
   inset: ${(props) => (props.$inline ? "auto" : "0")};
@@ -500,47 +493,6 @@ export const NotionGutterIconButton = styled.button`
 
   &:disabled {
     opacity: 0.3;
-    cursor: not-allowed;
-  }
-`;
-
-export const NotebookCellCard = styled.div<{ $active?: boolean | undefined; $isArtifact?: boolean | undefined }>`
-  position: relative;
-  display: flex;
-  flex-direction: column;
-`;
-
-export const NotebookCellHeader = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px;
-  font-size: 11px;
-  color: var(--ms-text-3);
-`;
-
-export const CellActionBtn = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--ms-text-2);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 4px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.12s ease;
-
-  &:hover:not(:disabled) {
-    color: var(--ms-text-1);
-    background: var(--ms-surface-hover);
-  }
-
-  &:disabled {
-    opacity: 0.35;
     cursor: not-allowed;
   }
 `;

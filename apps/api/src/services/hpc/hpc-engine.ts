@@ -4,9 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../../database.js";
 import { getComputeProfile } from "./compute-profiles.js";
+import { K8sIndexedJobDriver } from "./drivers/k8s-indexed-job-driver.js";
 import { KubeRayDriver } from "./drivers/kuberay-driver.js";
 import { LocalProcessDriver, type LocalDriverOptions } from "./drivers/local-driver.js";
 import { PbsDriver } from "./drivers/pbs-driver.js";
+import { SidecarDriver } from "./drivers/sidecar-driver.js";
 import { SlurmDriver } from "./drivers/slurm-driver.js";
 import { SlurmRestDriver } from "./drivers/slurm-rest-driver.js";
 import type {
@@ -23,7 +25,8 @@ import { getObjectStager, type ObjectStager } from "./staging/index.js";
 export interface HpcEngineOptions {
   driver?: HpcDriver | undefined;
   stager?: ObjectStager | undefined;
-  defaultBackend?: "local" | "slurm" | "slurm-rest" | "pbs" | "kuberay" | "mock" | undefined;
+  defaultBackend?:
+    "local" | "slurm" | "slurm-rest" | "pbs" | "kuberay" | "k8s-indexed-job" | "sidecar" | "mock" | undefined;
   localOptions?: LocalDriverOptions | undefined;
 }
 
@@ -114,10 +117,23 @@ export class HpcEngine {
           baseUrl: process.env["RAY_DASHBOARD_URL"] || "http://localhost:8265",
           token: process.env["RAY_TOKEN"],
         });
+      } else if (backend === "k8s-indexed-job") {
+        this.driver = new K8sIndexedJobDriver({
+          apiServerUrl: process.env["K8S_API_SERVER_URL"],
+          namespace: process.env["K8S_NAMESPACE"],
+          bearerToken: process.env["K8S_BEARER_TOKEN"],
+          workerImage: process.env["K8S_HPC_WORKER_IMAGE"],
+          offlineBundlePvc: process.env["K8S_OFFLINE_BUNDLE_PVC"],
+          serviceAccountName: process.env["K8S_HPC_SERVICE_ACCOUNT"],
+        });
+      } else if (backend === "sidecar") {
+        this.driver = new SidecarDriver();
       } else if (backend === "local") {
         this.driver = new LocalProcessDriver(options.localOptions);
       } else {
-        throw new Error(`Unknown HPC_BACKEND '${backend}'. Expected one of: local, slurm, slurm-rest, pbs, kuberay.`);
+        throw new Error(
+          `Unknown HPC_BACKEND '${backend}'. Expected one of: local, slurm, slurm-rest, pbs, kuberay, k8s-indexed-job, sidecar.`,
+        );
       }
     }
 
@@ -157,6 +173,9 @@ export class HpcEngine {
       memoryMaxMb: spec.resources.memoryMaxMb,
       account: spec.resources.account,
       qos: spec.resources.qos,
+      arrayRange: spec.resources.arrayRange,
+      arrayThrottle: spec.resources.arrayThrottle,
+      shardSize: spec.resources.shardSize,
     };
 
     const limitCheck = validateResourceLimits(mergedResources, profile);
@@ -406,23 +425,4 @@ export class HpcEngine {
     }
     return { reconciled, failed };
   }
-}
-
-let sharedHpcEngine: HpcEngine | null = null;
-
-/**
- * Returns the process-wide shared HpcEngine singleton.
- */
-export function getSharedHpcEngine(options?: HpcEngineOptions): HpcEngine {
-  if (!sharedHpcEngine) {
-    sharedHpcEngine = new HpcEngine(options);
-  }
-  return sharedHpcEngine;
-}
-
-/**
- * Resets the shared HpcEngine singleton (primarily for testing and graceful shutdown).
- */
-export function resetSharedHpcEngine(): void {
-  sharedHpcEngine = null;
 }

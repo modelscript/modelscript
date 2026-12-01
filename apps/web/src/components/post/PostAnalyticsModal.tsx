@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { BookmarkIcon, CommentIcon, HeartIcon, InfoIcon, RssIcon, SyncIcon } from "@primer/octicons-react";
 import { Dialog, Text, Tooltip } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { getPostAnalytics } from "../../api";
 import { safeCssImageUrl } from "../../util/url";
-import Box from "../Box";
 import { RenderContent } from "../Post";
 import WorldMap, { type LocationStat, type RegionStat } from "../WorldMap";
 import { formatRelativeTime } from "./styles";

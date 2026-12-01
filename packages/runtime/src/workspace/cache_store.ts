@@ -9,7 +9,7 @@
  *  - FederatedQueryCacheStore: multi-endpoint remote query cache store
  */
 
-import type { DependencyKey, Memo, QueryCacheStore, SymbolId } from "../runtime.js";
+import type { Memo, QueryCacheStore, SymbolId } from "../runtime.js";
 
 /**
  * Computes a deterministic, process-independent 53-bit positive safe integer cache key
@@ -81,15 +81,8 @@ export class MemoryQueryCacheStore implements QueryCacheStore {
   }
 }
 
-interface LegacyMemoFields {
-  lookups?: Set<string> | string[] | undefined;
-}
-
-type SerializedMemoInput = Omit<Memo, "inputs" | "dependencies" | "byNameLookups" | "reverseDependencies"> & {
+type SerializedMemoInput = Omit<Memo, "inputs" | "reverseDependencies"> & {
   inputs?: Int32Array | number[] | undefined;
-  dependencies?: DependencyKey[] | Set<DependencyKey> | undefined;
-  byNameLookups?: Set<string> | string[] | undefined;
-  lookups?: Set<string> | string[] | undefined;
   reverseDependencies?: Set<number> | number[] | undefined;
 };
 
@@ -109,27 +102,6 @@ export function serializeMemo(memo: Memo): Record<string, unknown> {
   if (memo.domains) {
     out["domains"] = memo.domains;
   }
-  if (memo.dependencies) {
-    out["dependencies"] =
-      memo.dependencies instanceof Set
-        ? Array.from(memo.dependencies)
-        : Array.isArray(memo.dependencies)
-          ? memo.dependencies
-          : [];
-  }
-  if (memo.byNameLookups !== undefined) {
-    out["byNameLookups"] =
-      memo.byNameLookups instanceof Set
-        ? Array.from(memo.byNameLookups)
-        : Array.isArray(memo.byNameLookups)
-          ? memo.byNameLookups
-          : [];
-  }
-  const legacyLookups = (memo as Memo & LegacyMemoFields).lookups;
-  if (legacyLookups !== undefined) {
-    out["lookups"] =
-      legacyLookups instanceof Set ? Array.from(legacyLookups) : Array.isArray(legacyLookups) ? legacyLookups : [];
-  }
   if (memo.reverseDependencies !== undefined) {
     out["reverseDependencies"] =
       memo.reverseDependencies instanceof Set
@@ -144,7 +116,7 @@ export function serializeMemo(memo: Memo): Record<string, unknown> {
 export function deserializeMemo(raw: unknown): Memo {
   if (!raw || typeof raw !== "object") return raw as Memo;
   const src = raw as SerializedMemoInput;
-  const memo: Memo & { lookups?: Set<string> | undefined } = { ...(src as unknown as Memo) };
+  const memo: Memo = { ...(src as unknown as Memo) };
   if (Array.isArray(src.inputs)) {
     memo.inputs = new Int32Array(src.inputs);
   }
@@ -156,40 +128,6 @@ export function deserializeMemo(raw: unknown): Memo {
   }
   if (Array.isArray(src.domains)) {
     memo.domains = src.domains;
-  }
-  if (Array.isArray(src.dependencies)) {
-    memo.dependencies = src.dependencies;
-    // Migrate legacy dependencies to compact typed inputs if missing
-    if (!memo.inputs) {
-      const inputs: number[] = [];
-      const queries: NonNullable<Memo["queries"]> = [];
-      const byNames: string[] = [];
-      const domains: number[] = [];
-      for (const dep of src.dependencies) {
-        if (dep.kind === "input") inputs.push(dep.symbolId);
-        else if (dep.kind === "query") queries.push(dep);
-        else if (dep.kind === "byName") byNames.push(dep.name);
-        else if (dep.kind === "domain") domains.push(dep.domain);
-      }
-      if (inputs.length > 0) memo.inputs = new Int32Array(inputs);
-      if (queries.length > 0) memo.queries = queries;
-      if (byNames.length > 0) memo.byNames = byNames;
-      if (domains.length > 0) memo.domains = domains;
-    }
-  } else if (src.dependencies instanceof Set) {
-    memo.dependencies = Array.from(src.dependencies);
-  }
-  if (src.byNameLookups !== undefined) {
-    memo.byNameLookups =
-      src.byNameLookups instanceof Set
-        ? src.byNameLookups
-        : new Set(Array.isArray(src.byNameLookups) ? src.byNameLookups : []);
-  }
-  if (src.lookups !== undefined) {
-    memo.lookups = src.lookups instanceof Set ? src.lookups : new Set(Array.isArray(src.lookups) ? src.lookups : []);
-    if (memo.byNameLookups === undefined) {
-      memo.byNameLookups = memo.lookups;
-    }
   }
   if (src.reverseDependencies !== undefined) {
     memo.reverseDependencies =

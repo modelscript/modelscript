@@ -513,7 +513,9 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
           if (authHeader?.startsWith("Bearer ")) {
             token = authHeader.slice(7).trim();
           }
-          if (!token && req.url) {
+          const allowQueryStringToken =
+            process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
+          if (!token && allowQueryStringToken && req.url) {
             try {
               const parsedReqUrl = new URL(req.url, "http://localhost");
               token = parsedReqUrl.searchParams.get("token") || "";
@@ -525,7 +527,11 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
             for (const pair of req.headers.cookie.split(";")) {
               const [k, v] = pair.split("=");
               if (k?.trim() === "modelscript_token" && v) {
-                token = decodeURIComponent(v.trim());
+                try {
+                  token = decodeURIComponent(v.trim());
+                } catch {
+                  token = "";
+                }
                 break;
               }
             }
@@ -533,7 +539,7 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
           if (token) {
             try {
               const secret = process.env["JWT_SECRET"] || JWT_SECRET;
-              const decoded = jwt.verify(token, secret) as {
+              const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
                 id?: number;
                 scope?: string;
                 purpose?: string;

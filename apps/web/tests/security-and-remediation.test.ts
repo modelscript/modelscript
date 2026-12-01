@@ -76,7 +76,7 @@ describe("Web App Security Hardening & Remediation Verification", () => {
 
   describe("Bundle Size Optimization & Code Splitting Invariants", () => {
     it("parseModelicaParameters extracts parameters correctly without loading AST/Monaco", async () => {
-      const { parseModelicaParameters } = await import("../src/util/modelica-params");
+      const { parseModelicaParameters } = await import("@modelscript/editor/internal/modelica-params");
       const modelicaCode = `
         model SpringDamper
           parameter Real c = 10.5 "Damping constant";
@@ -102,11 +102,14 @@ describe("Web App Security Hardening & Remediation Verification", () => {
 
       const postSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/Post.tsx"), "utf-8");
       assert.ok(
-        !postSrc.includes('import ComposeModal from "./ComposeModal";'),
+        !postSrc.includes('import ComposeModal from "./compose-modal";'),
         "Post.tsx must not statically import ComposeModal",
       );
       assert.ok(!postSrc.includes("import WorldMap"), "Post.tsx must not import WorldMap directly");
-      assert.ok(postSrc.includes('React.lazy(() => import("./ComposeModal"))'), "Post.tsx must lazy-load ComposeModal");
+      assert.ok(
+        postSrc.includes('React.lazy(() => import("./compose-modal"))'),
+        "Post.tsx must lazy-load ComposeModal",
+      );
 
       const composeBoxSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/components/ComposeBox.tsx"),
@@ -180,7 +183,7 @@ describe("Web App Security Hardening & Remediation Verification", () => {
 
       const appShellSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/components/AppShell.tsx"), "utf-8");
       assert.ok(
-        !appShellSrc.includes('import ComposeModal from "./ComposeModal";'),
+        !appShellSrc.includes('import ComposeModal from "./compose-modal";'),
         "AppShell must not statically import ComposeModal",
       );
       assert.ok(
@@ -188,7 +191,7 @@ describe("Web App Security Hardening & Remediation Verification", () => {
         "AppShell must not statically import DevFlagsModal",
       );
       assert.ok(
-        appShellSrc.includes('React.lazy(() => import("./ComposeModal"))'),
+        appShellSrc.includes('React.lazy(() => import("./compose-modal"))'),
         "AppShell must lazy load ComposeModal",
       );
       assert.ok(

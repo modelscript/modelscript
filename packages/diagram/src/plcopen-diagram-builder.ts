@@ -3,6 +3,7 @@
 import { findXmlNodes, parseMiniXml, unescapeXmlEntities } from "./xml-utils.js";
 
 import type { DiagramPortDirection, DiagramPortSignature } from "./port-compatibility.js";
+import { escapeXml } from "./utils/xml.js";
 
 function buildPlcopenPortSig(dataType: string, direction: DiagramPortDirection): DiagramPortSignature {
   const upper = dataType.trim().toUpperCase();
@@ -889,10 +890,6 @@ export function buildPlcopenDiagram(project: PlcProjectLike): PlcopenDiagramResu
       taskCount,
     },
   };
-}
-
-function escapeXml(str: string): string {
-  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /**

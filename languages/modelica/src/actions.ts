@@ -82,7 +82,6 @@ interface ActionParserServiceLike {
     | { parse?: (ext: string, input: string) => { rootNode?: MoCstRootLike & ActionCstRootWithLookup } | null }
     | undefined;
   getParser?: (id: string) => MoParserLike | undefined;
-  parser?: MoParserLike | undefined;
   getSharedCstTreeWrapper?: () => CSTTree | undefined;
 }
 
@@ -92,7 +91,6 @@ interface ActionDocumentManagerLike {
 }
 
 interface ActionWorkspaceManagerLike {
-  globalWorkspaceIndex?: ActionWorkspaceIndexLike | undefined;
   getWorkspaceIndex?: (lang: string) => ActionWorkspaceIndexLike | undefined;
   unifiedWorkspace?: ActionUnifiedWorkspaceLike | undefined;
   sharedContext?:
@@ -226,7 +224,7 @@ function ensureClassIndexed(
   }
 
   const wsMgr = ctx.workspaceManager;
-  const ws = wsMgr?.globalWorkspaceIndex ?? wsMgr?.getWorkspaceIndex?.("modelica");
+  const ws = wsMgr?.getWorkspaceIndex?.("modelica");
   const sharedCtx =
     g.sharedContext ??
     ctx.sharedContext ??
@@ -237,11 +235,7 @@ function ensureClassIndexed(
   let parseFn = sharedCtx?.parse;
   if (typeof parseFn !== "function") {
     const parser =
-      g.modelicaParser ??
-      ctx.parserService?.getParser?.("modelica") ??
-      ctx.parserService?.parser ??
-      wsMgr?.parserService?.getParser?.("modelica") ??
-      wsMgr?.parserService?.parser;
+      g.modelicaParser ?? ctx.parserService?.getParser?.("modelica") ?? wsMgr?.parserService?.getParser?.("modelica");
     if (parser && typeof parser.parse === "function") {
       parseFn = (_ext: string, input: string) => parser.parse(input);
     }
@@ -456,9 +450,7 @@ function resolveActionMoParser(context: ActionExecutionContext): MoParserLike | 
   return (
     g.modelicaParser ??
     ctx.parserService?.getParser?.("modelica") ??
-    ctx.parserService?.parser ??
     ctx.workspaceManager?.parserService?.getParser?.("modelica") ??
-    ctx.workspaceManager?.parserService?.parser ??
     (Context._parsers.get(".mo") as MoParserLike | undefined) ??
     (UnifiedWorkspace.getGlobalParser(".mo") as MoParserLike | undefined)
   );

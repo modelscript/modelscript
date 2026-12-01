@@ -103,14 +103,42 @@ export interface IgtlFiducialConfig {
   range: IgtlSourceRange;
 }
 
+export type IgtlMessageType = "TRANSFORM" | "POSITION" | "IMAGE" | "TDATA" | "STATUS" | "STRING" | (string & {});
+
+export interface IgtlImageMetadata {
+  version: number;
+  numComponents: number;
+  scalarType: number;
+  endian: number;
+  coordinateSystem: "RAS" | "LPS" | number;
+  size: [number, number, number];
+  subvolOffset: [number, number, number];
+  subvolSize: [number, number, number];
+  matrix: Matrix4x4;
+  originMm: [number, number, number];
+  dataByteLength: number;
+}
+
 export interface IgtlMessageRecord {
   deviceName: string;
-  messageType: "TRANSFORM" | "POSITION" | "IMAGE" | "TDATA" | "STATUS" | "STRING";
+  messageType: IgtlMessageType;
+  headerVersion?: number | undefined;
   timestampSec?: number | undefined;
+  bodySize?: number | undefined;
+  crc64?: string | undefined;
+  crcValid?: boolean | undefined;
   fromFrame?: string | undefined;
   toFrame?: string | undefined;
   matrix?: Matrix4x4 | undefined;
+  position?: [number, number, number] | undefined;
+  quaternion?: [number, number, number, number] | undefined;
   statusCode?: number | undefined;
+  statusSubCode?: number | undefined;
+  statusErrorName?: string | undefined;
+  statusMessage?: string | undefined;
+  stringEncoding?: number | undefined;
+  stringValue?: string | undefined;
+  image?: IgtlImageMetadata | undefined;
   range: IgtlSourceRange;
 }
 

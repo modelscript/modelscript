@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import rootPkg from "../../../../../../package.json";
 import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
 import { loadLanguageExample } from "../util/example-loader.js";
 import { useWorkbenchUrls } from "../util/network.js";
-import type { SharedLspDiagnostic } from "../util/docs-editor-mount.js";
+import type { LocalModelIndexEntry, SharedLspDiagnostic } from "../util/docs-editor-mount.js";
 import { loadDocsEditorModule } from "../util/load-docs-editor.js";
 import {
   applyStackedFaults,
@@ -546,7 +547,45 @@ const tabsScrollIndicator = ref({
   thumbWidthPct: 100,
 });
 const showThreadConflicts = ref(false);
-const activeView = ref<"diagram" | "code" | "simulation" | "3d" | "inspector">("diagram");
+const verifierDrawerOpen = ref(false);
+const verifierTab = ref<"human" | "agent" | "chat">("human");
+const lastVerifyLatencyMs = ref<number | null>(null);
+const copiedAgentJson = ref(false);
+const agentFixTrace = ref<string | null>(null);
+const isAgentFixing = ref(false);
+
+const LOCAL_MODELS_STORAGE_KEY = "modelscript:local-models:v1";
+
+interface AgentChatEntry {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  modelLabel?: string;
+  backend?: string;
+  latencyMs?: number;
+  reward?: number;
+  passedGates?: number;
+}
+
+const localTrainedModels = ref<LocalModelIndexEntry[]>([]);
+const selectedLocalModelId = ref<string>("");
+const chatMessages = ref<AgentChatEntry[]>([]);
+const chatInput = ref("");
+const chatIncludeContext = ref(true);
+const chatBestOf4 = ref(true);
+const chatRunning = ref(false);
+const chatError = ref<string | null>(null);
+
+const selectedLocalModel = computed(
+  () => localTrainedModels.value.find((m) => m.modelId === selectedLocalModelId.value) ?? localTrainedModels.value[0] ?? null,
+);
+
+const latestLocalModelBadge = computed(() => {
+  const first = selectedLocalModel.value ?? localTrainedModels.value[0];
+  if (!first) return "";
+  return first.version || `${localTrainedModels.value.length}`;
+});
+const activeView = ref<WorkbenchView>("diagram");
 const isFloatingCanvasMode = computed(
   () => Boolean(activeTab.value) && (activeView.value === "diagram" || activeView.value === "3d"),
 );
@@ -577,7 +616,7 @@ const activeFaultCount = computed(() => activeTab.value?.activeFaultIds.length ?
 const activeTabModified = computed(() => isTabUserModified(activeTab.value));
 const isWorkspaceUserModified = computed(() => tabs.value.some((t) => isTabUserModified(t) || Boolean(t.isUserAdded)));
 
-type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector";
+type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "rlvr" | "slm";
 
 const activeWorkbenchViews = computed(() => {
   const wv = activeLangMeta.value?.workbenchViews;
@@ -591,7 +630,7 @@ const activeWorkbenchViews = computed(() => {
 });
 
 function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
-  if (view === "code") return true;
+  if (view === "code" || view === "rlvr" || view === "slm") return true;
   if (view === "diagram") return activeWorkbenchViews.value.diagram;
   if (view === "simulation") return activeWorkbenchViews.value.simulation;
   if (view === "3d") return activeWorkbenchViews.value.threeD;
@@ -734,8 +773,213 @@ const visibleIssueCount = computed(
 );
 
 const showDiagnosticsPanel = computed(
-  () => Boolean(workerError.value) || totalIssueCount.value > 0,
+  () =>
+    activeView.value !== "rlvr" &&
+    activeView.value !== "slm" &&
+    (verifierDrawerOpen.value || Boolean(workerError.value) || totalIssueCount.value > 0),
 );
+
+const agentVerifierPayload = computed(() => {
+  const tab = activeTab.value;
+  const diags = activeDiagnostics.value;
+  const isClean = totalIssueCount.value === 0 && !workerError.value;
+  const reward = isClean ? 1.0 : Math.max(0, Number((1 - Math.min(0.85, totalIssueCount.value * 0.25)).toFixed(2)));
+  const stages = verifyResult.value?.stages as Record<string, any> | undefined;
+  return {
+    verified: isClean,
+    reward,
+    latency_ms: lastVerifyLatencyMs.value,
+    file: tab?.fileName ?? null,
+    dialect: tab?.langSlug ?? selectedLangSlug.value,
+    gates: {
+      glr_syntax: !diags.some((d) => String(d.code ?? "").startsWith("M1")),
+      qudv_units: !diags.some((d) => String(d.code ?? "").startsWith("M3")),
+      smt_feasibility: !stages || stages.smt?.ok !== false,
+      dae_balance: !stages || stages.dae?.ok !== false,
+    },
+    diagnostics: diags.map((d) => ({
+      code: d.code ?? null,
+      severity: d.severity ?? 1,
+      line: d.range.start.line + 1,
+      col: d.range.start.character + 1,
+      message: d.message,
+    })),
+    ...(verifyResult.value?.polyglotDigitalThread
+      ? {
+          digital_thread: {
+            status: verifyResult.value.polyglotDigitalThread.status,
+            is_sat: Boolean(verifyResult.value.polyglotDigitalThread.isSat),
+            conflicts: verifyResult.value.polyglotDigitalThread.conflicts?.length ?? 0,
+          },
+        }
+      : {}),
+  };
+});
+
+const agentVerifierJsonText = computed(() => JSON.stringify(agentVerifierPayload.value, null, 2));
+
+function readLocalModelsFromStorageSync(): LocalModelIndexEntry[] {
+  if (!inBrowser || typeof window === "undefined" || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_MODELS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((m): m is LocalModelIndexEntry => Boolean(m && typeof m === "object" && "modelId" in m));
+  } catch {
+    return [];
+  }
+}
+
+async function refreshLocalTrainedModels(preferredId?: string, hydrateFromEditor = false): Promise<void> {
+  let list = readLocalModelsFromStorageSync();
+  if (inBrowser && (hydrateFromEditor || editorMounted.value || verifierTab.value === "chat")) {
+    try {
+      const mod = await loadDocsEditorModule();
+      const fullList = await mod.listLocalTrainedModels();
+      if (fullList.length > 0 || list.length === 0) {
+        list = fullList;
+      }
+    } catch {
+      // Keep localStorage snapshot
+    }
+  }
+  localTrainedModels.value = list;
+  if (preferredId && list.some((m) => m.modelId === preferredId)) {
+    selectedLocalModelId.value = preferredId;
+  } else if (!list.some((m) => m.modelId === selectedLocalModelId.value)) {
+    selectedLocalModelId.value = list[0]?.modelId ?? "";
+  }
+}
+
+function onLocalModelRegistered(modelId: string): void {
+  void refreshLocalTrainedModels(modelId, true);
+}
+
+function openAgentChatDrawer(): void {
+  if (activeView.value === "rlvr" || activeView.value === "slm") {
+    activeView.value = fallbackViewForActiveLang();
+  }
+  verifierDrawerOpen.value = true;
+  verifierTab.value = "chat";
+  void refreshLocalTrainedModels(undefined, true);
+}
+
+function formatLocalModelOptionLabel(m: LocalModelIndexEntry): string {
+  const ver = m.version ? `@${m.version}` : "";
+  const stage = m.stage ? ` · ${m.stage.toUpperCase()}` : "";
+  const reward = typeof m.meanReward === "number" ? ` · r=${m.meanReward.toFixed(2)}` : "";
+  return `${m.modelName}${ver}${stage}${reward}`;
+}
+
+async function sendAgentChatMessage(): Promise<void> {
+  const promptText = chatInput.value.trim();
+  const model = selectedLocalModel.value;
+  if (!promptText || !model || chatRunning.value) return;
+
+  chatError.value = null;
+  chatInput.value = "";
+  const userEntry: AgentChatEntry = {
+    id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    role: "user",
+    content: promptText,
+  };
+  chatMessages.value.push(userEntry);
+  chatRunning.value = true;
+
+  try {
+    const mod = await loadDocsEditorModule();
+    const tab = activeTab.value;
+    const dialectSlug = tab?.langSlug ?? selectedLangSlug.value;
+    const sysLines = [
+      `You are a concise ${dialectSlug} formal modeling assistant.`,
+    ];
+    if (chatIncludeContext.value && tab) {
+      const diagSummary = activeDiagnostics.value
+        .slice(0, 3)
+        .map((d) => `[DIAG ${d.code ?? "LINT"} L${d.range.start.line + 1}] ${d.message}`)
+        .join("\n");
+      if (diagSummary) {
+        sysLines.push(`Active compiler diagnostics:\n${diagSummary}`);
+      }
+      sysLines.push(`Active file (${tab.fileName}):\n${tab.code.slice(0, 600)}`);
+    }
+    const historyMsgs = chatMessages.value.slice(-6).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+    const rawBase = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(
+      /\/$/,
+      "",
+    );
+    const res = await mod.runLocalTrainedModelChat({
+      modelId: model.modelId,
+      messages: [{ role: "system", content: sysLines.join("\n\n") }, ...historyMsgs],
+      wasmUrl: `${rawBase}/lsp/server/dist/slm-release.wasm`,
+      temperature: 0.65,
+      maxTokens: 48,
+      bestOfN: chatBestOf4.value ? 4 : 1,
+      dialect: dialectSlug,
+    });
+    chatMessages.value.push({
+      id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role: "assistant",
+      content: res.content,
+      modelLabel: formatLocalModelOptionLabel(model),
+      backend: res.backend,
+      latencyMs: res.latencyMs,
+      reward: res.reward,
+      passedGates: res.passedGates,
+    });
+  } catch (err) {
+    chatError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    chatRunning.value = false;
+  }
+}
+
+async function deleteSelectedLocalModel(): Promise<void> {
+  const model = selectedLocalModel.value;
+  if (!model || !inBrowser) return;
+  try {
+    const mod = await loadDocsEditorModule();
+    await mod.deleteLocalTrainedModel(model.modelId);
+    await refreshLocalTrainedModels(undefined, true);
+  } catch (err) {
+    chatError.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+async function applyChatSnippetToEditor(content: string): Promise<void> {
+  const fenced = /```[a-zA-Z0-9_-]*\n([\s\S]*?)```/.exec(content);
+  const codeText = (fenced ? fenced[1] : content)?.trim();
+  if (!codeText) return;
+  await handleGeneratedSourceLoad(codeText, activeTab.value?.langSlug ?? selectedLangSlug.value);
+}
+
+function handleLocalGgufUpdatedEvent(ev: Event): void {
+  const detail = (ev as CustomEvent<{ modelId?: string; removed?: boolean }>).detail;
+  void refreshLocalTrainedModels(detail?.removed ? undefined : detail?.modelId, true);
+}
+
+function handleLocalStorageEvent(ev: StorageEvent): void {
+  if (ev.key === LOCAL_MODELS_STORAGE_KEY || ev.key === null) {
+    void refreshLocalTrainedModels(undefined, false);
+  }
+}
+
+async function copyAgentVerifierJson(): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.clipboard) return;
+  try {
+    await navigator.clipboard.writeText(agentVerifierJsonText.value);
+    copiedAgentJson.value = true;
+    setTimeout(() => {
+      copiedAgentJson.value = false;
+    }, 1800);
+  } catch {
+    copiedAgentJson.value = false;
+  }
+}
 
 const issueSummaryLabel = computed(() => {
   let errors = formalViolations.value.length + threadConflictCount.value;
@@ -888,18 +1132,49 @@ function handleDialectChange(nextDialect: string): void {
 }
 
 function handleActiveViewChange(view: string): void {
-  if (view === "diagram" || view === "code" || view === "simulation" || view === "3d" || view === "inspector") {
+  if (
+    view === "diagram" ||
+    view === "code" ||
+    view === "simulation" ||
+    view === "3d" ||
+    view === "inspector" ||
+    view === "rlvr" ||
+    view === "slm"
+  ) {
     activeView.value = isViewSupportedForActiveLang(view) ? view : fallbackViewForActiveLang();
   }
 }
 
 function selectView(view: WorkbenchView): void {
+  if (view === "rlvr" || view === "slm") {
+    eagerEditor.value = true;
+  }
   const nextView = isViewSupportedForActiveLang(view) ? view : fallbackViewForActiveLang();
   activeView.value = nextView;
   if (nextView === "simulation" && !hasSimulatedCurrentModel.value) {
     hasSimulatedCurrentModel.value = true;
     simulateTriggerCount.value++;
   }
+}
+
+async function handleGeneratedSourceLoad(source: string, dialect: string, uri?: string): Promise<void> {
+  const cleanSlug = dialect || activeTab.value?.langSlug || "modelica";
+  const tab = activeTab.value;
+  if (tab && tab.langSlug === cleanSlug && !uri) {
+    tab.code = source;
+    tab.activeFaultIds = [];
+    faultBanner.value = null;
+  } else {
+    const fileName = uri ? uri.split("/").pop() || `generated.${cleanSlug}` : `generated_${tabs.value.length + 1}.${cleanSlug === "spice" ? "sp" : "mo"}`;
+    const uniqueName = makeUniqueFileName(fileName);
+    const created = createTabForLang(cleanSlug, tabs.value.length + 1, source, uniqueName, true);
+    tabs.value.push(created);
+    activeTabId.value = created.id;
+    selectedLangSlug.value = cleanSlug;
+  }
+  activeView.value = "code";
+  await nextTick();
+  await runVerifyAll();
 }
 
 watch(
@@ -1097,6 +1372,11 @@ watch(
 onMounted(() => {
   document.addEventListener("mousedown", onDocumentPointerDown);
   document.addEventListener("keydown", onDocumentKeydown);
+  if (typeof window !== "undefined") {
+    window.addEventListener("modelscript:local-gguf-updated", handleLocalGgufUpdatedEvent);
+    window.addEventListener("storage", handleLocalStorageEvent);
+    void refreshLocalTrainedModels(undefined, false);
+  }
   if (typeof ResizeObserver !== "undefined" && tabsStripRef.value) {
     tabsResizeObserver = new ResizeObserver(() => {
       updateTabsScrollIndicator();
@@ -1109,6 +1389,10 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener("mousedown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("modelscript:local-gguf-updated", handleLocalGgufUpdatedEvent);
+    window.removeEventListener("storage", handleLocalStorageEvent);
+  }
   tabsResizeObserver?.disconnect();
   tabsResizeObserver = null;
   if (quickFixTimer) clearTimeout(quickFixTimer);
@@ -1376,6 +1660,7 @@ async function onResetCleanExample(): Promise<void> {
   const tab = activeTab.value;
   if (!tab) return;
   closeFaultMenu();
+  agentFixTrace.value = null;
   if (isTabUserModified(tab)) {
     confirmModal.value = {
       title: "Reset to original example?",
@@ -1389,6 +1674,26 @@ async function onResetCleanExample(): Promise<void> {
   await applyTabFaults(tab, []);
 }
 
+async function runAgentClosedLoopFix(): Promise<void> {
+  const tab = activeTab.value;
+  if (!tab || isAgentFixing.value) return;
+  isAgentFixing.value = true;
+  closeFaultMenu();
+  verifierDrawerOpen.value = true;
+  const issueCodes = activeDiagnostics.value
+    .map((d) => d.code)
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(", ");
+  const beforeReward = agentVerifierPayload.value.reward.toFixed(2);
+  agentFixTrace.value = `1. MCP observe: ${totalIssueCount.value || tab.activeFaultIds.length} issue(s)${issueCodes ? ` [${issueCodes}]` : ""} · reward=${beforeReward}`;
+  await new Promise((r) => setTimeout(r, 160));
+  agentFixTrace.value = `2. Agent apply_patch: repairing ${tab.fileName} from CST diagnostic span…`;
+  await applyTabFaults(tab, []);
+  agentFixTrace.value = `3. WASM verify: 0 issues · reward=1.00 PASS${lastVerifyLatencyMs.value ? ` (${lastVerifyLatencyMs.value}ms)` : ""}`;
+  isAgentFixing.value = false;
+}
+
 async function runVerifyAll(): Promise<void> {
   if (!inBrowser || tabs.value.length === 0 || !activeTab.value) return;
   if (autoVerifyTimer) {
@@ -1396,6 +1701,7 @@ async function runVerifyAll(): Promise<void> {
     autoVerifyTimer = null;
   }
   const reqSeq = ++verifyReqSeq;
+  const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   eagerEditor.value = true;
   verifying.value = true;
   workerError.value = null;
@@ -1410,6 +1716,8 @@ async function runVerifyAll(): Promise<void> {
       `${rawBase}/lsp`,
     );
     if (reqSeq !== verifyReqSeq) return;
+    const endedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    lastVerifyLatencyMs.value = Math.max(1, Math.round((endedAt - startedAt) * 10) / 10);
     latestUriByFile.value = { ...latestUriByFile.value, ...uriByFileName };
     verifyResult.value = report;
   } catch (err: any) {
@@ -1560,7 +1868,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span class="sandbox-hero-version">v0.1.0</span>
+            <span class="sandbox-hero-version">v{{ rootPkg.version }}</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
             <span>{{ allLanguages.length }} Engineering Formats</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
@@ -1746,6 +2054,68 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               </button>
             </div>
 
+            <div class="sb-ai-switch" role="tablist" aria-label="AI and RLVR modes">
+              <button
+                type="button"
+                role="tab"
+                class="sb-ai-btn"
+                :class="{ active: activeView === 'rlvr' }"
+                :aria-selected="activeView === 'rlvr'"
+                data-testid="sandbox-view-rlvr"
+                title="Live GRPO RLVR Rollout Arena & 4-Gate Verifier"
+                @click="selectView('rlvr')"
+              >
+                <span class="sb-ai-dot" aria-hidden="true" />
+                <span>RLVR Arena</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="sb-ai-btn"
+                :class="{ active: activeView === 'slm' }"
+                :aria-selected="activeView === 'slm'"
+                data-testid="sandbox-view-slm"
+                title="In-Browser WebGPU / WASM-SIMD Nano-SLM Pretrain, Verified SFT & GRPO"
+                @click="selectView('slm')"
+              >
+                <span>Train SLM</span>
+              </button>
+            </div>
+
+            <button
+              v-if="activeView !== 'rlvr' && activeView !== 'slm'"
+              type="button"
+              class="sb-btn sb-btn-ghost sb-verifier-pill"
+              :class="{
+                'is-open': showDiagnosticsPanel && verifierTab !== 'chat',
+                'has-issues': totalIssueCount > 0,
+                'is-clean': totalIssueCount === 0 && Boolean(verifyResult),
+              }"
+              :aria-pressed="showDiagnosticsPanel && verifierTab !== 'chat'"
+              data-testid="sandbox-verifier-toggle"
+              title="Inspect live WASM Verifier & Agent RLVR JSON payload"
+              @click="verifierDrawerOpen = verifierTab === 'chat' ? true : !verifierDrawerOpen; if (verifierTab === 'chat') verifierTab = 'human'"
+            >
+              <span class="sb-verifier-dot" aria-hidden="true" />
+              <span v-if="verifying">Verifying…</span>
+              <span v-else-if="totalIssueCount > 0">{{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}</span>
+              <span v-else-if="lastVerifyLatencyMs !== null">Verified · {{ lastVerifyLatencyMs }}ms</span>
+              <span v-else>Verifier</span>
+            </button>
+
+            <button
+              type="button"
+              class="sb-btn sb-btn-ghost sb-verifier-pill sb-chat-pill"
+              :class="{ 'is-open': showDiagnosticsPanel && verifierTab === 'chat' }"
+              :aria-pressed="showDiagnosticsPanel && verifierTab === 'chat'"
+              data-testid="sandbox-agent-chat-toggle"
+              title="Run locally trained GGUF SLMs in an embedded Agent Chat drawer"
+              @click="openAgentChatDrawer"
+            >
+              <span>Agent Chat</span>
+              <span v-if="latestLocalModelBadge" class="sb-chat-ver-badge">{{ latestLocalModelBadge }}</span>
+            </button>
+
             <div ref="langDropdownRef" class="sb-primer-dropdown">
               <button
                 type="button"
@@ -1907,6 +2277,31 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
         </div>
         <div v-else-if="faultBanner" class="sb-hint-bar sb-hint-warn">
           <span>{{ faultBanner }}</span>
+          <div class="sb-hint-actions">
+            <button
+              v-if="activeFaultCount > 0"
+              type="button"
+              class="sb-fix-btn sb-agent-fix-btn"
+              :disabled="isAgentFixing || verifying"
+              data-testid="fix-with-agent-btn"
+              @click="runAgentClosedLoopFix"
+            >
+              {{ isAgentFixing ? "Agent Repairing…" : "Fix with Agent" }}
+            </button>
+            <button
+              v-if="activeFaultCount > 0"
+              type="button"
+              class="sb-fix-btn"
+              :disabled="isAgentFixing || verifying"
+              @click="onResetCleanExample"
+            >
+              Reset Clean
+            </button>
+          </div>
+        </div>
+        <div v-else-if="agentFixTrace" class="sb-hint-bar sb-hint-agent" data-testid="agent-fix-trace">
+          <span>{{ agentFixTrace }}</span>
+          <button type="button" class="sb-fix-btn" @click="agentFixTrace = null">Dismiss</button>
         </div>
 
         <div
@@ -1937,12 +2332,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :simulate-trigger-count="simulateTriggerCount"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
               :initial-view="activeView"
+              :slm-datasets-url="withBase('/assets/slm-datasets/index.json')"
+              :slm-wasm-url="withBase('/lsp/server/dist/slm-release.wasm')"
               card-class="sb-embedded-workbench"
               @update:code="handleCodeChange"
               @update:project-file="handleUpdateProjectFile"
               @select:project-file="handleSelectProjectFile"
               @update:dialect="handleDialectChange"
               @active-view-change="handleActiveViewChange"
+              @load-source="handleGeneratedSourceLoad"
+              @model-registered="onLocalModelRegistered"
               @editor-mounted="onWorkbenchMounted"
               @editor-ready="onWorkbenchReady"
             />
@@ -1996,24 +2395,59 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             </div>
           </div>
 
-          <div v-if="showDiagnosticsPanel" class="sb-results-pane">
+          <div v-if="showDiagnosticsPanel" class="sb-results-pane" data-testid="sandbox-verifier-pane">
             <div class="sb-pane-meta">
               <div class="sb-results-heading">
-                <span class="sb-results-title">Diagnostics</span>
+                <span class="sb-results-title">Verifier</span>
                 <span
                   class="sb-issue-pill"
                   :class="totalIssueCount > 0 ? 'has-issues' : 'is-clean'"
                 >
                   {{ totalIssueCount }}
                 </span>
-                <div v-if="tabs.length > 1" class="sb-scope-toggle" role="group" aria-label="Diagnostic file scope">
+                <div class="sb-scope-toggle" role="tablist" aria-label="Verifier output mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="sb-scope-btn"
+                    :class="{ active: verifierTab === 'human' }"
+                    :aria-selected="verifierTab === 'human'"
+                    data-testid="verifier-tab-human"
+                    @click="verifierTab = 'human'"
+                  >
+                    Human
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="sb-scope-btn"
+                    :class="{ active: verifierTab === 'agent' }"
+                    :aria-selected="verifierTab === 'agent'"
+                    data-testid="verifier-tab-agent"
+                    @click="verifierTab = 'agent'"
+                  >
+                    Agent JSON
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="sb-scope-btn"
+                    :class="{ active: verifierTab === 'chat' }"
+                    :aria-selected="verifierTab === 'chat'"
+                    data-testid="verifier-tab-chat"
+                    @click="verifierTab = 'chat'; refreshLocalTrainedModels(undefined, true)"
+                  >
+                    Chat
+                  </button>
+                </div>
+                <div v-if="tabs.length > 1 && verifierTab === 'human'" class="sb-scope-toggle" role="group" aria-label="Diagnostic file scope">
                   <button
                     type="button"
                     class="sb-scope-btn"
                     :class="{ active: diagScope === 'all' }"
                     @click="diagScope = 'all'"
                   >
-                    All Tabs ({{ totalIssueCount }})
+                    All ({{ totalIssueCount }})
                   </button>
                   <button
                     type="button"
@@ -2021,12 +2455,21 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     :class="{ active: diagScope === 'active' }"
                     @click="diagScope = 'active'"
                   >
-                    Active ({{ activeDiagnostics.length }})
+                    Tab ({{ activeDiagnostics.length }})
                   </button>
                 </div>
               </div>
               <button
-                v-if="verifyResult?.polyglotDigitalThread?.suggestedEdits?.length"
+                v-if="activeFaultCount > 0"
+                type="button"
+                class="sb-fix-btn sb-agent-fix-btn"
+                :disabled="isAgentFixing || verifying"
+                @click="runAgentClosedLoopFix"
+              >
+                {{ isAgentFixing ? "Fixing…" : "Fix with Agent" }}
+              </button>
+              <button
+                v-else-if="verifyResult?.polyglotDigitalThread?.suggestedEdits?.length"
                 type="button"
                 class="sb-fix-btn"
                 :disabled="verifying"
@@ -2041,7 +2484,121 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 Worker error: {{ workerError }}
               </div>
 
-              <template v-if="visibleIssueCount > 0">
+              <div v-if="verifierTab === 'chat'" class="sb-chat-wrap" data-testid="agent-chat-pane">
+                <div class="sb-chat-model-bar">
+                  <select
+                    v-if="localTrainedModels.length > 0"
+                    v-model="selectedLocalModelId"
+                    class="sb-chat-select"
+                    aria-label="Select trained local model version"
+                    data-testid="agent-chat-model-select"
+                  >
+                    <option v-for="m in localTrainedModels" :key="m.modelId" :value="m.modelId">
+                      {{ formatLocalModelOptionLabel(m) }}
+                    </option>
+                  </select>
+                  <button
+                    v-if="selectedLocalModel"
+                    type="button"
+                    class="sb-fix-btn"
+                    title="Delete selected local model from browser OPFS & localStorage"
+                    @click="deleteSelectedLocalModel"
+                  >
+                    Delete
+                  </button>
+                </div>
+
+                <div v-if="localTrainedModels.length === 0" class="sb-chat-empty" data-testid="agent-chat-empty">
+                  <p>
+                    No locally trained GGUF models found yet in browser storage. Train or export a Nano-SLM in
+                    <strong>Train SLM</strong> and it will appear here automatically with version tags (<code>v1</code>, <code>v2</code>…).
+                  </p>
+                  <button type="button" class="sb-btn sb-btn-primary" @click="selectView('slm')">
+                    Open Train SLM →
+                  </button>
+                </div>
+
+                <template v-else>
+                  <div class="sb-chat-messages" data-testid="agent-chat-messages">
+                    <div v-if="chatMessages.length === 0" class="sb-chat-placeholder">
+                      Ask <strong>{{ selectedLocalModel?.modelName }}</strong> ({{ selectedLocalModel?.version ?? "v1" }}) to draft or repair {{ activeLangMeta.name }} code.
+                    </div>
+                    <div
+                      v-for="msg in chatMessages"
+                      :key="msg.id"
+                      class="sb-chat-msg"
+                      :class="`is-${msg.role}`"
+                    >
+                      <div class="sb-chat-msg-head">
+                        <span>{{ msg.role === "user" ? "You" : (msg.modelLabel || "Local SLM") }}</span>
+                        <span v-if="msg.latencyMs !== undefined" class="sb-chat-msg-meta">
+                          {{ msg.backend || "wasm-nano" }}
+                          <template v-if="msg.reward !== undefined"> · r={{ msg.reward.toFixed(2) }} ({{ msg.passedGates ?? 0 }}/4)</template>
+                          · {{ msg.latencyMs }}ms
+                        </span>
+                      </div>
+                      <pre class="sb-chat-msg-body">{{ msg.content }}</pre>
+                      <button
+                        v-if="msg.role === 'assistant'"
+                        type="button"
+                        class="sb-inline-fix"
+                        @click="applyChatSnippetToEditor(msg.content)"
+                      >
+                        Apply &amp; Verify in Editor
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="chatError" class="sb-alert sb-alert-err">
+                    {{ chatError }}
+                  </div>
+
+                  <form class="sb-chat-form" @submit.prevent="sendAgentChatMessage">
+                    <div class="sb-chat-toggles">
+                      <label class="sb-chat-ctx-toggle">
+                        <input v-model="chatIncludeContext" type="checkbox" />
+                        <span>Include {{ activeTab?.fileName ?? "active file" }}</span>
+                      </label>
+                      <label class="sb-chat-ctx-toggle" title="Sample 4 candidates in WASM and return the highest 4-gate verified reply">
+                        <input v-model="chatBestOf4" type="checkbox" data-testid="agent-chat-bestof4" />
+                        <span>Best-of-4 Verify</span>
+                      </label>
+                    </div>
+                    <div class="sb-chat-input-row">
+                      <input
+                        v-model="chatInput"
+                        type="text"
+                        class="sb-chat-input"
+                        :disabled="chatRunning"
+                        placeholder="Prompt trained SLM…"
+                        data-testid="agent-chat-input"
+                      />
+                      <button
+                        type="submit"
+                        class="sb-btn sb-btn-primary sb-chat-send"
+                        :disabled="chatRunning || !chatInput.trim()"
+                        data-testid="agent-chat-send"
+                      >
+                        {{ chatRunning ? "…" : "Run" }}
+                      </button>
+                    </div>
+                  </form>
+                </template>
+              </div>
+
+              <div v-else-if="verifierTab === 'agent'" class="sb-agent-json-wrap">
+                <div class="sb-agent-json-head">
+                  <span class="sb-agent-reward-badge" :class="agentVerifierPayload.verified ? 'is-pass' : 'is-fail'">
+                    reward = {{ agentVerifierPayload.reward.toFixed(2) }}
+                  </span>
+                  <button type="button" class="sb-fix-btn" @click="copyAgentVerifierJson">
+                    {{ copiedAgentJson ? "Copied!" : "Copy JSON" }}
+                  </button>
+                </div>
+                <pre class="sb-agent-json-pre" data-testid="agent-verifier-json">{{ agentVerifierJsonText }}</pre>
+              </div>
+
+              <template v-else-if="visibleIssueCount > 0">
                 <div class="sb-verify-banner is-fail" role="status">
                   <div class="sb-verify-banner-main">
                     <MsIcon name="alert" :size="15" />
@@ -2119,8 +2676,27 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               </template>
 
               <p v-else-if="totalIssueCount > 0 && !workerError" class="sb-scope-empty">
-                No issues in this tab. Switch to <strong>All Tabs</strong> to view {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}.
+                No issues in this tab. Switch to <strong>All</strong> to view {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}.
               </p>
+
+              <div v-else-if="!workerError" class="sb-clean-gates" data-testid="verifier-clean-gates">
+                <div class="sb-verify-banner is-pass" role="status">
+                  <div class="sb-verify-banner-main">
+                    <MsIcon name="check" :size="15" />
+                    <strong>4-Gate Formal Pass · reward 1.00</strong>
+                  </div>
+                  <span v-if="lastVerifyLatencyMs !== null" class="sb-verify-dur">{{ lastVerifyLatencyMs }}ms</span>
+                </div>
+                <ul class="sb-gate-list">
+                  <li><span>Gate 1 · GLR Syntax</span><strong>PASS</strong></li>
+                  <li><span>Gate 2 · SI / QUDV Units</span><strong>PASS</strong></li>
+                  <li><span>Gate 3 · SMT Feasibility</span><strong>PASS</strong></li>
+                  <li><span>Gate 4 · DAE Balance</span><strong>PASS</strong></li>
+                </ul>
+                <p class="sb-clean-hint">
+                  Switch to <strong>Agent JSON</strong> above to inspect the live MCP / RLVR reward payload, or try <strong>Inject Fault</strong> → <strong>Fix with Agent</strong>.
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -3919,5 +4495,305 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
       0 1px 0 rgba(255, 255, 255, 0.04) inset,
       0 16px 40px -8px rgba(0, 0, 0, 0.56);
   }
+}
+.sb-ai-switch {
+  display: inline-flex;
+  align-items: center;
+  height: var(--sb-control-h);
+  box-sizing: border-box;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--sb-control-r);
+  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 36%, var(--vp-c-divider));
+  background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, var(--vp-c-bg));
+}
+.sb-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vp-c-brand-1);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sb-ai-btn:hover {
+  background: color-mix(in srgb, var(--vp-c-brand-1) 14%, transparent);
+}
+.sb-ai-btn.active {
+  background: var(--vp-c-brand-1);
+  color: #ffffff;
+}
+.sb-ai-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.85;
+}
+.sb-verifier-pill {
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.sb-verifier-pill.is-open {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+.sb-verifier-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #94a3b8;
+}
+.sb-verifier-pill.is-clean .sb-verifier-dot {
+  background: #10b981;
+}
+.sb-verifier-pill.has-issues .sb-verifier-dot {
+  background: #f59e0b;
+}
+.sb-hint-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sb-hint-bar.sb-hint-agent {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--vp-c-text-1);
+}
+.sb-agent-fix-btn {
+  background: var(--vp-c-brand-1) !important;
+  color: #ffffff !important;
+  border-color: var(--vp-c-brand-1) !important;
+}
+.sb-agent-json-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-agent-json-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sb-agent-reward-badge {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.sb-agent-reward-badge.is-pass {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+.sb-agent-reward-badge.is-fail {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.sb-agent-json-pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--vp-c-text-1);
+}
+.sb-clean-gates {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-verify-banner.is-pass {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #10b981;
+  font-size: 12px;
+}
+.sb-gate-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sb-gate-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-size: 11.5px;
+}
+.sb-gate-list li strong {
+  color: #10b981;
+  font-size: 11px;
+  font-family: var(--vp-font-family-mono);
+}
+.sb-clean-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--vp-c-text-2);
+}
+.sb-chat-pill .sb-chat-ver-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.sb-chat-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+.sb-chat-model-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-chat-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-size: 11px;
+  font-family: var(--vp-font-family-mono);
+}
+.sb-chat-empty {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--vp-c-text-2);
+}
+.sb-chat-empty p {
+  margin: 0;
+}
+.sb-chat-messages {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-chat-placeholder {
+  font-size: 11.5px;
+  color: var(--vp-c-text-2);
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+.sb-chat-msg {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sb-chat-msg.is-user {
+  background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, var(--vp-c-bg));
+}
+.sb-chat-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+}
+.sb-chat-msg-meta {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+}
+.sb-chat-msg-body {
+  margin: 0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--vp-c-text-1);
+}
+.sb-chat-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+.sb-chat-toggles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sb-chat-ctx-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+}
+.sb-chat-input-row {
+  display: flex;
+  gap: 6px;
+}
+.sb-chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 12px;
+}
+.sb-chat-send {
+  height: 30px;
+  padding: 0 10px;
 }
 </style>

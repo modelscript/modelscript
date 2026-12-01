@@ -12,9 +12,14 @@
  */
 
 import { aspenToModelica, lintAspen, lowerAspenToDae, parseAspen, solveFlashRachfordRice } from "@modelscript/aspen";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const AspenCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "aspen <action> [files...]",
@@ -49,19 +54,12 @@ export const AspenCommand: CommandModule<Record<string, unknown>, Record<string,
     const out = argv["out"] as string | undefined;
     const targetStream = argv["stream"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[aspen] No Aspen Plus input deck file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[aspen] No Aspen Plus input deck file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[aspen] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[aspen] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, content: text } of inputs) {
       const deck = parseAspen(text);
 
       switch (action) {
@@ -72,11 +70,11 @@ export const AspenCommand: CommandModule<Record<string, unknown>, Record<string,
             console.log("  ✔ No chemical process or parameter diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
-              console.log(`  ${tag} [${d.code}] Line ${d.loc.startLine}: ${d.message}`);
+              console.log(
+                `  ${formatLintSeverity(d.severity, "icon")} [${d.code}] Line ${d.loc.startLine}: ${d.message}`,
+              );
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -112,12 +110,9 @@ export const AspenCommand: CommandModule<Record<string, unknown>, Record<string,
 
         case "to-modelica": {
           const moCode = aspenToModelica(deck);
-          if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), moCode, "utf-8");
-            console.log(`[aspen] Exported Modelica model to ${out}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[aspen] Exported Modelica model to ${rawOut}`,
+          });
           break;
         }
 

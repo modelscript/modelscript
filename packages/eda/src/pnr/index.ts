@@ -29,8 +29,10 @@ export {
   type PlaceGateNetlistOptions,
   type PlacedCellInstance,
   type PlacedIoPin,
+  type PlacedTapCell,
   type PlacementRegion,
   type PlacementResult,
+  type PlacementRoutingChannel,
 } from "./floorplan-place.js";
 export {
   CLEANROOM_STDCELLS,
@@ -38,15 +40,18 @@ export {
   ROW_HEIGHT_DB,
   SITE_WIDTH_DB,
   buildPlaHardMacro,
+  buildRegFileHardMacro,
   buildSramHardMacro,
   type StdCellMacro,
   type StdCellPin,
 } from "./stdcells.js";
 export {
   CLEANROOM_DRC_RULES,
+  SKY130A_ROUTING_GDS_LAYER_MAP,
   assembleTapeoutFromPlacement,
   runRtlToGdsiiTapeout,
   type AssembleTapeoutOptions,
+  type GdsRoutingLayerMap,
   type TapeoutOptions,
   type TapeoutResult,
 } from "./tapeout.js";

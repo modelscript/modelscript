@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { FilterIcon, SearchIcon, ServerIcon, XIcon } from "@primer/octicons-react";
 import { Heading, Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import { UnifiedJobCard } from "../components/UnifiedJobCard";
 import { FilterChip, SpinningIcon } from "../styles";
 import type { UnifiedJobItem } from "../types";

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ApiHypergraphOverride, LinearConstraintSpec } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import CodeEditor from "@modelscript/editor/workbench/Code";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import type {
@@ -7,13 +8,10 @@ import type {
   EditorRelationalHypergraphRecord,
   EditorRelationalTokenSpan,
 } from "@modelscript/editor/workbench/util/lsp-bridge";
-import type {
-  ApiHypergraphOverride,
-  LinearConstraintSpec,
-} from "@modelscript/editor/workbench/util/zonotope-workbench-state";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import styled from "styled-components";
+import { getCsrfHeaders } from "../api/client";
 import { useTheme } from "../theme";
 import { usePageTitle } from "../util/title";
 
@@ -363,7 +361,7 @@ export const RlhfAnnotatorPage: React.FC = () => {
 
       const res = await fetch(`/api/v1/rlhf/challenges/${challenge.id}/annotate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
         credentials: "include",
         body: JSON.stringify(payload),
       });

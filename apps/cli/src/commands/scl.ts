@@ -13,9 +13,12 @@
 
 import { printArenaDAE } from "@modelscript/runtime";
 import { lintSclDocument, lowerSclToDae, parseSclXml, sclToGridTopology, validateGooseStreams } from "@modelscript/scl";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const SclCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "scl <action> [files...]",
@@ -43,20 +46,13 @@ export const SclCommand: CommandModule<Record<string, unknown>, Record<string, u
     const action = String(argv["action"] ?? "summary");
     const rawFiles = (argv["files"] as string[]) ?? [];
 
-    if (rawFiles.length === 0) {
-      console.error("Error: At least one SCL file is required.");
-      process.exit(1);
-    }
+    const outArg = argv["out"] ? String(argv["out"]) : undefined;
 
-    for (const rawFile of rawFiles) {
-      const filePath = path.resolve(process.cwd(), rawFile);
-      if (!fs.existsSync(filePath)) {
-        console.error(`Error: File not found: ${filePath}`);
-        process.exit(1);
-      }
+    const inputs = resolveCliInputFiles(rawFiles, {
+      emptyErrorMessage: "Error: At least one SCL file is required.",
+    });
 
-      const content = fs.readFileSync(filePath, "utf-8");
-      const baseName = path.basename(filePath, path.extname(filePath));
+    for (const { rawFile, baseName, content } of inputs) {
       const doc = parseSclXml(content);
 
       if (action === "lint") {
@@ -66,8 +62,7 @@ export const SclCommand: CommandModule<Record<string, unknown>, Record<string, u
         } else {
           console.log(`\nDiagnostics for ${rawFile}:`);
           for (const d of diagnostics) {
-            const sev = d.severity === "error" ? "ERROR" : "WARN";
-            console.log(`  [${sev}] [${d.code}] ${d.message}`);
+            console.log(`  ${formatLintSeverity(d.severity, "bracket")} [${d.code}] ${d.message}`);
           }
         }
         continue;
@@ -112,26 +107,20 @@ export const SclCommand: CommandModule<Record<string, unknown>, Record<string, u
       if (action === "to-sld") {
         const topology = sclToGridTopology(doc);
         const jsonStr = JSON.stringify(topology, null, 2);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, jsonStr, "utf-8");
-          console.log(`Successfully exported SLD topology to:\n  ${outPath}`);
-        } else {
-          console.log(jsonStr);
-        }
+        writeOrPreviewTextOutput(jsonStr, outArg, {
+          writtenMessage: (outPath) => `Successfully exported SLD topology to:\n  ${outPath}`,
+        });
         continue;
       }
 
       if (action === "to-dae") {
         const arena = lowerSclToDae(doc);
         const printed = printArenaDAE(arena);
-        if (argv["out"]) {
-          const outPath = path.resolve(process.cwd(), String(argv["out"]));
-          fs.writeFileSync(outPath, printed, "utf-8");
-          console.log(`Successfully lowered SCL automation to DAE arena:\n  ${outPath}`);
-        } else {
-          console.log(printed.slice(0, 500) + "\n... (truncated)");
-        }
+        writeOrPreviewTextOutput(printed, outArg, {
+          writtenMessage: (outPath) => `Successfully lowered SCL automation to DAE arena:\n  ${outPath}`,
+          previewMaxChars: 500,
+          previewSuffix: "\n... (truncated)",
+        });
         continue;
       }
     }

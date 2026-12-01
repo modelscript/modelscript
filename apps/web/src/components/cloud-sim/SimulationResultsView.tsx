@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckCircleIcon, GraphIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import type { CloudSimulationStatus } from "../../api";
-import Box from "../Box";
 import { StatCard, TableWrap } from "./styles";
 import type { ParsedCsvData } from "./types";
 

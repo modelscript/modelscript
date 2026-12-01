@@ -25,7 +25,7 @@ Provides the shared **LSP Transport** (`EditorLspTransport`, `createHttpLspTrans
 - **Core Workbench Shell**: `ModelScriptEditor.tsx`, `ModelScriptEditorHostContext.tsx`, `ModelScriptEditorLoadingScreen.tsx`, `Preview.tsx`, `modelscript-editor.css`.
 - **Code, Schematic & 3D Views**: `Code.tsx` (Monaco editor), `Diagram.tsx` (AntV X6 interactive schematic canvas), `cad-viewer/` (Three.js 3D CAD/CAE viewport), `markdown/` (Markdown + KaTeX rendering).
 - **Simulation, Co-Simulation & Inspection**: `SimulationParameters.tsx`, `SimulationResults.tsx`, `simulation-results/`, `ParameterSliderRibbon.tsx`, `CosimPanel.tsx`, `CloudDispatchModal.tsx`, `Properties.tsx`, `Tree.tsx`, `VariablesTree.tsx`, `ComponentList.tsx`, `panels/`.
-- **Library & Model Ingestion**: `AddLibraryModal.tsx`, `OpenModelModal.tsx`, `OpenFileDropzone.tsx`, `componentGalleryCatalog.ts`, `openModelCatalog.ts`.
+- **Library & Model Ingestion**: `AddLibraryModal.tsx`, `OpenModelModal.tsx`, `componentGalleryCatalog.ts`, `openModelCatalog.ts`.
 
 ### 3. Internal Utilities (`src/internal/`)
 

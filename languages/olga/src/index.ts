@@ -22,6 +22,7 @@ export * from "./lints/index.js";
 export * from "./indexing.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/olga-rlvr-benchmark.js";
 export * from "./parser/index.js";
 export * from "./projections/olga-to-modelica.js";
 export * from "./projections/olga-to-sysml2.js";

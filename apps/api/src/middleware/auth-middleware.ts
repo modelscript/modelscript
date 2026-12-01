@@ -87,8 +87,15 @@ export function trackUserLocationFromRequest(req: Request, userId: number): void
 
 const isProd = process.env["NODE_ENV"] === "production";
 const envJwtSecret = process.env["JWT_SECRET"];
-if (isProd && (!envJwtSecret || envJwtSecret === "modelscript-dev-secret")) {
-  throw new Error("FATAL: JWT_SECRET must be explicitly configured with a secure key in production mode.");
+const isWeakJwtSecret =
+  !envJwtSecret ||
+  envJwtSecret.length < 32 ||
+  /change[_-]?me|change-this|replace|example|placeholder/i.test(envJwtSecret) ||
+  /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default)$/i.test(envJwtSecret);
+if (isProd && isWeakJwtSecret) {
+  throw new Error(
+    "FATAL: JWT_SECRET must be explicitly configured with a strong key (>= 32 chars, non-placeholder) in production mode.",
+  );
 }
 const JWT_SECRET = envJwtSecret || "modelscript-dev-secret";
 
@@ -690,6 +697,11 @@ export function requireStaffRole(
 }
 
 export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  if (req.user) {
+    next();
+    return;
+  }
+
   // 1. Try enterprise reverse proxy / SAML header authentication first
   if (tryEnterpriseProxyAuth(req)) {
     next();

@@ -167,7 +167,6 @@ function convert(n: SyntaxNode, source: string, parent: XmlElement | null): XmlE
 
   const nameNode = findTagHeadNameNode(openNode);
   let tagName: string | null = nameNode?.text ?? null;
-  let openPrefixLen = 0;
   if (!tagName) {
     const openText = openNode.text;
     if (!openText) return null;
@@ -177,7 +176,6 @@ function convert(n: SyntaxNode, source: string, parent: XmlElement | null): XmlE
       return null;
     }
     tagName = nameMatch[1];
-    openPrefixLen = nameMatch[0].length;
   }
 
   const closeNode = n.childForFieldName("endName");
@@ -195,50 +193,28 @@ function convert(n: SyntaxNode, source: string, parent: XmlElement | null): XmlE
     parent,
   };
 
-  // Prefer structured CST Attribute nodes (`xmlRules` v2); fall back to regex only for legacy v1 WASM parsers
   const attrNodes = collectXmlAttributeNodes(openNode);
-  if (attrNodes.length > 0 || nameNode !== null) {
-    for (const attrNode of attrNodes) {
-      const aNameNode =
-        (typeof attrNode.childForFieldName === "function" ? attrNode.childForFieldName("name") : null) ??
-        attrNode.children?.find((c) => c.type === "XmlName");
-      const aValNode =
-        (typeof attrNode.childForFieldName === "function" ? attrNode.childForFieldName("value") : null) ??
-        attrNode.children?.find((c) => c.type === "AttrValue");
-      if (!aNameNode || !aValNode) continue;
-      const quoted = aValNode.text;
-      if (quoted.length < 2) continue;
-      const quote = quoted[0]!;
-      const raw = quoted.slice(1, -1);
-      el.attributes.push({
-        name: aNameNode.text,
-        value: decodeEntities(raw),
-        start: attrNode.startOffset,
-        end: attrNode.endOffset,
-        valueStart: aValNode.startOffset + 1,
-        valueEnd: aValNode.endOffset - 1,
-        quote,
-      });
-    }
-  } else {
-    const openText = openNode.text;
-    const attrRe = /([A-Za-z_:][A-Za-z0-9_.:-]*)[ \t\r\n]*=[ \t\r\n]*("([^"]*)"|'([^']*)')/g;
-    attrRe.lastIndex = openPrefixLen;
-    let m: RegExpExecArray | null;
-    while ((m = attrRe.exec(openText))) {
-      const base = openNode.startOffset + m.index;
-      const raw = m[3] ?? m[4] ?? "";
-      const valueStart = base + m[0].length - raw.length - 1;
-      el.attributes.push({
-        name: m[1]!,
-        value: decodeEntities(raw),
-        start: base,
-        end: base + m[0].length,
-        valueStart,
-        valueEnd: valueStart + raw.length,
-        quote: m[2]![0]!,
-      });
-    }
+  for (const attrNode of attrNodes) {
+    const aNameNode =
+      (typeof attrNode.childForFieldName === "function" ? attrNode.childForFieldName("name") : null) ??
+      attrNode.children?.find((c) => c.type === "XmlName");
+    const aValNode =
+      (typeof attrNode.childForFieldName === "function" ? attrNode.childForFieldName("value") : null) ??
+      attrNode.children?.find((c) => c.type === "AttrValue");
+    if (!aNameNode || !aValNode) continue;
+    const quoted = aValNode.text;
+    if (quoted.length < 2) continue;
+    const quote = quoted[0]!;
+    const raw = quoted.slice(1, -1);
+    el.attributes.push({
+      name: aNameNode.text,
+      value: decodeEntities(raw),
+      start: attrNode.startOffset,
+      end: attrNode.endOffset,
+      valueStart: aValNode.startOffset + 1,
+      valueEnd: aValNode.endOffset - 1,
+      quote,
+    });
   }
 
   let textRunStart = -1;

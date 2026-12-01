@@ -53,20 +53,24 @@ export interface HecRasInlineStructure {
   line: number;
 }
 
+export interface HecRasJunction {
+  name: string;
+  upstreamReaches: { river: string; reach: string }[];
+  downstreamReaches: { river: string; reach: string }[];
+  line: number;
+}
+
 export interface HecRasGeometry {
   title?: string | undefined;
   version?: string | undefined;
   reaches: HecRasReach[];
+  junctions?: HecRasJunction[] | undefined;
   crossSections: HecRasCrossSection[];
   inlineStructures: HecRasInlineStructure[];
 }
 
 export type BoundaryType =
-  | "Flow Hydrograph"
-  | "Stage Hydrograph"
-  | "Normal Depth"
-  | "Rating Curve"
-  | "Known WS";
+  "Flow Hydrograph" | "Stage Hydrograph" | "Normal Depth" | "Critical Depth" | "Rating Curve" | "Known WS";
 
 export interface HydrographPoint {
   timeHours: number;
@@ -86,6 +90,8 @@ export interface BoundaryCondition {
 
 export interface HecRasFlow {
   title?: string | undefined;
+  numberOfProfiles?: number | undefined;
+  profileNames?: string[] | undefined;
   boundaryConditions: BoundaryCondition[];
 }
 

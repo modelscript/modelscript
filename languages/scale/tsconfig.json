@@ -1,9 +1,5 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": "."
-  },
+  "extends": "../../tsconfig.language.base.json",
   "include": ["src/**/*", "tests/**/*"],
   "references": [
     {

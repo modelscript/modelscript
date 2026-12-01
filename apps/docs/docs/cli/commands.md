@@ -5,7 +5,7 @@ description: "Complete command, subcommand, and flag reference for the modelscri
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **{{metrics.cliCommands}} registered commands** across **{{metrics.languages}} documented engineering formats** (106 total monorepo packages) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **{{metrics.cliCommands}} registered commands** across **{{metrics.languages}} documented engineering formats** ({{metrics.tierBreakdown}}) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -1071,9 +1071,11 @@ msx opf to-exago case14.m --app=scopflow --mpi-ranks=16 --out=./case14_exago
 
 ### `powerfactory`
 
-Tooling for **DIgSILENT PowerFactory** archives (`.dz`, `.pfd`), XML models (`.xml`), and DSL control blocks (`.dsl`), including static linting (`PF1001`–`PF1008`), AC Newton-Raphson power flow, short-circuit, modal stability, and projections to Siemens PSS/E and Modelica (`pf` is an alias for `powerfactory`).
+Tooling for **DIgSILENT PowerFactory** archives (`.dz`, `.pfd`), XML models (`.xml`), and DSL control blocks (`.dsl`), including static linting (`PF1001`–`PF1008`), AC Newton-Raphson power flow, short-circuit, modal stability, and projections to Siemens PSS/E and Modelica (`pf` is also registered as a top-level alias).
 
 <CliCommand name="powerfactory" />
+
+<CliCommand name="pf" />
 
 ---
 
@@ -1196,19 +1198,53 @@ Starts the multi-language ModelScript Language Server Protocol (`@modelscript/ls
 
 ---
 
-### `modelscript`
+### `editor`
 
-Launches a local interactive web modelscript server for live grammar authoring, GLR parse tree visualization, Salsa query inspection, and DAE simulation.
+Launches a lightweight single-language UI editor (or the dual-editor grammar-DSL workbench when `lang` is omitted).
 
-<CliCommand name="modelscript" />
+<CliCommand name="editor" />
 
 ---
 
 ### `sandbox`
 
-Executes untrusted `.msx` scripts or `.mo` simulations inside a memory-capped, capability-isolated WebAssembly sandbox with no host filesystem or network access.
+Starts a local VS Code Web sandbox server (`http://localhost:3000`) with an on-the-fly compiled multi-language extension for the supplied files or directories.
 
 <CliCommand name="sandbox" />
+
+---
+
+### `algo`
+
+Executes advanced engineering algorithm kernels (Welch PSD/Prony, Vector Fitting/DMD, MOR balanced truncation, Fault Tree/CTMC, CBF-QP, GR(1), Nash, RCPSP/STN, Max-Flow, topology optimization, LVS, PCB routing, FBA, Gibbs equilibrium, ray optics, radiation dose).
+
+<CliCommand name="algo" />
+
+---
+
+### `rlvr` & `rlvr-serve`
+
+Headless Reinforced Learning with Verifiable Rewards (RLVR) verification daemon, multi-dialect 4-gate verifier, anti-hack CI gate, and HTTP evaluation server for Python Gymnasium / GRPO / veRL / TRL SDKs.
+
+<CliCommand name="rlvr" />
+
+<CliCommand name="rlvr-serve" />
+
+---
+
+### `dataset`, `memory`, `train-llm`, `model`, `runs`
+
+Relational Zonotope dataset compilation, DiskANN vector memory queries, Dynamic-m LoRA training & Formal Eval promotion gates, Model Registry management, and training run telemetry inspection.
+
+<CliCommand name="dataset" />
+
+<CliCommand name="memory" />
+
+<CliCommand name="train-llm" />
+
+<CliCommand name="model" />
+
+<CliCommand name="runs" />
 
 ---
 
@@ -1239,6 +1275,14 @@ Manages authentication sessions against the ModelScript Package Registry or self
 Resolves semantic version constraints, verifies SHA-256 content-addressable digests and Ed25519 publisher signatures, and installs Modelica/SysML/ModelScript packages into `.modelscript/packages/` while updating `modelscript.lock`.
 
 <CliCommand name="install" />
+
+---
+
+### `search`
+
+Searches packages published to the ModelScript Package Registry.
+
+<CliCommand name="search" />
 
 ---
 
@@ -1282,16 +1326,16 @@ Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch j
 
 <CliCommand name="cloud" :show-actions="false" />
 
-| Subcommand           | Arguments           | Description                                                                                                                 |
-| :------------------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
-| `profiles`           | —                   | List available CPU/GPU hardware execution profiles (`standard`, `high-cpu`, `gpu-a100`, `slurm-mpi`) and credit burn rates. |
-| `balance` / `wallet` | —                   | Display current organization compute credit balance, active reservations, and ledger history.                               |
-| `jobs` / `list`      | —                   | List recent and running cloud simulation jobs.                                                                              |
-| `status`             | `<jobId>`           | Query real-time queue state (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`) and progress percentage for a job.                 |
-| `logs`               | `<jobId>`           | Stream stdout/stderr compiler and solver logs from a cloud worker.                                                          |
-| `cancel`             | `<jobId>`           | Terminate a queued or running cloud job and refund unused reserved credits.                                                 |
-| `download`           | `<jobId> [outDir]`  | Download completed trajectory CSV/Parquet artifacts and diagnostic reports.                                                 |
-| `dispatch`           | `<name> <paths...>` | Directly submit a containerized simulation or DoE sweep job to the cloud queue.                                             |
+| Subcommand           | Arguments  | Description                                                                                                                                                |
+| :------------------- | :--------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `profiles`           | —          | List available CPU/GPU hardware execution profiles (`standard`, `high-memory`, `gpu-a100`, `hpc-mpi-64`, `emt-distributed-cluster`) and credit burn rates. |
+| `balance` / `wallet` | —          | Display current organization compute credit balance, active reservations, and ledger history.                                                              |
+| `jobs` / `list`      | —          | List recent and running cloud simulation jobs.                                                                                                             |
+| `status`             | `<jobId>`  | Query real-time queue state (`QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`) and progress percentage for a job.                                                |
+| `logs`               | `<jobId>`  | Stream stdout/stderr compiler and solver logs from a cloud worker.                                                                                         |
+| `cancel`             | `<jobId>`  | Terminate a queued or running cloud job and refund unused reserved credits.                                                                                |
+| `download`           | `<jobId>`  | Download completed trajectory CSV/Parquet artifacts and diagnostic reports (pass `--output` / `-o` for destination path).                                  |
+| `dispatch`           | `[target]` | Directly submit a containerized simulation or DoE sweep job to the cloud queue.                                                                            |
 
 ---
 
@@ -1701,3 +1745,35 @@ Synchronize declared ALM remote dependencies (`pull`, `status`, `push`), materia
 msx sync pull
 msx sync status --json
 ```
+
+---
+
+### `twentysim`
+
+Inspect, lint (SCAP causality), simulate, render SVG, and lower 20-sim Bond Graph & SIDOPS models (`.emx`, `.emxz`, `.sid`).
+
+<CliCommand name="twentysim" />
+
+---
+
+### `pdk`
+
+Manage open-source PDK manifests (SKY130A, GF180MCU D, IHP SG13G2), lazy streaming cache, and offline track bundles.
+
+<CliCommand name="pdk" />
+
+---
+
+### `tapeout`
+
+Synthesize, formally verify (SAT LEC), place, route, and export Verilog or VHDL RTL to binary GDSII.
+
+<CliCommand name="tapeout" />
+
+---
+
+### `btx`
+
+Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, or check runnability.
+
+<CliCommand name="btx" />

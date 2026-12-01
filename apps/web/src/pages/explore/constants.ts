@@ -53,15 +53,6 @@ export interface PersonData {
   [key: string]: unknown;
 }
 
-export interface StarterTemplate {
-  id: string;
-  title: string;
-  category: "CAD" | "Simulation" | "MBSE" | "AI" | "Optimization" | "Polyglot";
-  description: string;
-  badge: string;
-  icon: string;
-}
-
 export const CURATED_ENGINEERING_DOMAINS = [
   { tag: "Aerodynamics", name: "Aerodynamics", icon: PulseIcon, desc: "NACA airfoils, compressible flow & CFD" },
   {
@@ -88,78 +79,6 @@ export const CURATED_ENGINEERING_DOMAINS = [
   { tag: "CAD", name: "CAD 3D", icon: PackageIcon, desc: "STEP, OpenCASCADE & procedural CSG geometry" },
 ];
 
-export const STARTER_TEMPLATES: StarterTemplate[] = [
-  {
-    id: "drone-chassis",
-    title: "Drone Chassis Thread",
-    category: "Polyglot",
-    badge: "CAD + FEA + CFD",
-    description:
-      "Quadcopter assembly linking procedural Modelica CAD geometry to aerodynamic simulation and STEP export.",
-    icon: "🛸",
-  },
-  {
-    id: "sysml2",
-    title: "SysML v2 Vehicle Architecture",
-    category: "MBSE",
-    badge: "SysML v2",
-    description: "Complete vehicle architecture model showcasing KerML parts, ports, state machines, and requirements.",
-    icon: "🚗",
-  },
-  {
-    id: "bouncing-ball",
-    title: "Bouncing Ball Dynamics",
-    category: "Simulation",
-    badge: "WASM Solvers",
-    description:
-      "Classic hybrid continuous/discrete physical modeling with state events, restitution, and zero-crossing detection.",
-    icon: "⚽",
-  },
-  {
-    id: "rlc",
-    title: "Analogue RLC Circuit",
-    category: "Simulation",
-    badge: "Analogue EE",
-    description:
-      "Second-order electrical resonant circuit with frequency response plotting and interactive parameter tuning.",
-    icon: "⚡",
-  },
-  {
-    id: "injection-molding-cosim",
-    title: "Injection Molding Co-Simulation",
-    category: "Polyglot",
-    badge: "FMI Co-Sim",
-    description:
-      "Thermal-hydraulic coupling simulating polymer mold cavity fill, temperature decay, and cooling cycle dynamics.",
-    icon: "🏭",
-  },
-  {
-    id: "surrogate",
-    title: "AI Surrogate ROMs",
-    category: "AI",
-    badge: "Neural ROM",
-    description: "WebAssembly-accelerated neural surrogate model for ultra-fast reduced-order dynamic simulation.",
-    icon: "🧠",
-  },
-  {
-    id: "assembly-to-multibody",
-    title: "STEP CAD to Multi-Body",
-    category: "CAD",
-    badge: "OpenCascade STEP",
-    description: "Automatic conversion from 3D STEP mechanical assemblies to articulated multibody dynamic equations.",
-    icon: "📐",
-  },
-  {
-    id: "calibration",
-    title: "Parameter Calibration & Fitting",
-    category: "Optimization",
-    badge: "Optimization",
-    description:
-      "Non-linear least squares parameter estimation fitting dynamic Modelica models against measured time-series data.",
-    icon: "🎯",
-  },
-];
-
 export type ExploreLandingTab = "explore" | "trending" | "packages" | "repositories";
 
 export const SEARCH_TABS = ["Top", "Latest", "People", "Media", "Packages", "Repositories"] as const;
@@ -167,8 +86,6 @@ export const SEARCH_TABS = ["Top", "Latest", "People", "Media", "Packages", "Rep
 export type SearchTab = (typeof SEARCH_TABS)[number];
 
 export const TOPIC_TABS = ["Top", "Latest"] as const;
-
-export type TopicTab = (typeof TOPIC_TABS)[number];
 
 export const TOPIC_ARTIFACT_TABS: {
   id: string;
@@ -181,18 +98,3 @@ export const TOPIC_ARTIFACT_TABS: {
   { id: "plot", label: "Plots & Data", icon: PulseIcon },
   { id: "modelica", label: "Modelica Code", icon: FileCodeIcon },
 ];
-
-export const BASE_RELATED_TAGS = [
-  "Aerodynamics",
-  "Thermodynamics",
-  "Robotics",
-  "AdditiveMfg",
-  "DigitalTwin",
-  "ControlSystems",
-  "Multibody",
-  "FluidDynamics",
-  "CAD",
-  "Modelica",
-];
-
-export const CURATED_REPOS: RepoData[] = [];

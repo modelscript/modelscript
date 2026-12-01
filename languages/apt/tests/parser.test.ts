@@ -108,3 +108,50 @@ test("APT Parser: reports structured parse errors for invalid syntax and unknown
   assert.ok(prog.parseErrors[2]?.message.includes("Unrecognized APT keyword"));
   assert.ok(prog.parseErrors[3]?.message.includes("Unrecognized APT statement"));
 });
+
+test("APT Parser: parses APT360 scalar assignments, leading-dot decimals, MATRIX, TRACUT/INDEX/CLRSRF/COPY, and comma-prefixed motion modifiers", () => {
+  const source = [
+    "partno a square profile",
+    "machin/dxf",
+    "clprnt",
+    "print/on",
+    "d1=5 $$overall length",
+    "d3=.75 $$width of beam",
+    "d4=2.5",
+    "mat1=matrix/xyrot,45",
+    "l1=line/xaxis",
+    "l5=line/parlel,l1,ysmall,(d4-d3/2)",
+    "pl1=plane/0,0,1,-.03",
+    "spt=point/-1,0,.3",
+    "clrsrf/(plane/0,0,1,.1)",
+    "cutter/0.5",
+    "index/1",
+    "tracut/mat1",
+    "from/spt",
+    "go/to,l5,on,pl1",
+    "tllft,golft/l5,to,l1",
+    "clrsrf/now",
+    "rapid,goto/spt",
+    "tracut/nomore",
+    "index/1,nomore",
+    "copy/1,transl,6,0,0,2",
+    "fini",
+  ].join("\n");
+
+  const prog = parseAptProgram(source);
+  assert.equal(prog.parseErrors.length, 0, `Unexpected parse errors: ${JSON.stringify(prog.parseErrors)}`);
+  assert.equal(prog.partno, "a square profile");
+  assert.equal(prog.hasFini, true);
+  assert.equal(prog.scalars.size, 3);
+  assert.equal(prog.scalars.get("D3")?.expr, ".75");
+  assert.ok(prog.geometries.has("MAT1"));
+  assert.equal(prog.geometries.get("MAT1")?.geometryKind, "MATRIX");
+
+  const golft = prog.statements.find((s) => s.stmtKind === "motion" && s.keyword === "GOLFT");
+  assert.ok(golft && golft.stmtKind === "motion");
+  assert.deepEqual(golft.modifiers, ["TLLFT"]);
+
+  const rapidGoto = prog.statements.find((s) => s.stmtKind === "motion" && s.keyword === "GOTO");
+  assert.ok(rapidGoto && rapidGoto.stmtKind === "motion");
+  assert.deepEqual(rapidGoto.modifiers, ["RAPID"]);
+});

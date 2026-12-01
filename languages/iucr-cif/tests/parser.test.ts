@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CANONICAL_CIF_TEMPLATES } from "../src/catalog/iucr-cif-std-schemas.js";
 import { extractCrystalStructure, parseCifNumber, parseIucrCif } from "../src/parser/index.js";
+import { fractionalToCartesian, solveCrystalStructure } from "../src/solver/index.js";
 
 describe("STAR / IUCr CIF 1.1 Parser", () => {
   it("parses numeric standard uncertainties accurately", () => {
@@ -79,5 +80,137 @@ Si1 Si 0.0 0.0 0.0
     assert.equal(structure.symmetryOps.length, 8);
     assert.equal(structure.asymmetricAtoms.length, 1);
     assert.equal(structure.asymmetricAtoms[0]!.symbol, "Si");
+  });
+
+  it("extracts mmCIF dot-delimited _cell.*, _symmetry.*, and _atom_site.fract_* tags", () => {
+    const mmcifFract = `
+data_mmcif_fract
+_cell.length_a 10.0
+_cell.length_b 12.0
+_cell.length_c 15.0
+_cell.angle_alpha 90.0
+_cell.angle_beta 105.0
+_cell.angle_gamma 90.0
+_cell.Z_PDB 4
+_symmetry.space_group_name_H-M 'P 1 21/c 1'
+_symmetry.Int_Tables_number 14
+
+loop_
+_symmetry_equiv.pos_as_xyz
+'x, y, z'
+'-x, y+1/2, -z+1/2'
+
+loop_
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.fract_x
+_atom_site.fract_y
+_atom_site.fract_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+1 C CA 0.25 0.125 0.5 0.85 12.5
+2 SE SE 0.1 0.2 0.3 1.0 18.0
+`;
+
+    const structure = extractCrystalStructure(mmcifFract);
+    assert.ok(structure);
+    assert.equal(structure.name, "mmcif_fract");
+    assert.equal(structure.cell.a, 10);
+    assert.equal(structure.cell.b, 12);
+    assert.equal(structure.cell.c, 15);
+    assert.equal(structure.cell.beta, 105);
+    assert.equal(structure.zFormulaUnits, 4);
+    assert.equal(structure.spaceGroupName, "P 1 21/c 1");
+    assert.equal(structure.spaceGroupNumber, 14);
+    assert.equal(structure.symmetryOps.length, 2);
+    assert.equal(structure.asymmetricAtoms.length, 2);
+    assert.equal(structure.asymmetricAtoms[0]!.label, "CA");
+    assert.equal(structure.asymmetricAtoms[0]!.symbol, "C");
+    assert.equal(structure.asymmetricAtoms[0]!.fractX, 0.25);
+    assert.equal(structure.asymmetricAtoms[0]!.occupancy, 0.85);
+    assert.equal(structure.asymmetricAtoms[0]!.bIso, 12.5);
+    assert.equal(structure.asymmetricAtoms[1]!.symbol, "Se");
+  });
+
+  it("extracts mmCIF _atom_site.Cartn_{x,y,z} via unit-cell deorthogonalization and solves crystal structure", () => {
+    const mmcifCartn = `
+data_1A8O_mini
+_cell.length_a 41.980
+_cell.length_b 41.980
+_cell.length_c 88.920
+_cell.angle_alpha 90.00
+_cell.angle_beta 90.00
+_cell.angle_gamma 90.00
+_cell.Z_PDB 8
+_symmetry.space_group_name_H-M 'P 43 21 2'
+_diffrn_radiation_wavelength.wavelength 1.24
+
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+ATOM 1 N N  19.594 32.367 28.012 1.00 18.03
+ATOM 2 C CA 20.255 33.101 26.891 1.00 18.64
+ATOM 3 SE SE 21.718 33.262 23.918 1.00 19.31
+`;
+
+    const structure = extractCrystalStructure(mmcifCartn);
+    assert.ok(structure);
+    assert.equal(structure.cell.a, 41.98);
+    assert.equal(structure.cell.c, 88.92);
+    assert.equal(structure.spaceGroupName, "P 43 21 2");
+    assert.equal(structure.wavelength, 1.24);
+    assert.equal(structure.asymmetricAtoms.length, 3);
+
+    const a0 = structure.asymmetricAtoms[0]!;
+    assert.equal(a0.label, "N");
+    assert.equal(a0.symbol, "N");
+    assert.ok(Math.abs(a0.fractX - 19.594 / 41.98) < 1e-12);
+    assert.ok(Math.abs(a0.fractY - 32.367 / 41.98) < 1e-12);
+    assert.ok(Math.abs(a0.fractZ - 28.012 / 88.92) < 1e-12);
+    assert.equal(a0.bIso, 18.03);
+
+    const sol = solveCrystalStructure(structure);
+    assert.equal(sol.metric.crystalSystem, "tetragonal");
+    assert.equal(sol.expandedAtoms.length, 3);
+    const cart2 = fractionalToCartesian(sol.metric, [
+      structure.asymmetricAtoms[2]!.fractX,
+      structure.asymmetricAtoms[2]!.fractY,
+      structure.asymmetricAtoms[2]!.fractZ,
+    ]);
+    assert.ok(Math.abs(cart2[0] - 21.718) < 1e-10);
+    assert.ok(Math.abs(cart2[1] - 33.262) < 1e-10);
+    assert.ok(Math.abs(cart2[2] - 23.918) < 1e-10);
+
+    // Verify non-orthogonal (triclinic) Cartn -> fract conversion round-trip
+    const triclinicCartn = `
+data_triclinic_cartn
+_cell.length_a 7.12
+_cell.length_b 8.45
+_cell.length_c 9.31
+_cell.angle_alpha 78.5
+_cell.angle_beta 84.2
+_cell.angle_gamma 68.9
+
+loop_
+_atom_site.label_atom_id
+_atom_site.type_symbol
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+C1 C 3.14 2.71 1.85
+`;
+    const triStruct = extractCrystalStructure(triclinicCartn);
+    assert.ok(triStruct);
+    const triAtom = triStruct.asymmetricAtoms[0]!;
+    const triCart = fractionalToCartesian(triStruct.cell, [triAtom.fractX, triAtom.fractY, triAtom.fractZ]);
+    assert.ok(Math.hypot(triCart[0] - 3.14, triCart[1] - 2.71, triCart[2] - 1.85) < 1e-12);
   });
 });

@@ -55,7 +55,7 @@ export const XrViewportOverlay: React.FC<XrViewportOverlayProps> = ({
   style,
   capabilitiesOverride,
 }) => {
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const detectedCaps = useXrCapabilities();
   const vrSupported = capabilitiesOverride?.vrSupported ?? detectedCaps.vrSupported;
   const arSupported = capabilitiesOverride?.arSupported ?? detectedCaps.arSupported;

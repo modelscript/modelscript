@@ -77,3 +77,89 @@ test("MATPOWER Solver Benchmark: IEEE 14-bus AC Newton-Raphson convergence & par
   assert.ok(Math.abs(bus1.vm - 1.06) < 1e-3, `Bus 1 voltage magnitude should be 1.06 p.u. (got ${bus1.vm})`);
   assert.ok(Math.abs(bus1.va - 0.0) < 1e-3, `Bus 1 voltage angle should be 0.0 deg (got ${bus1.va})`);
 });
+
+const IEEE9_FLAT_START = `function mpc = case9
+mpc.version = '2';
+mpc.baseMVA = 100;
+
+mpc.bus = [
+	1	3	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	2	2	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	3	2	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	4	1	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	5	1	90	30	0	0	1	1	0	345	1	1.1	0.9;
+	6	1	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	7	1	100	35	0	0	1	1	0	345	1	1.1	0.9;
+	8	1	0	0	0	0	1	1	0	345	1	1.1	0.9;
+	9	1	125	50	0	0	1	1	0	345	1	1.1	0.9;
+];
+
+mpc.gen = [
+	1	72.3	27.03	300	-300	1.04	100	1	250	10;
+	2	163	6.54	300	-300	1.025	100	1	300	10;
+	3	85	-10.95	300	-300	1.025	100	1	270	10;
+];
+
+mpc.branch = [
+	1	4	0	0.0576	0	250	250	250	0	0	1	-360	360;
+	4	5	0.017	0.092	0.158	250	250	250	0	0	1	-360	360;
+	5	6	0.039	0.17	0.358	150	150	150	0	0	1	-360	360;
+	3	6	0	0.0586	0	300	300	300	0	0	1	-360	360;
+	6	7	0.0119	0.1008	0.209	150	150	150	0	0	1	-360	360;
+	7	8	0.0085	0.072	0.149	250	250	250	0	0	1	-360	360;
+	8	2	0	0.0625	0	250	250	250	0	0	1	-360	360;
+	8	9	0.032	0.161	0.306	250	250	250	0	0	1	-360	360;
+	9	4	0.01	0.085	0.176	250	250	250	0	0	1	-360	360;
+];
+`;
+
+test("MATPOWER Solver Benchmark: IEEE 9-bus synchronizes Slack/PV gen.vg setpoints onto BusRecord.vm", () => {
+  const mpc = parseMatpowerCase(IEEE9_FLAT_START);
+  const psseCase = matpowerToPsseRaw(mpc);
+
+  assert.equal(psseCase.buses.get(1)?.vm, 1.04, "Slack bus 1 vm should match gen.vg = 1.04");
+  assert.equal(psseCase.buses.get(2)?.vm, 1.025, "PV bus 2 vm should match gen.vg = 1.025");
+  assert.equal(psseCase.buses.get(3)?.vm, 1.025, "PV bus 3 vm should match gen.vg = 1.025");
+  assert.equal(psseCase.generators[0]?.vs, 1.04, "Slack generator vs should be 1.04");
+
+  const solution = solvePowerFlow(psseCase, {
+    algorithm: "newton_raphson",
+    tolerance: 1e-8,
+  });
+
+  assert.ok(solution.converged, "IEEE 9-bus AC power flow should converge");
+  assert.ok(solution.maxMismatchPu <= 1e-8, `Residual mismatch should be <= 1e-8 (got ${solution.maxMismatchPu})`);
+
+  const expectedVm: Record<number, number> = {
+    1: 1.04,
+    2: 1.025,
+    3: 1.025,
+    4: 1.025788,
+    5: 1.012654,
+    6: 1.032353,
+    7: 1.015883,
+    8: 1.025769,
+    9: 0.995631,
+  };
+  for (const [busNumStr, exp] of Object.entries(expectedVm)) {
+    const busNum = Number(busNumStr);
+    const bus = solution.buses.find((b) => b.busNumber === busNum);
+    assert.ok(bus, `Bus ${busNum} should be present in solution`);
+    assert.ok(Math.abs(bus.vm - exp) < 1e-4, `Bus ${busNum} voltage magnitude should be ~${exp} p.u. (got ${bus.vm})`);
+  }
+});
+
+test("matpowerToPsseRaw: ignores inactive, zero-vg, or PQ-bus generators when syncing BusRecord.vm", () => {
+  const mpc = parseMatpowerCase(IEEE9_FLAT_START);
+  // Add an inactive gen on bus 1, a zero-vg gen on bus 2, and an active gen on PQ bus 4
+  mpc.gen.push(
+    { bus: 1, pg: 0, qg: 0, qmax: 100, qmin: -100, vg: 0.99, mbase: 100, status: 0, pmax: 100, pmin: 0 },
+    { bus: 2, pg: 0, qg: 0, qmax: 100, qmin: -100, vg: 0.0, mbase: 100, status: 1, pmax: 100, pmin: 0 },
+    { bus: 4, pg: 0, qg: 0, qmax: 100, qmin: -100, vg: 1.08, mbase: 100, status: 1, pmax: 100, pmin: 0 },
+  );
+
+  const psseCase = matpowerToPsseRaw(mpc);
+  assert.equal(psseCase.buses.get(1)?.vm, 1.04, "Inactive generator must not overwrite bus 1 vm");
+  assert.equal(psseCase.buses.get(2)?.vm, 1.025, "Zero-vg generator must not overwrite bus 2 vm");
+  assert.equal(psseCase.buses.get(4)?.vm, 1.0, "Generator on PQ bus must not overwrite bus 4 vm");
+});

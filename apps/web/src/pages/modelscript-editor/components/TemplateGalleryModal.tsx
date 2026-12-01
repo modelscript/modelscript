@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type EngineeringDomainId } from "@modelscript/editor/workbench/componentGalleryCatalog";
 import { getLanguageInfo } from "@modelscript/editor/workbench/constants";
 import { buildEquationFallbackPreviewSvg } from "@modelscript/editor/workbench/openModelCatalog";
 import {
@@ -16,6 +15,7 @@ import {
   streamRegistryModels,
   type StreamedRegistryModelItem,
 } from "@modelscript/editor/workbench/util/registry-stream";
+import { type EngineeringDomainId } from "@modelscript/rotunda/componentGalleryCatalog";
 import { ChevronRightIcon, PackageIcon, PlusIcon, SearchIcon, XIcon } from "@primer/octicons-react";
 import { IconButton, useTheme } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -49,6 +49,14 @@
       "types": "./dist/src/export.d.ts",
       "default": "./dist/src/export.js"
     },
+    "./hierarchy": {
+      "types": "./dist/src/hierarchy.d.ts",
+      "default": "./dist/src/hierarchy.js"
+    },
+    "./project": {
+      "types": "./dist/src/project.d.ts",
+      "default": "./dist/src/project.js"
+    },
     "./indexing": {
       "types": "./dist/src/indexing.d.ts",
       "default": "./dist/src/indexing.js"
@@ -56,6 +64,50 @@
     "./lints": {
       "types": "./dist/src/lints/index.d.ts",
       "default": "./dist/src/lints/index.js"
+    },
+    "./manufacturing": {
+      "types": "./dist/src/manufacturing.d.ts",
+      "default": "./dist/src/manufacturing.js"
+    },
+    "./plot-svg": {
+      "types": "./dist/src/plot-svg.d.ts",
+      "default": "./dist/src/plot-svg.js"
+    },
+    "./zone-fill": {
+      "types": "./dist/src/zone-fill.d.ts",
+      "default": "./dist/src/zone-fill.js"
+    },
+    "./formal": {
+      "types": "./dist/src/formal/ecad-theory.d.ts",
+      "default": "./dist/src/formal/ecad-theory.js"
+    },
+    "./interop": {
+      "types": "./dist/src/interop/kicad-tgg.d.ts",
+      "default": "./dist/src/interop/kicad-tgg.js"
+    },
+    "./si-thermal-stl": {
+      "types": "./dist/src/dae/si-thermal-stl.d.ts",
+      "default": "./dist/src/dae/si-thermal-stl.js"
+    },
+    "./ml": {
+      "types": "./dist/src/ml/kicad-rlvr.d.ts",
+      "default": "./dist/src/ml/kicad-rlvr.js"
+    },
+    "./cegis-repair": {
+      "types": "./dist/src/formal/cegis-repair.d.ts",
+      "default": "./dist/src/formal/cegis-repair.js"
+    },
+    "./eye-zonotope": {
+      "types": "./dist/src/dae/eye-zonotope.d.ts",
+      "default": "./dist/src/dae/eye-zonotope.js"
+    },
+    "./backannotate": {
+      "types": "./dist/src/interop/modelica-backannotate.d.ts",
+      "default": "./dist/src/interop/modelica-backannotate.js"
+    },
+    "./rlvr-benchmark": {
+      "types": "./dist/src/ml/kicad-rlvr-benchmark.d.ts",
+      "default": "./dist/src/ml/kicad-rlvr-benchmark.js"
     },
     "./types": {
       "types": "./dist/src/types.d.ts",

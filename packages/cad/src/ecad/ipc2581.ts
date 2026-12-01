@@ -15,6 +15,7 @@
  * Manufacturing Description Data and Transfer Methodology).
  */
 
+import { escapeXml } from "../utils/xml.js";
 import type { PCBLayout, PadDefinition } from "./gerber.js";
 
 // ── Public Types ──
@@ -34,15 +35,6 @@ export interface IPC2581CompileOptions {
 }
 
 // ── IPC-2581C XML Helper ──
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 function padstackName(pad: PadDefinition): string {
   const shape = pad.shape.toUpperCase();

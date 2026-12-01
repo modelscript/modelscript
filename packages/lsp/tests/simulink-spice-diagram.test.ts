@@ -108,13 +108,6 @@ RLOAD 3 0 1k
 `;
 
   const genericBackend: any = {
-    deps: {
-      getDocumentText: (uri: string) => {
-        if (uri === dummyMdlUri) return sampleMdl;
-        if (uri === dummySpiceUri) return sampleSpice;
-        return undefined;
-      },
-    },
     getData: async () => null,
     getComponentProperties: () => null,
     applyEdits: async () => ({ seq: 1, edits: [], renderHint: "none" }),
@@ -122,6 +115,11 @@ RLOAD 3 0 1k
 
   const dispatch = createDiagramDispatch({
     generic: genericBackend,
+    getDocumentText: (uri: string) => {
+      if (uri === dummyMdlUri) return sampleMdl;
+      if (uri === dummySpiceUri) return sampleSpice;
+      return undefined;
+    },
   });
 
   await t.test("should route .mdl and .slx to Simulink diagram backend", async () => {
@@ -246,12 +244,14 @@ RLOAD 3 0 1k
     ].join("\n");
 
     const xodrGeneric: any = {
-      deps: { getDocumentText: (u: string) => (u === dummyXodrUri ? sampleXodr : undefined) },
       getData: async () => null,
       getComponentProperties: () => null,
       applyEdits: async () => ({ seq: 1, edits: [], renderHint: "none" }),
     };
-    const xodrDispatch = createDiagramDispatch({ generic: xodrGeneric });
+    const xodrDispatch = createDiagramDispatch({
+      generic: xodrGeneric,
+      getDocumentText: (u: string) => (u === dummyXodrUri ? sampleXodr : undefined),
+    });
     const backend = xodrDispatch.getBackend(dummyXodrUri);
 
     const res = await backend.applyEdits({
@@ -275,7 +275,6 @@ RLOAD 3 0 1k
       const forwardedActions: any[] = [];
       const oscalUri = "file:///workspace/ssp.oscal.json";
       const mockGeneric: any = {
-        deps: { getDocumentText: () => `{ "system-security-plan": { "metadata": { "title": "SSP" } } }` },
         getLayoutStorage: () => null,
         getData: async () => null,
         getComponentProperties: () => null,
@@ -284,7 +283,10 @@ RLOAD 3 0 1k
           return { seq: p.seq, edits: [], sidecarContent: JSON.stringify({ moved: true }), renderHint: "none" };
         },
       };
-      const domainDispatch = createDiagramDispatch({ generic: mockGeneric });
+      const domainDispatch = createDiagramDispatch({
+        generic: mockGeneric,
+        getDocumentText: () => `{ "system-security-plan": { "metadata": { "title": "SSP" } } }`,
+      });
       const backend = domainDispatch.getBackend(oscalUri);
 
       const res = await backend.applyEdits({

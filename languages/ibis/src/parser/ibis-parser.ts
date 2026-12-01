@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
-import type { IbisComponent, IbisDeck, IbisModel, IbisModelType, IbisWaveform, TableRow, Triplet } from "../types.js";
+import type {
+  IbisComponent,
+  IbisDeck,
+  IbisModel,
+  IbisModelSelector,
+  IbisModelType,
+  IbisWaveform,
+  TableRow,
+  Triplet,
+} from "../types.js";
 import { getIbisWasmParser } from "./wasm-loader.js";
 
 export * from "./wasm-loader.js";
@@ -103,6 +112,7 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
   const comments: string[] = [];
   const components = new Map<string, IbisComponent>();
   const models = new Map<string, IbisModel>();
+  const modelSelectors = new Map<string, IbisModelSelector>();
 
   let ibisVer = "3.2";
   let fileName = filename;
@@ -112,6 +122,7 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
 
   let currentComponent: IbisComponent | null = null;
   let currentModel: IbisModel | null = null;
+  let currentSelector: IbisModelSelector | null = null;
   let currentSection = "";
   let currentWaveform: IbisWaveform | null = null;
 
@@ -162,6 +173,20 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
           };
           components.set(compName, newComp);
           currentComponent = newComp;
+          currentModel = null;
+          currentSelector = null;
+          currentWaveform = null;
+        } else if (kw === "MODEL SELECTOR") {
+          const selName = splitWords(remainder)[0] || "ModelSelector1";
+          const newSel: IbisModelSelector = {
+            name: selName,
+            entries: [],
+            line: lineNum + 1,
+          };
+          modelSelectors.set(selName, newSel);
+          currentSelector = newSel;
+          currentModel = null;
+          currentWaveform = null;
         } else if (kw === "MODEL") {
           const modName = remainder || "Model1";
           const newMod: IbisModel = {
@@ -173,6 +198,8 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
           };
           models.set(modName, newMod);
           currentModel = newMod;
+          currentSelector = null;
+          currentWaveform = null;
         } else if (kw === "VOLTAGE RANGE") {
           if (remainder.length > 0 && currentModel) {
             currentModel.voltageRange = parseTriplet(splitWords(remainder));
@@ -246,6 +273,16 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
           cPin,
           line: lineNum + 1,
         });
+      }
+    } else if (currentSection === "MODEL SELECTOR") {
+      // Model selector entry: sub_model_name [description...]
+      if (currentSelector && tokens.length >= 1) {
+        const subModelName = tokens[0]!;
+        const description = tokens.length > 1 ? tokens.slice(1).join(" ") : undefined;
+        currentSelector.entries.push({ modelName: subModelName, description });
+        if (!currentSelector.defaultModelName) {
+          currentSelector.defaultModelName = subModelName;
+        }
       }
     } else if (currentSection === "MODEL") {
       if (currentModel) {
@@ -370,9 +407,34 @@ export function parseIbis(content: string, filename?: string, existingTree?: { r
     source,
     components,
     models,
+    modelSelectors,
     comments,
     sourceFile: filename,
   };
+}
+
+/**
+ * Resolve a [Pin] model_name (either a direct [Model] name or a [Model Selector] name)
+ * to its concrete IbisModel, selecting the default (first) entry for [Model Selector].
+ */
+export function resolveIbisModel(deck: IbisDeck, modelOrSelectorName: string): IbisModel | undefined {
+  const direct = deck.models.get(modelOrSelectorName);
+  if (direct) return direct;
+
+  const selector = deck.modelSelectors?.get(modelOrSelectorName);
+  if (!selector) return undefined;
+
+  if (selector.defaultModelName) {
+    const def = deck.models.get(selector.defaultModelName);
+    if (def) return def;
+  }
+
+  for (const entry of selector.entries) {
+    const mod = deck.models.get(entry.modelName);
+    if (mod) return mod;
+  }
+
+  return undefined;
 }
 
 /**
@@ -400,6 +462,16 @@ export function serializeIbis(deck: IbisDeck): string {
     lines.push(`[Pin] signal_name model_name R_pin L_pin C_pin`);
     for (const [, pin] of comp.pins) {
       lines.push(`${pin.pinName} ${pin.signalName} ${pin.modelName}`);
+    }
+  }
+
+  if (deck.modelSelectors) {
+    for (const [, sel] of deck.modelSelectors) {
+      lines.push(``);
+      lines.push(`[Model Selector] ${sel.name}`);
+      for (const entry of sel.entries) {
+        lines.push(entry.description ? `${entry.modelName} ${entry.description}` : entry.modelName);
+      }
     }
   }
 

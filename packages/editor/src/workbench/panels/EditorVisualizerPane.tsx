@@ -13,8 +13,16 @@ import type {
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { computeCadSafeInsets } from "@modelscript/cad-viewer/viewport-safe-area";
+import type {
+  FaultGeneratorSpec,
+  LinearConstraintSpec,
+  ModalityPerturbationBudgets,
+  ZonotopePendingOverride,
+  ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
+import { GALLERY_COMPONENTS } from "@modelscript/rotunda/componentGalleryCatalog";
 import { diagramPaletteToGalleryCatalog } from "@modelscript/rotunda/spatial-diagram-state";
 import {
   buildRotundaCanvasDocument,
@@ -27,7 +35,6 @@ import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorCapabilities as useCapabilities, useEditorFeatureFlag, useEditorHost } from "../../host";
-import { GALLERY_COMPONENTS } from "../componentGalleryCatalog";
 import { getLanguageInfo } from "../constants";
 import type { HistorianSession } from "../CosimPanel";
 import DiagramEditor, { type DiagramDataProp, type DiagramEditorHandle } from "../Diagram";
@@ -43,13 +50,6 @@ import {
   type DocumentScalarParameter,
   type EditorRelationalHypergraphRecord,
 } from "../util/lsp-bridge";
-import type {
-  FaultGeneratorSpec,
-  LinearConstraintSpec,
-  ModalityPerturbationBudgets,
-  ZonotopePendingOverride,
-  ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state";
 import type { MobileTab } from "./EditorMobileTabBar";
 import { getAvailableInspectorSubtabs, type InspectorSubtabId } from "./inspector-capabilities";
 import type { TrainingStudioContextInfo } from "./ModelScriptLifecycleStudioSections";
@@ -1441,6 +1441,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           handleInspectSelected();
         }
       } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         handleDeleteSelected();
       }

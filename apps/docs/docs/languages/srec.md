@@ -52,9 +52,13 @@ Native **Motorola S-Record (SREC)** firmware memory image format parser, encoder
 # Validate and lint Motorola S-Record files
 msx lint sample.srec
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/srec test
+# Inspect parsed symbols and model summary
+msx inspect sample.srec
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="srec" />
 
 ---
 

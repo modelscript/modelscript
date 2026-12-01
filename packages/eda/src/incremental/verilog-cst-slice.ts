@@ -605,7 +605,7 @@ function computeUtf8EditRange(
  * Synchronous comment-, string-, and directive-aware Verilog module boundary scanner.
  * Extracts `(name, sliceText, moduleHash64)` for every `module ... endmodule` block.
  */
-export function splitVerilogModules(source: string): VerilogModuleSlice[] {
+function splitVerilogModules(source: string): VerilogModuleSlice[] {
   const slices: VerilogModuleSlice[] = [];
   const n = source.length;
   let i = 0;

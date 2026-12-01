@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { getErrorMessage } from "../../util/error";
-import Box from "../Box";
-import Spinner from "../Spinner";
 
 // Provide some document-like typography styling
 const TeiContainer = styled.div<{ $isFullScreen?: boolean | undefined }>`

@@ -5,6 +5,7 @@ import { expandModelicaTextMacros } from "../flattener/expressions/cst-utils.js"
 import { ModelicaClassKind } from "../types.js";
 import { evaluateCondition } from "./annotation-evaluator.js";
 import { evaluateMacroExpression, inferModelicaDomainColor, resolveModelicaBitmapUri } from "./data.js";
+import { isNonGraphicalConnectEquation } from "./data/shared.js";
 import {
   Arrow,
   BorderPattern,
@@ -78,7 +79,11 @@ function collectAllDiagramConnectEquations(
     }
   }
   if (Array.isArray(ci["connectEquations"])) {
-    result.push(...(ci["connectEquations"] as DiagramConnectEquation[]));
+    for (const conn of ci["connectEquations"] as DiagramConnectEquation[]) {
+      if (!isNonGraphicalConnectEquation(conn)) {
+        result.push(conn);
+      }
+    }
   }
   return result;
 }
@@ -1062,15 +1067,13 @@ export function renderDiagramSvgString(classInstance: ModelicaClassInstance): st
     if (!transform) continue;
 
     const condition = evaluateCondition(component, classInstance);
-    if (condition === false) continue;
-
     const componentClassInstance = component.classInstance;
     if (!componentClassInstance) continue;
 
     const targetCls = (component["declaredType"] as ModelicaClassInstance | undefined) ?? componentClassInstance;
     const compInner = renderIconGroupsString(ctx, targetCls, component, true, false, targetCls, true, transform);
     if (compInner) {
-      const opacityAttr = condition === undefined ? ' opacity="0.5"' : "";
+      const opacityAttr = condition === false || condition === undefined ? ' opacity="0.5"' : "";
       const transformStr = formatPlacementTransform(transform);
       mainGroupContent += `<g${opacityAttr} transform="${transformStr}">${compInner}</g>`;
       const w = Math.abs(transform.width);

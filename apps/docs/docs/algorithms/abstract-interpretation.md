@@ -1,6 +1,6 @@
 ---
 title: "Abstract Interpretation, Polyhedral Domains & Continuous Reachability"
-description: "Implementation:"
+description: "Bourdoncle WTO fixpoints, TVPI and Octagon DBM abstract domains, array segment partitioning, DDE method-of-steps flowpipes, and HJI level-set reachability."
 ---
 
 # Abstract Interpretation, Polyhedral Domains & Continuous Reachability
@@ -8,7 +8,7 @@ description: "Implementation:"
 **Implementation**:
 
 - Abstract Interpretation Domains: [`packages/runtime/src/formal/abstract_interpretation/`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/formal/abstract_interpretation/)
-- DDE Method-of-Steps Flowpipes: `DdeFlowpipeSolver` in [`packages/runtime/src/analysis/wasm_dde_flowpipe.ts`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/analysis/wasm_dde_flowpipe.ts)
+- DDE Method-of-Steps Flowpipes: `DdeFlowpipeSolver` in [`packages/runtime/src/analysis/dde_flowpipe.ts`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/analysis/dde_flowpipe.ts)
 - Hamilton-Jacobi-Isaacs (HJI) Level-Set Solver: `HjiLevelSetSolver` in [`packages/runtime/src/analysis/wasm_hji_solver.ts`](https://github.com/modelscript/modelscript/tree/main/packages/runtime/src/analysis/wasm_hji_solver.ts)
 
 ---
@@ -87,7 +87,7 @@ Verifies large array equations and indexed multi-dimensional components in Model
 
 ---
 
-## 5. Delay Differential Equation (DDE) Method-of-Steps Flowpipes (`wasm_dde_flowpipe.ts`)
+## 5. Delay Differential Equation (DDE) Method-of-Steps Flowpipes (`dde_flowpipe.ts`)
 
 ### Academic Citations
 
@@ -109,7 +109,7 @@ $$\dot{x}(t) = f\big(t, x(t), x(t - \tau)\big), \qquad x(t) \in \Phi(t) \text{ f
 | $\tau$             | Transport or communication time delay                   | $\text{s}$ ($\tau > 0$)                  |
 | $\Phi(t)$          | Initial functional history enclosure on $[-\tau, 0]$    | Interval/zonotope in $\mathbb{R}^n$      |
 
-`DdeFlowpipeSolver` (`packages/runtime/src/analysis/wasm_dde_flowpipe.ts`) implements **Method-of-Steps** reachability propagation across consecutive delay horizons $[0, \tau], [\tau, 2\tau], \dots$:
+`DdeFlowpipeSolver` (`packages/runtime/src/analysis/dde_flowpipe.ts`) implements **Method-of-Steps** reachability propagation across consecutive delay horizons $[0, \tau], [\tau, 2\tau], \dots$:
 
 - **History Interval Buffering**: Maintains a timestamped ring buffer `historyMap` storing both nominal trajectories $\bar{x}(t)$ and interval/zonotope tube enclosures $\mathcal{X}(t) = [\underline{x}(t), \overline{x}(t)]$. For $t - \tau \le t_0$, queries evaluate the initial functional history enclosure $\Phi(t - \tau)$; for $t - \tau > t_0$, historical enclosures are interpolated from stored flowpipe steps.
 - **Interval Picard Enclosure Step**: Advances the state tube across $[t_k, t_k + \Delta t]$ by combining current state bounds $\mathcal{X}(t_k)$ and delayed history bounds $\mathcal{X}(t_k - \tau)$ using interval arithmetic:

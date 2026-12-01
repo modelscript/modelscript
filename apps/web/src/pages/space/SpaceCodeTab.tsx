@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   CheckIcon,
@@ -35,12 +38,9 @@ import {
   type SpaceDetailResponse,
   type SpaceRole,
 } from "../../api";
-import Box from "../../components/Box";
 import { PostMarkdownContent } from "../../components/post/PostMarkdownContent";
-import Spinner from "../../components/Spinner";
 import { useToast } from "../../components/ToastContext";
 import { useTheme } from "../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import {
   buildFileTree,
   formatBytes,
@@ -313,6 +313,7 @@ function extractCodeSymbols(code: string, _language?: string): CodeSymbolPill[] 
 
   for (let i = 0; i < lines.length; i++) {
     const rawLine = lines[i];
+    if (rawLine === undefined) continue;
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) continue;
 
@@ -320,14 +321,14 @@ function extractCodeSymbols(code: string, _language?: string): CodeSymbolPill[] 
     const classMatch = trimmed.match(
       /^(?:model|block|class|record|connector|function|package|part\s+def|item\s+def)\s+([A-Za-z0-9_]+)/i,
     );
-    if (classMatch) {
+    if (classMatch && classMatch[1]) {
       symbols.push({ kind: "class", name: classMatch[1], line: i + 1 });
       continue;
     }
 
     // Parameters
     const paramMatch = trimmed.match(/^parameter\s+([A-Za-z0-9_]+)\s+([A-Za-z0-9_]+)(?:\s*=\s*([^;]+))?/i);
-    if (paramMatch) {
+    if (paramMatch && paramMatch[1] && paramMatch[2]) {
       symbols.push({
         kind: "parameter",
         name: paramMatch[2],
@@ -340,14 +341,14 @@ function extractCodeSymbols(code: string, _language?: string): CodeSymbolPill[] 
 
     // Inputs / Ports
     const inputMatch = trimmed.match(/^(?:input|in\s+port|port\s+def)\s+([A-Za-z0-9_]+)(?:\s+([A-Za-z0-9_]+))?/i);
-    if (inputMatch) {
+    if (inputMatch && inputMatch[1]) {
       symbols.push({ kind: "input", name: inputMatch[2] || inputMatch[1], type: inputMatch[1], line: i + 1 });
       continue;
     }
 
     // Outputs
     const outputMatch = trimmed.match(/^(?:output|out\s+port)\s+([A-Za-z0-9_]+)(?:\s+([A-Za-z0-9_]+))?/i);
-    if (outputMatch) {
+    if (outputMatch && outputMatch[1]) {
       symbols.push({ kind: "output", name: outputMatch[2] || outputMatch[1], type: outputMatch[1], line: i + 1 });
       continue;
     }
@@ -618,7 +619,7 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
   const { space } = detail;
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
-  const theme = useTheme();
+  const { theme } = useTheme();
 
   const [branches, setBranches] = useState<GitlabBranch[]>([]);
   const [activeRef, setActiveRef] = useState<string>(() => searchParams.get("ref") || space.default_branch || "main");
@@ -699,7 +700,9 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
     if (parts.length > 1) {
       let path = "";
       for (let i = 0; i < parts.length - 1; i++) {
-        path = path ? `${path}/${parts[i]}` : parts[i];
+        const segment = parts[i];
+        if (!segment) continue;
+        path = path ? `${path}/${segment}` : segment;
         setCollapsedFolders((prev) => {
           if (prev.has(path)) {
             const next = new Set(prev);
@@ -1298,7 +1301,9 @@ export const SpaceCodeTab: React.FC<SpaceCodeTabProps> = ({ detail, viewerState 
                         <span>{node.name}</span>
                       </div>
                       <div />
-                      <div className="size-col">{node.size ? formatBytes(node.size) : ""}</div>
+                      <div className="size-col">
+                        {"size" in node && typeof node.size === "number" && node.size ? formatBytes(node.size) : ""}
+                      </div>
                       <div className="time-col">{latestCommit ? getRelativeTime(latestCommit.created_at) : ""}</div>
                     </TreeRow>
                   );

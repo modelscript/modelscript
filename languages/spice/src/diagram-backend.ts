@@ -313,14 +313,6 @@ export function planSpiceEditsOnSession(
   return { edits: tx.commit().edits, hasStructural };
 }
 
-function getUnifiedIndexFromDeps(backends: DiagramBackendHost): unknown {
-  return (
-    backends.getUnifiedIndex?.() ??
-    backends.generic?.deps?.getUnifiedIndex?.() ??
-    backends.modelica?.deps?.getUnifiedIndex?.()
-  );
-}
-
 export function createSpiceDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
   const sessionCache = new CstSessionCache(16);
   const createDropBatchState = () => backends.crossLanguageDrop?.createDropBatchState?.() ?? {};
@@ -498,7 +490,7 @@ export function createSpiceDiagramBackend(backends: DiagramBackendHost): Diagram
       try {
         const text = await readSpiceSource(params.uri);
         if (text === null || text === undefined) return { seq: params.seq, edits: [], renderHint: "none" };
-        const unifiedIndex = getUnifiedIndexFromDeps(backends);
+        const unifiedIndex = backends.getUnifiedIndex?.();
         const batchState = createDropBatchState();
         const addEdits: TextEdit[] = [];
         const nonAddActions: DiagramApplyEditsParams["actions"] = [];

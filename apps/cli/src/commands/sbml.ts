@@ -12,9 +12,13 @@
  */
 
 import { lintSbml, lowerSbmlToDae, parseSbml, sbmlToModelica, solveReactions } from "@modelscript/sbml";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const SbmlCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "sbml <action> [files...]",
@@ -45,23 +49,16 @@ export const SbmlCommand: CommandModule<Record<string, unknown>, Record<string, 
   },
   handler: async (argv) => {
     const action = argv["action"] as string;
-    const files = (argv["files"] as string[]) ?? [];
+    const files = (argv["files"] as string[] | undefined) ?? [];
     const out = argv["out"] as string | undefined;
     const duration = argv["duration"] as number | undefined;
 
-    if (files.length === 0) {
-      console.error("[sbml] No SBML file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[sbml] No SBML file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[sbml] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[sbml] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, baseName, content } of inputs) {
       const doc = parseSbml(content, path.basename(absPath));
       const model = doc.model;
 
@@ -99,8 +96,7 @@ export const SbmlCommand: CommandModule<Record<string, unknown>, Record<string, 
           } else {
             console.log(`[sbml] Found ${diagnostics.length} diagnostic(s) in ${path.basename(file)}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : d.severity === "warning" ? "WARN" : "INFO";
-              console.log(`  [M${d.code}] ${prefix} (${d.rule}): ${d.message}`);
+              console.log(`  [M${d.code}] ${formatLintSeverity(d.severity, "plain")} (${d.rule}): ${d.message}`);
             }
           }
           break;
@@ -129,15 +125,11 @@ export const SbmlCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         case "to-modelica": {
-          const modelName = path.basename(file, path.extname(file)).replace(/[^a-zA-Z0-9_]/g, "_");
+          const modelName = baseName.replace(/[^a-zA-Z0-9_]/g, "_");
           const moCode = sbmlToModelica(doc, modelName);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[sbml] Modelica model written to: ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (resolvedPath) => `[sbml] Modelica model written to: ${resolvedPath}`,
+          });
           break;
         }
 

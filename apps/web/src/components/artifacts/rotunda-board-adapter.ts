@@ -7,13 +7,13 @@ import {
   type CanvasDocument,
   type SurfacePresentationMode,
 } from "@modelscript/canvas";
+import { parseModelicaParameters } from "@modelscript/editor/internal/modelica-params";
 import {
   buildRotundaCanvasDocument,
   ROTUNDA_ENVIRONMENTS,
   type BuildRotundaBoardOptions,
   type RotundaEnvironmentId,
 } from "@modelscript/rotunda/types.js";
-import { parseModelicaParameters } from "../../util/modelica-params";
 
 const VALID_ENVIRONMENTS = new Set<string>(ROTUNDA_ENVIRONMENTS.map((env) => env.id));
 const VALID_SURFACE_MODES = new Set<string>(["desktop-2d", "spatial-3d", "webxr-vr"]);

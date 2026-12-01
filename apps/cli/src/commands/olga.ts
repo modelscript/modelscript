@@ -54,6 +54,12 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "olga <action> [files...]",
@@ -402,18 +408,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       return;
     }
 
-    if (files.length === 0) {
-      console.error("Error: No OLGA input files specified.");
-      process.exit(1);
-    }
-
-    const filePath = path.resolve(process.cwd(), files[0]!);
-    if (!fs.existsSync(filePath)) {
-      console.error(`Error: File not found: ${filePath}`);
-      process.exit(1);
-    }
-
-    const content = fs.readFileSync(filePath, "utf-8");
+    const primaryInputs = resolveCliInputFiles(files.length > 0 ? [files[0]!] : [], {
+      emptyErrorMessage: "Error: No OLGA input files specified.",
+    });
+    const { absPath: filePath, content } = primaryInputs[0]!;
 
     if (action === "trend") {
       const dataset = parseOlgaTplDataset(content);
@@ -441,14 +439,14 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       });
 
       if (argv["out"]) {
-        const outPath = path.resolve(process.cwd(), argv["out"] as string);
         const lines = [["TIME [S]", ...dataset.variables.map((v) => `${v.name} [${v.unit}]`)].join(",")];
         for (let i = 0; i < dataset.times.length; i++) {
           const row = [dataset.times[i]!.toFixed(3), ...dataset.variables.map((_, col) => dataset.data[col]?.[i] ?? 0)];
           lines.push(row.join(","));
         }
-        fs.writeFileSync(outPath, lines.join("\n"), "utf-8");
-        console.log(`\n✔ Trajectory exported to CSV: ${outPath}`);
+        writeOrPreviewTextOutput(lines.join("\n"), argv["out"] as string, {
+          writtenMessage: (outPath) => `\n✔ Trajectory exported to CSV: ${outPath}`,
+        });
       }
       return;
     }
@@ -648,10 +646,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       console.log(`   Peak Comp. Power   : ${result.summary.peakCompressorPowerMW.toFixed(2)} MW`);
 
       if (argv["out"]) {
-        const outPath = path.resolve(process.cwd(), argv["out"] as string);
         const csv = formatOlgaCoSimCsv(result);
-        fs.writeFileSync(outPath, csv, "utf-8");
-        console.log(`\n✔ Synchronized co-simulation trajectory written to ${outPath}`);
+        writeOrPreviewTextOutput(csv, argv["out"] as string, {
+          writtenMessage: (outPath) => `\n✔ Synchronized co-simulation trajectory written to ${outPath}`,
+        });
       }
       return;
     }
@@ -685,9 +683,9 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         console.log(`  Equations : ${dae.eqCount}`);
         const out = argv["out"] as string | undefined;
         if (out) {
-          const outPath = path.resolve(process.cwd(), out);
-          fs.writeFileSync(outPath, JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), "utf-8");
-          console.log(`✔ DAE metadata written to ${out}`);
+          writeOrPreviewTextOutput(JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), out, {
+            writtenMessage: (_resolvedOut, rawOut) => `✔ DAE metadata written to ${rawOut}`,
+          });
         }
         break;
       }
@@ -695,13 +693,9 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
       case "to-modelica": {
         const mo = olgaToModelica(model);
         const out = argv["out"] as string | undefined;
-        if (out) {
-          const outPath = path.resolve(process.cwd(), out);
-          fs.writeFileSync(outPath, mo, "utf-8");
-          console.log(`✔ Modelica projection written to ${out}`);
-        } else {
-          console.log(mo);
-        }
+        writeOrPreviewTextOutput(mo, out, {
+          writtenMessage: (_resolvedOut, rawOut) => `✔ Modelica projection written to ${rawOut}`,
+        });
         break;
       }
 
@@ -837,11 +831,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         } else {
           console.log(`Found ${diagnostics.length} diagnostic(s):`);
           for (const d of diagnostics) {
-            const tag = `[${d.code}] ${d.severity.toUpperCase()}`;
+            const tag = `[${d.code}] ${formatLintSeverity(d.severity, "plain")}`;
             console.log(`  ${tag}: ${d.message} (target: '${d.target}')`);
           }
-          const hasErrors = diagnostics.some((d) => d.severity === "error");
-          if (hasErrors) {
+          if (hasErrorDiagnostics(diagnostics)) {
             process.exit(1);
           }
         }
@@ -920,9 +913,9 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         const outPath = argv["out"] as string | undefined;
         if (outPath) {
-          const resolvedOut = path.resolve(process.cwd(), outPath);
-          fs.writeFileSync(resolvedOut, svg, "utf-8");
-          console.log(`✔ SVG diagram rendered to ${resolvedOut}`);
+          writeOrPreviewTextOutput(svg, outPath, {
+            writtenMessage: (resolvedOut) => `✔ SVG diagram rendered to ${resolvedOut}`,
+          });
         } else {
           process.stdout.write(svg);
         }
@@ -953,13 +946,9 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         console.log(`=======================================================\n`);
 
         const outPath = argv["out"] as string | undefined;
-        if (outPath) {
-          const resolvedOut = path.resolve(process.cwd(), outPath);
-          fs.writeFileSync(resolvedOut, surveyResult.opiXmlSnippet, "utf-8");
-          console.log(`✔ Discretized <Pipe> XML snippet written to ${resolvedOut}`);
-        } else {
-          console.log(surveyResult.opiXmlSnippet);
-        }
+        writeOrPreviewTextOutput(surveyResult.opiXmlSnippet, outPath, {
+          writtenMessage: (resolvedOut) => `✔ Discretized <Pipe> XML snippet written to ${resolvedOut}`,
+        });
         break;
       }
 
@@ -976,9 +965,9 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         const outPath = argv["out"] as string | undefined;
         if (outPath) {
-          const resolvedOut = path.resolve(process.cwd(), outPath);
-          fs.writeFileSync(resolvedOut, converted, "utf-8");
-          console.log(`✔ Converted model written to ${resolvedOut}`);
+          writeOrPreviewTextOutput(converted, outPath, {
+            writtenMessage: (resolvedOut) => `✔ Converted model written to ${resolvedOut}`,
+          });
         } else {
           process.stdout.write(converted);
         }
@@ -1035,9 +1024,10 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         const reportPath = (argv["out-report"] || argv["out"]) as string | undefined;
         if (reportPath) {
-          const resolvedReport = path.resolve(process.cwd(), reportPath);
-          fs.writeFileSync(resolvedReport, result.markdownReport, "utf-8");
-          console.log(`✔ Flow Assurance Gate Markdown summary report written to ${resolvedReport}`);
+          writeOrPreviewTextOutput(result.markdownReport, reportPath, {
+            writtenMessage: (resolvedReport) =>
+              `✔ Flow Assurance Gate Markdown summary report written to ${resolvedReport}`,
+          });
         }
 
         const ghStepSummary = process.env["GITHUB_STEP_SUMMARY"];
@@ -1140,21 +1130,19 @@ export const OlgaCommand: CommandModule<Record<string, unknown>, Record<string, 
         const outPath = argv["out"] as string | undefined;
         if (outPath) {
           const resolvedOut = path.resolve(process.cwd(), outPath);
-          let serialized: string;
-          if (resolvedOut.endsWith(".opi")) {
-            serialized = serializeOpi(tuneResult.calibratedModel);
-          } else {
-            serialized = serializeKeyDeck(tuneResult.calibratedModel);
-          }
-          fs.writeFileSync(resolvedOut, serialized, "utf-8");
-          console.log(`✔ Calibrated OLGA model saved: ${resolvedOut}`);
+          const serialized = resolvedOut.endsWith(".opi")
+            ? serializeOpi(tuneResult.calibratedModel)
+            : serializeKeyDeck(tuneResult.calibratedModel);
+          writeOrPreviewTextOutput(serialized, outPath, {
+            writtenMessage: (writtenPath) => `✔ Calibrated OLGA model saved: ${writtenPath}`,
+          });
         }
 
         const reportPath = (argv["out-report"] || argv["report"]) as string | undefined;
         if (reportPath) {
-          const resolvedReport = path.resolve(process.cwd(), reportPath);
-          fs.writeFileSync(resolvedReport, tuneResult.markdownReport, "utf-8");
-          console.log(`✔ History matching calibration report written to ${resolvedReport}`);
+          writeOrPreviewTextOutput(tuneResult.markdownReport, reportPath, {
+            writtenMessage: (resolvedReport) => `✔ History matching calibration report written to ${resolvedReport}`,
+          });
         }
         break;
       }

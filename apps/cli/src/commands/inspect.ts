@@ -3,7 +3,7 @@
 /**
  * ModelScript CLI: Universal Polyglot Inspection Command (`msx inspect`).
  *
- * Inspects and summarizes any of the 44 engineering languages supported by ModelScript,
+ * Inspects and summarizes any of the 170 engineering languages supported by ModelScript,
  * automatically detecting the language by file extension and content header sniffing
  * (or via explicit `--language / --lang / -l` override).
  */
@@ -31,7 +31,7 @@ export interface InspectArgs {
 
 export const Inspect: CommandModule<{}, InspectArgs> = {
   command: ["inspect <files..>", "info <files..>", "summary <files..>"],
-  describe: "Inspect and summarize engineering models across any of the 44 supported languages",
+  describe: "Inspect and summarize engineering models across any of the 170 supported languages",
   builder: ((yargs: Argv) => {
     let y = yargs.positional("files", {
       array: true,

@@ -188,7 +188,7 @@ describe("End-to-End Verification of All 44 Language Example Workspaces", () => 
       },
     } as any);
 
-    // 3. Wire Diagram Dispatch across all 44 languages
+    // 3. Wire Diagram Dispatch across all 170 languages
     const sidecars = new Map<string, string>();
     const genericBackend = new GenericDSLDiagramBackend({
       getDocumentText: (uri: string) => docTexts.get(uri),

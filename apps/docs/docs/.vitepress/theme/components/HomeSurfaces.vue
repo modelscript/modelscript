@@ -75,14 +75,13 @@ const surfaces = computed<Surface[]>(() => [
     tag: `${METRICS.mcpTools} AI tools`,
   },
   {
-    id: "desktop",
-    icon: "download",
+    id: "appliance",
+    icon: "shield",
     tone: ["indigo", "emerald"],
-    title: "Desktop app",
-    body: "Native desktop builds for offline and air-gapped engineering environments.",
-    cta: "Download",
-    link: "https://github.com/modelscript/modelscript/releases",
-    target: "_blank",
+    title: "Air-gapped appliance",
+    body: "Self-hosted Docker and Kubernetes appliances for offline, ITAR, and NERC CIP engineering environments.",
+    cta: "Self-hosting guide",
+    link: "/network/self-hosting",
   },
 ]);
 </script>
@@ -94,7 +93,7 @@ const surfaces = computed<Surface[]>(() => [
         <span class="ms-eyebrow">Run it anywhere</span>
         <h2 class="ms-h2">One engine, every surface</h2>
         <p class="ms-lead">
-          The same WebAssembly compiler core runs in the browser, on the desktop, in your editor, and in CI.
+          The same WebAssembly compiler core runs in the browser, in the CLI, in your editor, and in air-gapped appliances.
         </p>
       </header>
 

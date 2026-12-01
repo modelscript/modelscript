@@ -319,13 +319,13 @@ describe("Billing & HPC Web UI — Production Readiness Remediation Suite", () =
   });
 
   describe("3. Billing UI Regression Guards", () => {
-    it("BillingTab.tsx reads rawObj['balance'] in normalizeBillingSummary and does not read pi.id", () => {
+    it("BillingTab.tsx reads creditBalance in normalizeBillingSummary and does not read pi.id", () => {
       const billingTabPath = path.resolve(WEB_SRC_DIR, "pages/settings/tabs/BillingTab.tsx");
       const content = fs.readFileSync(billingTabPath, "utf-8");
 
       assert.ok(
-        content.includes('wallet?.["balance"] ?? rawObj["balance"] ?? rawObj["creditBalance"]'),
-        "normalizeBillingSummary must read rawObj['balance'] for org wallet payloads",
+        content.includes('wallet?.["creditBalance"] ?? rawObj["creditBalance"]'),
+        "normalizeBillingSummary must read creditBalance for user and org wallet payloads",
       );
       assert.ok(!/\bpi\.id\b/.test(content), "BillingTab.tsx must not read legacy pi.id");
     });

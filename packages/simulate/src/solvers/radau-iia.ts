@@ -23,6 +23,7 @@ import {
   denseMatVec,
   getDefaultWasmExports,
   gmres,
+  invertDenseMatrix,
   jacobiPreconditioner,
   jfnkSolve,
 } from "@modelscript/runtime";
@@ -325,56 +326,12 @@ function buildCollocationA(c: Float64Array): Float64Array {
   return A;
 }
 
-/** Inverts an $s \times s$ matrix using Gauss-Jordan elimination. */
-function invertSmallMatrix(A: Float64Array, s: number): Float64Array {
-  const M = new Float64Array(s * 2 * s);
-  for (let i = 0; i < s; i++) {
-    for (let j = 0; j < s; j++) M[i * (2 * s) + j] = A[i * s + j]!;
-    M[i * (2 * s) + s + i] = 1.0;
-  }
-
-  for (let i = 0; i < s; i++) {
-    let maxRow = i;
-    let maxVal = Math.abs(M[i * (2 * s) + i]!);
-    for (let r = i + 1; r < s; r++) {
-      const v = Math.abs(M[r * (2 * s) + i]!);
-      if (v > maxVal) {
-        maxVal = v;
-        maxRow = r;
-      }
-    }
-    if (maxRow !== i) {
-      for (let c = 0; c < 2 * s; c++) {
-        const tmp = M[i * (2 * s) + c]!;
-        M[i * (2 * s) + c] = M[maxRow * (2 * s) + c]!;
-        M[maxRow * (2 * s) + c] = tmp;
-      }
-    }
-
-    const pivot = M[i * (2 * s) + i]!;
-    const invPivot = 1.0 / pivot;
-    for (let c = 0; c < 2 * s; c++) M[i * (2 * s) + c] = M[i * (2 * s) + c]! * invPivot;
-
-    for (let r = 0; r < s; r++) {
-      if (r === i) continue;
-      const factor = M[r * (2 * s) + i]!;
-      for (let c = 0; c < 2 * s; c++) {
-        M[r * (2 * s) + c] = M[r * (2 * s) + c]! - factor * M[i * (2 * s) + c]!;
-      }
-    }
-  }
-
-  const invA = new Float64Array(s * s);
-  for (let i = 0; i < s; i++) {
-    for (let j = 0; j < s; j++) {
-      invA[i * s + j] = M[i * (2 * s) + s + j]!;
-    }
-  }
-  return invA;
-}
-
 const A_ORDER9 = buildCollocationA(C_ORDER9);
-const W_ORDER9 = invertSmallMatrix(A_ORDER9, 5);
+const W_ORDER9_INV = invertDenseMatrix(A_ORDER9, 5);
+if (!W_ORDER9_INV) {
+  throw new Error("Singular Radau IIA order-9 collocation matrix");
+}
+const W_ORDER9 = W_ORDER9_INV;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Gauss-Legendre Quadrature Points on [-1, 1]

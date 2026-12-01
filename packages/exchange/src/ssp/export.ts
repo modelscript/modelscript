@@ -8,6 +8,7 @@
  * plus the participant FMU files under `resources/`.
  */
 
+import { crc32, escapeXml } from "@modelscript/runtime";
 import { deflateRawSync } from "zlib";
 import type { CoSimSession } from "../cosim/session.js";
 import type { SspParameterValue, SspSystem } from "./types.js";
@@ -372,30 +373,4 @@ function buildZip(files: Map<string, Buffer | Uint8Array>): Buffer {
   eocd.writeUInt16LE(0, 20); // Comment length
 
   return Buffer.concat([...localHeaders, ...centralEntries, eocd]);
-}
-
-// ── Helpers ─────────────────────────────────────────────────────────
-
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-/**
- * Compute CRC-32 for a buffer.
- * Standard polynomial 0xEDB88320 (bit-reversed form).
- */
-function crc32(data: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let j = 0; j < 8; j++) {
-      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }

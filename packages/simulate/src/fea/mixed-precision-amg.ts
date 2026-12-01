@@ -19,6 +19,7 @@
  *      inner AMG-PCG solves.
  */
 
+import { dotFloat64 } from "@modelscript/runtime";
 import {
   type AmgOptions,
   type CsrMatrix,
@@ -419,14 +420,8 @@ export class MixedPrecisionAmgPreconditioner {
   }
 }
 
-function dot64(a: Float64Array, b: Float64Array): number {
-  let s = 0.0;
-  for (let i = 0; i < a.length; i++) s += a[i]! * b[i]!;
-  return s;
-}
-
 function norm2_64(a: Float64Array): number {
-  return Math.sqrt(dot64(a, a));
+  return Math.sqrt(dotFloat64(a, a));
 }
 
 function dot32(a: Float32Array, b: Float32Array): number {
@@ -486,12 +481,12 @@ export function solvePcgMixedPrecisionAmg(
 
   precond.applyVcycleF32(r, z);
   p.set(z);
-  let rz = dot64(r, z);
+  let rz = dotFloat64(r, z);
 
   let iter = 0;
   for (iter = 1; iter <= maxIter; iter++) {
     spmvCsr(A, p, Ap);
-    const pAp = dot64(p, Ap);
+    const pAp = dotFloat64(p, Ap);
     if (pAp <= 1e-30) break;
 
     const alpha = rz / pAp;
@@ -513,7 +508,7 @@ export function solvePcgMixedPrecisionAmg(
     }
 
     precond.applyVcycleF32(r, z);
-    const rzNew = dot64(r, z);
+    const rzNew = dotFloat64(r, z);
     if (Math.abs(rz) <= 1e-30) break;
 
     // Polak-Ribière Flexible PCG: beta = z_{k+1}^T (r_{k+1} - r_k) / (z_k^T r_k)

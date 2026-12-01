@@ -3,9 +3,9 @@
 import type { buildPolyglotDiagram } from "@modelscript/diagram/builder";
 import type { FileSystemBridge } from "@modelscript/diagram/fs-bridge";
 import type { SidecarLayoutStorage } from "@modelscript/diagram/layout-storage";
+import type { ComponentPropertyData, DiagramBackend, DiagramPalette } from "@modelscript/diagram/protocol";
 import type { SymbolIndex as RuntimeSymbolIndex } from "@modelscript/runtime";
 import type { TextEdit } from "vscode-languageserver";
-import type { ComponentPropertyData, DiagramBackend, DiagramPalette } from "../diagramProtocol.js";
 import type { CstParserLike } from "../utils/ast-utils.js";
 
 export interface GenericDiagramConfigLike {
@@ -93,14 +93,10 @@ export interface GenericDSLBackendDeps {
   fsBridge?: FileSystemBridge | undefined;
 }
 
-export interface BackendWithDepsLike {
-  deps?:
-    | {
-        getUnifiedIndex?: (() => unknown) | undefined;
-        getDocumentText?: ((uri: string) => string | undefined) | undefined;
-        getDiagramConfig?: ((uri: string) => GenericDiagramConfigLike | undefined) | undefined;
-      }
-    | undefined;
+export interface GenericBackendSurfaceLike {
+  getUnifiedIndex?: (() => unknown) | undefined;
+  getDocumentText?: ((uri: string) => string | undefined) | undefined;
+  getDiagramConfig?: ((uri: string) => GenericDiagramConfigLike | undefined) | undefined;
   getLayoutStorage?: ((uri: string) => SidecarLayoutStorage | undefined) | undefined;
 }
 
@@ -116,6 +112,7 @@ export interface DiagramDispatchDeps {
   gensys?: DiagramBackend | undefined;
   adams?: DiagramBackend | undefined;
   urdf?: DiagramBackend | undefined;
+  getDocumentText?: ((uri: string) => string | undefined) | undefined;
   getUnifiedIndex?: (() => unknown) | undefined;
   customBackends?: Map<string | RegExp, DiagramBackend> | undefined;
 }

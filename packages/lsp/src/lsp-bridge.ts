@@ -14,7 +14,14 @@ import {
   computeReferences,
   computeTypeDefinitionRaw,
 } from "./bridge/navigation.js";
-import { PositionIndex, resolvePositionIndexArg } from "./bridge/position-index.js";
+import {
+  computeLineStarts,
+  offsetToPosition,
+  PositionIndex,
+  positionToOffset,
+  resolvePositionIndexArg,
+  type TextPosition,
+} from "./bridge/position-index.js";
 import {
   LSPSymbolKind,
   type LSPCompletionItem,
@@ -25,13 +32,17 @@ import {
 } from "./bridge/types.js";
 
 export {
+  computeLineStarts,
   LSPSymbolKind,
+  offsetToPosition,
   PositionIndex,
+  positionToOffset,
   type LSPCompletionItem,
   type LSPDocumentSymbol,
   type LSPHover,
   type LSPLocation,
   type LSPRange,
+  type TextPosition,
 };
 
 // ---------------------------------------------------------------------------
@@ -42,12 +53,14 @@ export {
  * Environment dependencies for cross-document and VFS resolution inside `LSPBridge`.
  */
 export interface LSPBridgeEnv {
-  documentLSPBridges?: Map<string, LSPBridge>;
-  documents?: { get(uri: string): { getText(): string } | undefined };
-  sharedFs?: {
-    readFile?(uri: string): string | undefined;
-    read?(path: string): string | undefined;
-  };
+  documentLSPBridges?: Map<string, LSPBridge> | undefined;
+  documents?: { get(uri: string): { getText(): string } | undefined } | undefined;
+  sharedFs?:
+    | {
+        readFile?(uri: string): string | undefined;
+        read?(path: string): string | undefined;
+      }
+    | undefined;
 }
 
 /**
@@ -67,35 +80,17 @@ export class LSPBridge {
 
   /**
    * Creates a new `LSPBridge` for a document.
-   * Supports both 4-argument `(index, engine, positions, documentUri)` and legacy
-   * 5-argument `(index, engine, resolver, positions, documentUri)` signatures,
-   * as well as 5-argument `(index, engine, positions, documentUri, env)`.
    */
   constructor(
     private index: SymbolIndex,
     private engine: QueryEngine,
-    arg3?: unknown,
-    arg4?: unknown,
-    arg5?: unknown,
-    arg6?: unknown,
+    positionsArg?: unknown,
+    documentUri?: string | undefined,
+    env?: LSPBridgeEnv | undefined,
   ) {
-    let positions: PositionIndex;
-    if (typeof arg4 === "string") {
-      // (index, engine, positions, documentUri, env?)
-      positions = resolvePositionIndexArg(arg3);
-      this.documentUri = arg4;
-      this.env =
-        typeof arg5 === "object" && arg5 !== null && !("lineStarts" in arg5) ? (arg5 as LSPBridgeEnv) : undefined;
-    } else if (typeof arg5 === "string") {
-      // Legacy: (index, engine, resolver, positions, documentUri, env?)
-      positions = resolvePositionIndexArg(arg4);
-      this.documentUri = arg5;
-      this.env = typeof arg6 === "object" && arg6 !== null ? (arg6 as LSPBridgeEnv) : undefined;
-    } else {
-      positions = resolvePositionIndexArg(arg3);
-      this.documentUri = typeof arg4 === "string" ? arg4 : "";
-      this.env = typeof arg5 === "object" && arg5 !== null ? (arg5 as LSPBridgeEnv) : undefined;
-    }
+    const positions = resolvePositionIndexArg(positionsArg);
+    this.documentUri = typeof documentUri === "string" ? documentUri : "";
+    this.env = typeof env === "object" && env !== null && !("lineStarts" in env) ? env : undefined;
 
     this.ctx = {
       index: this.index,

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { lintRocets, parseRocetsDeck, RocetsErrorCode } from "../src/index.js";
+import { SSME_BENCHMARK_DECK } from "./rocets-benchmark-runner.js";
 
 describe("@modelscript/rocets Static Linter Suite", () => {
   it("detects invalid valve stroke schedule (M8008)", () => {
@@ -132,6 +133,85 @@ CONNECTIONS:
     assert.ok(
       diags.some((d) => d.id === RocetsErrorCode.CLOSED_FLOW_CIRCUIT.id),
       "Expected M8014",
+    );
+  });
+
+  it("reports zero M8001 errors on SSME_BENCHMARK_DECK using OUT_P/IN_OX/IN_FUEL/IN_GAS ports", () => {
+    const model = parseRocetsDeck(SSME_BENCHMARK_DECK);
+    const diags = lintRocets(model);
+    const m8001 = diags.filter((d) => d.id === RocetsErrorCode.UNCONNECTED_FLUID_PORT.id);
+    assert.strictEqual(m8001.length, 0, `Expected 0 M8001 errors, got: ${m8001.map((d) => d.message).join("; ")}`);
+    assert.strictEqual(
+      diags.filter((d) => d.severity === "error").length,
+      0,
+      "Expected 0 total lint errors on SSME_BENCHMARK_DECK",
+    );
+  });
+
+  it("still flags truly unconnected chamber, valve, and tank-fed pump ports with M8001", () => {
+    const missingFuelDeck = `DECK: MissingFuel
+COMPONENTS:
+  HPOTP TYPE=PUMP
+    PARAMS: DELTA_P=31.0E6, ETA=0.81
+  MAIN_CHAMBER TYPE=CHAMBER
+    PARAMS: PC=20.0E6, MR=6.0, AT=0.05, EPS=40.0
+CONNECTIONS:
+  HPOTP.OUT_P -> MAIN_CHAMBER.IN_OX
+`;
+    const missingFuelDiags = lintRocets(parseRocetsDeck(missingFuelDeck));
+    const chamberM8001 = missingFuelDiags.filter(
+      (d) => d.id === RocetsErrorCode.UNCONNECTED_FLUID_PORT.id && d.componentId === "MAIN_CHAMBER",
+    );
+    assert.strictEqual(chamberM8001.length, 1);
+    assert.ok(chamberM8001[0]?.message.includes("MAIN_CHAMBER.IN_FUEL"));
+
+    const missingValveAndTankFeedDeck = `DECK: MissingValveAndTankFeed
+COMPONENTS:
+  LOX_TANK TYPE=TANK
+  OX_PUMP TYPE=PUMP
+  MOV TYPE=VALVE
+  CHAMBER TYPE=CHAMBER
+    PARAMS: PC=10.0E6, MR=6.0
+  FUEL_PUMP TYPE=PUMP
+CONNECTIONS:
+  OX_PUMP.OUT_P -> CHAMBER.IN_OX
+  FUEL_PUMP.OUT_P -> CHAMBER.IN_FUEL
+`;
+    const diags = lintRocets(parseRocetsDeck(missingValveAndTankFeedDeck));
+    const m8001Msgs = diags.filter((d) => d.id === RocetsErrorCode.UNCONNECTED_FLUID_PORT.id).map((d) => d.message);
+    assert.ok(
+      m8001Msgs.some((m) => m.includes("OX_PUMP.IN_P")),
+      "Expected M8001 for tank-less OX_PUMP when TANK exists",
+    );
+    assert.ok(
+      m8001Msgs.some((m) => m.includes("MOV.IN_P")),
+      "Expected M8001 for unconnected valve MOV.IN_P",
+    );
+  });
+
+  it("accepts legacy port aliases (INJ_OX, INJ_FUEL, INLET, OUTLET, DISCHARGE) without M8001", () => {
+    const aliasDeck = `DECK: AliasDeck
+COMPONENTS:
+  LOX_TANK TYPE=TANK
+  FUEL_TANK TYPE=TANK
+  OX_PUMP TYPE=PUMP
+  FUEL_PUMP TYPE=PUMP
+  MOV TYPE=VALVE
+  CHAMBER TYPE=CHAMBER
+    PARAMS: PC=10.0E6, MR=6.0
+CONNECTIONS:
+  LOX_TANK.OUTLET -> OX_PUMP.INLET
+  FUEL_TANK.OUTLET -> FUEL_PUMP.INLET
+  OX_PUMP.DISCHARGE -> MOV.INLET
+  MOV.OUTLET -> CHAMBER.INJ_OX
+  FUEL_PUMP.OUTLET -> CHAMBER.INJ_FUEL
+`;
+    const diags = lintRocets(parseRocetsDeck(aliasDeck));
+    const m8001 = diags.filter((d) => d.id === RocetsErrorCode.UNCONNECTED_FLUID_PORT.id);
+    assert.strictEqual(
+      m8001.length,
+      0,
+      `Expected 0 M8001 errors on alias deck, got: ${m8001.map((d) => d.message).join("; ")}`,
     );
   });
 });

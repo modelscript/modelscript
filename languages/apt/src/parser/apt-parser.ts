@@ -20,11 +20,13 @@ import type {
   AptPostProcessorKeyword,
   AptPostProcessorStmt,
   AptProgram,
+  AptScalarAssignStmt,
   AptStatement,
   AptUnits,
 } from "../types.js";
+import { isValidScalarExprSyntax } from "./scalar-expr.js";
 
-const GEOMETRY_KINDS = new Set<string>(["POINT", "LINE", "CIRCLE", "PLANE", "PATERN"]);
+const GEOMETRY_KINDS = new Set<string>(["POINT", "LINE", "CIRCLE", "PLANE", "PATERN", "MATRIX"]);
 
 const MOTION_KEYWORDS = new Set<string>([
   "FROM",
@@ -39,6 +41,8 @@ const MOTION_KEYWORDS = new Set<string>([
   "GODOWN",
 ]);
 
+const MOTION_PREFIX_MODIFIERS = new Set<string>(["RAPID", "TLLFT", "TLRGT", "TLON", "AUTOPS", "NOPS"]);
+
 const POSTPROCESSOR_SLASH_KEYWORDS = new Set<string>([
   "MACHIN",
   "UNITS",
@@ -48,9 +52,15 @@ const POSTPROCESSOR_SLASH_KEYWORDS = new Set<string>([
   "SPINDL",
   "FEDRAT",
   "COOLNT",
+  "CLPRNT",
+  "PRINT",
+  "TRACUT",
+  "INDEX",
+  "CLRSRF",
+  "COPY",
 ]);
 
-const POSTPROCESSOR_BARE_KEYWORDS = new Set<string>(["RAPID", "FINI"]);
+const POSTPROCESSOR_BARE_KEYWORDS = new Set<string>(["RAPID", "FINI", "CLPRNT", "PRINT", "TLLFT", "TLRGT", "TLON"]);
 
 interface LogicalLine {
   text: string;
@@ -168,6 +178,7 @@ export function parseAptProgram(source: string): AptProgram {
   const logicalLines = preprocessLines(source);
   const geometries = new Map<string, AptGeometryDef>();
   const geometryList: AptGeometryDef[] = [];
+  const scalars = new Map<string, AptScalarAssignStmt>();
   const statements: AptStatement[] = [];
   const parseErrors: AptParseError[] = [];
 
@@ -221,126 +232,197 @@ export function parseAptProgram(source: string): AptProgram {
       continue;
     }
 
-    // 3. Geometry definition: LABEL = KIND / ARGS
-    const geomMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*\/\s*(.*)$/.exec(text);
-    if (geomMatch) {
-      const label = geomMatch[1]!.toUpperCase();
-      const kindRaw = geomMatch[2]!.toUpperCase();
-      const argStr = geomMatch[3]!.trim();
+    // 3. Geometry definition (LABEL = KIND / ARGS) or Scalar assignment (LABEL = EXPR)
+    const assignMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(text);
+    if (assignMatch) {
+      const label = assignMatch[1]!.toUpperCase();
+      const rhs = assignMatch[2]!.trim();
+      const geomMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\/\s*(.*)$/.exec(rhs);
 
-      if (!GEOMETRY_KINDS.has(kindRaw)) {
-        parseErrors.push({
-          ...span,
-          message: `Unknown geometry type '${kindRaw}' in definition of '${label}'`,
-          rawLine: text,
-        });
-        continue;
-      }
+      if (geomMatch) {
+        const kindRaw = geomMatch[1]!.toUpperCase();
+        const argStr = geomMatch[2]!.trim();
 
-      const args = splitAptArgs(argStr);
-      if (args.length === 0) {
-        parseErrors.push({
-          ...span,
-          message: `Missing arguments in ${kindRaw} definition '${label}'`,
-          rawLine: text,
-        });
-        continue;
-      }
-
-      const geomDef: AptGeometryDef = {
-        stmtKind: "geometry",
-        label,
-        geometryKind: kindRaw as AptGeometryKind,
-        args,
-        raw: text,
-        ...span,
-      };
-      geometryList.push(geomDef);
-      if (!geometries.has(label)) {
-        geometries.set(label, geomDef);
-      }
-      statements.push(geomDef);
-      continue;
-    }
-
-    // 4. Slash-delimited command: KEYWORD / ARGS
-    const slashMatch = /^([A-Za-z_][A-Za-z0-9_]*)\s*\/\s*(.*)$/.exec(text);
-    if (slashMatch) {
-      const kwRaw = slashMatch[1]!.toUpperCase();
-      const argStr = slashMatch[2]!.trim();
-      const args = splitAptArgs(argStr);
-
-      if (POSTPROCESSOR_SLASH_KEYWORDS.has(kwRaw)) {
-        const kw = kwRaw as AptPostProcessorKeyword;
-        if (args.length === 0) {
-          parseErrors.push({
-            ...span,
-            message: `Missing arguments for '${kw}' statement`,
-            rawLine: text,
-          });
-          continue;
-        }
-        if (kw === "MACHIN") {
-          machin = args.join(", ");
-        } else if (kw === "UNITS") {
-          const u = (args[0] ?? "").toUpperCase();
-          if (u === "MM" || u === "MILLIMETERS") {
-            units = "MM";
-          } else if (u === "INCHES" || u === "INCH" || u === "IN") {
-            units = "INCHES";
-          } else {
+        if (GEOMETRY_KINDS.has(kindRaw)) {
+          const args = splitAptArgs(argStr);
+          if (args.length === 0) {
             parseErrors.push({
               ...span,
-              message: `Unknown UNITS specifier '${args[0]}' (expected INCHES or MM)`,
+              message: `Missing arguments in ${kindRaw} definition '${label}'`,
               rawLine: text,
             });
             continue;
           }
-        } else if (kw === "INTOL") {
-          const v = Number(args[0]);
-          if (Number.isFinite(v)) intol = v;
-        } else if (kw === "OUTTOL") {
-          const v = Number(args[0]);
-          if (Number.isFinite(v)) outtol = v;
+
+          const geomDef: AptGeometryDef = {
+            stmtKind: "geometry",
+            label,
+            geometryKind: kindRaw as AptGeometryKind,
+            args,
+            raw: text,
+            ...span,
+          };
+          geometryList.push(geomDef);
+          if (!geometries.has(label)) {
+            geometries.set(label, geomDef);
+          }
+          statements.push(geomDef);
+          continue;
         }
 
-        const stmt: AptPostProcessorStmt = {
-          stmtKind: "postprocessor",
-          keyword: kw,
-          args,
-          raw: text,
-          ...span,
-        };
-        statements.push(stmt);
-        continue;
-      }
-
-      if (MOTION_KEYWORDS.has(kwRaw)) {
-        if (args.length === 0) {
+        // Preserve unknown geometry type diagnostics for e.g. `X1 = HYPERBOLA / 1, 2, 3`,
+        // while still allowing scalar division like `d5 = d1 / 2`.
+        if (argStr.length === 0 || splitAptArgs(argStr).length > 1 || !isValidScalarExprSyntax(rhs)) {
           parseErrors.push({
             ...span,
-            message: `Missing target or surface arguments for '${kwRaw}' motion statement`,
+            message: `Unknown geometry type '${kindRaw}' in definition of '${label}'`,
             rawLine: text,
           });
           continue;
         }
-        const stmt: AptMotionStmt = {
-          stmtKind: "motion",
-          keyword: kwRaw as AptMotionKeyword,
-          args,
-          raw: text,
+      }
+
+      if (!isValidScalarExprSyntax(rhs)) {
+        parseErrors.push({
           ...span,
-        };
-        statements.push(stmt);
+          message: `Invalid scalar expression '${rhs}' in assignment to '${label}'`,
+          rawLine: text,
+        });
         continue;
       }
 
-      parseErrors.push({
+      const scalarStmt: AptScalarAssignStmt = {
+        stmtKind: "scalar",
+        label,
+        expr: rhs,
+        raw: text,
         ...span,
-        message: `Unrecognized APT keyword '${kwRaw}'`,
-        rawLine: text,
-      });
+      };
+      scalars.set(label, scalarStmt);
+      statements.push(scalarStmt);
       continue;
+    }
+
+    // 4. Slash-delimited command: [MODIFIER, ...] KEYWORD / ARGS
+    const slashMatch = /^([^/]+?)\s*\/\s*(.*)$/.exec(text);
+    if (slashMatch) {
+      const head = slashMatch[1]!.trim();
+      const argStr = slashMatch[2]!.trim();
+      const headParts = head
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+
+      if (headParts.length === 1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(headParts[0]!)) {
+        const kwRaw = headParts[0]!.toUpperCase();
+        const args = splitAptArgs(argStr);
+
+        if (POSTPROCESSOR_SLASH_KEYWORDS.has(kwRaw)) {
+          const kw = kwRaw as AptPostProcessorKeyword;
+          if (args.length === 0) {
+            parseErrors.push({
+              ...span,
+              message: `Missing arguments for '${kw}' statement`,
+              rawLine: text,
+            });
+            continue;
+          }
+          if (kw === "MACHIN") {
+            machin = args.join(", ");
+          } else if (kw === "UNITS") {
+            const u = (args[0] ?? "").toUpperCase();
+            if (u === "MM" || u === "MILLIMETERS") {
+              units = "MM";
+            } else if (u === "INCHES" || u === "INCH" || u === "IN") {
+              units = "INCHES";
+            } else {
+              parseErrors.push({
+                ...span,
+                message: `Unknown UNITS specifier '${args[0]}' (expected INCHES or MM)`,
+                rawLine: text,
+              });
+              continue;
+            }
+          } else if (kw === "INTOL") {
+            const v = Number(args[0]);
+            if (Number.isFinite(v)) intol = v;
+          } else if (kw === "OUTTOL") {
+            const v = Number(args[0]);
+            if (Number.isFinite(v)) outtol = v;
+          }
+
+          const stmt: AptPostProcessorStmt = {
+            stmtKind: "postprocessor",
+            keyword: kw,
+            args,
+            raw: text,
+            ...span,
+          };
+          statements.push(stmt);
+          continue;
+        }
+
+        if (MOTION_KEYWORDS.has(kwRaw)) {
+          if (args.length === 0) {
+            parseErrors.push({
+              ...span,
+              message: `Missing target or surface arguments for '${kwRaw}' motion statement`,
+              rawLine: text,
+            });
+            continue;
+          }
+          const stmt: AptMotionStmt = {
+            stmtKind: "motion",
+            keyword: kwRaw as AptMotionKeyword,
+            args,
+            raw: text,
+            ...span,
+          };
+          statements.push(stmt);
+          continue;
+        }
+
+        parseErrors.push({
+          ...span,
+          message: `Unrecognized APT keyword '${kwRaw}'`,
+          rawLine: text,
+        });
+        continue;
+      }
+
+      if (headParts.length > 1 && headParts.every((p) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(p))) {
+        const kwRaw = headParts[headParts.length - 1]!.toUpperCase();
+        const modifiers = headParts.slice(0, -1).map((p) => p.toUpperCase());
+        const args = splitAptArgs(argStr);
+
+        if (MOTION_KEYWORDS.has(kwRaw) && modifiers.every((m) => MOTION_PREFIX_MODIFIERS.has(m))) {
+          if (args.length === 0) {
+            parseErrors.push({
+              ...span,
+              message: `Missing target or surface arguments for '${kwRaw}' motion statement`,
+              rawLine: text,
+            });
+            continue;
+          }
+          const stmt: AptMotionStmt = {
+            stmtKind: "motion",
+            keyword: kwRaw as AptMotionKeyword,
+            args,
+            modifiers,
+            raw: text,
+            ...span,
+          };
+          statements.push(stmt);
+          continue;
+        }
+
+        parseErrors.push({
+          ...span,
+          message: `Unrecognized APT keyword '${headParts.join(", ")}'`,
+          rawLine: text,
+        });
+        continue;
+      }
     }
 
     // 5. Unrecognized statement
@@ -360,6 +442,7 @@ export function parseAptProgram(source: string): AptProgram {
     hasFini,
     geometries,
     geometryList,
+    scalars,
     statements,
     parseErrors,
   };

@@ -4,6 +4,7 @@ import { edifToDigitalIr } from "../ir/extract-edif.js";
 import { verilogToDigitalIr } from "../ir/extract-verilog.js";
 import { vhdlToDigitalIr } from "../ir/extract-vhdl.js";
 import type { DigitalCell, DigitalCellKind, DigitalDesign, DigitalModule, DigitalPort } from "../ir/types.js";
+import { escapeXml } from "../utils/xml.js";
 
 export interface SchematicDiagramOptions {
   /** Module name to render (defaults to `design.topModule`). */
@@ -43,10 +44,6 @@ export interface EdaDiagramData {
   nodes: EdaDiagramNode[];
   edges: EdaDiagramEdge[];
   metadata?: Record<string, unknown> | undefined;
-}
-
-function escapeXml(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function cellColors(kind: DigitalCellKind, isCritical: boolean): { fill: string; stroke: string; badge: string } {

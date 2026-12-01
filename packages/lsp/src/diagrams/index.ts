@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { DiagramBackendHost } from "@modelscript/diagram/protocol";
 import { createOpenDriveDiagramBackend } from "@modelscript/opendrive";
 import { createPscadDiagramBackend as createPscadDiagramBackendCore } from "@modelscript/pscad";
 import { createPsseDiagramBackend as createPsseDiagramBackendCore } from "@modelscript/psse";
@@ -14,7 +15,6 @@ import {
   mergeCoincidentInsertEdits,
   resolveCrossLanguageComponentDrop,
 } from "../cross-language-drop.js";
-import type { DiagramBackendHost } from "../diagramProtocol.js";
 
 const lspCrossLanguageDrop = {
   createDropBatchState,

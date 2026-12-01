@@ -275,8 +275,8 @@ export function useComposeSubmit({
 
       const effectiveCells = isNotebookMode
         ? notebookCells.filter((c) => (c.type === "markdown" ? c.content.trim().length > 0 : Boolean(c.artifactId)))
-        : notebookCells.some((c) => Boolean(c.artifactId))
-          ? notebookCells.filter((c) => Boolean(c.artifactId))
+        : notebookCells.some((c) => c.type === "artifact" && Boolean(c.artifactId))
+          ? notebookCells.filter((c) => c.type === "artifact" && Boolean(c.artifactId))
           : hasArtifactDirectives(content)
             ? parseNotebookFromContent(content, resolvedArtifactId).cells
             : null;

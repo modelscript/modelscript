@@ -1,6 +1,6 @@
 ---
 title: "Linear Memory Structures & Indexing"
-description: "Implementation:"
+description: "Compressed Roaring bitmaps, front-coded IRI dictionaries, and slotted-page B+ trees in zero-allocation WebAssembly linear memory."
 ---
 
 # Linear Memory Structures & Indexing

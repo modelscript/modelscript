@@ -11,6 +11,7 @@ import {
   getTopicPosts,
   getTrending,
   searchPosts,
+  type SocialRepoRecord,
 } from "../api";
 import { useAuth } from "../AuthContext";
 import { ComposeContext } from "../components/ComposeContext";
@@ -52,7 +53,7 @@ const ExplorePage: React.FC = () => {
   const { token } = useAuth();
   const { openCompose } = React.useContext(ComposeContext);
   const hasPackages = useFeatureFlag("package_browser");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
 
   const [topicFilter, setTopicFilter] = useState<string>(() => (tabParam === "latest" ? "latest" : "top"));
   const [copiedTopicLink, setCopiedTopicLink] = useState(false);
@@ -146,7 +147,7 @@ const ExplorePage: React.FC = () => {
           const data = await getTopicPosts(topic, {
             sort: topicFilter === "latest" ? "recent" : "top",
           });
-          setTopicPosts(data.posts || []);
+          setTopicPosts((data.posts || []).map((p) => ({ ...p, id: String(p.id) })));
         } catch (err) {
           console.error(err);
         } finally {
@@ -161,8 +162,13 @@ const ExplorePage: React.FC = () => {
     async function fetchExplore() {
       try {
         const [postsData, trendingData] = await Promise.all([getExplore(), getTrending(10)]);
-        setPosts(postsData.posts || []);
-        setTrending(trendingData.topics || []);
+        setPosts((postsData.posts || []).map((p) => ({ ...p, id: String(p.id) })));
+        setTrending(
+          (trendingData.topics || []).map((t) => ({
+            ...t,
+            name: t.name ?? t.tag ?? t.topic ?? "",
+          })),
+        );
       } catch (err) {
         console.error(err);
       } finally {
@@ -279,7 +285,19 @@ const ExplorePage: React.FC = () => {
         if (!active) return;
         const searchCompRepos = ((searchComp as { repositories?: RepoData[] } | null | undefined)?.repositories ||
           []) as RepoData[];
-        const allRepos: RepoData[] = [...searchCompRepos, ...(popularRes.repos || []), ...(userRes.repos || [])];
+        const mapSocialRepo = (r: SocialRepoRecord): RepoData => ({
+          ...r,
+          id: r.id !== undefined ? String(r.id) : undefined,
+          namespace: r.namespace ?? "",
+          project: r.project ?? r.name ?? "",
+          description: r.description ?? undefined,
+          avatar_url: r.avatar_url ?? undefined,
+        });
+        const allRepos: RepoData[] = [
+          ...searchCompRepos,
+          ...(popularRes.repos || []).map(mapSocialRepo),
+          ...(userRes.repos || []).map(mapSocialRepo),
+        ];
 
         const qTokens = query
           .trim()
@@ -316,32 +334,30 @@ const ExplorePage: React.FC = () => {
   }, [shouldFetchRepos, query, token]);
 
   useEffect(() => {
-    if (!query) return;
-    if (activeTab === "People") {
-      let active = true;
-      async function fetchPeople() {
-        setPeopleLoading(true);
-        try {
-          const data = await getSearchCompletions(query, 50);
-          if (!active) return;
-          const compData = data as { users?: PersonData[]; suggestions?: PersonData[] } | null | undefined;
-          const users = Array.isArray(compData?.users)
-            ? compData.users
-            : Array.isArray(compData?.suggestions)
-              ? compData.suggestions
-              : [];
-          setMatchedPeople(users as PersonData[]);
-        } catch (err) {
-          console.error("Failed to fetch search users:", err);
-        } finally {
-          if (active) setPeopleLoading(false);
-        }
+    if (!query || activeTab !== "People") return undefined;
+    let active = true;
+    async function fetchPeople() {
+      setPeopleLoading(true);
+      try {
+        const data = await getSearchCompletions(query, 50);
+        if (!active) return;
+        const compData = data as { users?: PersonData[]; suggestions?: PersonData[] } | null | undefined;
+        const users = Array.isArray(compData?.users)
+          ? compData.users
+          : Array.isArray(compData?.suggestions)
+            ? compData.suggestions
+            : [];
+        setMatchedPeople(users as PersonData[]);
+      } catch (err) {
+        console.error("Failed to fetch search users:", err);
+      } finally {
+        if (active) setPeopleLoading(false);
       }
-      fetchPeople();
-      return () => {
-        active = false;
-      };
     }
+    fetchPeople();
+    return () => {
+      active = false;
+    };
   }, [query, activeTab]);
 
   const handleSearchSubmit = (e: React.KeyboardEvent<HTMLInputElement>) => {

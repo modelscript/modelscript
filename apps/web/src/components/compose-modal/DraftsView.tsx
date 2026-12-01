@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArrowLeftIcon, TrashIcon } from "@primer/octicons-react";
 import { Heading, IconButton } from "@primer/react";
 import React from "react";
-import Box from "../Box";
 import { Header } from "./styles";
 import type { DraftPost } from "./types";
 

@@ -46,6 +46,10 @@
       "types": "./dist/codegen/parser/index.d.ts",
       "default": "./dist/codegen/parser/index.js"
     },
+    "./codegen/parser/*.js": {
+      "types": "./dist/codegen/parser/*.d.ts",
+      "default": "./dist/codegen/parser/*.js"
+    },
     "./codegen/parser/*": {
       "types": "./dist/codegen/parser/*.d.ts",
       "default": "./dist/codegen/parser/*.js"
@@ -53,6 +57,10 @@
     "./codegen/transpiler": {
       "types": "./dist/codegen/transpiler/index.d.ts",
       "default": "./dist/codegen/transpiler/index.js"
+    },
+    "./codegen/transpiler/*.js": {
+      "types": "./dist/codegen/transpiler/*.d.ts",
+      "default": "./dist/codegen/transpiler/*.js"
     },
     "./codegen/transpiler/*": {
       "types": "./dist/codegen/transpiler/*.d.ts",
@@ -62,6 +70,10 @@
       "types": "./dist/codegen/analysis/index.d.ts",
       "default": "./dist/codegen/analysis/index.js"
     },
+    "./codegen/analysis/*.js": {
+      "types": "./dist/codegen/analysis/*.d.ts",
+      "default": "./dist/codegen/analysis/*.js"
+    },
     "./codegen/analysis/*": {
       "types": "./dist/codegen/analysis/*.d.ts",
       "default": "./dist/codegen/analysis/*.js"
@@ -69,6 +81,10 @@
     "./codegen/rewriting": {
       "types": "./dist/codegen/rewriting/index.d.ts",
       "default": "./dist/codegen/rewriting/index.js"
+    },
+    "./codegen/rewriting/*.js": {
+      "types": "./dist/codegen/rewriting/*.d.ts",
+      "default": "./dist/codegen/rewriting/*.js"
     },
     "./codegen/rewriting/*": {
       "types": "./dist/codegen/rewriting/*.d.ts",
@@ -78,6 +94,10 @@
       "types": "./dist/codegen/typesys/index.d.ts",
       "default": "./dist/codegen/typesys/index.js"
     },
+    "./codegen/typesys/*.js": {
+      "types": "./dist/codegen/typesys/*.d.ts",
+      "default": "./dist/codegen/typesys/*.js"
+    },
     "./codegen/typesys/*": {
       "types": "./dist/codegen/typesys/*.d.ts",
       "default": "./dist/codegen/typesys/*.js"
@@ -86,6 +106,10 @@
       "types": "./dist/codegen/emitters/index.d.ts",
       "default": "./dist/codegen/emitters/index.js"
     },
+    "./codegen/emitters/*.js": {
+      "types": "./dist/codegen/emitters/*.d.ts",
+      "default": "./dist/codegen/emitters/*.js"
+    },
     "./codegen/emitters/*": {
       "types": "./dist/codegen/emitters/*.d.ts",
       "default": "./dist/codegen/emitters/*.js"
@@ -93,6 +117,10 @@
     "./codegen/shared": {
       "types": "./dist/codegen/shared/index.d.ts",
       "default": "./dist/codegen/shared/index.js"
+    },
+    "./codegen/shared/*.js": {
+      "types": "./dist/codegen/shared/*.d.ts",
+      "default": "./dist/codegen/shared/*.js"
     },
     "./codegen/shared/*": {
       "types": "./dist/codegen/shared/*.d.ts",
@@ -196,7 +224,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "helmlab": "^1.0.2",
     "media-typer": "^2.0.0",
     "pako": "^3.0.3",
     "parse-data-url": "^6.0.0",

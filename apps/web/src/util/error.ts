@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export interface ApiErrorResponseData {
+interface ApiErrorResponseData {
   error?: string | undefined;
   message?: string | undefined;
   code?: string | undefined;
@@ -8,7 +8,7 @@ export interface ApiErrorResponseData {
   [key: string]: unknown;
 }
 
-export interface ApiErrorResponse {
+interface ApiErrorResponse {
   status?: number | undefined;
   data?: ApiErrorResponseData | string | undefined;
   headers?: Record<string, string | undefined> | undefined;
@@ -29,7 +29,7 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return isRecord(value) ? value : undefined;
 }
 
-export function getApiErrorResponse(err: unknown): ApiErrorResponse | undefined {
+function getApiErrorResponse(err: unknown): ApiErrorResponse | undefined {
   if (!isRecord(err)) return undefined;
   const resp = err.response;
   if (!isRecord(resp)) return undefined;
@@ -40,20 +40,6 @@ export function getApiErrorData(err: unknown): ApiErrorResponseData | undefined 
   const resp = getApiErrorResponse(err);
   if (!resp) return undefined;
   return isRecord(resp.data) ? (resp.data as ApiErrorResponseData) : undefined;
-}
-
-export function getApiErrorStatus(err: unknown): number | undefined {
-  const resp = getApiErrorResponse(err);
-  if (resp && typeof resp.status === "number") return resp.status;
-  if (isRecord(err) && typeof err.status === "number") return err.status;
-  return undefined;
-}
-
-export function getApiErrorCode(err: unknown): string | undefined {
-  const data = getApiErrorData(err);
-  if (data && typeof data.code === "string") return data.code;
-  if (isRecord(err) && typeof err.code === "string") return err.code;
-  return undefined;
 }
 
 export function getApiErrorMessage(err: unknown, fallback = "An unexpected error occurred"): string {

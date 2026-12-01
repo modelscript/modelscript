@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export * from "./calibration.js";
 export { certifyTapeoutManifest, type TapeoutCertificationInput } from "./certify.js";
 export {
   runElectroThermalDieAnalysis,

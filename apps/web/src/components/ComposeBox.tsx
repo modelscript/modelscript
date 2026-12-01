@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowLeftIcon,
   BookIcon,
@@ -24,7 +25,6 @@ import {
   type ComposerAiEngineMode,
 } from "../util/composer-ai";
 import { createCellId, estimateReadingTimeMinutes, type NotebookCell } from "../util/notebook";
-import Box from "./Box";
 import {
   Backdrop,
   ComposeAttachedArtifact,
@@ -165,10 +165,8 @@ export default function ComposeBox(props: ComposeBoxProps) {
   const [showPackageRepoPicker, setShowPackageRepoPicker] = useState(false);
   const [showCitationPicker, setShowCitationPicker] = useState(false);
   const hasHpc = useFeatureFlag("cae_cloud_solver");
-  const hasComposerAiPolish = useFeatureFlag("composer_ai_polish");
-  const hasAiPolishAlias = useFeatureFlag("ai_polish");
-  const hasAiPolish = hasComposerAiPolish || hasAiPolishAlias;
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
+  const hasAiPolish = useFeatureFlag("composer_ai_polish");
+  const hasReferences = useFeatureFlag("references");
 
   const [showVisibilityMenu, setShowVisibilityMenu] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(Boolean(autoFocus));
@@ -865,7 +863,9 @@ export default function ComposeBox(props: ComposeBoxProps) {
     }
   }, [artifactId]);
 
-  const shortPostArtifacts = useMemo(() => {
+  const shortPostArtifacts = useMemo<
+    Array<{ cellId?: string | undefined; artifactId: string | number; title?: string | undefined }>
+  >(() => {
     if (notebook.isNotebookMode) return [];
     const cells = notebook.notebookCells.filter(
       (c): c is Extract<typeof c, { type: "artifact" }> =>
@@ -890,9 +890,9 @@ export default function ComposeBox(props: ComposeBoxProps) {
     }
   }, [content, effectiveMinRows]);
 
-  const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setContent(e.target.value);
-    autocomplete.updateTokenState(e.target.value, e.target.selectionStart);
+  const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement> | React.FormEvent<HTMLTextAreaElement>) => {
+    setContent(e.currentTarget.value);
+    autocomplete.updateTokenState(e.currentTarget.value, e.currentTarget.selectionStart ?? 0);
   };
 
   const handleInteraction = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
@@ -1532,13 +1532,20 @@ export default function ComposeBox(props: ComposeBoxProps) {
                             }
                             if ((e.key === "Enter" || e.key === "Tab") && !e.ctrlKey && !e.metaKey) {
                               e.preventDefault();
-                              const chosen = list[activeSuggestionIndex] ?? list[0];
-                              if (chosen) {
-                                if (hasMentions) {
+                              if (hasMentions) {
+                                const chosen =
+                                  autocomplete.mentionSuggestions[activeSuggestionIndex] ??
+                                  autocomplete.mentionSuggestions[0];
+                                if (chosen) {
                                   autocomplete.insertMention(chosen.username);
-                                } else {
+                                }
+                              } else {
+                                const chosen =
+                                  autocomplete.hashtagSuggestions[activeSuggestionIndex] ??
+                                  autocomplete.hashtagSuggestions[0];
+                                if (chosen) {
                                   const tag = chosen.display_name || chosen.displayName || chosen.concept;
-                                  autocomplete.insertHashtag(tag);
+                                  if (tag) autocomplete.insertHashtag(tag);
                                 }
                               }
                               setActiveSuggestionIndex(0);
@@ -1825,7 +1832,8 @@ export default function ComposeBox(props: ComposeBoxProps) {
             isOpen={showHpcPicker}
             onClose={() => setShowHpcPicker(false)}
             onSelect={(art) => {
-              notebook.attachArtifactToComposer(art.id, art.title);
+              const title = typeof art.viewConfig?.title === "string" ? art.viewConfig.title : undefined;
+              notebook.attachArtifactToComposer(art.id, title);
               setShowHpcPicker(false);
             }}
           />

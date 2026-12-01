@@ -1,13 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Argv, CommandModule } from "yargs";
-import { getApiUrl, getToken } from "../util/auth.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 
 export interface DeprecateArgs {
   package: string;
   reason?: string | undefined;
   undo?: boolean | undefined;
   json?: boolean | undefined;
+}
+
+function splitPackageName(pkgName: string): { scope?: string; name: string } {
+  if (pkgName.startsWith("@")) {
+    const slashIdx = pkgName.indexOf("/");
+    if (slashIdx > 0 && slashIdx < pkgName.length - 1) {
+      return {
+        scope: pkgName.slice(0, slashIdx),
+        name: pkgName.slice(slashIdx + 1),
+      };
+    }
+  }
+  return { name: pkgName };
 }
 
 export const Deprecate: CommandModule<{}, DeprecateArgs> = {
@@ -63,35 +77,45 @@ export const Deprecate: CommandModule<{}, DeprecateArgs> = {
       process.exit(1);
     }
 
-    const API_URL = getApiUrl();
+    const API_URL = normalizeApiUrl();
     const isUndo = Boolean(args.undo || process.argv.includes("undeprecate"));
-    const packagePath = name.startsWith("@")
-      ? name.split("/").map(encodeURIComponent).join("/")
-      : encodeURIComponent(name);
+    const parsedPkg = splitPackageName(name);
 
-    const url = `${API_URL}/api/v1/packages/${packagePath}/${encodeURIComponent(version)}/deprecate`;
-    const method = isUndo ? "DELETE" : "POST";
-    const body = isUndo
-      ? undefined
-      : JSON.stringify({ reason: args.reason || "This release has been deprecated by the author." });
-
-    const res = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body } : {}),
-    });
-
-    if (!res.ok) {
-      let errMsg = res.statusText;
-      try {
-        const data = (await res.json()) as { error?: string };
-        if (data.error) errMsg = data.error;
-      } catch {}
-      console.error(`\n❌ Failed to ${isUndo ? "undeprecate" : "deprecate"} ${name}@${version}: ${errMsg}\n`);
-      process.exit(1);
+    try {
+      if (isUndo) {
+        if (parsedPkg.scope) {
+          await apiRequest(API_URL, "delete", "/api/v1/packages/{scope}/{name}/{version}/deprecate", {
+            params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+            token,
+          });
+        } else {
+          await apiRequest(API_URL, "delete", "/api/v1/packages/{name}/{version}/deprecate", {
+            params: { scope: "", name: parsedPkg.name, version },
+            token,
+          });
+        }
+      } else {
+        const reason = args.reason || "This release has been deprecated by the author.";
+        if (parsedPkg.scope) {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{scope}/{name}/{version}/deprecate", {
+            params: { scope: parsedPkg.scope, name: parsedPkg.name, version },
+            body: { reason },
+            token,
+          });
+        } else {
+          await apiRequest(API_URL, "post", "/api/v1/packages/{name}/{version}/deprecate", {
+            params: { scope: "", name: parsedPkg.name, version },
+            body: { reason },
+            token,
+          });
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        console.error(`\n❌ Failed to ${isUndo ? "undeprecate" : "deprecate"} ${name}@${version}: ${err.message}\n`);
+        process.exit(1);
+      }
+      throw err;
     }
 
     if (args.json) {

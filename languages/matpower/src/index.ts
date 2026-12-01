@@ -5,6 +5,7 @@
  */
 
 export * from "./dae/matpower-to-dae.js";
+export * from "./errors.js";
 export * from "./language.js";
 export { default, matpowerLanguage } from "./language.js";
 export * from "./lints/index.js";

@@ -26,6 +26,7 @@ export * from "./compliance/protection-auditor.js";
 export * from "./diagram-backend.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/psse-rlvr-benchmark.js";
 export * from "./netlist/collector-equivalencer.js";
 export * from "./netlist/node-breaker.js";
 export * from "./netlist/powerflow-netlist.js";

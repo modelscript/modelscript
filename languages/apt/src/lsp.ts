@@ -131,6 +131,46 @@ const APT_KEYWORD_DOCS: Record<string, { detail: string; doc: string }> = {
     detail: "APT Motion Downward",
     doc: "**GODOWN / ds, mod, cs** — Moves cutter downward along the drive surface to the check surface.",
   },
+  MATRIX: {
+    detail: "APT 3D Transformation Matrix",
+    doc: "**MATRIX / XYROT | YZROT | ZXROT | TRANSL | SCALE | MIRROR, ...** — Defines a 3x4 affine coordinate transformation matrix.",
+  },
+  TRACUT: {
+    detail: "APT Coordinate Transformation",
+    doc: "**TRACUT / mat | NOMORE** — Applies or cancels a coordinate transformation matrix on subsequent CLDATA output.",
+  },
+  CLRSRF: {
+    detail: "APT Clearance Surface",
+    doc: "**CLRSRF / plane | NOW** — Defines the clearance plane or retracts the cutter to the active clearance surface.",
+  },
+  INDEX: {
+    detail: "APT Copy Section Marker",
+    doc: "**INDEX / n [, NOMORE]** — Marks the start or end of a repeatable CLDATA section for `COPY`.",
+  },
+  COPY: {
+    detail: "APT Pattern Copy Transform",
+    doc: "**COPY / n, TRANSL | XYROT | MODIFY | SAME, ...** — Replays an indexed CLDATA section with incremental transformations.",
+  },
+  CLPRNT: {
+    detail: "APT CLDATA Print Control",
+    doc: "**CLPRNT** — Enables cutter location (CLDATA) printout in the APT postprocessor.",
+  },
+  PRINT: {
+    detail: "APT Listing Print Control",
+    doc: "**PRINT / ON | OFF** — Enables or disables canonical geometry and diagnostic printout.",
+  },
+  TLLFT: {
+    detail: "APT Cutter Left Modifier",
+    doc: "**TLLFT** — Offsets the cutter to the left of the drive surface relative to the direction of travel.",
+  },
+  TLRGT: {
+    detail: "APT Cutter Right Modifier",
+    doc: "**TLRGT** — Offsets the cutter to the right of the drive surface relative to the direction of travel.",
+  },
+  TLON: {
+    detail: "APT Cutter On Modifier",
+    doc: "**TLON** — Positions the cutter center directly on the drive surface.",
+  },
 };
 
 interface AptCstLineEntry {
@@ -355,6 +395,8 @@ export function getAptHover(content: string, position: LspPosition): LspHover | 
       extra = `\n\nResolved: \`${resolved.nx.toFixed(4)}x + ${resolved.ny.toFixed(4)}y + ${resolved.nz.toFixed(4)}z = ${resolved.d.toFixed(4)}\``;
     } else if (resolved?.kind === "PATERN") {
       extra = `\n\nResolved: \`${resolved.points.length}\` points`;
+    } else if (resolved?.kind === "MATRIX") {
+      extra = `\n\nResolved: 3x4 affine transformation matrix`;
     }
     return {
       contents: {

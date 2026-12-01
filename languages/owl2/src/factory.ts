@@ -2,8 +2,8 @@
 
 import { extractIndexerHooks, extractQueryHooksMap, extractRefHooks } from "@modelscript/dsl";
 import {
+  LanguageWorkspaceIndex,
   QueryEngine,
-  WorkspaceIndex,
   type CSTTree,
   type QueryCacheStore,
   type QueryDB,
@@ -65,10 +65,10 @@ docHooks["lint__owl2Document"] = (db: QueryDB, entryOrId: SymbolEntry | SymbolId
 queryHooks.set("OntologyDocument", docHooks);
 
 /**
- * Creates a configured WorkspaceIndex for OWL2.
+ * Creates a configured LanguageWorkspaceIndex for OWL2.
  */
-export function createOWL2WorkspaceIndex(): WorkspaceIndex {
-  const ws = new WorkspaceIndex(allIndexerHooks);
+export function createOWL2WorkspaceIndex(): LanguageWorkspaceIndex {
+  const ws = new LanguageWorkspaceIndex(allIndexerHooks);
   const origRegister = ws.register.bind(ws);
   ws.register = (
     uri: string,

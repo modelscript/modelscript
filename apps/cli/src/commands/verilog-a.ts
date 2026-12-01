@@ -7,9 +7,8 @@ import {
   verilogAToModelica,
   verilogAToSpice,
 } from "@modelscript/verilog-a";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import { resolveCliInputFiles, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 export const VerilogACommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "verilog-a <action> [files...]",
@@ -36,19 +35,11 @@ export const VerilogACommand: CommandModule<Record<string, unknown>, Record<stri
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const doc = parseVerilogA(content, file);
 
       if (doc.modules.length === 0) {
@@ -91,24 +82,18 @@ export const VerilogACommand: CommandModule<Record<string, unknown>, Record<stri
         case "to-modelica": {
           const moCode = verilogAToModelica(mod);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), moCode, "utf-8");
-            console.log(`Saved Modelica code to: ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica code to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-spice": {
           const spiceCode = verilogAToSpice(mod);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), spiceCode, "utf-8");
-            console.log(`Saved SPICE code to: ${outPath}`);
-          } else {
-            console.log(spiceCode);
-          }
+          writeOrPreviewTextOutput(spiceCode, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SPICE code to: ${rawOut}`,
+          });
           break;
         }
 

@@ -8,15 +8,15 @@ import {
   type SwmmModelLike,
   type SwmmOutfallLike,
 } from "@modelscript/diagram";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { parseSwmm, routeNetworkFlow, serializeSwmm, type SwmmDeck } from "@modelscript/swmm";
 import { CheckIcon, CodeIcon, CopyIcon, DownloadIcon, PencilIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
 export interface SwmmViewerProps {
@@ -167,8 +167,8 @@ Municipal Combined Sewer & Stormwater Collection Network
 `;
 
 export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen = false }) => {
-  const { colorMode } = useTheme();
-  const isDark = colorMode === "dark";
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
 
   const [localCode, setLocalCode] = useState<string>(viewConfig.code || SAMPLE_SWMM_INP);
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -194,25 +194,36 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
       const conduitCount = parsed.conduits.size;
       const newConduitId = `C${conduitCount + 1}`;
 
+      const emptyRange = {
+        startLine: 0,
+        startColumn: 0,
+        endLine: 0,
+        endColumn: 0,
+        startOffset: 0,
+        endOffset: 0,
+      };
+
       parsed.junctions.set(newJuncId, {
         id: newJuncId,
         elevation: Math.max(70.0, 90.0 - juncCount * 2.0),
         maxDepth: newMaxDepth,
         initDepth: 0.0,
         surDepth: 0.0,
-        apond: 0.0,
+        aPond: 0.0,
+        range: emptyRange,
       });
 
       parsed.conduits.set(newConduitId, {
         id: newConduitId,
-        fromNode: lastJuncId,
-        toNode: newJuncId,
+        inletNode: lastJuncId,
+        outletNode: newJuncId,
         length: 300.0,
         roughness: 0.013,
         inOffset: 0.0,
         outOffset: 0.0,
         initFlow: 0.0,
         maxFlow: 0.0,
+        range: emptyRange,
       });
 
       parsed.crossSections.set(newConduitId, {
@@ -223,6 +234,7 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
         geom3: 0,
         geom4: 0,
         barrels: 1,
+        range: emptyRange,
       });
 
       const updated = serializeSwmm(parsed);
@@ -277,44 +289,38 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
 
   // 3. Build diagram model
   const diagramModel = useMemo<SwmmModelLike>(() => {
-    const junctions: SwmmJunctionLike[] = Array.from(deck.junctions.values()).map((j, i) => {
-      const coord = deck.coordinates?.get(j.id);
-      return {
-        id: j.id,
-        elevation: j.elevation,
-        maxDepth: j.maxDepth,
-        initDepth: j.initDepth,
-        surchargeDepth: j.surchargeDepth,
-        x: coord?.x ?? 80 + i * 140,
-        y: coord?.y ?? 100 + ((i * 37) % 150),
-      };
-    });
+    const junctions: SwmmJunctionLike[] = Array.from(deck.junctions.values()).map((j, i) => ({
+      id: j.id,
+      elevation: j.elevation,
+      maxDepth: j.maxDepth,
+      initDepth: j.initDepth,
+      surchargeDepth: j.surDepth,
+      x: 80 + i * 140,
+      y: 100 + ((i * 37) % 150),
+    }));
 
-    const outfalls: SwmmOutfallLike[] = Array.from(deck.outfalls.values()).map((o, i) => {
-      const coord = deck.coordinates?.get(o.id);
-      return {
-        id: o.id,
-        elevation: o.elevation,
-        type: o.type,
-        stage: o.stage,
-        x: coord?.x ?? 120 + (junctions.length + i) * 140,
-        y: coord?.y ?? 150,
-      };
-    });
+    const outfalls: SwmmOutfallLike[] = Array.from(deck.outfalls.values()).map((o, i) => ({
+      id: o.id,
+      elevation: o.elevation,
+      type: o.type,
+      stage: o.stage,
+      x: 120 + (junctions.length + i) * 140,
+      y: 150,
+    }));
 
     const conduits: SwmmConduitLike[] = Array.from(deck.conduits.values()).map((c) => {
       const res = routing?.conduits.get(c.id);
       return {
         id: c.id,
-        fromNode: c.fromNode,
-        toNode: c.toNode,
-        inletNode: c.fromNode,
-        outletNode: c.toNode,
+        fromNode: c.inletNode,
+        toNode: c.outletNode,
+        inletNode: c.inletNode,
+        outletNode: c.outletNode,
         length: c.length,
         roughness: c.roughness,
-        inletOffset: c.inletOffset,
-        outletOffset: c.outletOffset,
-        capacityFraction: res ? res.flowRate / Math.max(0.1, res.capacity) : 0.4,
+        inletOffset: c.inOffset,
+        outletOffset: c.outOffset,
+        capacityFraction: res ? res.capacityFraction : 0.4,
       };
     });
 
@@ -333,7 +339,8 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
       return viewConfig.svg;
     }
     if (viewMode === "profile") {
-      return renderSwmmProfileSvg(diagramModel, {
+      const pathNodeIds = [...Array.from(deck.junctions.keys()), ...Array.from(deck.outfalls.keys())];
+      return renderSwmmProfileSvg(diagramModel, pathNodeIds, {
         width: 900,
         height: 400,
         theme: isDark ? "dark" : "light",
@@ -344,10 +351,8 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
       width: 900,
       height: 460,
       theme: isDark ? "dark" : "light",
-      showLegend: true,
-      title: diagramModel.title,
     });
-  }, [viewConfig.svg, viewConfig.code, viewMode, diagramModel, isDark]);
+  }, [viewConfig.svg, viewConfig.code, viewMode, deck.junctions, deck.outfalls, diagramModel, isDark]);
 
   const sanitizedSvg = useMemo(() => sanitizeSvgMarkup(svgMarkup), [svgMarkup]);
 
@@ -485,12 +490,7 @@ export const SwmmViewer: React.FC<SwmmViewerProps> = ({ viewConfig, isFullScreen
 
       <Box flex={1} position="relative" overflow="hidden" display="flex">
         {sanitizedSvg ? (
-          <InteractiveSvgStage
-            svgMarkup={sanitizedSvg}
-            isFullScreen={isFullScreen}
-            showMinimapHud={false}
-            hasActiveFilter={false}
-          />
+          <InteractiveSvgStage svgMarkup={sanitizedSvg} isFullScreen={isFullScreen} />
         ) : (
           <Box flex={1} display="flex" alignItems="center" justifyContent="center">
             <Spinner />

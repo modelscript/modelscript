@@ -8,10 +8,15 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   cla-check:
     name: Verify CLA & Commit Sign-Off
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout PR commits
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,5 +58,5 @@ jobs:
           echo "Under our dual-license model (AGPL-3.0-or-later + Commercial), contributors retain copyright of their individual contributions while granting sublicensing rights to the Maintainer."
           echo "Please review CLA.md and either:"
           echo "  1. Sign off your commits using 'git commit --amend -s', OR"
-          echo "  2. Comment 'I have read the CLA Document and I hereby sign the CLA' on your Pull Request."
+          echo "  2. Include 'I have read the CLA Document and I hereby sign the CLA' in your Pull Request description."
           exit 1

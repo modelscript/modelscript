@@ -473,15 +473,7 @@ export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, s
           summary: summaryData,
         });
 
-        database.db
-          .prepare(
-            `UPDATE space_eco_proposals
-             SET simulation_gate_status = ?,
-                 simulation_summary_json = ?,
-                 updated_at = datetime('now')
-             WHERE id = ? AND space_id = ?`,
-          )
-          .run(ciStatus, JSON.stringify(summaryData), eco.id, matchingSpace.id);
+        database.spaces.updateEcoProposalSimulationGate(matchingSpace.id, eco.id, ciStatus, summaryData);
       }
     }
 

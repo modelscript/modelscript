@@ -47,17 +47,13 @@ export function tokenizeNmodlExpr(expr: string): string[] {
       continue;
     }
 
-    if (/[0-9.]/.test(ch)) {
-      let numStr = "";
-      while (i < n && /[0-9.eE+-]/.test(expr[i]!)) {
-        if ((expr[i] === "+" || expr[i] === "-") && !/[eE]/.test(expr[i - 1] ?? "")) {
-          break;
-        }
-        numStr += expr[i]!;
-        i++;
+    if (/[0-9]/.test(ch) || (ch === "." && /[0-9]/.test(expr[i + 1] ?? ""))) {
+      const numMatch = expr.slice(i).match(/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/);
+      if (numMatch) {
+        tokens.push(numMatch[0]);
+        i += numMatch[0].length;
+        continue;
       }
-      tokens.push(numStr);
-      continue;
     }
 
     if (/[a-zA-Z_]/.test(ch)) {
@@ -204,10 +200,9 @@ export function lowerNmodlToDae(doc: NmodlDocument, options?: NmodlDaeOptions): 
         return inner;
       }
 
-      const num = Number(tok);
-      if (!Number.isNaN(num)) {
+      if (/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(tok)) {
         consume();
-        return dae.addRealLiteral(num);
+        return dae.addRealLiteral(Number(tok));
       }
 
       const ident = consume();

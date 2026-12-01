@@ -8,10 +8,12 @@
  */
 
 import { Router, type Request, type Response } from "express";
+import { requireAdmin } from "../middleware/auth-middleware.js";
 import {
   FactoryProvisioningService,
   factoryProvisioningService,
 } from "../services/security/factory-provisioning-service.js";
+import { publicErrorMessage } from "../util/http-error.js";
 
 export function provisioningRouter(service?: FactoryProvisioningService): Router {
   const router = Router();
@@ -21,7 +23,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
    * POST /api/v1/provisioning/batch
    * Authorizes a production batch with strict hardware quota.
    */
-  router.post("/batch", async (req: Request, res: Response) => {
+  router.post("/batch", requireAdmin, async (req: Request, res: Response) => {
     try {
       const { sku, cmPartnerId, authorizedQuota, firmwareHash, validityDays } = req.body as {
         sku?: string;
@@ -55,7 +57,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
    * GET /api/v1/provisioning/batch/:batchId
    * Gets details and remaining quota for a production batch.
    */
-  router.get("/batch/:batchId", async (req: Request, res: Response) => {
+  router.get("/batch/:batchId", requireAdmin, async (req: Request, res: Response) => {
     try {
       const rawBatchId = req.params["batchId"];
       const batchId = Array.isArray(rawBatchId) ? rawBatchId[0] : rawBatchId;
@@ -72,8 +74,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
 
       res.json(batch);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to fetch provisioning batch") });
     }
   });
 
@@ -82,7 +83,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
    * ATE Fixture requests device certificate & personalization blob.
    * Enforces zero-trust quota.
    */
-  router.post("/device-cert", async (req: Request, res: Response) => {
+  router.post("/device-cert", requireAdmin, async (req: Request, res: Response) => {
     try {
       const { batchId, ateFixtureId, devicePublicKey, deviceUid } = req.body as {
         batchId?: string;
@@ -138,8 +139,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
 
       res.json(result);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to verify device attestation") });
     }
   });
 
@@ -147,7 +147,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
    * POST /api/v1/provisioning/device/:deviceId/quarantine
    * Quarantines a device ID.
    */
-  router.post("/device/:deviceId/quarantine", async (req: Request, res: Response) => {
+  router.post("/device/:deviceId/quarantine", requireAdmin, async (req: Request, res: Response) => {
     try {
       const rawDeviceId = req.params["deviceId"];
       const deviceId = Array.isArray(rawDeviceId) ? rawDeviceId[0] : rawDeviceId;
@@ -164,8 +164,7 @@ export function provisioningRouter(service?: FactoryProvisioningService): Router
 
       res.json({ success: true, deviceId, status: "quarantined" });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      res.status(500).json({ error: publicErrorMessage(err, "Failed to quarantine device") });
     }
   });
 

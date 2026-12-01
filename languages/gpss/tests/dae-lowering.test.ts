@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DAEBuilder } from "@modelscript/runtime";
+import { Causality, DAEBuilder, Variability } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { gpssToDae, lowerGpssToDae } from "../src/dae/index.js";
 import { parseGpss } from "../src/parser/index.js";
+
+function countUnknowns(dae: DAEBuilder): number {
+  return dae
+    .variables()
+    .filter(
+      (v) =>
+        (v.variability === Variability.Continuous || v.variability === Variability.Discrete) &&
+        v.causality !== Causality.Input,
+    ).length;
+}
 
 describe("GPSS Linear-Memory DAE Lowering", () => {
   it("lowers single-server facility and queue balance equations directly to DAEBuilder", () => {
@@ -20,9 +30,11 @@ describe("GPSS Linear-Memory DAE Lowering", () => {
       START    100
 `);
     const dae = gpssToDae(model);
+    const unknowns = countUnknowns(dae);
 
-    assert.ok(dae.varCount >= 12, `Expected >= 12 DAE variables, got ${dae.varCount}`);
-    assert.ok(dae.eqCount >= 7, `Expected >= 7 DAE equations, got ${dae.eqCount}`);
+    assert.strictEqual(dae.varCount, 12, `Expected 12 DAE variables, got ${dae.varCount}`);
+    assert.strictEqual(unknowns, 8, `Expected 8 DAE unknowns, got ${unknowns}`);
+    assert.strictEqual(dae.eqCount, unknowns, `Expected square DAE (${unknowns} unknowns === ${dae.eqCount} eqs)`);
     assert.notStrictEqual(dae.lookupVariable("fac_JOE_rho"), -1);
     assert.notStrictEqual(dae.lookupVariable("fac_JOE_FR"), -1);
     assert.notStrictEqual(dae.lookupVariable("fac_JOE_L"), -1);
@@ -44,8 +56,14 @@ CHAIRS STORAGE 3
 `);
     const builder = new DAEBuilder(undefined, "MultiServerDAE");
     const result = lowerGpssToDae(builder, model);
+    const unknowns = countUnknowns(builder);
 
-    assert.ok(result.equationCount >= 6);
+    assert.strictEqual(result.equationCount, 6);
+    assert.strictEqual(
+      unknowns,
+      builder.eqCount,
+      `Expected square DAE (${unknowns} unknowns === ${builder.eqCount} eqs)`,
+    );
     assert.strictEqual(result.stateVarIndices.length, 1);
     assert.ok(result.variableMap.has("STO_CHAIRS_CAPACITY"));
     assert.ok(result.variableMap.has("STO_CHAIRS_RHO"));

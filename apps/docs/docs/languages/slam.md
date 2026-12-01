@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **SLAM II** (Simulation Language for
 # Validate and lint SLAM II models
 msx lint model.slam
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/slam test
+# Inspect parsed symbols and model summary
+msx inspect model.slam
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="slam" />
 
 ---
 

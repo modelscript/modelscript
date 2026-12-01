@@ -247,48 +247,10 @@ export function matchesToolbarShortcut(
   return event.key.toLowerCase() === keyToken;
 }
 
-export interface EditorToolbarActionMatcher {
-  languageId?: string | undefined;
-  id?: string | undefined;
-  command?: string | undefined;
-  actionId?: string | undefined;
-  view?: Exclude<EditorToolbarView, "*"> | undefined;
-}
-
-/**
- * Ergonomic React hook for views (`Diagram`, `CadViewer`, `Code`) and custom
- * `ui.panels` to subscribe to declarative toolbar button clicks and toggle updates.
- */
-export function useEditorToolbarAction(
-  matcher: EditorToolbarActionMatcher | ((detail: EditorToolbarActionEventDetail) => boolean),
-  handler: (detail: EditorToolbarActionEventDetail) => void,
-): void {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const listener = (ev: Event) => {
-      const detail = (ev as CustomEvent<EditorToolbarActionEventDetail | undefined>).detail;
-      if (!detail?.button) return;
-      const matched =
-        typeof matcher === "function"
-          ? matcher(detail)
-          : (!matcher.languageId || detail.languageId === matcher.languageId) &&
-            (!matcher.id || detail.button.id === matcher.id) &&
-            (!matcher.command || detail.button.command === matcher.command) &&
-            (!matcher.actionId || detail.button.actionId === matcher.actionId) &&
-            (!matcher.view || detail.view === matcher.view);
-      if (matched) {
-        handler(detail);
-      }
-    };
-    window.addEventListener("editor:toolbar-action", listener);
-    return () => window.removeEventListener("editor:toolbar-action", listener);
-  }, [matcher, handler]);
-}
-
 /**
  * Dispatches a declarative toolbar button click to Editor and active language panels.
- * Fires `msnet:toolbar-action` for general handlers and, when `command` uses the
- * `msnet:<action>` convention, also dispatches `modelscript:editor-command`.
+ * Fires `editor:toolbar-action` for general handlers and, when `command` uses the
+ * `editor:<action>` convention, also dispatches `modelscript:editor-command`.
  */
 export function dispatchEditorToolbarAction(
   button: EditorLanguageToolbarButton,
@@ -501,6 +463,103 @@ export function useEditorToast(): {
   };
 }
 
+export const POLYGLOT_LANGUAGE_IDS = [
+  "modelica",
+  "modelscript",
+  "sysml2",
+  "step",
+  "owl2",
+  "scad",
+  "pscad",
+  "spice",
+  "fea",
+  "cfd",
+  "ssp",
+  "psse",
+  "gensys",
+  "simpack",
+  "verilog-a",
+  "c",
+  "fortran",
+  "plcopen",
+  "autosar",
+  "simulink",
+  "reqif",
+  "magicdraw",
+  "ccsds",
+  "opendrive",
+  "openscenario",
+  "urdf",
+  "adams",
+  "sima",
+  "olga",
+  "lps",
+  "epanet",
+  "swmm",
+  "gtsuite",
+  "easy5",
+  "rocets",
+  "relap5",
+  "energyplus",
+  "aspen",
+  "eclipse",
+  "sbml",
+  "jsbsim",
+  "touchstone",
+  "ibis",
+  "opendss",
+  "csv",
+  "oscal",
+  "qif",
+  "automationml",
+  "three-mf",
+  "gproms",
+  "cantera",
+  "phreeqc",
+  "smiles",
+  "antimony",
+  "bngl",
+  "cellml",
+  "sedml",
+  "sbol",
+  "genbank",
+  "pdb",
+  "nmtran",
+  "opensim",
+  "febio",
+  "dicom-rt",
+  "nifti",
+  "topas",
+  "igtl",
+  "usd",
+  "ampl",
+  "gtfs",
+  "powerfactory",
+  "pslf",
+  "cgmes",
+  "ocpp",
+  "openadr",
+  "tough",
+  "matpower",
+  "comtrade",
+  "scl",
+  "atp",
+  "dnp3",
+  "oneliner",
+  "sel",
+  "optical",
+  "ran",
+  "fiber",
+  "hec-ras",
+  "modflow",
+  "landgem",
+  "hec-hms",
+  "waterml",
+  "asm",
+  "mlxtran",
+  "nmodl",
+] as const;
+
 export function getLanguageFlagKey(langId: string): string {
   const normalized = langId
     .trim()
@@ -512,9 +571,6 @@ export function getLanguageFlagKey(langId: string): string {
 export function isLanguageEnabledInFlags(langId: string, isEnabledFn?: (key: string) => boolean): boolean {
   const key = getLanguageFlagKey(langId);
   const check = isEnabledFn ?? ((k: string) => k !== "lang_modelscript");
-  if (langId === "modelscript" || key === "lang_modelscript") {
-    return check("lang_modelscript") || check("lang_modelscript_msx");
-  }
   return check(key);
 }
 

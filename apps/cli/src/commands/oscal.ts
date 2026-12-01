@@ -9,9 +9,12 @@ import {
   resolveOscalProfile,
   serializeOscal,
 } from "@modelscript/oscal";
-import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const OscalCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "oscal <action> [files...]",
@@ -45,19 +48,12 @@ export const OscalCommand: CommandModule<Record<string, unknown>, Record<string,
     const action = argv["action"] as string;
     const files = (argv["files"] as string[]) ?? [];
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+      notFoundErrorMessage: (absPath) => `Error: File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, content } of inputs) {
       const doc = parseOscal(content, file);
 
       const components = doc.systemImplementation?.components ?? doc.components ?? [];
@@ -83,9 +79,8 @@ export const OscalCommand: CommandModule<Record<string, unknown>, Record<string,
           } else {
             console.log(`Found ${diagnostics.length} diagnostic(s) in ${file}:`);
             for (const d of diagnostics) {
-              const prefix = d.severity === "error" ? "ERROR" : "WARNING";
               console.log(
-                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${prefix} [${d.code}]: ${d.message}`,
+                `  [${file}:${d.range.startLine}:${d.range.startColumn}] ${formatLintSeverity(d.severity, "plain")} [${d.code}]: ${d.message}`,
               );
             }
           }
@@ -96,12 +91,10 @@ export const OscalCommand: CommandModule<Record<string, unknown>, Record<string,
           const resolved = resolveOscalProfile(doc);
           const jsonOut = JSON.stringify(resolved, null, 2);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), jsonOut, "utf-8");
-            console.log(`Saved resolved OSCAL catalog (${resolved.controls.length} controls) to: ${outPath}`);
-          } else {
-            console.log(jsonOut);
-          }
+          writeOrPreviewTextOutput(jsonOut, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) =>
+              `Saved resolved OSCAL catalog (${resolved.controls.length} controls) to: ${rawOut}`,
+          });
           break;
         }
 
@@ -120,36 +113,27 @@ export const OscalCommand: CommandModule<Record<string, unknown>, Record<string,
           const format = ((argv["format"] as string) || "json") as "json" | "yaml" | "xml";
           const serialized = serializeOscal(doc, format);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), serialized, "utf-8");
-            console.log(`Converted OSCAL to ${format.toUpperCase()}: ${outPath}`);
-          } else {
-            console.log(serialized);
-          }
+          writeOrPreviewTextOutput(serialized, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Converted OSCAL to ${format.toUpperCase()}: ${rawOut}`,
+          });
           break;
         }
 
         case "to-sysml": {
           const sysml = oscalToSysML2(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), sysml, "utf-8");
-            console.log(`Saved SysML v2 security specification to: ${outPath}`);
-          } else {
-            console.log(sysml);
-          }
+          writeOrPreviewTextOutput(sysml, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved SysML v2 security specification to: ${rawOut}`,
+          });
           break;
         }
 
         case "to-reqif": {
           const reqif = oscalToReqif(doc);
           const outPath = argv["out"] as string | undefined;
-          if (outPath) {
-            fs.writeFileSync(path.resolve(process.cwd(), outPath), reqif, "utf-8");
-            console.log(`Saved ReqIF XML to: ${outPath}`);
-          } else {
-            console.log(reqif);
-          }
+          writeOrPreviewTextOutput(reqif, outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved ReqIF XML to: ${rawOut}`,
+          });
           break;
         }
 

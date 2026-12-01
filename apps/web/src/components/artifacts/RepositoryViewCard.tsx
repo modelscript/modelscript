@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { GitBranchIcon, MarkGithubIcon, PlayIcon, RepoIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { buildCitationFromRepo } from "../../util/citations";
-import Box from "../Box";
 import { CiteButton } from "../citations/CiteButton";
 
 interface RepositoryViewCardProps {

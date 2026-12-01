@@ -18,9 +18,13 @@ import {
   parseOpenScenario,
   simulateScenario,
 } from "@modelscript/openscenario";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "openscenario <action> [files...]",
@@ -55,19 +59,12 @@ export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<
     const out = argv["out"] as string | undefined;
     const duration = argv["duration"] as number | undefined;
 
-    if (files.length === 0) {
-      console.error("[openscenario] No OpenSCENARIO file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[openscenario] No OpenSCENARIO file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[openscenario] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[openscenario] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, absPath, baseName, content } of inputs) {
       const doc = parseOpenScenario(content, path.basename(absPath));
 
       switch (action) {
@@ -104,7 +101,7 @@ export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<
               const loc = d.range ? `:${d.range.startLine}:${d.range.startColumn}` : "";
               console.log(`  [${file}${loc}] ${d.severity.toUpperCase()}: [M${d.code}] ${d.message}`);
             }
-            if (diags.some((d) => d.severity === "error")) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -142,16 +139,10 @@ export const OpenScenarioCommand: CommandModule<Record<string, unknown>, Record<
         }
 
         case "to-modelica": {
-          const modelName = path.basename(file, path.extname(file));
-          const moCode = openScenarioToModelica(doc, modelName);
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.mkdirSync(path.dirname(outPath), { recursive: true });
-            fs.writeFileSync(outPath, moCode, "utf-8");
-            console.log(`[openscenario] Exported Modelica model to ${outPath}`);
-          } else {
-            console.log(moCode);
-          }
+          const moCode = openScenarioToModelica(doc, baseName);
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (outPath) => `[openscenario] Exported Modelica model to ${outPath}`,
+          });
           break;
         }
       }

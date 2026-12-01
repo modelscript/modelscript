@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { SyntaxNode, Tree } from "@modelscript/dsl/utils";
 import type { SymbolEntry } from "@modelscript/runtime";
 import { Connection, ParameterInformation, SignatureInformation, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { LSPBridge } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import type { SyntaxNode, Tree } from "../utils/cst-facade.js";
 import type { LineIndex } from "../utils/line-index.js";
 
 interface SignatureHelpBridgeLike {

@@ -115,15 +115,10 @@ describe("@modelscript/editor host context & toolbar utilities", () => {
     assert.equal(getLanguageFlagKey("verilog-a"), "lang_verilog_a");
     assert.equal(getLanguageFlagKey("  HEC-RAS "), "lang_hec_ras");
 
-    // Default predicate enables languages when no custom feature-flag callback is provided
+    // Default predicate enables languages except lang_modelscript when no custom feature-flag callback is provided
     assert.equal(isLanguageEnabledInFlags("modelica"), true);
-    assert.equal(isLanguageEnabledInFlags("modelscript"), true);
+    assert.equal(isLanguageEnabledInFlags("modelscript"), false);
 
-    // modelscript accepts either lang_modelscript or lang_modelscript_msx
-    assert.equal(
-      isLanguageEnabledInFlags("modelscript", (k) => k === "lang_modelscript_msx"),
-      true,
-    );
     assert.equal(
       isLanguageEnabledInFlags("modelscript", (k) => k === "lang_modelscript"),
       true,

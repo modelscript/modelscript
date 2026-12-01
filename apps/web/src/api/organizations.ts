@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 export type OrgRole = "owner" | "admin" | "maintainer" | "contributor" | "member";
 
@@ -29,7 +29,7 @@ export interface OrganizationMember {
   created_at: string;
 }
 
-export interface UpdateOrganizationPayload {
+interface UpdateOrganizationPayload {
   name?: string;
   display_name?: string;
   description?: string | null;
@@ -40,18 +40,16 @@ export interface UpdateOrganizationPayload {
 }
 
 export const getMyOrganizations = async (): Promise<Organization[]> => {
-  const { data } = await api.get<{ organizations: Organization[] }>("/organizations/my");
+  const data = await typedApiRequest("get", "/api/v1/organizations/my");
   return data.organizations || [];
 };
-
-export const listUserOrganizations = getMyOrganizations;
 
 export const createOrganization = async (payload: {
   slug: string;
   name: string;
   description?: string;
 }): Promise<Organization> => {
-  const { data } = await api.post<{ organization: Organization }>("/organizations", payload);
+  const data = await typedApiRequest("post", "/api/v1/organizations", { body: payload });
   return data.organization;
 };
 
@@ -59,18 +57,16 @@ export const updateOrganization = async (
   orgName: string,
   payload: UpdateOrganizationPayload,
 ): Promise<Organization> => {
-  const { data } = await api.patch<{ organization?: Organization } & Partial<Organization>>(
-    `/organizations/${encodeURIComponent(orgName)}`,
-    payload,
-  );
-  return data.organization ?? (data as unknown as Organization);
+  const data = await typedApiRequest("patch", "/api/v1/organizations/{slug}", {
+    params: { slug: orgName },
+    body: payload,
+  });
+  return (data.organization ?? (data as unknown as Organization)) as Organization;
 };
 
 export const getOrganizationMembers = async (slug: string): Promise<OrganizationMember[]> => {
-  const { data } = await api.get<{ members: OrganizationMember[] }>(
-    `/organizations/${encodeURIComponent(slug)}/members`,
-  );
-  return data.members || [];
+  const data = await typedApiRequest("get", "/api/v1/organizations/{slug}/members", { params: { slug } });
+  return (data.members || []) as OrganizationMember[];
 };
 
 export const addOrganizationMember = async (
@@ -78,15 +74,21 @@ export const addOrganizationMember = async (
   username: string,
   role: OrgRole = "contributor",
 ): Promise<void> => {
-  await api.post(`/organizations/${encodeURIComponent(slug)}/members`, { username, role });
+  await typedApiRequest("post", "/api/v1/organizations/{slug}/members", {
+    params: { slug },
+    body: { username, role },
+  });
 };
 
 export const updateOrgMemberRole = async (orgName: string, username: string, role: OrgRole): Promise<void> => {
-  await api.patch(`/organizations/${encodeURIComponent(orgName)}/members/${encodeURIComponent(username)}`, {
-    role,
+  await typedApiRequest("patch", "/api/v1/organizations/{slug}/members/{userOrId}", {
+    params: { slug: orgName, userOrId: username },
+    body: { role },
   });
 };
 
 export const removeOrganizationMember = async (slug: string, userId: number): Promise<void> => {
-  await api.delete(`/organizations/${encodeURIComponent(slug)}/members/${encodeURIComponent(String(userId))}`);
+  await typedApiRequest("delete", "/api/v1/organizations/{slug}/members/{userId}", {
+    params: { slug, userId: String(userId) },
+  });
 };

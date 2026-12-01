@@ -95,5 +95,55 @@ export function indexKiCadFile(ctx: DslIndexFileContext): void {
         { ruleName: "kicad_symbol", namePath: `${title}.${name}` },
       );
     }
+    return;
+  }
+
+  if (doc.kind === "kicad_symbol_lib") {
+    const syms = Object.values(doc.symbols);
+    const rootId = ctx.addSymbol(
+      title,
+      "Package",
+      null,
+      0,
+      ctx.text.length,
+      { language: "kicad", documentKind: "kicad_symbol_lib", symbolCount: syms.length },
+      { ruleName: "kicad_symbol_lib", namePath: title },
+    );
+    for (const sym of syms) {
+      ctx.addSymbol(
+        sym.libId,
+        "Component",
+        rootId,
+        0,
+        0,
+        { language: "kicad", pinCount: sym.pins.length, isPower: sym.isPower },
+        { ruleName: "kicad_lib_symbol", namePath: `${title}.${sym.libId}` },
+      );
+    }
+    return;
+  }
+
+  if (doc.kind === "footprint") {
+    const fp = doc.footprint;
+    const rootId = ctx.addSymbol(
+      fp.libId || title,
+      "Package",
+      null,
+      0,
+      ctx.text.length,
+      { language: "kicad", documentKind: "footprint", padCount: fp.pads.length },
+      { ruleName: "kicad_footprint_doc", namePath: title },
+    );
+    for (const pad of fp.pads) {
+      ctx.addSymbol(
+        pad.number || "pad",
+        "Variable",
+        rootId,
+        0,
+        0,
+        { language: "kicad", padType: pad.padType, shape: pad.shape },
+        { ruleName: "kicad_pad", namePath: `${title}.${pad.number}` },
+      );
+    }
   }
 }

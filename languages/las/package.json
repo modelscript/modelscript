@@ -5,12 +5,12 @@
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/language.d.ts",
-      "default": "./dist/language.js"
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
     },
     "./language": {
-      "types": "./dist/language.d.ts",
-      "default": "./dist/language.js"
+      "types": "./dist/src/language.d.ts",
+      "default": "./dist/src/language.js"
     },
     "./parser": {
       "types": "./src-gen/bindings.d.ts",
@@ -24,16 +24,15 @@
     "./dist/parser.wasm": "./dist/parser.wasm"
   },
   "files": [
-    "language.ts",
     "src-gen/**",
     "dist/**"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
-    "clean": "rimraf dist build src-gen as-gen *.wasm",
+    "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
-    "lint": "eslint language.ts src tests --no-warn-ignored",
+    "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"
   },

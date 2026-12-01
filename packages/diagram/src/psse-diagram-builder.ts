@@ -11,6 +11,7 @@
  */
 
 import type { ComponentPropertyData } from "./protocol.js";
+import { escapeXml } from "./utils/xml.js";
 
 export interface PsseBusLike {
   i: number;
@@ -242,10 +243,6 @@ function formatKv(baseKv: number): string {
   if (!baseKv || baseKv <= 0) return "138 kV";
   if (baseKv < 1.0) return `${(baseKv * 1000).toFixed(0)} V`;
   return Number.isInteger(baseKv) ? `${baseKv} kV` : `${baseKv.toFixed(1)} kV`;
-}
-
-function escapeXml(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 /**

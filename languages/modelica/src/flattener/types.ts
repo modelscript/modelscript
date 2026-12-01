@@ -120,7 +120,6 @@ export interface FlattenOptions {
   functionInlining?: boolean | undefined;
   omcCompatibility?: boolean | undefined;
   eliminateAliases?: boolean | undefined;
-  useWasmKernel?: boolean | undefined;
   scalarizeBindings?: boolean | undefined;
   scalarizeMinMax?: boolean | undefined;
   flowThreshold?: number | undefined;

@@ -455,7 +455,7 @@ export const LogoutPage: React.FC = () => {
   const branding = useInstanceBranding();
   const { theme, toggleTheme } = useTheme();
   const brandName = branding.instanceName || "ModelScript Network";
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
 
   // If a signed-in user navigates directly to /logout, sign them out immediately.
   useEffect(() => {

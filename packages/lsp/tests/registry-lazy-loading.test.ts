@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   ALL_LOADABLE_CLUSTERS,
   AMBIGUOUS_EXTENSION_CLUSTERS,
@@ -22,7 +25,11 @@ import {
   resolveLazyPluginClusters,
   setLazyClusterLoadersForTest,
 } from "../src/registry/core-plugins.js";
-import { globalLanguageRegistry } from "../src/registry/LanguageRegistry.js";
+import {
+  DEFAULT_LANGUAGE_MATURITY,
+  globalLanguageRegistry,
+  mapPackageTierToMaturity,
+} from "../src/registry/LanguageRegistry.js";
 import { WorkspaceManager } from "../src/services/workspace-manager.js";
 
 function createTestOptions(): CorePluginsOptions {
@@ -333,5 +340,30 @@ describe("LSP registry cluster lazy-loading", () => {
         }
       }
     }
+  });
+
+  it("aligns DEFAULT_LANGUAGE_MATURITY with languages/*/package.json#modelscript.tier", () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const languagesDir = path.resolve(__dirname, "../../../languages");
+    const entries = fs.readdirSync(languagesDir, { withFileTypes: true });
+    let checked = 0;
+
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const pkgPath = path.join(languagesDir, entry.name, "package.json");
+      if (!fs.existsSync(pkgPath)) continue;
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { modelscript?: { tier?: unknown } };
+      const expected = mapPackageTierToMaturity(pkg.modelscript?.tier);
+      const langId = entry.name.toLowerCase();
+      assert.equal(
+        DEFAULT_LANGUAGE_MATURITY[langId],
+        expected,
+        `DEFAULT_LANGUAGE_MATURITY['${langId}'] must match package.json#modelscript.tier (${String(pkg.modelscript?.tier)} -> ${expected})`,
+      );
+      checked++;
+    }
+
+    assert.ok(checked >= 170, `Expected at least 170 workspace language packages, checked ${checked}`);
+    assert.equal(DEFAULT_LANGUAGE_MATURITY["sysml"], DEFAULT_LANGUAGE_MATURITY["sysml2"]);
   });
 });

@@ -17,7 +17,7 @@ import {
   getActiveWebLLMModelId,
   getSharedBrowserBuiltInSession,
   isSharedLocalAiLoaded,
-} from "./local-ai-runtime";
+} from "@modelscript/editor/internal/local-ai-runtime";
 
 export type ComposerAiEngineMode = "auto" | "local" | "remote";
 
@@ -247,7 +247,7 @@ export function classifyArtifactLocally(rawView: Record<string, unknown> | null 
           const spc = evaluateQifSpc(doc);
           const cpks = spc.characteristics.map((c) => c.cpk).filter((v) => Number.isFinite(v));
           if (cpks.length > 0) minCpk = Math.min(...cpks);
-          failCount = spc.characteristics.filter((c) => c.status === "FAIL").length;
+          failCount = spc.characteristics.filter((c) => c.failCount > 0).length;
         } catch {}
       } catch {}
     }
@@ -508,6 +508,17 @@ export function polishLocally(
   };
 }
 
+function toNumericArtifactId(artifactId: number | string | null | undefined): number | undefined {
+  if (typeof artifactId === "number") {
+    return Number.isFinite(artifactId) ? artifactId : undefined;
+  }
+  if (typeof artifactId === "string" && artifactId.trim() !== "") {
+    const parsed = Number(artifactId);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
 /**
  * Orchestrates AI post drafting across Local Browser LLM (WebLLM WebGPU / Browser Prompt API)
  * and Remote LLM (`POST /api/v1/social/ai/draft` backed by Ollama / OpenAI / Gemini / BYOK).
@@ -564,7 +575,7 @@ export async function runComposerAiDraft(options: {
     if (engineMode === "local") {
       try {
         return await draftPostWithAi({
-          artifactId: options.artifactId,
+          artifactId: options.artifactId === null ? null : toNumericArtifactId(options.artifactId),
           existingText: options.existingText,
           tone,
           isNotebook: options.isNotebook,
@@ -580,7 +591,7 @@ export async function runComposerAiDraft(options: {
   // Remote-first (or Auto when local browser LLM is not yet loaded in memory)
   try {
     return await draftPostWithAi({
-      artifactId: options.artifactId,
+      artifactId: options.artifactId === null ? null : toNumericArtifactId(options.artifactId),
       existingText: options.existingText,
       tone,
       isNotebook: options.isNotebook,
@@ -654,7 +665,7 @@ export async function runComposerAiPolish(options: {
       return await polishPostWithAi({
         content: options.content,
         mode,
-        artifactId: options.artifactId ?? undefined,
+        artifactId: toNumericArtifactId(options.artifactId),
       });
     } catch {
       return fallback;
@@ -665,7 +676,7 @@ export async function runComposerAiPolish(options: {
     return await polishPostWithAi({
       content: options.content,
       mode,
-      artifactId: options.artifactId ?? undefined,
+      artifactId: toNumericArtifactId(options.artifactId),
     });
   } catch {
     const localSummary = options.artifactView ? classifyArtifactLocally(options.artifactView) : null;

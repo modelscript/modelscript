@@ -1437,23 +1437,27 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Program = 64,
-  GeometryDef = 65,
-  CommandStmt = 66,
-  ArgList = 67,
-  Arg = 68,
-  NestedExpr = 69,
-  GeometryKind = 70,
-  CommandKeyword = 71,
-  BareKeyword = 72,
-  ModifierKeyword = 73,
-  START = 74,
-  _START = 74,
-  PartnoStmt = 84,
-  Comment = 85,
-  Continuation = 86,
-  NumberLiteral = 87,
-  Identifier = 88,
+  Program = 96,
+  GeometryDef = 97,
+  ScalarAssign = 98,
+  PrefixedCommandStmt = 99,
+  CommandStmt = 100,
+  MotionPrefix = 101,
+  ArgList = 102,
+  Arg = 103,
+  NestedExpr = 104,
+  Expr = 105,
+  GeometryKind = 106,
+  CommandKeyword = 107,
+  BareKeyword = 108,
+  ModifierKeyword = 109,
+  START = 110,
+  _START = 110,
+  PartnoStmt = 125,
+  Comment = 126,
+  Continuation = 127,
+  NumberLiteral = 128,
+  Identifier = 129,
   EOF = 1023,
 }
 
@@ -1479,10 +1483,22 @@ export interface GeometryDefNode extends SyntaxNode {
   readonly typeId: SyntaxKind.GeometryDef;
 }
 export declare function isGeometryDef(node: SyntaxNode | null | undefined): node is GeometryDefNode;
+export interface ScalarAssignNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ScalarAssign;
+}
+export declare function isScalarAssign(node: SyntaxNode | null | undefined): node is ScalarAssignNode;
+export interface PrefixedCommandStmtNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PrefixedCommandStmt;
+}
+export declare function isPrefixedCommandStmt(node: SyntaxNode | null | undefined): node is PrefixedCommandStmtNode;
 export interface CommandStmtNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CommandStmt;
 }
 export declare function isCommandStmt(node: SyntaxNode | null | undefined): node is CommandStmtNode;
+export interface MotionPrefixNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.MotionPrefix;
+}
+export declare function isMotionPrefix(node: SyntaxNode | null | undefined): node is MotionPrefixNode;
 export interface ArgListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ArgList;
 }
@@ -1495,6 +1511,10 @@ export interface NestedExprNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NestedExpr;
 }
 export declare function isNestedExpr(node: SyntaxNode | null | undefined): node is NestedExprNode;
+export interface ExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Expr;
+}
+export declare function isExpr(node: SyntaxNode | null | undefined): node is ExprNode;
 export interface GeometryKindNode extends SyntaxNode {
   readonly typeId: SyntaxKind.GeometryKind;
 }
@@ -1548,12 +1568,31 @@ export declare namespace Cst {
     kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
     kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const ScalarAssign: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ScalarAssignNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const PrefixedCommandStmt: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PrefixedCommandStmtNode;
+    keyword(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keywordList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const CommandStmt: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CommandStmtNode;
     keyword(node: SyntaxNode | null | undefined): SyntaxNode | null;
     keywordList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const MotionPrefix: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is MotionPrefixNode;
   };
   export const ArgList: {
     readonly typeId: number;
@@ -1569,6 +1608,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is NestedExprNode;
+  };
+  export const Expr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExprNode;
   };
   export const GeometryKind: {
     readonly typeId: number;

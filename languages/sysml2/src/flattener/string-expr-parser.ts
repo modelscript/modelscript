@@ -194,12 +194,12 @@ export function tokenizeSysml(input: string): SysML2Token[] {
 }
 
 /**
- * Pratt / recursive-descent expression parser generating linear-memory `DAEBuilder` `ExprId`s directly.
+ * Minimal recursive-descent token expression parser generating linear-memory `DAEBuilder` `ExprId`s.
  *
- * @deprecated Prefer direct linear CST expression lowering via `lowerDirectCstExpression` in `expression-lowerer.ts`.
- * This parser is preserved as a fallback utility for string-based dynamic evaluation and fUML discrete expressions.
+ * Used as an internal fallback for pre-tokenized imperative action statements (`SysML2DaeLowerer`)
+ * and expression snippets where GLR CST parsing is unavailable or produces recovery errors.
  */
-export class SysmlExprParser {
+class TokenExprParser {
   private pos = 0;
 
   /**
@@ -395,14 +395,20 @@ export class SysmlExprParser {
 }
 
 /**
- * Lowers an expression string into an arena ExprId.
- *
- * @deprecated Prefer direct linear CST lowering via `lowerDirectCstExpression` in `expression-lowerer.ts`.
+ * Lowers a pre-tokenized SysML v2 expression into a `DAEBuilder` `ExprId`.
  */
-export function lowerSysmlExpr(exprText: string, arena: DAEBuilder): number {
-  const tokens = tokenizeSysml(exprText);
-  const parser = new SysmlExprParser(tokens, arena);
+export function lowerTokenExprFallback(tokens: SysML2Token[], arena: DAEBuilder): number {
+  if (tokens.length === 0) return arena.addRealLiteral(0);
+  const parser = new TokenExprParser(tokens, arena);
   return parser.parse();
+}
+
+/**
+ * Lowers a raw expression string into a `DAEBuilder` `ExprId` using token-based fallback parsing.
+ */
+export function lowerStringExprFallback(exprText: string, arena: DAEBuilder): number {
+  const tokens = tokenizeSysml(exprText);
+  return lowerTokenExprFallback(tokens, arena);
 }
 
 /**

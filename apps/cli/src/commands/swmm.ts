@@ -29,6 +29,12 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "swmm <action> [files...]",
@@ -130,12 +136,9 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
       }
 
       const inp = serializeSwmm(deck);
-      if (out) {
-        fs.writeFileSync(path.resolve(process.cwd(), out), inp, "utf-8");
-        console.log(`Successfully converted and exported SWMM .inp to ${out}`);
-      } else {
-        console.log(inp);
-      }
+      writeOrPreviewTextOutput(inp, out, {
+        writtenMessage: (_resolvedPath, rawOut) => `Successfully converted and exported SWMM .inp to ${rawOut}`,
+      });
       console.log(`\nConversion Summary:`);
       console.log(`  Junctions:     ${deck.junctions.size}`);
       console.log(`  Outfalls:      ${deck.outfalls.size}`);
@@ -281,14 +284,12 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
       return;
     }
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[swmm] File not found: ${absPath}`);
-        process.exit(1);
-      }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[swmm] No SWMM network file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[swmm] File not found: ${absPath}`,
+    });
 
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, content: text } of inputs) {
       const deck = parseSwmm(text);
 
       switch (action) {
@@ -299,11 +300,10 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✔ No hydraulic network or slope diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
+              const tag = formatLintSeverity(d.severity, "icon");
               console.log(`  ${tag} [${d.code}] Line ${d.range.startLine}: ${d.message}`);
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -335,12 +335,9 @@ export const SwmmCommand: CommandModule<Record<string, unknown>, Record<string, 
 
         case "to-modelica": {
           const moCode = swmmToModelica(deck);
-          if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), moCode, "utf-8");
-            console.log(`[swmm] Exported Modelica model to ${out}`);
-          } else {
-            console.log(moCode);
-          }
+          writeOrPreviewTextOutput(moCode, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[swmm] Exported Modelica model to ${rawOut}`,
+          });
           break;
         }
 

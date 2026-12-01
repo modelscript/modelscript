@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { tggCompute, tggDefaultVal, tggEq, tggRule, tggTypeMap, type PolyglotConfig } from "@modelscript/dsl";
-import { compileTGGRules } from "@modelscript/dsl/codegen/compile_tgg.js";
+import { compileTGGRules } from "@modelscript/dsl/codegen/rewriting/compile_tgg.js";
 import { PolyglotTransformer } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";

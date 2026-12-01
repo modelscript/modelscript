@@ -782,18 +782,6 @@ export async function executeLspAction<T = Record<string, unknown>>(
   });
 }
 
-export async function getCodeActionsInLsp(
-  uri: string,
-  range: { start: { line: number; character: number }; end: { line: number; character: number } },
-  diagnostics: unknown[] = [],
-): Promise<unknown[]> {
-  return (await lsp()).sendRequest("textDocument/codeAction", {
-    textDocument: { uri },
-    range,
-    context: { diagnostics },
-  });
-}
-
 export async function getDocumentSymbols(uri: string): Promise<LspDocumentSymbol[]> {
   return (await lsp()).sendRequest("textDocument/documentSymbol", { textDocument: { uri } });
 }
@@ -1632,12 +1620,6 @@ export async function evaluateReplInEditor(code: string, uri?: string): Promise<
     input: code,
     ...(uri !== undefined ? { uri } : {}),
   });
-}
-
-export async function getOwl2ClassHierarchyInEditor(uri: string): Promise<EditorOwl2ClassNode[]> {
-  const c = await lsp(inferLanguageIdFromUri(uri) ?? "owl2");
-  const res = await c.sendRequest<EditorOwl2ClassNode[] | null>("modelscript/owl2/classHierarchy", { uri });
-  return Array.isArray(res) ? res : [];
 }
 
 export interface EditorRelationalTokenSpan {

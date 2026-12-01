@@ -97,6 +97,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
   const [utilization, setUtilization] = useState<number>(0.65);
   const [clockPeriodNs, setClockPeriodNs] = useState<number>(2.5);
   const [dieStyle, setDieStyle] = useState<GdsiiDieStyle>("optical-microscope");
+  const [techProfile, setTechProfile] = useState<"modern" | "classic" | "vintage-nmos">("modern");
   const [placerMode, setPlacerMode] = useState<"auto" | "force" | "electrostatic">("auto");
   const [unsafeStateInput, setUnsafeStateInput] = useState<string>("FAULT,ERROR");
   const [stimulusInput, setStimulusInput] = useState<string>("a=01011010, b=00110011");
@@ -169,6 +170,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
           language: dialect,
           extraSources,
           placerMode,
+          techProfile,
           utilization,
           clockPeriodNs,
           verifyLec: true,
@@ -211,6 +213,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
     dialect,
     extraSources,
     placerMode,
+    techProfile,
     utilization,
     clockPeriodNs,
     dieStyle,
@@ -546,9 +549,23 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 style={{ padding: "3px 6px", borderRadius: 4 }}
               >
                 <option value="optical-microscope">Optical Microscope</option>
+                <option value="vintage-nmos">Vintage 1975 NMOS</option>
                 <option value="iridescent">Iridescent Grating</option>
                 <option value="darkfield">Darkfield</option>
                 <option value="sem">SEM Topographic</option>
+              </select>
+              <select
+                value={techProfile}
+                onChange={(e) => {
+                  const next = e.target.value as "modern" | "classic" | "vintage-nmos";
+                  setTechProfile(next);
+                  if (next === "vintage-nmos") setDieStyle("vintage-nmos");
+                }}
+                style={{ padding: "3px 6px", borderRadius: 4 }}
+              >
+                <option value="modern">Tech: Modern (M1–M4)</option>
+                <option value="classic">Tech: Classic (Low M4)</option>
+                <option value="vintage-nmos">Tech: Vintage 1975 NMOS</option>
               </select>
               <select
                 value={placerMode}

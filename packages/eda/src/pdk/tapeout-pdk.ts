@@ -6,7 +6,12 @@ import type { LibertyCell, LibertyLibrary } from "../formats/liberty.js";
 import { routePlacedDesign } from "../pnr/cts-route.js";
 import { placeGateNetlist } from "../pnr/floorplan-place.js";
 import { CLEANROOM_STDCELLS, type StdCellMacro } from "../pnr/stdcells.js";
-import { assembleTapeoutFromPlacement, type TapeoutOptions, type TapeoutResult } from "../pnr/tapeout.js";
+import {
+  SKY130A_ROUTING_GDS_LAYER_MAP,
+  assembleTapeoutFromPlacement,
+  type TapeoutOptions,
+  type TapeoutResult,
+} from "../pnr/tapeout.js";
 import { runAffineSetBasedSta, type AffineStaResult } from "../sta/affine-sta.js";
 import {
   detectRtlLanguage,
@@ -86,6 +91,18 @@ function buildMacroRecordFromFootprints(
     };
   }
 
+  for (const [fName, fp] of Object.entries(footprints.cells)) {
+    if (out[fName]) continue;
+    out[fName] = {
+      name: fName,
+      widthDb: fp.widthDb,
+      heightDb: fp.heightDb,
+      areaUm2: fp.areaUm2,
+      pins: { ...fp.pins },
+      structure: makeProxyStructure(fName, fp.widthDb, fp.heightDb),
+    };
+  }
+
   return out;
 }
 
@@ -128,7 +145,14 @@ export async function runProgressiveTapeoutWithPdk(
   // Pass 1: Tier 1 footprints (.mslef) + RTL Synthesis + SAT LEC + Floorplan & Route
   const footprints = await provider.getFootprints(track.id);
   const lang = options?.language ?? detectRtlLanguage(rtlSource);
-  const synthOpts = { topModule: options?.topModule, extraSources: options?.extraSources };
+  // Foundry PDKs (e.g. sky130A) do not ship native PLA_ROM cells, so default inferPla to false
+  // unless explicitly opted in; decoders synthesize into real foundry stdcells while keeping regions & bit-slices.
+  const isCleanroomPdk = manifest.id === "cleanroom-180";
+  const synthOpts = {
+    topModule: options?.topModule,
+    extraSources: options?.extraSources,
+    inferPla: options?.inferPla ?? isCleanroomPdk,
+  };
   const { aig, netlist } =
     lang === "vhdl"
       ? synthesizeVhdlToGateNetlist(rtlSource, options?.topModule, synthOpts)
@@ -136,15 +160,41 @@ export async function runProgressiveTapeoutWithPdk(
   const lec = options?.verifyLec !== false ? verifySynthesisEquivalence(aig, netlist) : null;
 
   const proxyMacros = buildMacroRecordFromFootprints(footprints, track);
+  const tapCellName =
+    manifest.id === "sky130A" && proxyMacros["sky130_fd_sc_hd__tapvpwrvgnd_1"]
+      ? "sky130_fd_sc_hd__tapvpwrvgnd_1"
+      : undefined;
   const placement = placeGateNetlist(netlist, {
-    utilization: options?.utilization,
+    utilization: options?.utilization ?? (manifest.id === "sky130A" ? 0.5 : undefined),
     aspectRatio: options?.aspectRatio,
     placerMode: options?.placerMode,
+    structuredFloorplan: options?.structuredFloorplan,
+    regions: options?.regions,
+    bitSliceAlignment: options?.bitSliceAlignment,
+    bitSliceAxis: options?.bitSliceAxis,
+    routingChannelRows: options?.routingChannelRows,
+    busGroupedIo: options?.busGroupedIo,
+    ioPinConstraints: options?.ioPinConstraints,
+    tapCellName,
+    tapCellPitchDb: 14000,
     cellMacros: proxyMacros,
     siteWidthDb: footprints.siteWidthDb,
     rowHeightDb: footprints.rowHeightDb,
   });
-  const routing = routePlacedDesign(placement);
+  const isSky130Foundry = manifest.id === "sky130A" && Boolean(footprints.cells["sky130_fd_sc_hd__tapvpwrvgnd_1"]);
+  const routing = routePlacedDesign(placement, {
+    busBundledRouting: options?.busBundledRouting,
+    techProfile: options?.techProfile,
+    trackPitchDb: footprints.siteWidthDb,
+    padlessMacro: options?.padlessMacro,
+    ...(isSky130Foundry
+      ? {
+          layerWireWidthsDb: [160, 160, 300, 300] as const,
+          layerTrackStrides: [1, 1, 2, 2] as const,
+          blockM1PowerRails: true,
+        }
+      : {}),
+  });
   const fillerName = track.stdCellMap.FILL_X1?.foundryCell ?? "FILL_X1";
   const ioPadName = track.stdCellMap.IO_PAD?.foundryCell ?? "IO_PAD";
 
@@ -153,6 +203,7 @@ export async function runProgressiveTapeoutWithPdk(
     macroByFoundryName[m.name] = m;
   }
 
+  const gdsLayerMap = manifest.id === "sky130A" ? SKY130A_ROUTING_GDS_LAYER_MAP : undefined;
   const clockPeriodNs = options?.clockPeriodNs ?? 2.5;
   if (onPass1) {
     const pass1Tapeout = assembleTapeoutFromPlacement(netlist, lec, placement, routing, {
@@ -160,6 +211,9 @@ export async function runProgressiveTapeoutWithPdk(
       fillerName,
       ioPadName,
       dbUnitInMeters: footprints.dbUnitToUm * 1e-6,
+      gdsLayerMap,
+      techProfile: options?.techProfile,
+      padlessMacro: options?.padlessMacro,
       renderPng: false,
     });
     const pass1Sta = runAffineSetBasedSta(netlist, { clockPeriodNs });
@@ -178,6 +232,9 @@ export async function runProgressiveTapeoutWithPdk(
   // Pass 2: Tier 2 cell-scoped streaming (.mslib + .msgds for used cells ONLY)
   const usedFoundryCells = new Set<string>([fillerName, ioPadName]);
   for (const c of placement.cells) usedFoundryCells.add(c.macro.name);
+  if (placement.tapCells) {
+    for (const tap of placement.tapCells) usedFoundryCells.add(tap.name);
+  }
   const queryList = [...usedFoundryCells];
 
   const [streamedLib, streamedMacros] = await Promise.all([
@@ -207,6 +264,9 @@ export async function runProgressiveTapeoutWithPdk(
     fillerName,
     ioPadName,
     dbUnitInMeters: footprints.dbUnitToUm * 1e-6,
+    gdsLayerMap,
+    techProfile: options?.techProfile,
+    padlessMacro: options?.padlessMacro,
     renderPng: options?.renderPng,
     dieStyle: options?.dieStyle,
     dieImageSize: options?.dieImageSize,

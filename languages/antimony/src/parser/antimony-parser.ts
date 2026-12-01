@@ -6,6 +6,7 @@
  */
 
 import type {
+  AntimonyAnnotation,
   AntimonyCompartment,
   AntimonyDocument,
   AntimonyEventAssignment,
@@ -147,6 +148,34 @@ function tokenizeAntimony(source: string): Token[] {
         column: startCol,
         endLine: startLine,
         endColumn: startCol + 1,
+        startOffset,
+        endOffset: pos,
+      });
+      continue;
+    }
+
+    // Triple-backtick multiline string / notes literal ```...```
+    if (ch === "`" && next === "`" && next2 === "`") {
+      advance(); // opening '`'
+      advance(); // opening '`'
+      advance(); // opening '`'
+      let val = "";
+      while (pos < n) {
+        if (source[pos] === "`" && source[pos + 1] === "`" && source[pos + 2] === "`") {
+          advance();
+          advance();
+          advance();
+          break;
+        }
+        val += advance();
+      }
+      tokens.push({
+        kind: "STRING",
+        value: val,
+        line: startLine,
+        column: startCol,
+        endLine: line,
+        endColumn: col,
         startOffset,
         endOffset: pos,
       });
@@ -401,6 +430,7 @@ function createEmptyModule(id: string, range?: AntimonyRange): AntimonyModule {
     submodels: [],
     deletions: [],
     displayNames: new Map<string, string>(),
+    annotations: [],
     range,
   };
 }
@@ -982,6 +1012,8 @@ export function parseAntimony(source: string, filename?: string): AntimonyDocume
     }
     mod.displayNames.set(targetId, displayName);
     if (mod.id === targetId) mod.name = displayName;
+    const explicitMod = modules.get(targetId);
+    if (explicitMod) explicitMod.name = displayName;
     const comp = mod.compartments.get(targetId);
     if (comp) comp.name = displayName;
     const sp = mod.species.get(targetId);
@@ -993,6 +1025,139 @@ export function parseAntimony(source: string, filename?: string): AntimonyDocume
     for (const ev of mod.events) {
       if (ev.id === targetId) ev.name = displayName;
     }
+  };
+
+  const isModuleBlockHeader = (inExplicitModule: boolean): boolean => {
+    const first = peek(0);
+    if (first.kind !== "IDENT" || (first.value !== "model" && first.value !== "module")) {
+      return false;
+    }
+    const t1 = peek(1);
+    if (t1.kind === "STAR") {
+      return true;
+    }
+    if (t1.kind !== "IDENT") {
+      return false;
+    }
+    const t2 = peek(2);
+    if (t2.kind === "LPAREN") {
+      return true;
+    }
+    if (
+      !inExplicitModule &&
+      (t2.kind === "NEWLINE" || t2.kind === "SEMI" || t2.kind === "EOF" || (t2.kind === "IDENT" && t2.value === "end"))
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const parseAnnotationClause = (mod: AntimonyModule, clause: Token[]): boolean => {
+    if (clause.length < 2 || clause[0]?.kind !== "IDENT") {
+      return false;
+    }
+    const subject = clause[0]!.value;
+    const isModelSubject = subject === "model";
+
+    let p = 1;
+    if (isModelSubject && clause[p]?.kind === "OP" && clause[p]!.value === ".") {
+      p++;
+    } else if (!isModelSubject) {
+      if (clause[1]?.kind !== "IDENT" || clause[1]!.value === "is" || clause[1]!.value === "in") {
+        return false;
+      }
+      let probe = 2;
+      while (
+        probe + 1 < clause.length &&
+        clause[probe]?.kind === "OP" &&
+        clause[probe]!.value === "." &&
+        clause[probe + 1]?.kind === "IDENT"
+      ) {
+        probe += 2;
+      }
+      if (clause[probe]?.kind !== "STRING") {
+        return false;
+      }
+    }
+
+    if (clause[p]?.kind !== "IDENT") {
+      return false;
+    }
+
+    const predParts: string[] = [clause[p]!.value];
+    p++;
+    while (
+      p + 1 < clause.length &&
+      clause[p]?.kind === "OP" &&
+      clause[p]!.value === "." &&
+      clause[p + 1]?.kind === "IDENT"
+    ) {
+      predParts.push(clause[p + 1]!.value);
+      p += 2;
+    }
+    const predicate = predParts.join(".");
+
+    if (clause[p]?.kind === "EQ") {
+      p++;
+    }
+
+    const fullClause = [...clause];
+    while (fullClause[fullClause.length - 1]?.kind === "COMMA") {
+      skipNewlines();
+      if (peek().kind === "EOF" || (peek().kind === "IDENT" && peek().value === "end")) {
+        break;
+      }
+      const nextLine = collectClauseTokens(false);
+      if (nextLine.length === 0) break;
+      fullClause.push(...nextLine);
+    }
+
+    const valueTokens = fullClause.slice(p);
+    const values: string[] = [];
+    const nonCommaNonString: Token[] = [];
+    for (const tok of valueTokens) {
+      if (tok.kind === "COMMA") {
+        if (nonCommaNonString.length > 0) {
+          const raw = sliceSource(nonCommaNonString);
+          if (raw) values.push(raw);
+          nonCommaNonString.length = 0;
+        }
+      } else if (tok.kind === "STRING" && nonCommaNonString.length === 0) {
+        values.push(tok.value);
+      } else {
+        nonCommaNonString.push(tok);
+      }
+    }
+    if (nonCommaNonString.length > 0) {
+      const raw = sliceSource(nonCommaNonString);
+      if (raw) values.push(raw);
+    }
+
+    const annRange = makeRange(fullClause[0]!, fullClause[fullClause.length - 1]!);
+
+    if (isModelSubject && predicate === "notes" && values.length > 0) {
+      const noteText = values
+        .map((v) => v.trim())
+        .filter((v) => v.length > 0)
+        .join("\n");
+      if (noteText.length > 0) {
+        mod.notes = mod.notes ? `${mod.notes}\n${noteText}` : noteText;
+      }
+    } else if (isModelSubject && predicate === "is" && values.length > 0) {
+      mod.name = values[0];
+    }
+
+    if (!mod.annotations) {
+      mod.annotations = [];
+    }
+    const annotation: AntimonyAnnotation = {
+      subject,
+      predicate,
+      values,
+      range: annRange,
+    };
+    mod.annotations.push(annotation);
+    return true;
   };
 
   const parseModuleStatement = (mod: AntimonyModule): void => {
@@ -1008,8 +1173,8 @@ export function parseAntimony(source: string, filename?: string): AntimonyDocume
       return;
     }
 
-    // 2. `model` / `module` block
-    if (first.kind === "IDENT" && (first.value === "model" || first.value === "module")) {
+    // 2. `model` / `module` block (distinguished from inside-module `model <predicate> ...` metadata)
+    if (isModuleBlockHeader(mod !== topModule)) {
       parseModuleBlock();
       return;
     }
@@ -1083,6 +1248,11 @@ export function parseAntimony(source: string, filename?: string): AntimonyDocume
       return;
     }
 
+    // 5b. Model-level metadata / annotation / notes statement (`model <predicate> ...`)
+    if (clause[0]?.kind === "IDENT" && clause[0]!.value === "model" && parseAnnotationClause(mod, clause)) {
+      return;
+    }
+
     // 6. Display name alias: `<id> is "<displayName>"`
     if (
       clause.length >= 3 &&
@@ -1092,6 +1262,11 @@ export function parseAntimony(source: string, filename?: string): AntimonyDocume
       clause[2]?.kind === "STRING"
     ) {
       applyDisplayName(mod, clause[0]!.value, clause[2]!.value);
+      return;
+    }
+
+    // 6b. Entity-level CV term / notes annotation (`<id> <predicate> "..."`)
+    if (parseAnnotationClause(mod, clause)) {
       return;
     }
 
@@ -1450,6 +1625,19 @@ function serializeSingleModule(mod: AntimonyModule): string {
     for (const [id, disp] of mod.displayNames) {
       lines.push(`  ${id} is "${disp}";`);
     }
+  }
+
+  // 9. Annotations & Notes
+  if (mod.annotations && mod.annotations.length > 0) {
+    for (const ann of mod.annotations) {
+      if (ann.subject === "model" && ann.predicate === "notes") continue;
+      if (ann.subject === "model" && ann.predicate === "is") continue;
+      const vals = ann.values.map((v) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(", ");
+      lines.push(`  ${ann.subject} ${ann.predicate} ${vals};`);
+    }
+  }
+  if (mod.notes !== undefined && mod.notes.length > 0) {
+    lines.push(`  model notes \`\`\`\n${mod.notes}\n\`\`\``);
   }
 
   lines.push(`end`);

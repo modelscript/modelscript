@@ -48,7 +48,7 @@ export class ArchiveQueue {
     const envConcurrency = Number(process.env["ARCHIVE_CONCURRENCY"] || process.env["ARCHIVE_MAX_CONCURRENCY"]);
     this.maxConcurrency =
       options.maxConcurrency ?? (Number.isFinite(envConcurrency) && envConcurrency > 0 ? envConcurrency : 2);
-    this.storageDir = options.storageDir ?? path.resolve(process.cwd(), "apps/api/data/archives");
+    this.storageDir = options.storageDir ?? path.resolve(import.meta.dirname, "../../data/archives");
     this.ttlMs = options.ttlMs ?? 24 * 60 * 60 * 1000; // 24 hours
 
     try {

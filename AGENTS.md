@@ -367,7 +367,7 @@ ModelScript uses an **Open-Core** licensing model enforced by CI (`npm run lint:
    - Run `npm run format:headers` (or `npm run lint:headers`) to normalize and verify headers across the monorepo.
 2. **One-Way Architectural Boundary:**
    - Open-core packages (`packages/*`) and language definitions (`languages/*`) must **never** import from `ee/` (`@modelscript/ee`) or `apps/*`.
-   - Host applications (`apps/api`, `apps/cli`, `apps/desktop`) load `@modelscript/ee` dynamically at runtime when `MSX_EDITION=ee` and degrade cleanly to Community Edition (`MSX_EDITION=ce`) when `ee/` is absent or disabled.
+   - Host applications (`apps/api`, `apps/cli`) load `@modelscript/ee` dynamically at runtime when `MSX_EDITION=ee` and degrade cleanly to Community Edition (`MSX_EDITION=ce`) when `ee/` is absent or disabled.
 
 ## Git Commits
 

@@ -19,6 +19,7 @@ import {
   NonlinearZonotopeReachResult,
 } from "../../analysis/wasm_zonotope_reach.js";
 import { BinOp, DAEBuilder, ExprKind } from "../../dae/wasm_dae.js";
+import { invertSquareMatrix2D } from "../../utils/math.js";
 import { NumericalInterval } from "../abstract_interpretation/interval_domain.js";
 import {
   bindRequirementsToModelica,
@@ -1044,7 +1045,7 @@ export class DaeBltReachabilityEngine {
     if (n > 32) return false; // Higher dimensional matrix inversion preconditioner skipped (> 32 vars)
 
     // Invert nominal Jacobian matrix C \approx J_nominal^{-1}
-    const C = this.invertNominalMatrix(nominalJ);
+    const C = invertSquareMatrix2D(nominalJ, 1e-14);
     if (!C) return false;
 
     // Nominal center point y0
@@ -1098,107 +1099,6 @@ export class DaeBltReachabilityEngine {
     }
 
     return allStrictlyInside;
-  }
-
-  /**
-   * Nominal float matrix inversion for 1x1, 2x2, 3x3 matrices.
-   */
-  private invertNominalMatrix(M: number[][]): number[][] | null {
-    const n = M.length;
-    if (n === 1) {
-      const v = M[0]![0]!;
-      if (Math.abs(v) < 1e-14) return null;
-      return [[1.0 / v]];
-    }
-
-    if (n === 2) {
-      const a = M[0]![0]!;
-      const b = M[0]![1]!;
-      const c = M[1]![0]!;
-      const d = M[1]![1]!;
-      const det = a * d - b * c;
-      if (Math.abs(det) < 1e-14) return null;
-      const invDet = 1.0 / det;
-      return [
-        [d * invDet, -b * invDet],
-        [-c * invDet, a * invDet],
-      ];
-    }
-
-    if (n === 3) {
-      const a11 = M[0]![0]!,
-        a12 = M[0]![1]!,
-        a13 = M[0]![2]!;
-      const a21 = M[1]![0]!,
-        a22 = M[1]![1]!,
-        a23 = M[1]![2]!;
-      const a31 = M[2]![0]!,
-        a32 = M[2]![1]!,
-        a33 = M[2]![2]!;
-
-      const det = a11 * (a22 * a33 - a23 * a32) - a12 * (a21 * a33 - a23 * a31) + a13 * (a21 * a32 - a22 * a31);
-
-      if (Math.abs(det) < 1e-14) return null;
-      const invDet = 1.0 / det;
-
-      return [
-        [(a22 * a33 - a23 * a32) * invDet, (a13 * a32 - a12 * a33) * invDet, (a12 * a23 - a13 * a22) * invDet],
-        [(a23 * a31 - a21 * a33) * invDet, (a11 * a33 - a13 * a31) * invDet, (a13 * a21 - a11 * a23) * invDet],
-        [(a21 * a32 - a22 * a31) * invDet, (a12 * a31 - a11 * a32) * invDet, (a11 * a22 - a12 * a21) * invDet],
-      ];
-    }
-
-    // General Gauss-Jordan elimination with partial pivoting for n >= 4
-    const A = M.map((row) => [...row]);
-    const inv: number[][] = Array.from({ length: n }, (_, i) => {
-      const row = new Array<number>(n).fill(0);
-      row[i] = 1.0;
-      return row;
-    });
-
-    for (let col = 0; col < n; col++) {
-      let maxRow = col;
-      let maxVal = Math.abs(A[col]![col]!);
-      for (let r = col + 1; r < n; r++) {
-        const val = Math.abs(A[r]![col]!);
-        if (val > maxVal) {
-          maxVal = val;
-          maxRow = r;
-        }
-      }
-      if (maxVal < 1e-14) return null;
-
-      if (maxRow !== col) {
-        const tmpA = A[col]!;
-        A[col] = A[maxRow]!;
-        A[maxRow] = tmpA;
-
-        const tmpInv = inv[col]!;
-        inv[col] = inv[maxRow]!;
-        inv[maxRow] = tmpInv;
-      }
-
-      const pivot = A[col]![col]!;
-      const invPivot = 1.0 / pivot;
-      for (let c = 0; c < n; c++) {
-        A[col]![c]! *= invPivot;
-        inv[col]![c]! *= invPivot;
-      }
-
-      for (let r = 0; r < n; r++) {
-        if (r !== col) {
-          const factor = A[r]![col]!;
-          if (Math.abs(factor) > 1e-15) {
-            for (let c = 0; c < n; c++) {
-              A[r]![c]! -= factor * A[col]![c]!;
-              inv[r]![c]! -= factor * inv[col]![c]!;
-            }
-          }
-        }
-      }
-    }
-
-    return inv;
   }
 
   /**

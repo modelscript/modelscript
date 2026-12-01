@@ -16,20 +16,12 @@ import {
 } from "@modelscript/simulate/optimizer";
 import fs from "node:fs";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
+import type { ApiPaths } from "../generated/api-types.js";
+import { ApiError, apiRequest, buildApiHeaders, normalizeApiUrl } from "../util/api-client.js";
+import { getApiUrl } from "../util/auth.js";
 
 interface CosimArgs {
-  "api-url": string;
-}
-
-// ── Shared helpers ──
-
-async function fetchJson(url: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(url, init);
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`API error (${response.status}): ${text}`);
-  }
-  return response.json();
+  "api-url"?: string | undefined;
 }
 
 // ── Subcommands ──
@@ -39,16 +31,15 @@ const listSessions: CommandModule<CosimArgs, CosimArgs> = {
   command: "sessions",
   describe: "List co-simulation sessions",
   handler: async (args) => {
-    const data = (await fetchJson(`${args["api-url"]}/api/v1/cosim/sessions`)) as {
-      sessions: { id: string; state: string; participants: number }[];
-    };
+    const baseUrl = normalizeApiUrl(args["api-url"]);
+    const data = await apiRequest(baseUrl, "get", "/api/v1/cosim/sessions");
     if (data.sessions.length === 0) {
       console.log("No active sessions.");
       return;
     }
     console.log("Sessions:");
     for (const s of data.sessions) {
-      console.log(`  ${s.id}  state=${s.state}  participants=${s.participants}`);
+      console.log(`  ${String(s["id"])}  state=${String(s["state"])}  participants=${String(s["participants"])}`);
     }
   },
 };
@@ -58,16 +49,16 @@ const listParticipants: CommandModule<CosimArgs, CosimArgs> = {
   command: "participants",
   describe: "List active MQTT participants",
   handler: async (args) => {
-    const data = (await fetchJson(`${args["api-url"]}/api/v1/mqtt/participants`)) as {
-      participants: { participantId: string; modelName: string; type: string; online: boolean }[];
-    };
+    const baseUrl = normalizeApiUrl(args["api-url"]);
+    const data = await apiRequest(baseUrl, "get", "/api/v1/mqtt/participants");
     if (data.participants.length === 0) {
       console.log("No active participants.");
       return;
     }
     console.log("Participants:");
     for (const p of data.participants) {
-      const status = p.online ? "🟢" : "🔴";
+      const isOnline = Boolean((p as Record<string, unknown>)["online"]);
+      const status = isOnline ? "🟢" : "🔴";
       console.log(`  ${status} ${p.participantId}  model=${p.modelName}  type=${p.type}`);
     }
   },
@@ -78,9 +69,8 @@ const listFmus: CommandModule<CosimArgs, CosimArgs> = {
   command: "fmus",
   describe: "List uploaded FMU archives",
   handler: async (args) => {
-    const data = (await fetchJson(`${args["api-url"]}/api/v1/fmus`)) as {
-      fmus: { id: string; filename: string; modelName: string; variableCount: number }[];
-    };
+    const baseUrl = normalizeApiUrl(args["api-url"]);
+    const data = await apiRequest(baseUrl, "get", "/api/v1/fmus");
     if (data.fmus.length === 0) {
       console.log("No uploaded FMUs.");
       return;
@@ -107,23 +97,45 @@ const uploadFmu: CommandModule<CosimArgs, CosimArgs & { file: string }> = {
     const { basename } = await import("path");
     const filename = basename(args.file);
     const data = readFileSync(args.file);
+    const baseUrl = normalizeApiUrl(args["api-url"]);
 
-    const response = await fetch(`${args["api-url"]}/api/v1/fmus`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "X-Filename": filename,
-      },
-      body: data,
-    });
-
-    if (!response.ok) {
-      const text = await response.text();
-      console.error(`Upload failed (${response.status}): ${text}`);
-      return;
+    let result: { id: string; modelName: string; variableCount: number };
+    try {
+      const headers = buildApiHeaders({
+        extra: {
+          "Content-Type": "application/octet-stream",
+          "X-Filename": filename,
+        },
+      });
+      const res = await fetch(`${baseUrl}/api/v1/fmus`, {
+        method: "POST",
+        headers,
+        body: new Uint8Array(data),
+      });
+      const text = await res.text();
+      let parsed: unknown = {};
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = { error: text };
+        }
+      }
+      if (!res.ok) {
+        const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+        const msg = typeof obj["error"] === "string" ? obj["error"] : res.statusText || `HTTP ${res.status}`;
+        const code = typeof obj["code"] === "string" ? obj["code"] : undefined;
+        throw new ApiError(msg, res.status, code, parsed);
+      }
+      result = parsed as { id: string; modelName: string; variableCount: number };
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        console.error(`Upload failed (${err.status}): ${err.message}`);
+        return;
+      }
+      throw err;
     }
 
-    const result = (await response.json()) as { id: string; modelName: string; variableCount: number };
     console.log(`Uploaded: ${result.id}`);
     console.log(`  Model: ${result.modelName}`);
     console.log(`  Variables: ${result.variableCount}`);
@@ -151,17 +163,14 @@ const replay: CommandModule<CosimArgs, CosimArgs & { session: string; speed: num
         type: "string",
       }) as unknown as Argv<CosimArgs & { session: string; speed: number; from?: string | undefined }>,
   handler: async (args) => {
-    const body: Record<string, unknown> = {
+    const body: ApiPaths["/api/v1/historian/replay"]["post"]["body"] = {
       sessionId: args.session,
       speedFactor: args.speed,
+      ...(args.from ? { from: args.from } : {}),
     };
-    if (args.from) body["from"] = args.from;
+    const baseUrl = normalizeApiUrl(args["api-url"]);
 
-    const result = (await fetchJson(`${args["api-url"]}/api/v1/historian/replay`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    })) as { replayId: string };
+    const result = await apiRequest(baseUrl, "post", "/api/v1/historian/replay", { body });
 
     console.log(`Replay started: ${result.replayId}`);
     console.log(`  Session: ${args.session}`);
@@ -174,9 +183,8 @@ const historianSessions: CommandModule<CosimArgs, CosimArgs> = {
   command: "history",
   describe: "List recorded historian sessions",
   handler: async (args) => {
-    const data = (await fetchJson(`${args["api-url"]}/api/v1/historian/sessions`)) as {
-      sessions: { id: string; startTime: string; stopTime: string }[];
-    };
+    const baseUrl = normalizeApiUrl(args["api-url"]);
+    const data = await apiRequest(baseUrl, "get", "/api/v1/historian/sessions");
     if (data.sessions.length === 0) {
       console.log("No recorded sessions.");
       return;
@@ -193,39 +201,32 @@ const status: CommandModule<CosimArgs, CosimArgs> = {
   command: "status",
   describe: "Check co-simulation system health",
   handler: async (args) => {
+    const baseUrl = normalizeApiUrl(args["api-url"]);
     console.log("Co-Simulation System Status");
     console.log("═".repeat(40));
 
     // API health
     try {
-      const health = (await fetchJson(`${args["api-url"]}/health`)) as {
-        status: string;
+      const healthRaw = await apiRequest(baseUrl, "get", "/health");
+      const health = (healthRaw && typeof healthRaw === "object" ? healthRaw : {}) as {
+        status?: string | undefined;
         mqtt?: string | undefined;
         historian?: string | undefined;
       };
-      console.log(`  API:        ✅ ${health.status}`);
+      console.log(`  API:        ✅ ${health.status ?? "unknown"}`);
       console.log(`  MQTT:       ${health.mqtt === "connected" ? "✅" : "❌"} ${health.mqtt ?? "unknown"}`);
       console.log(`  Historian:  ${health.historian === "connected" ? "✅" : "❌"} ${health.historian ?? "unknown"}`);
     } catch {
-      console.log(`  API:        ❌ unreachable (${args["api-url"]})`);
+      console.log(`  API:        ❌ unreachable (${baseUrl})`);
       return;
     }
 
     // Counts
     try {
-      const sessions = (await fetchJson(`${args["api-url"]}/api/v1/cosim/sessions`)) as {
-        sessions: unknown[];
-      };
-      const participants = (await fetchJson(`${args["api-url"]}/api/v1/mqtt/participants`)) as {
-        participants: unknown[];
-        connected: boolean;
-      };
-      const fmus = (await fetchJson(`${args["api-url"]}/api/v1/fmus`)) as {
-        fmus: unknown[];
-      };
-      const history = (await fetchJson(`${args["api-url"]}/api/v1/historian/sessions`)) as {
-        sessions: unknown[];
-      };
+      const sessions = await apiRequest(baseUrl, "get", "/api/v1/cosim/sessions");
+      const participants = await apiRequest(baseUrl, "get", "/api/v1/mqtt/participants");
+      const fmus = await apiRequest(baseUrl, "get", "/api/v1/fmus");
+      const history = await apiRequest(baseUrl, "get", "/api/v1/historian/sessions");
 
       console.log("");
       console.log(`  Sessions:       ${sessions.sessions.length}`);
@@ -273,6 +274,8 @@ export function parseCosimParams(paramStr: string): CosimParameterRange[] {
 
 export interface CosimOptimizeArgs extends CosimArgs {
   archive?: string | undefined;
+  session?: string | undefined;
+  fmu?: string | undefined;
   params: string;
   objective: string;
   algorithm: "de" | "cma-es" | "cmaes" | "pso";
@@ -289,6 +292,14 @@ export const optimizeCosim: CommandModule<{}, CosimOptimizeArgs> = {
     yargs
       .positional("archive", {
         description: "Path to SSP archive (.ssp) or FMU (.fmu) model",
+        type: "string",
+      })
+      .option("session", {
+        description: "Active co-simulation session ID on the API server",
+        type: "string",
+      })
+      .option("fmu", {
+        description: "Uploaded FMU ID on the API server",
         type: "string",
       })
       .option("params", {
@@ -341,20 +352,20 @@ export const optimizeCosim: CommandModule<{}, CosimOptimizeArgs> = {
       }
 
       try {
-        const res = (await fetchJson(`${args["api-url"]}/api/v1/cosim/eval`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            archive: args.archive,
+        const baseUrl = normalizeApiUrl(args["api-url"]);
+        const sessionId = args.session;
+        const fmuId = args.fmu ?? (!sessionId && args.archive ? args.archive : undefined);
+        const res = await apiRequest(baseUrl, "post", "/api/v1/cosim/eval", {
+          body: {
+            ...(sessionId ? { sessionId } : {}),
+            ...(fmuId ? { fmuId } : {}),
             parameters: paramObj,
             objective: args.objective,
-          }),
-        })) as { score?: number | undefined; loss?: number | undefined; [key: string]: unknown };
+          },
+        });
 
-        const score =
-          res.score ??
-          res.loss ??
-          (typeof res[args.objective] === "number" ? (res[args.objective] as number) : undefined);
+        const extraVal = (res as Record<string, unknown>)[args.objective];
+        const score = res.score ?? res.loss ?? (typeof extraVal === "number" ? extraVal : undefined);
         if (score !== undefined) {
           return score;
         }
@@ -824,7 +835,7 @@ export const Cosim: CommandModule<{}, CosimArgs> = {
       .option("api-url", {
         description: "ModelScript API base URL",
         type: "string",
-        default: "http://localhost:3001",
+        default: getApiUrl(),
       })
       .command(status)
       .command(listSessions)

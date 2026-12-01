@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  isTabularDataArtifact,
+  loadTabularDatasetFromArtifactView,
+  parseBinaryHdf5Buffer,
+  parseTabularDataInput,
+} from "@modelscript/editor/internal/tabular-data-parser";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,12 +16,6 @@ import {
   inferInitialWizardConfig,
   VEGA_LITE_TEMPLATES,
 } from "../src/components/compose/vega-wizard-templates";
-import {
-  isTabularDataArtifact,
-  loadTabularDatasetFromArtifactView,
-  parseBinaryHdf5Buffer,
-  parseTabularDataInput,
-} from "../src/util/tabular-data-parser";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

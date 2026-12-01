@@ -1461,7 +1461,7 @@ end FinalAndAttributes;
     // 29e. True external "builtin" FFI calls must remain guarded in hybrid mode
     const { ModelicaFlattener } = await import("../src/flattener/class-flattener.js");
     const qdb = (ctx as any).queryEngine.toQueryDB();
-    const fl = new ModelicaFlattener(qdb, { backend: "hybrid", useWasmKernel: true });
+    const fl = new ModelicaFlattener(qdb, { backend: "hybrid" });
     const builtinSymId = ctx.queryEngine.index.byName.get("BuiltinGuardModel")?.[0];
     assert(builtinSymId !== undefined, "BuiltinGuardModel should be indexed");
     assert.strictEqual(

@@ -38,15 +38,12 @@ export const defaultApiLimiter = rateLimit({
   skip: (req) =>
     (process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true") ||
     req.path === "/health" ||
+    req.path === "/health/ready" ||
     req.path.startsWith("/thumbnails") ||
     req.path.startsWith("/api/thumbnails") ||
     req.path.startsWith("/uploads") ||
     req.path.startsWith("/vscode-static") ||
-    req.path.startsWith("/static") ||
-    req.path.startsWith("/api/models") ||
-    req.path.endsWith("/icon.svg") ||
-    req.path.endsWith("/diagram.svg") ||
-    req.path.endsWith("/icons"),
+    req.path.startsWith("/static"),
   message: { error: "Too many requests, please try again later." },
 });
 
@@ -112,4 +109,17 @@ export const aiChatRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
   message: { error: "AI chat rate limit exceeded. Please wait before sending more requests." },
+});
+
+/**
+ * Billing rate limiter to protect payment intent, checkout, top-up, and invoice endpoints.
+ */
+export const billingRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  store: trackRateLimitStore("rl:billing:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env["NODE_ENV"] === "test",
+  message: { error: "Too many billing requests. Please try again later." },
 });

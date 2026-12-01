@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — High-Energy Particle Physics: Event & Dalitz Plot Kinematic Builder
  *
@@ -684,25 +686,6 @@ function getChargeFromPdgId(pdgId: number): number {
   if (pdgId === 211 || pdgId === 321 || pdgId === 411 || pdgId === 521 || pdgId === 2212) return +1;
   if (pdgId === -211 || pdgId === -321) return -1;
   return 0;
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return c;
-    }
-  });
 }
 
 // ---------------------------------------------------------------------------

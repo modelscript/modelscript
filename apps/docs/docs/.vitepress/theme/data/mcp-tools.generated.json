@@ -1,45 +1,45 @@
 {
-  "toolCount": 132,
+  "toolCount": 145,
   "tools": [
     {
       "name": "ecad_dfm_audit",
       "description": "Runs Design for Manufacturing, Assembly, and Test (DFM/DFA/DFT) design rule checks on PCB layout data.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "ecad_generate_manufacturing_bundle",
       "description": "Generates complete, verified manufacturing files (IPC-2581C, ODB++ v8.1, Gerbers, and Centroid PnP) from PCB layout.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "supply_chain_scrub_bom",
       "description": "Scrubs a Bill of Materials across multi-tier distributors (Nexar, Digi-Key, Mouser) to calculate extended pricing, stock availability, lead times, and obsolescence risks.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "ecad_kicad_analyze",
       "description": "Analyze a KiCad .kicad_pcb or .kicad_sch file: run ECAD/ERC lints, extract netlist & RLGC/Z0/IPC-2221 parasitics, optionally check schematic-to-PCB consistency, or export IPC-2581C XML.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "ecad_atopile_analyze",
       "description": "Analyze an atopile (.ato) code-first hardware design: run static & worst-case tolerance assert lints, elaborate NetlistGraph + BOM, and report linear-memory MNA DAE balance.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "ecad_ipc2581_convert",
       "description": "Import an IPC-2581B/C XML board (Altium, Cadence, Siemens, KiCad) and convert to KiCad 8 (.kicad_pcb) or Specctra autorouter (.dsn) format.",
-      "category": "ECAD, PCB Signal Integrity & Supply-Chain BOM"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "eda_incremental_tapeout",
       "description": "Run stateful Salsa-incremental RTL-to-GDSII tapeout (Verilog/VHDL -> AIG synthesis -> COI SAT LEC -> ECO PnR -> GDSII/DRC -> Affine STA/Thermal) for a persistent sessionId.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "eda_tapeout_session_reset",
       "description": "Dispose and reset a stateful incremental EDA tapeout session (or all sessions if sessionId is omitted).",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
     },
     {
       "name": "olga_simulate",
@@ -459,32 +459,32 @@
     {
       "name": "rlvr_list_envs",
       "description": "Lists all available RLVR environments (starter procedural families plus registered custom bundles).",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "rlvr_list_benchmarks",
       "description": "Queries the 250-task deterministic RLVR benchmark suite filtered by split, difficulty, dialect, family, or envId with pagination.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "rlvr_create_episode",
       "description": "Creates and resets a sandboxed RLVR environment episode, returning public workspace files (never hidden verification files), task prompt, initial observation, and OpenAI tool schemas.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "rlvr_step_episode",
       "description": "Executes one RLVR agent action (read_file, edit_file, apply_patch, check_diagnostics, run_public_sim, or submit) on an active episode and returns the observation/verdict.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "rlvr_fork_episode",
       "description": "Forks an active RLVR episode via RlvrEnvironment.clone(), isolating branched edits from the parent episode for tree search or parallel rollouts.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "rlvr_delete_episode",
       "description": "Deletes an active RLVR episode from the in-memory session store to release resources.",
-      "category": "OWL2 Ontology & Fault Diagnostics"
+      "category": "RLVR Environments & Verification Rubrics"
     },
     {
       "name": "optical_inspect_otdr",
@@ -660,6 +660,71 @@
       "name": "verify_stochastic_barrier",
       "description": "Certify finite-horizon probabilistic safety P(sup_{0<=t<=T} ||x(t)|| >= unsafeRadius) <= riskTolerance for a linear or bounded-remainder Itô diffusion using rigorous Kushner supermartingale bounds.",
       "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "canvas_create_board",
+      "description": "Create a new `.mscanvas` Polyglot Infinite Spatial Canvas board (empty or canonical 6-artifact Modelica+Simulink+KiCad+STEP+ReqIF+MonteCarlo demo).",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_drop_artifact",
+      "description": "Drop an engineering artifact from any of the 106 ModelScript languages onto a `.mscanvas` board with automatic archetype & extension routing.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_wire_fmi",
+      "description": "Wire two artifact anchors on a `.mscanvas` board with live FMI causality, type, and physical unit validation.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_blast_radius",
+      "description": "Compute the causal Blast Radius across all linked polyglot tiles and wires starting from a root tile or anchor on a `.mscanvas` board.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "canvas_export_ssp",
+      "description": "Export all FMI co-simulation wires and participating tiles on a `.mscanvas` board to an SSP 1.0 SystemStructureDescription XML document.",
+      "category": "Infinite Spatial Canvas & Digital Thread"
+    },
+    {
+      "name": "ms_dsp_spectral",
+      "description": "Compute Welch Power Spectral Density (PSD) and optional Prony modal ringdown analysis on a sampled signal.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_sysid_fit",
+      "description": "Identify a state-space model via Vector Fitting (frequency domain with passivity check) or DMD (time-domain snapshots).",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_mor_balanced_truncation",
+      "description": "Perform System-Theoretic Balanced Truncation on an LTI state-space model (A, B, C, D) with certified H-infinity error bound.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_reliability_analyze",
+      "description": "Analyze a Fault Tree using exact ROBDD compilation (top-event probability, minimal cut sets, importance) or a CTMC via uniformization.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_synthesize_controller",
+      "description": "Synthesize a CBF-CLF-QP real-time safety filter, a GR(1) reactive discrete supervisor, or a bimatrix Nash equilibrium.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_schedule_and_graph",
+      "description": "Solve RCPSP resource scheduling, STN temporal consistency, Dinic Max-Flow, Min-Cost Flow, or Multilevel k-Way Graph Partitioning.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_topology_opt_and_eda",
+      "description": "Run 2D SIMP structural topology optimization, VF2 Layout-vs-Schematic (LVS) equivalence check, or Manhattan A* PCB trace routing.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
+    },
+    {
+      "name": "ms_bio_em_medical",
+      "description": "Run Flux Balance Analysis (FBA), Gibbs chemical equilibrium, paraxial ABCD ray optics, or 3D pencil-beam radiation dose + DVH.",
+      "category": "Advanced Engineering Algorithms (DSP, SysID, MOR, Reliability & Control)"
     }
   ]
 }

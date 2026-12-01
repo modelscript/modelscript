@@ -157,7 +157,7 @@
     "bench:parser": "npx tsx tests/glr-bench.ts",
     "build": "node build.js && tsc",
     "build:parser": "node build.js --force",
-    "clean": "rimraf dist build *.wasm",
+    "clean": "rimraf dist build",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src transformers tests --no-warn-ignored",
     "test": "pnpm run test:unit",
@@ -169,11 +169,7 @@
     "test:msl:icon": "npx tsx tests/msl-comparison-runner.ts --stage=icon",
     "test:msl:sim": "npx tsx tests/msl-comparison-runner.ts --stage=simulate",
     "test:omc": "npx tsx tests/testsuite-runner.ts",
-    "test:omc:both": "npx tsx tests/testsuite-runner.ts --flattener=both",
-    "test:omc:both:allow-wasm": "npx tsx tests/testsuite-runner.ts --flattener=both --allow-wasm-failures --wasm-baseline=tests/wasm-parity-baseline.json",
     "test:omc:coverage": "rm -rf .v8-coverage coverage/omc && mkdir -p .v8-coverage coverage/omc && NODE_V8_COVERAGE=$(pwd)/.v8-coverage npx tsx tests/testsuite-runner.ts --flattener=both --allow-wasm-failures && npx c8 report --temp-directory=.v8-coverage --reporter=lcov --reports-dir=coverage/omc --include=\"src/**\" --include=\"../../packages/dsl/src/**\" --include=\"../../packages/runtime/src/**\"",
-    "test:omc:js": "npx tsx tests/testsuite-runner.ts --flattener=ts",
-    "test:omc:wasm": "npx tsx tests/testsuite-runner.ts --flattener=wasm",
     "test:unit": "node ../../scripts/ci/test-runner.js --timeout=300000",
     "typecheck": "tsc --noEmit"
   },
@@ -187,7 +183,6 @@
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",
     "fflate": "^0.8.3",
-    "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-types": "^3.17.5"
   },
   "devDependencies": {

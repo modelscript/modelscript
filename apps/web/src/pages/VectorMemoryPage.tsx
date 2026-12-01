@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { formatBytes } from "@modelscript/editor/internal/format";
 import React, { useCallback, useEffect, useState } from "react";
+import { getCsrfHeaders } from "../api/client";
 
 interface DiskAnnStats {
   backend: "diskann";
@@ -42,12 +44,6 @@ interface FederatedPeer {
   enabled: boolean;
   lastSeenAt?: string | null;
   lastLatencyMs?: number | null;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export default function VectorMemoryPage() {
@@ -107,7 +103,7 @@ export default function VectorMemoryPage() {
     setStatusMessage(null);
     const res = await fetch(`/api/v1/memory/chunks/${encodeURIComponent(chunk.chunkId)}/quarantine`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getCsrfHeaders({ "Content-Type": "application/json" }),
       credentials: "include",
       body: JSON.stringify({ quarantined: !chunk.isQuarantined }),
     });
@@ -124,6 +120,7 @@ export default function VectorMemoryPage() {
     setStatusMessage(null);
     const res = await fetch(`/api/v1/memory/chunks/${encodeURIComponent(chunkId)}`, {
       method: "DELETE",
+      headers: getCsrfHeaders(),
       credentials: "include",
     });
     if (res.ok) {
@@ -139,6 +136,7 @@ export default function VectorMemoryPage() {
     setStatusMessage("Compacting NVMe FP32 vector store & rebuilding INT8 Vamana graph...");
     const res = await fetch("/api/v1/memory/compact", {
       method: "POST",
+      headers: getCsrfHeaders(),
       credentials: "include",
     });
     if (res.ok) {
@@ -163,7 +161,7 @@ export default function VectorMemoryPage() {
     if (!newPeerUrl.trim()) return;
     const res = await fetch("/api/v1/memory/federated/peers", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getCsrfHeaders({ "Content-Type": "application/json" }),
       credentials: "include",
       body: JSON.stringify({ peerUrl: newPeerUrl.trim(), label: newPeerLabel.trim() || newPeerUrl.trim() }),
     });
@@ -181,6 +179,7 @@ export default function VectorMemoryPage() {
   const handleRemovePeer = async (peerUrl: string) => {
     const res = await fetch(`/api/v1/memory/federated/peers?peerUrl=${encodeURIComponent(peerUrl)}`, {
       method: "DELETE",
+      headers: getCsrfHeaders(),
       credentials: "include",
     });
     if (res.ok) {

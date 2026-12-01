@@ -57,7 +57,7 @@ test("Engineering Federation Enhancements: Media Attachments, RFC 9421 & Ed25519
     const edKey = userRes.body.assertionMethod.find((k: any) => k.type === "Multikey");
     assert(edKey, "Expected Multikey entry in assertionMethod");
     assert(edKey.publicKeyMultibase.startsWith("z"), "Multibase must start with 'z'");
-    assert.strictEqual(edKey.controller, `https://hub.modelscript.org/users/${testUser.username}`);
+    assert.strictEqual(edKey.controller, `https://modelscript.net/users/${testUser.username}`);
 
     // Verify roundtrip decoding of multibase key
     const recoveredPem = multibaseToEd25519Pem(edKey.publicKeyMultibase);

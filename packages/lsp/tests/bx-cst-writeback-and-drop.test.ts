@@ -530,8 +530,8 @@ describe("Phase 3: Standardized CstUnparser Writeback, GenericDSL Mutations & Mo
     const docs = new Map<string, string>();
     const makeBackend = () =>
       createSimulinkDiagramBackend({
-        generic: { deps: { getDocumentText: (u: string) => docs.get(u) } } as any,
-      } as any);
+        getDocumentText: (u: string) => docs.get(u),
+      });
 
     const slxXmlUri = "file:///test/system.slx";
     const slxXml = `<ModelInformation>

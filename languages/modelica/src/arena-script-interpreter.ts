@@ -155,25 +155,7 @@ export class ArenaScriptInterpreter {
     const positional: ScriptAstNode[] = [];
     const named = new Map<string, ScriptAstNode>();
 
-    // 1. Direct properties (mock AST / older treesitter)
-    const legacyArgs = callNode.functionCallArguments?.arguments ?? callNode.arguments;
-    if (Array.isArray(legacyArgs)) {
-      for (const arg of legacyArgs) {
-        positional.push(arg.expression ?? arg);
-      }
-    }
-    const legacyNamed = callNode.functionCallArguments?.namedArguments ?? callNode.namedArguments;
-    if (Array.isArray(legacyNamed)) {
-      for (const na of legacyNamed) {
-        const name = na.identifier?.text ?? na.name;
-        if (name) named.set(name, na.argument?.expression ?? na.expression ?? (na as ScriptAstNode));
-      }
-    }
-    if (positional.length > 0 || named.size > 0) {
-      return { positional, named };
-    }
-
-    // 2. Native WASM CST traversal
+    // Native WASM CST traversal
     const callArgsNode = callNode.children?.find((c) => c.type === "function_call_args") ?? callNode;
     function walkArgs(node: ScriptAstNode | null | undefined) {
       if (!node) return;

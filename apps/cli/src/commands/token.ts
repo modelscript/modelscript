@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CommandModule } from "yargs";
-import { getApiUrl, getAuthHeaders, getToken } from "../util/auth.js";
+import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
+import { getToken } from "../util/auth.js";
 
 interface TokenCreateArgs {
   name: string;
@@ -26,37 +27,6 @@ interface TokenRevokeArgs {
   apiUrl?: string | undefined;
   registry?: string | undefined;
   json?: boolean | undefined;
-}
-
-interface TokenCreateResponse {
-  error?: string | undefined;
-  name?: string | undefined;
-  id?: number | string | undefined;
-  prefix?: string | undefined;
-  scopes?: string[] | undefined;
-  packagePattern?: string | undefined;
-  ipAllowlist?: string | null | undefined;
-  expiresAt?: string | null | undefined;
-  token?: string | undefined;
-}
-
-interface TokenListEntry {
-  id: number | string;
-  name: string;
-  token_prefix?: string | undefined;
-  scopes?: string[] | undefined;
-  package_pattern?: string | undefined;
-  expires_at?: string | null | undefined;
-}
-
-interface TokenListResponse {
-  error?: string | undefined;
-  tokens?: TokenListEntry[] | undefined;
-}
-
-interface TokenRevokeResponse {
-  error?: string | undefined;
-  [key: string]: unknown;
 }
 
 export const Token: CommandModule = {
@@ -165,30 +135,20 @@ async function handleCreateToken(args: TokenCreateArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
   const scopes = Array.isArray(args.scope) ? args.scope : [args.scope || "packages:publish"];
+  const ipAllowlist = args.cidr || args.ipAllowlist;
 
   try {
-    const res = await fetch(`${apiUrl}/api/v1/auth/tokens`, {
-      method: "POST",
-      headers: {
-        ...getAuthHeaders(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
+    const data = await apiRequest(apiUrl, "post", "/api/v1/auth/tokens", {
+      body: {
         name: args.name,
         scopes,
         packagePattern: args.pattern || "*",
-        ipAllowlist: args.cidr || args.ipAllowlist || undefined,
-        expiresInDays: args.expires,
-      }),
+        ...(ipAllowlist ? { ipAllowlist } : {}),
+        ...(args.expires !== undefined ? { expiresInDays: args.expires } : {}),
+      },
     });
-
-    const data = (await res.json().catch(() => ({}))) as TokenCreateResponse;
-    if (!res.ok) {
-      console.error(`Failed to create token: ${data.error || res.statusText}`);
-      process.exit(1);
-    }
 
     if (args.json) {
       console.log(JSON.stringify(data, null, 2));
@@ -207,6 +167,10 @@ async function handleCreateToken(args: TokenCreateArgs): Promise<void> {
       console.log("  ⚠️  Save this token now; you will NOT be able to view it again.\n");
     }
   } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Failed to create token: ${err.message}`);
+      process.exit(1);
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Network error: ${msg}`);
     process.exit(1);
@@ -220,22 +184,12 @@ async function handleListTokens(args: TokenListArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
   try {
-    const res = await fetch(`${apiUrl}/api/v1/auth/tokens`, {
-      headers: {
-        ...getAuthHeaders(),
-      },
-    });
+    const data = await apiRequest(apiUrl, "get", "/api/v1/auth/tokens");
 
-    const data = (await res.json().catch(() => ({}))) as TokenListResponse;
-    if (!res.ok) {
-      console.error(`Failed to list tokens: ${data.error || res.statusText}`);
-      process.exit(1);
-    }
-
-    const tokens: TokenListEntry[] = data.tokens || [];
+    const tokens = data.tokens || [];
     if (args.json) {
       console.log(JSON.stringify(tokens, null, 2));
       return;
@@ -268,6 +222,10 @@ async function handleListTokens(args: TokenListArgs): Promise<void> {
     }
     console.log("");
   } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Failed to list tokens: ${err.message}`);
+      process.exit(1);
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Network error: ${msg}`);
     process.exit(1);
@@ -281,21 +239,12 @@ async function handleRevokeToken(args: TokenRevokeArgs): Promise<void> {
     process.exit(1);
   }
 
-  const apiUrl = (args.apiUrl || args.registry || getApiUrl()).replace(/\/+$/, "");
+  const apiUrl = normalizeApiUrl(args.apiUrl || args.registry);
 
   try {
-    const res = await fetch(`${apiUrl}/api/v1/auth/tokens/${args.id}`, {
-      method: "DELETE",
-      headers: {
-        ...getAuthHeaders(),
-      },
+    const data = await apiRequest(apiUrl, "delete", "/api/v1/auth/tokens/{id}", {
+      params: { id: String(args.id) },
     });
-
-    const data = (await res.json().catch(() => ({}))) as TokenRevokeResponse;
-    if (!res.ok) {
-      console.error(`Failed to revoke token: ${data.error || res.statusText}`);
-      process.exit(1);
-    }
 
     if (args.json) {
       console.log(JSON.stringify(data, null, 2));
@@ -303,6 +252,10 @@ async function handleRevokeToken(args: TokenRevokeArgs): Promise<void> {
       console.log(`✓ Token ID ${args.id} successfully revoked.`);
     }
   } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      console.error(`Failed to revoke token: ${err.message}`);
+      process.exit(1);
+    }
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Network error: ${msg}`);
     process.exit(1);

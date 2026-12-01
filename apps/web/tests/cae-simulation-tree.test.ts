@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  extractTetBoundaryFaces,
+  generateFluidEnclosureMesh,
+  generateLocalTetMesh,
+  runLocalCfdStudy,
+  runLocalFeaStudy,
+} from "@modelscript/cad-viewer/cae-local-runner";
 import { buildCaeSimulationModel, evaluateCaeReadiness } from "@modelscript/cad-viewer/CaeSimulationTree";
 import {
   computeRk4Streamlines,
@@ -9,13 +16,6 @@ import {
 } from "@modelscript/cad-viewer/VtkRenderer";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  extractTetBoundaryFaces,
-  generateFluidEnclosureMesh,
-  generateLocalTetMesh,
-  runLocalCfdStudy,
-  runLocalFeaStudy,
-} from "../../../packages/editor/src/workbench/util/cae-local-runner";
 
 describe("CaeSimulationTree — buildCaeSimulationModel", () => {
   it("extracts SimScale-style tree sections from a CalculiX/Abaqus FEA .inp deck", () => {

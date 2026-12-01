@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { evaluateModelScriptPortCompatibility, type DiagramPortSignature } from "@modelscript/diagram";
-import { cellsToDiagramData, renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
-import type { SymbolIndex } from "@modelscript/runtime";
 import {
   DiagramApplyEditsParams,
   DiagramDrillDownParams,
@@ -10,7 +8,9 @@ import {
   DiagramMethods,
   type DiagramValidateConnectionParams,
   type DiagramValidateConnectionResult,
-} from "../diagramProtocol.js";
+} from "@modelscript/diagram/protocol";
+import { cellsToDiagramData, renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
+import type { SymbolIndex } from "@modelscript/runtime";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getCompositeName } from "../utils/hierarchy-utils.js";

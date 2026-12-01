@@ -3,6 +3,7 @@
 import { CdclSatSolver, type LitId, type VarId } from "@modelscript/runtime";
 import { AIG_FALSE, aigIsInverted, aigNodeId, type AigGraph, type AigLit } from "../synth/aig.js";
 import type { MappedGateCell, MappedGateNetlist } from "../synth/synthesize.js";
+import { FNV1A_OFFSET_32, FNV1A_PRIME_32 } from "../utils/hash.js";
 
 export interface LecResult {
   equivalent: boolean;
@@ -621,13 +622,13 @@ class ConeHasher {
             this.aigPiH2[id] = ph2;
             this.aigPiHashed[id] = 1;
           }
-          let h1 = 0x811c9dc5 | 0;
+          let h1 = FNV1A_OFFSET_32 | 0;
           let h2 = 0x6a09e667 | 0;
-          h1 = Math.imul(h1 ^ 1, 0x01000193);
+          h1 = Math.imul(h1 ^ 1, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ 0x9e3779ba, 0x85ebca6b);
-          h1 = Math.imul(h1 ^ this.aigPiH1[id]!, 0x01000193);
+          h1 = Math.imul(h1 ^ this.aigPiH1[id]!, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((this.aigPiH1[id]! + 0x9e3779b9) | 0), 0x85ebca6b);
-          h1 = Math.imul(h1 ^ this.aigPiH2[id]!, 0x01000193);
+          h1 = Math.imul(h1 ^ this.aigPiH2[id]!, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((this.aigPiH2[id]! + 0x9e3779b9) | 0), 0x85ebca6b);
           aigMerkleH1[id] = h1;
           aigMerkleH2[id] = h2;
@@ -657,10 +658,10 @@ class ConeHasher {
           const lInv = aigIsInverted(node.left) ? 1 : 0;
           const rId = aigNodeId(node.right);
           const rInv = aigIsInverted(node.right) ? 1 : 0;
-          let h1 = 0x811c9dc5 | 0;
+          let h1 = FNV1A_OFFSET_32 | 0;
           let h2 = 0x6a09e667 | 0;
           const mix = (v: number): void => {
-            h1 = Math.imul(h1 ^ v, 0x01000193);
+            h1 = Math.imul(h1 ^ v, FNV1A_PRIME_32);
             h2 = Math.imul(h2 ^ ((v + 0x9e3779b9) | 0), 0x85ebca6b);
           };
           mix(2);
@@ -731,14 +732,14 @@ class ConeHasher {
             this.netH2[nid] = nh2;
             this.netNameHashed[nid] = 1;
           }
-          let h1 = 0x811c9dc5 | 0;
+          let h1 = FNV1A_OFFSET_32 | 0;
           let h2 = 0x6a09e667 | 0;
           const tag = isBoundary[nid] === 1 ? 10 : 12;
-          h1 = Math.imul(h1 ^ tag, 0x01000193);
+          h1 = Math.imul(h1 ^ tag, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((tag + 0x9e3779b9) | 0), 0x85ebca6b);
-          h1 = Math.imul(h1 ^ this.netH1[nid]!, 0x01000193);
+          h1 = Math.imul(h1 ^ this.netH1[nid]!, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((this.netH1[nid]! + 0x9e3779b9) | 0), 0x85ebca6b);
-          h1 = Math.imul(h1 ^ this.netH2[nid]!, 0x01000193);
+          h1 = Math.imul(h1 ^ this.netH2[nid]!, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((this.netH2[nid]! + 0x9e3779b9) | 0), 0x85ebca6b);
           netMerkleH1[nid] = h1;
           netMerkleH2[nid] = h2;
@@ -771,10 +772,10 @@ class ConeHasher {
         top--;
         if (netState[nid] === 2) continue;
         const cIdx = driverCellByNet[nid]!;
-        let h1 = 0x811c9dc5 | 0;
+        let h1 = FNV1A_OFFSET_32 | 0;
         let h2 = 0x6a09e667 | 0;
         const mix = (v: number): void => {
-          h1 = Math.imul(h1 ^ v, 0x01000193);
+          h1 = Math.imul(h1 ^ v, FNV1A_PRIME_32);
           h2 = Math.imul(h2 ^ ((v + 0x9e3779b9) | 0), 0x85ebca6b);
         };
         mix(11);
@@ -816,7 +817,7 @@ class ConeHasher {
     if (rootNetId === undefined) return "";
     if (this.ensureNetMerkle(rootNetId)) {
       const invBit = aigIsInverted(specLit) ? 1 : 0;
-      let sh1 = Math.imul((this.aigMerkleH1[specId]! ^ invBit) | 0, 0x01000193);
+      let sh1 = Math.imul((this.aigMerkleH1[specId]! ^ invBit) | 0, FNV1A_PRIME_32);
       let sh2 = Math.imul((this.aigMerkleH2[specId]! ^ ((invBit + 0x9e3779b9) | 0)) | 0, 0x85ebca6b);
       sh1 = (sh1 ^ (sh1 >>> 16)) | 0;
       sh2 = (sh2 ^ (sh2 >>> 16)) | 0;
@@ -877,10 +878,10 @@ class ConeHasher {
       }
     }
 
-    let h1 = 0x811c9dc5 | 0;
+    let h1 = FNV1A_OFFSET_32 | 0;
     let h2 = 0x6a09e667 | 0;
     const mixInt = (v: number): void => {
-      h1 = Math.imul(h1 ^ v, 0x01000193);
+      h1 = Math.imul(h1 ^ v, FNV1A_PRIME_32);
       h2 = Math.imul(h2 ^ ((v + 0x9e3779b9) | 0), 0x85ebca6b);
     };
 
@@ -1027,13 +1028,13 @@ class ConeHasher {
 }
 
 function hashStringPair(s: string): [number, number] {
-  let h1 = 0x811c9dc5 | 0;
+  let h1 = FNV1A_OFFSET_32 | 0;
   let h2 = 0x6a09e667 | 0;
-  h1 = Math.imul(h1 ^ s.length, 0x01000193);
+  h1 = Math.imul(h1 ^ s.length, FNV1A_PRIME_32);
   h2 = Math.imul(h2 ^ ((s.length + 0x9e3779b9) | 0), 0x85ebca6b);
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h1 = Math.imul(h1 ^ ch, FNV1A_PRIME_32);
     h2 = Math.imul(h2 ^ ((ch + 0x9e3779b9) | 0), 0x85ebca6b);
   }
   return [h1, h2];

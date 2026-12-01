@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { CheckIcon, CodeIcon, CopyIcon, DownloadIcon, GraphIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, IconButton, Text } from "@primer/react";
 import DOMPurify from "dompurify";
@@ -8,8 +10,6 @@ import React, { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
 import { getErrorMessage } from "../../util/error";
-import Box from "../Box";
-import Spinner from "../Spinner";
 import { useWheelZoom, ZoomHintBadge } from "./useArtifactZoom";
 
 export interface MermaidViewConfig {

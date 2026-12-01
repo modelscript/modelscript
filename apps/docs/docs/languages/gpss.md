@@ -25,9 +25,13 @@ ModelScript Alpha-tier language package for **GPSS** (General Purpose Simulation
 # Validate and lint GPSS models
 msx lint model.gps
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/gpss test
+# Inspect parsed symbols and model summary
+msx inspect model.gps
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="gpss" />
 
 ---
 

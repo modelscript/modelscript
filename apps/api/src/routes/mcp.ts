@@ -99,7 +99,7 @@ export function mcpRouter(database: LibraryDatabase): Router {
         return {
           allowed: q.allowed,
           reason: q.reason,
-          balance: q.userBalance,
+          creditBalance: q.userBalance,
           required: q.estimatedCost,
           profileId: q.profileId,
         };

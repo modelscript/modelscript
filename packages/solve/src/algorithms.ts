@@ -27,13 +27,10 @@ export type DiffBackendSpec =
 
 export const DenseLU = (): LinearSolverSpec => ({ kind: "dense-lu" });
 export const SparseLU = (): LinearSolverSpec => ({ kind: "sparse-lu" });
-export const KLUFactorization = (): LinearSolverSpec => ({ kind: "klu" });
 export const GMRES = (opts?: { restart?: number; tol?: number }): LinearSolverSpec => ({ kind: "gmres", ...opts });
 
-export const FiniteDiff = (relStep?: number): DiffBackendSpec => ({ kind: "finite-diff", relStep });
 export const ForwardAD = (): DiffBackendSpec => ({ kind: "forward-ad" });
-export const ForwardColoredAD = (): DiffBackendSpec => ({ kind: "forward-colored-ad" });
-export const ReverseAD = (): DiffBackendSpec => ({ kind: "reverse-ad" });
+const ForwardColoredAD = (): DiffBackendSpec => ({ kind: "forward-colored-ad" });
 
 // ── Algorithm Descriptors ──
 

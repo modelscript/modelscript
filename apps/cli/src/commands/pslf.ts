@@ -23,12 +23,24 @@ import {
   psseRawToPslfEpc,
   writePslfDyd,
   writePslfEpc,
-  type PslfDiagnostic,
 } from "@modelscript/pslf";
-import { formatPowerFlowReport, parseDyr, parseRaw, serializeDyrCase, solvePowerFlow, writeRaw } from "@modelscript/psse";
+import {
+  formatPowerFlowReport,
+  parseDyr,
+  parseRaw,
+  serializeDyrCase,
+  solvePowerFlow,
+  writeRaw,
+} from "@modelscript/psse";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "pslf <action> [files...]",
@@ -62,19 +74,11 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
     const out = argv["out"] as string | undefined;
     const dyrOpt = argv["dyr"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[pslf] No input file specified. Usage: msx pslf <action> <file.epc>");
-      process.exit(1);
-    }
-
-    const firstFile = files[0]!;
-    const absPath = path.resolve(process.cwd(), firstFile);
-    if (!fs.existsSync(absPath)) {
-      console.error(`[pslf] File not found: ${absPath}`);
-      process.exit(1);
-    }
-
-    const content = fs.readFileSync(absPath, "utf-8");
+    const primaryInputs = resolveCliInputFiles(files.length > 0 ? [files[0]!] : [], {
+      emptyErrorMessage: "[pslf] No input file specified. Usage: msx pslf <action> <file.epc>",
+      notFoundErrorMessage: (absPath) => `[pslf] File not found: ${absPath}`,
+    });
+    const { rawFile: firstFile, content } = primaryInputs[0]!;
 
     switch (action) {
       case "inspect":
@@ -118,7 +122,7 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✔ No dynamic model errors or invalid parameters found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : "▲ WARN";
+              const tag = formatLintSeverity(d.severity, "icon");
               console.log(`  ${tag} [${d.code}] ${d.element ? `(${d.element}) ` : ""}${d.message}`);
             }
           }
@@ -133,10 +137,10 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✔ No topological or data integrity diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : "▲ WARN";
+              const tag = formatLintSeverity(d.severity, "icon");
               console.log(`  ${tag} [${d.code}] ${d.element ? `(${d.element}) ` : ""}${d.message}`);
             }
-            if (diags.some((d: PslfDiagnostic) => d.severity === "error")) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -167,8 +171,10 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
         const rawText = writeRaw(psseRaw);
 
         const outRaw = out ?? `${path.basename(firstFile, path.extname(firstFile))}.raw`;
-        fs.writeFileSync(path.resolve(process.cwd(), outRaw), rawText, "utf-8");
-        console.log(`  ✔ Exported PSS/E RAW power flow case to ${outRaw} (${psseRaw.buses.size} buses)`);
+        writeOrPreviewTextOutput(rawText, outRaw, {
+          writtenMessage: (_resolvedPath, rawOut) =>
+            `  ✔ Exported PSS/E RAW power flow case to ${rawOut} (${psseRaw.buses.size} buses)`,
+        });
 
         const dydPath = dyrOpt ?? (files[1] && files[1].endsWith(".dyd") ? files[1] : undefined);
         if (dydPath && fs.existsSync(path.resolve(process.cwd(), dydPath))) {
@@ -176,8 +182,10 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
           const psseDyr = pslfDydToPsseDyr(dyd);
           const dyrText = serializeDyrCase(psseDyr);
           const outDyr = `${path.basename(outRaw, path.extname(outRaw))}.dyr`;
-          fs.writeFileSync(path.resolve(process.cwd(), outDyr), dyrText, "utf-8");
-          console.log(`  ✔ Exported PSS/E DYR dynamics file to ${outDyr} (${psseDyr.records.length} records)`);
+          writeOrPreviewTextOutput(dyrText, outDyr, {
+            writtenMessage: (_resolvedPath, rawOut) =>
+              `  ✔ Exported PSS/E DYR dynamics file to ${rawOut} (${psseDyr.records.length} records)`,
+          });
         }
         break;
       }
@@ -189,8 +197,10 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
         const epcText = writePslfEpc(epc);
 
         const outEpc = out ?? `${path.basename(firstFile, path.extname(firstFile))}.epc`;
-        fs.writeFileSync(path.resolve(process.cwd(), outEpc), epcText, "utf-8");
-        console.log(`  ✔ Exported GE PSLF EPC power flow case to ${outEpc} (${epc.buses.size} buses)`);
+        writeOrPreviewTextOutput(epcText, outEpc, {
+          writtenMessage: (_resolvedPath, rawOut) =>
+            `  ✔ Exported GE PSLF EPC power flow case to ${rawOut} (${epc.buses.size} buses)`,
+        });
 
         const dyrPath = dyrOpt ?? (files[1] && files[1].endsWith(".dyr") ? files[1] : undefined);
         if (dyrPath && fs.existsSync(path.resolve(process.cwd(), dyrPath))) {
@@ -198,8 +208,10 @@ export const PslfCommand: CommandModule<Record<string, unknown>, Record<string, 
           const pslfDyd = psseDyrToPslfDyd(dyrCase);
           const dydText = writePslfDyd(pslfDyd);
           const outDyd = `${path.basename(outEpc, path.extname(outEpc))}.dyd`;
-          fs.writeFileSync(path.resolve(process.cwd(), outDyd), dydText, "utf-8");
-          console.log(`  ✔ Exported GE PSLF DYD dynamics file to ${outDyd} (${pslfDyd.models.length} models)`);
+          writeOrPreviewTextOutput(dydText, outDyd, {
+            writtenMessage: (_resolvedPath, rawOut) =>
+              `  ✔ Exported GE PSLF DYD dynamics file to ${rawOut} (${pslfDyd.models.length} models)`,
+          });
         }
         break;
       }

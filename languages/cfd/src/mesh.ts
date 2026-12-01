@@ -101,45 +101,209 @@ export function meshPayloadToLbmObstacle(
   };
 }
 
+function stripSu2Comment(raw: string): string {
+  const commentIdx = raw.indexOf("%");
+  return (commentIdx >= 0 ? raw.slice(0, commentIdx) : raw).trim();
+}
+
+function parseSu2Directive(line: string): [string, string] | null {
+  const match = /^([A-Z_]+)\s*=\s*(.*)$/.exec(line);
+  return match ? [match[1]!, match[2]!.trim()] : null;
+}
+
+function detectSu2Dimension(lines: string[]): 2 | 3 {
+  for (const raw of lines) {
+    const line = stripSu2Comment(raw);
+    if (!line) continue;
+    const directive = parseSu2Directive(line);
+    if (directive?.[0] === "NDIME") {
+      const dim = parseInt(directive[1], 10);
+      if (dim === 2 || dim === 3) return dim;
+      break;
+    }
+  }
+  return 3;
+}
+
+function isWallLikeMarker(tag: string, preferredTags: Set<string>): boolean {
+  const lower = tag.toLowerCase();
+  return (
+    preferredTags.has(lower) ||
+    lower.includes("wall") ||
+    lower.includes("body") ||
+    lower.includes("airfoil") ||
+    lower.includes("wing") ||
+    lower.includes("drone") ||
+    lower.includes("blade")
+  );
+}
+
+function selectMarkerElements(markers: Map<string, number[]>, wallMarkers: string[]): number[] {
+  const preferredTags = new Set(wallMarkers.map((w) => w.toLowerCase()));
+  const selected: number[] = [];
+  for (const [tag, elems] of markers.entries()) {
+    if (isWallLikeMarker(tag, preferredTags)) {
+      selected.push(...elems);
+    }
+  }
+  if (selected.length === 0) {
+    for (const elems of markers.values()) {
+      selected.push(...elems);
+    }
+  }
+  return selected;
+}
+
+function extrudeBoundarySegments(
+  positions: number[],
+  segmentIndices: number[],
+): { positions: number[]; indices: number[]; edgeIndices: number[] } | null {
+  const totalVerts = Math.floor(positions.length / 3);
+  const usedMap = new Map<number, number>();
+  const basePts: number[] = [];
+  const validSegments: [number, number][] = [];
+
+  const intern = (origIdx: number): number => {
+    let idx = usedMap.get(origIdx);
+    if (idx === undefined) {
+      idx = basePts.length / 3;
+      usedMap.set(origIdx, idx);
+      basePts.push(positions[origIdx * 3]!, positions[origIdx * 3 + 1]!, positions[origIdx * 3 + 2]!);
+    }
+    return idx;
+  };
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let i = 0; i + 1 < segmentIndices.length; i += 2) {
+    const a = segmentIndices[i]!;
+    const b = segmentIndices[i + 1]!;
+    if (a < 0 || a >= totalVerts || b < 0 || b >= totalVerts) continue;
+    const na = intern(a);
+    const nb = intern(b);
+    validSegments.push([na, nb]);
+    for (const vi of [na, nb]) {
+      const x = basePts[vi * 3]!;
+      const y = basePts[vi * 3 + 1]!;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  if (validSegments.length === 0 || basePts.length < 6) return null;
+
+  const span = Math.max(maxX - minX, maxY - minY);
+  const halfDepth = 0.5 * Math.max(1e-3, span * 0.1);
+  const n = basePts.length / 3;
+  const outPositions = new Array<number>(n * 6);
+  for (let v = 0; v < n; v++) {
+    const x = basePts[v * 3]!;
+    const y = basePts[v * 3 + 1]!;
+    const z = basePts[v * 3 + 2]!;
+    outPositions[v * 3] = x;
+    outPositions[v * 3 + 1] = y;
+    outPositions[v * 3 + 2] = z - halfDepth;
+    outPositions[(n + v) * 3] = x;
+    outPositions[(n + v) * 3 + 1] = y;
+    outPositions[(n + v) * 3 + 2] = z + halfDepth;
+  }
+
+  const outIndices: number[] = [];
+  const outEdges: number[] = [];
+  for (const [a, b] of validSegments) {
+    const a1 = n + a;
+    const b1 = n + b;
+    outIndices.push(a, b, b1, a, b1, a1);
+    outEdges.push(a, b, a1, b1);
+  }
+
+  return { positions: outPositions, indices: outIndices, edgeIndices: outEdges };
+}
+
+function finiteOrZero(raw: string): number {
+  const val = parseFloat(raw);
+  return Number.isFinite(val) ? val : 0;
+}
+
 /**
  * Extracts surface triangle meshes from an SU2 ASCII mesh deck (.su2).
- * Inspects MARKER_TAG boundary elements, falling back to volume tets surface faces.
+ * Supports both 3D meshes (MARKER_TAG triangles/quads or volume tet boundary faces)
+ * and 2D NDIME=2 meshes (2D x/y points, vtkType=5/9 domain triangles/quads, and vtkType=3 boundary markers).
  */
 export function parseSu2MeshSurface(
   su2Text: string,
   wallMarkers: string[] = [],
-): { positions: number[]; indices: number[] } | null {
+): { positions: number[]; indices: number[]; edgeIndices?: number[] } | null {
   const lines = su2Text.split(/\r?\n/);
+  const ndime = detectSu2Dimension(lines);
   const positions: number[] = [];
   const allMarkerTris = new Map<string, number[]>();
+  const allMarkerEdges = new Map<string, number[]>();
+  const elemTris: number[] = [];
   const volTetIndices: number[] = [];
 
   let i = 0;
   while (i < lines.length) {
-    const line = lines[i]!.trim();
-    if (line.startsWith("NPOIN=")) {
-      const npoin = parseInt(line.split("=")[1]!.trim(), 10);
+    const line = stripSu2Comment(lines[i]!);
+    const directive = parseSu2Directive(line);
+    if (!directive) {
+      i++;
+      continue;
+    }
+    const [keyword, value] = directive;
+
+    if (keyword === "NPOIN") {
+      const npoin = parseInt(value, 10);
       i++;
       for (let p = 0; p < npoin && i < lines.length; i++) {
-        const ptLine = lines[i]!.trim();
-        if (!ptLine || ptLine.startsWith("%")) continue;
+        const ptLine = stripSu2Comment(lines[i]!);
+        if (!ptLine) continue;
         const cols = ptLine.split(/\s+/);
-        if (cols.length >= 3) {
-          positions.push(parseFloat(cols[0]!) || 0, parseFloat(cols[1]!) || 0, parseFloat(cols[2]!) || 0);
+        if (ndime === 2) {
+          if (cols.length >= 2) {
+            positions.push(finiteOrZero(cols[0]!), finiteOrZero(cols[1]!), 0);
+            p++;
+          }
+        } else if (cols.length >= 3) {
+          positions.push(finiteOrZero(cols[0]!), finiteOrZero(cols[1]!), finiteOrZero(cols[2]!));
+          p++;
+        } else if (cols.length === 2) {
+          positions.push(finiteOrZero(cols[0]!), finiteOrZero(cols[1]!), 0);
           p++;
         }
       }
       continue;
     }
-    if (line.startsWith("NELEM=")) {
-      const nelem = parseInt(line.split("=")[1]!.trim(), 10);
+
+    if (keyword === "NELEM") {
+      const nelem = parseInt(value, 10);
       i++;
       for (let e = 0; e < nelem && i < lines.length; i++) {
-        const elLine = lines[i]!.trim();
-        if (!elLine || elLine.startsWith("%")) continue;
+        const elLine = stripSu2Comment(lines[i]!);
+        if (!elLine) continue;
         const cols = elLine.split(/\s+/);
         const vtkType = parseInt(cols[0]!, 10);
-        if ((vtkType === 10 || vtkType === 24) && cols.length >= 5) {
+        if (vtkType === 5 && cols.length >= 4) {
+          const n0 = parseInt(cols[1]!, 10);
+          const n1 = parseInt(cols[2]!, 10);
+          const n2 = parseInt(cols[3]!, 10);
+          if (Number.isInteger(n0) && Number.isInteger(n1) && Number.isInteger(n2)) {
+            elemTris.push(n0, n1, n2);
+          }
+        } else if (vtkType === 9 && cols.length >= 5) {
+          const n0 = parseInt(cols[1]!, 10);
+          const n1 = parseInt(cols[2]!, 10);
+          const n2 = parseInt(cols[3]!, 10);
+          const n3 = parseInt(cols[4]!, 10);
+          if (Number.isInteger(n0) && Number.isInteger(n1) && Number.isInteger(n2) && Number.isInteger(n3)) {
+            elemTris.push(n0, n1, n2, n0, n2, n3);
+          }
+        } else if ((vtkType === 10 || vtkType === 24) && cols.length >= 5) {
           volTetIndices.push(
             parseInt(cols[1]!, 10),
             parseInt(cols[2]!, 10),
@@ -151,65 +315,72 @@ export function parseSu2MeshSurface(
       }
       continue;
     }
-    if (line.startsWith("MARKER_TAG=")) {
-      const tag = line.split("=")[1]!.trim();
+
+    if (keyword === "MARKER_TAG") {
+      const tag = value;
       i++;
-      while (i < lines.length && !lines[i]!.trim().startsWith("MARKER_ELEMS=")) {
+      let markerElemsCount: number | null = null;
+      while (i < lines.length) {
+        const mHeader = stripSu2Comment(lines[i]!);
+        const mDirective = parseSu2Directive(mHeader);
+        if (mDirective?.[0] === "MARKER_ELEMS") {
+          markerElemsCount = parseInt(mDirective[1], 10);
+          i++;
+          break;
+        }
         i++;
       }
-      if (i < lines.length && lines[i]!.trim().startsWith("MARKER_ELEMS=")) {
-        const melem = parseInt(lines[i]!.trim().split("=")[1]!.trim(), 10);
-        i++;
+      if (markerElemsCount !== null) {
         const tris: number[] = allMarkerTris.get(tag) ?? [];
-        for (let m = 0; m < melem && i < lines.length; i++) {
-          const mLine = lines[i]!.trim();
-          if (!mLine || mLine.startsWith("%")) continue;
+        const edges: number[] = allMarkerEdges.get(tag) ?? [];
+        for (let m = 0; m < markerElemsCount && i < lines.length; i++) {
+          const mLine = stripSu2Comment(lines[i]!);
+          if (!mLine) continue;
           const cols = mLine.split(/\s+/);
           const vtkType = parseInt(cols[0]!, 10);
-          if (vtkType === 5 && cols.length >= 4) {
-            tris.push(parseInt(cols[1]!, 10), parseInt(cols[2]!, 10), parseInt(cols[3]!, 10));
+          if (vtkType === 3 && cols.length >= 3) {
+            const n0 = parseInt(cols[1]!, 10);
+            const n1 = parseInt(cols[2]!, 10);
+            if (Number.isInteger(n0) && Number.isInteger(n1)) {
+              edges.push(n0, n1);
+            }
+          } else if (vtkType === 5 && cols.length >= 4) {
+            const n0 = parseInt(cols[1]!, 10);
+            const n1 = parseInt(cols[2]!, 10);
+            const n2 = parseInt(cols[3]!, 10);
+            if (Number.isInteger(n0) && Number.isInteger(n1) && Number.isInteger(n2)) {
+              tris.push(n0, n1, n2);
+            }
           } else if (vtkType === 9 && cols.length >= 5) {
             const n0 = parseInt(cols[1]!, 10);
             const n1 = parseInt(cols[2]!, 10);
             const n2 = parseInt(cols[3]!, 10);
             const n3 = parseInt(cols[4]!, 10);
-            tris.push(n0, n1, n2, n0, n2, n3);
+            if (Number.isInteger(n0) && Number.isInteger(n1) && Number.isInteger(n2) && Number.isInteger(n3)) {
+              tris.push(n0, n1, n2, n0, n2, n3);
+            }
           }
           m++;
         }
-        allMarkerTris.set(tag, tris);
+        if (tris.length > 0) allMarkerTris.set(tag, tris);
+        if (edges.length > 0) allMarkerEdges.set(tag, edges);
         continue;
       }
     }
     i++;
   }
 
-  if (positions.length < 9) return null;
+  if (positions.length < 6) return null;
 
-  // Prefer wall markers if present and non-empty, otherwise use all boundary markers
-  const preferredTags = new Set(wallMarkers.map((w) => w.toLowerCase()));
-  const selectedIndices: number[] = [];
-  for (const [tag, tris] of allMarkerTris.entries()) {
-    const lower = tag.toLowerCase();
-    if (
-      preferredTags.has(lower) ||
-      lower.includes("wall") ||
-      lower.includes("body") ||
-      lower.includes("airfoil") ||
-      lower.includes("wing") ||
-      lower.includes("drone") ||
-      lower.includes("blade")
-    ) {
-      selectedIndices.push(...tris);
-    }
+  // 1. Prefer wall surface markers (3D MARKER_TAG triangles/quads)
+  const selectedIndices = selectMarkerElements(allMarkerTris, wallMarkers);
+
+  // 2. For 2D meshes (or surface-only NELEM= decks), use 2D triangles/quads from NELEM=
+  if (selectedIndices.length === 0 && (ndime === 2 || volTetIndices.length === 0) && elemTris.length >= 3) {
+    selectedIndices.push(...elemTris);
   }
 
-  if (selectedIndices.length === 0) {
-    for (const tris of allMarkerTris.values()) {
-      selectedIndices.push(...tris);
-    }
-  }
-
+  // 3. Fallback to boundary faces of 3D volume tetrahedra
   if (selectedIndices.length === 0 && volTetIndices.length >= 4) {
     const faceMap = new Map<string, { count: number; tri: [number, number, number] }>();
     for (let e = 0; e < volTetIndices.length; e += 4) {
@@ -235,24 +406,52 @@ export function parseSu2MeshSurface(
     }
   }
 
-  if (selectedIndices.length < 3) return null;
+  const selectedEdges = selectMarkerElements(allMarkerEdges, wallMarkers);
+
+  // 4. Fallback for 2D boundary-only meshes that contain vtkType=3 MARKER_TAG segments without NELEM triangles
+  if (selectedIndices.length < 3 && selectedEdges.length >= 2) {
+    return extrudeBoundarySegments(positions, selectedEdges);
+  }
+
+  if (selectedIndices.length < 3 || positions.length < 9) return null;
 
   // Compact to only referenced surface vertices so CFD field sampling only operates on surface nodes
   const usedMap = new Map<number, number>();
   const compactPositions: number[] = [];
   const compactIndices: number[] = [];
-  const totalVerts = positions.length / 3;
-  for (const origIdx of selectedIndices) {
-    if (origIdx < 0 || origIdx >= totalVerts) continue;
+  const totalVerts = Math.floor(positions.length / 3);
+
+  const internVert = (origIdx: number): number => {
     let newIdx = usedMap.get(origIdx);
     if (newIdx === undefined) {
       newIdx = compactPositions.length / 3;
       usedMap.set(origIdx, newIdx);
       compactPositions.push(positions[origIdx * 3]!, positions[origIdx * 3 + 1]!, positions[origIdx * 3 + 2]!);
     }
-    compactIndices.push(newIdx);
+    return newIdx;
+  };
+
+  for (let idx = 0; idx + 2 < selectedIndices.length; idx += 3) {
+    const i0 = selectedIndices[idx]!;
+    const i1 = selectedIndices[idx + 1]!;
+    const i2 = selectedIndices[idx + 2]!;
+    if (i0 < 0 || i0 >= totalVerts || i1 < 0 || i1 >= totalVerts || i2 < 0 || i2 >= totalVerts) {
+      continue;
+    }
+    compactIndices.push(internVert(i0), internVert(i1), internVert(i2));
   }
 
   if (compactPositions.length < 9 || compactIndices.length < 3) return null;
-  return { positions: compactPositions, indices: compactIndices };
+
+  const compactEdgeIndices: number[] = [];
+  for (let idx = 0; idx + 1 < selectedEdges.length; idx += 2) {
+    const e0 = selectedEdges[idx]!;
+    const e1 = selectedEdges[idx + 1]!;
+    if (e0 < 0 || e0 >= totalVerts || e1 < 0 || e1 >= totalVerts) continue;
+    compactEdgeIndices.push(internVert(e0), internVert(e1));
+  }
+
+  return compactEdgeIndices.length >= 2
+    ? { positions: compactPositions, indices: compactIndices, edgeIndices: compactEdgeIndices }
+    : { positions: compactPositions, indices: compactIndices };
 }

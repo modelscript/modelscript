@@ -1288,13 +1288,6 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
   }
 }
 
-/**
- * Legacy alias that registers all 44 ModelScript languages (including Modelica).
- */
-export function registerModelicaLanguage(monaco: typeof Monaco): void {
-  registerAllModelscriptLanguages(monaco);
-}
-
 // ────────────────────────────────────────────────────────────────────
 // LSP Feature Providers
 // ────────────────────────────────────────────────────────────────────
@@ -1309,7 +1302,7 @@ export interface MonacoLspAdapterCallbacks {
 }
 
 /**
- * Connect an existing LSP ProtocolConnection to Monaco's language services across all 44 languages.
+ * Connect an existing LSP ProtocolConnection to Monaco's language services across all 170 languages.
  */
 export function setupMonacoLspAdapter(
   monaco: typeof Monaco,

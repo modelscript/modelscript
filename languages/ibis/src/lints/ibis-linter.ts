@@ -73,7 +73,22 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
       const mName = pin.modelName;
       // Skip standard power/gnd pins
       if (mName.toUpperCase() !== "POWER" && mName.toUpperCase() !== "GND" && mName.toUpperCase() !== "NC") {
-        if (!deck.models.has(mName)) {
+        const selector = deck.modelSelectors?.get(mName);
+        if (selector) {
+          const missingEntry = selector.entries.find((e) => !deck.models.has(e.modelName));
+          if (selector.entries.length === 0 || missingEntry) {
+            diags.push({
+              code: IbisErrorCode.MISSING_PIN_MODEL_BINDING.code,
+              rule: IbisErrorCode.MISSING_PIN_MODEL_BINDING.rule,
+              severity: IbisErrorCode.MISSING_PIN_MODEL_BINDING.severity,
+              message: IbisErrorCode.MISSING_PIN_MODEL_BINDING.message(
+                pin.pinName,
+                missingEntry ? missingEntry.modelName : mName,
+              ),
+              range: { startLine: pin.line, startCol: 1, endLine: pin.line, endCol: 20 },
+            });
+          }
+        } else if (!deck.models.has(mName)) {
           diags.push({
             code: IbisErrorCode.MISSING_PIN_MODEL_BINDING.code,
             rule: IbisErrorCode.MISSING_PIN_MODEL_BINDING.rule,
@@ -126,10 +141,10 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
     }
 
     // Check monotonic slope on I/V tables
-    checkMonotonicTable(diags, mod.name, "Pulldown", mod.pulldown, mod.line);
-    checkMonotonicTable(diags, mod.name, "Pullup", mod.pullup, mod.line);
-    checkMonotonicTable(diags, mod.name, "GND Clamp", mod.gndClamp, mod.line);
-    checkMonotonicTable(diags, mod.name, "Power Clamp", mod.powerClamp, mod.line);
+    checkMonotonicTable(diags, mod.name, "Pulldown", mod.pulldown, mod.line, true);
+    checkMonotonicTable(diags, mod.name, "Pullup", mod.pullup, mod.line, false);
+    checkMonotonicTable(diags, mod.name, "GND Clamp", mod.gndClamp, mod.line, true);
+    checkMonotonicTable(diags, mod.name, "Power Clamp", mod.powerClamp, mod.line, false);
 
     // M8318: Clamping diode divergence (> 10A)
     checkClampDivergence(diags, mod.name, "GND_Clamp", mod.gndClamp, mod.line);
@@ -167,14 +182,18 @@ function checkMonotonicTable(
   tableName: string,
   table: TableRow[] | undefined,
   line: number,
+  increasingWithTableV: boolean,
 ): void {
   if (!table || table.length < 2) return;
 
   for (let i = 0; i < table.length - 1; i++) {
     const p0 = table[i]!;
     const p1 = table[i + 1]!;
-    // In IBIS tables (where Pullup/Power Clamp are Vcc-referenced), current should monotonically increase with table voltage
-    if (p1.vOrT > p0.vOrT && p1.typ < p0.typ - 1e-4) {
+    if (p1.vOrT <= p0.vOrT) continue;
+    // GND-referenced tables (Pulldown, GND Clamp) increase with V_table = V_pin;
+    // Vcc-referenced tables (Pullup, Power Clamp) decrease with V_table = Vcc - V_pin.
+    const violates = increasingWithTableV ? p1.typ < p0.typ - 1e-4 : p1.typ > p0.typ + 1e-4;
+    if (violates) {
       diags.push({
         code: IbisErrorCode.NON_MONOTONIC_IV_CURVE.code,
         rule: IbisErrorCode.NON_MONOTONIC_IV_CURVE.rule,

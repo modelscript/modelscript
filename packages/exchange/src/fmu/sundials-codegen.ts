@@ -5,8 +5,8 @@
  */
 
 import type { DAEBuilder } from "@modelscript/runtime";
+import type { SolverOptions } from "@modelscript/simulate";
 import type { FmuResult } from "./fmi.js";
-import type { SolverOptions } from "./solver-options.js";
 import { formatCDouble } from "./transpiler-utils.js";
 
 // ── Public interface ──

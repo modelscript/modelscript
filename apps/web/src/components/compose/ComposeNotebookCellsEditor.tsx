@@ -279,9 +279,7 @@ export const ComposeNotebookCellsEditor: React.FC<ComposeNotebookCellsEditorProp
   aiBusy,
 }) => {
   const visibleModelScriptLanguages = useVisibleEditorLanguages();
-  const hasComposerAiPolish = useFeatureFlag("composer_ai_polish");
-  const hasAiPolishAlias = useFeatureFlag("ai_polish");
-  const isAiPolishFeatureEnabled = hasComposerAiPolish || hasAiPolishAlias;
+  const isAiPolishFeatureEnabled = useFeatureFlag("composer_ai_polish");
   const [slashMenuState, setSlashMenuState] = useState<{
     cellId: string;
     query: string;

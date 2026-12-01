@@ -88,4 +88,51 @@ describe("HEC-RAS Linter", () => {
     const warn = diags.find((d) => d.code === 3002);
     assert.ok(warn, "Should report M3002 Manning roughness out of bounds");
   });
+
+  it("exempts tributary reaches draining into a junction from external downstream BC requirement", () => {
+    const geom = parseGeometry(`
+Geom Title=Junction Lint Test
+Junct Name=Confluence
+Up River,Reach=Trib,Upper
+Dn River,Reach=Main,Lower
+River Reach=Trib,Upper
+Type RM Length L Ch R = 1 ,1.0 ,500,500,500
+#Sta/Elev= 3
+0 100 20 90 40 100
+#Mann= 3 , 0 , 0
+0 0.04 0 10 0.03 0 30 0.04 0
+Bank Sta=10,30
+Type RM Length L Ch R = 1 ,0.0 ,0,0,0
+#Sta/Elev= 3
+0 99 20 89 40 99
+#Mann= 3 , 0 , 0
+0 0.04 0 10 0.03 0 30 0.04 0
+Bank Sta=10,30
+River Reach=Main,Lower
+Type RM Length L Ch R = 1 ,5.0 ,500,500,500
+#Sta/Elev= 3
+0 98 20 88 40 98
+#Mann= 3 , 0 , 0
+0 0.04 0 10 0.03 0 30 0.04 0
+Bank Sta=10,30
+Type RM Length L Ch R = 1 ,4.0 ,0,0,0
+#Sta/Elev= 3
+0 97 20 87 40 97
+#Mann= 3 , 0 , 0
+0 0.04 0 10 0.03 0 30 0.04 0
+Bank Sta=10,30
+`);
+    const flow = parseFlow(`
+Flow Title=Junction Flow
+Boundary for River Rch & Prof#=Trib,Upper, 1
+Up Type= 0
+Dn Type= 0
+Boundary for River Rch & Prof#=Main,Lower, 1
+Up Type= 0
+Dn Type= 3
+Dn Slope=0.001
+`);
+    const diags = lintHecRas(geom, flow);
+    assert.strictEqual(diags.filter((d) => d.severity === "error").length, 0);
+  });
 });

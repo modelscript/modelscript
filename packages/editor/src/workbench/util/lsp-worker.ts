@@ -513,25 +513,6 @@ export function passCanvasToLsp(canvas: HTMLCanvasElement | OffscreenCanvas, uri
   worker.postMessage({ type: "START_ZERO_COPY", canvas: offscreen, uri, className }, [offscreen]);
 }
 
-/** Shut down the LSP worker gracefully. */
-export async function stopLsp(): Promise<void> {
-  if (connection) {
-    try {
-      await connection.sendRequest("shutdown");
-      connection.sendNotification("exit");
-    } catch {
-      // ignore — worker may already be dead
-    }
-    connection.dispose?.();
-    connection = null;
-  }
-  if (worker) {
-    worker.terminate();
-    worker = null;
-  }
-  initPromise = null;
-}
-
 if (typeof window !== "undefined") {
   window.addEventListener("START_ZERO_COPY_LSP", (e: Event) => {
     const detail = (e as CustomEvent<{ canvas?: OffscreenCanvas; uri?: string; className?: string }>).detail;

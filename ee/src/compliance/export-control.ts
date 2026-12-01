@@ -57,9 +57,6 @@ export const SANCTIONED_REGIONS = new Set<string>([
   "UA-65", // Kherson
 ]);
 
-export const OFAC_SANCTIONED_COUNTRIES = SANCTIONED_COUNTRIES;
-export const OFAC_SANCTIONED_REGIONS = SANCTIONED_REGIONS;
-
 export function isOfacSanctioned(countryCode?: string | null, regionCode?: string | null): boolean {
   if (countryCode && SANCTIONED_COUNTRIES.has(countryCode.toUpperCase().trim())) {
     return true;

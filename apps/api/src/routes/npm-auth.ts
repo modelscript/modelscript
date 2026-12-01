@@ -24,6 +24,7 @@ import { defaultMailer } from "../services/mailer.js";
 import { getClientIp } from "../util/client-ip.js";
 import { enforceExportCompliance } from "../util/compliance.js";
 import { signEmailVerificationToken } from "../util/email-verification.js";
+import { publicErrorMessage } from "../util/http-error.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../util/registration-policy.js";
 import { verifyAndConsumeBackupCode, verifyTotpCode } from "../util/totp.js";
 
@@ -288,8 +289,8 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
           message: preVerified ? "Account created and verified." : "Account created. Please verify your email address.",
         });
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Authentication failed";
-        res.status(500).json({ error: message });
+        console.error("[npm-auth] Authentication error:", err);
+        res.status(500).json({ error: publicErrorMessage(err, "Authentication failed") });
       }
     },
   );
@@ -308,7 +309,7 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
 
     try {
       const token = authHeader.substring(7);
-      const decoded = jwt.verify(token, JWT_SECRET) as {
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as {
         id?: number | undefined;
         username: string;
         scope?: string | undefined;

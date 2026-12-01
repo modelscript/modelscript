@@ -27,9 +27,13 @@ ModelScript **Alpha**-tier language package for **TRNSYS** (Transient System Sim
 # Validate and lint TRNSYS models
 msx lint model.dck
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/trnsys test
+# Inspect parsed symbols and model summary
+msx inspect model.dck
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="trnsys" />
 
 ---
 

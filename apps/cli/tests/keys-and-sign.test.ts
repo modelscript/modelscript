@@ -84,12 +84,7 @@ describe("msx keys and sign cryptographic operations and CLI utilities", () => {
           };
           registeredKeys.push(newKey);
           res.writeHead(201, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              key: newKey,
-              signing_verified: true,
-            }),
-          );
+          res.end(JSON.stringify(newKey));
         });
         return;
       }

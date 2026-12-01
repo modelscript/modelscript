@@ -2,4 +2,4 @@
 
 export * from "./cst-lowerer.js";
 export * from "./expression-lowerer.js";
-export * from "./string-expr-parser.js";
+export { SYSML_KEYWORDS, prefixSysmlExpression, tokenizeSysml, type SysML2Token } from "./string-expr-parser.js";

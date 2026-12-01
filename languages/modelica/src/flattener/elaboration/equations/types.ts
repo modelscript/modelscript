@@ -50,7 +50,6 @@ export interface LoweredBodyEquation {
   elseIfClauses?: {
     conditionExprId: number;
     bodyEquations: LoweredBodyEquation[];
-    equations: { kind: EqKind; lhs: number; rhs: number }[];
   }[];
   elseEquations?: LoweredBodyEquation[];
 }

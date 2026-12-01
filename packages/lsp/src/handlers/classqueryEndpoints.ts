@@ -572,7 +572,6 @@ export function registerClassQueryEndpoints(context: LspContext) {
           const moIdx = context.workspaceManager.getWorkspaceIndex("modelica");
           try {
             moIdx?.ensureIndexed?.(uri);
-            context.workspaceManager.globalWorkspaceIndex?.ensureIndexed?.(uri);
           } catch {
             // Best-effort lazy indexing; symbol lookup below handles unindexed entries gracefully.
           }
@@ -1000,7 +999,7 @@ export function registerClassQueryEndpoints(context: LspContext) {
       if (!ctx) return null;
 
       try {
-        if (!context.workspaceManager.globalModelicaQueryEngine) return null;
+        if (!context.workspaceManager.getQueryEngine("modelica")) return null;
         const element: unknown = context.workspaceManager.resolveClassInstance(params.uri ?? "", params.name);
 
         if (!isClassInstance(element)) return null;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   FileCodeIcon,
   PackageIcon,
@@ -11,7 +12,6 @@ import {
 } from "@primer/octicons-react";
 import { Button, Label, TextInput } from "@primer/react";
 import React from "react";
-import Box from "../../Box";
 import { ControlsBar, FilterPill, FilterPillGroup } from "../styles";
 
 export interface DigitalThreadControlsBarProps {

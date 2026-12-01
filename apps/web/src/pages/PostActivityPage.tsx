@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
-import { getPostQuotes, getPostReposts } from "../api";
+import { getPostQuotes, getPostReposts, type SocialPostRecord } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PageHeader from "../components/PageHeader";
 import Post from "../components/Post";
-import Spinner from "../components/Spinner";
-import type { PostItem } from "../types/api";
 import { usePageTitle } from "../util/title";
 
 const TabBar = styled.div`
@@ -66,8 +65,8 @@ const PostActivityPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<"quotes" | "reposts">("quotes");
   usePageTitle("Post Activity");
-  const [quotes, setQuotes] = useState<PostItem[]>([]);
-  const [reposts, setReposts] = useState<PostItem[]>([]);
+  const [quotes, setQuotes] = useState<SocialPostRecord[]>([]);
+  const [reposts, setReposts] = useState<SocialPostRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -78,7 +77,7 @@ const PostActivityPage: React.FC = () => {
         const [quotesData, repostsData] = await Promise.all([getPostQuotes(id), getPostReposts(id)]);
 
         setQuotes(quotesData.quotes || []);
-        setReposts(repostsData.reposts || []);
+        setReposts(repostsData.posts || (repostsData.reposts as unknown as SocialPostRecord[] | undefined) || []);
       } catch (err) {
         console.error("Failed to fetch post activity:", err);
       } finally {

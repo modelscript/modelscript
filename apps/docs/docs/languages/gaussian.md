@@ -27,9 +27,13 @@ ModelScript **Alpha**-tier language package for **Gaussian Input** (`.gjf` / `.c
 # Validate and lint Gaussian Input models
 msx lint model.gjf
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/gaussian test
+# Inspect parsed symbols and model summary
+msx inspect model.gjf
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="gaussian" />
 
 ---
 

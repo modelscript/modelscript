@@ -11,6 +11,11 @@ import type {
   GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type {
+  LinearConstraintSpec,
+  ZonotopePendingOverride,
+  ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
@@ -19,11 +24,6 @@ import React, { Suspense, useState } from "react";
 import Spinner from "../../../internal/Spinner";
 import type { DiagramDataProp } from "../../Diagram";
 import type { EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
-import type {
-  LinearConstraintSpec,
-  ZonotopePendingOverride,
-  ZonotopeWorkbenchState,
-} from "../../util/zonotope-workbench-state";
 import { EditorView } from "../types";
 import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
 import { UsdTimelineOverlay } from "./UsdTimelineOverlay";

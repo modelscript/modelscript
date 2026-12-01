@@ -22,28 +22,25 @@ flowchart LR
 
     OND["On-demand / Specialist"] --> MAT["audit-language-maturity.ts"]
     OND --> LUI["verify-language-ui-panels.ts"]
-    OND --> TGG["audit-tgg-envelopes.ts"]
-    OND --> WASM["audit-wasm-parsers.ts"]
 ```
 
 ## Quick Reference
 
-| File                                                             | npm Script                                    | Gate / Stage                                           | What It Checks                                                                                                                              |
-| ---------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`repo-doctor.ts`](./repo-doctor.ts)                             | `lint:repo`                                   | Pre-push, CI `lint`, `ci-local.sh`                     | Runs all 6 structural hygiene checks in one process (and `--fix` auto-syncs manifests/headers/versions).                                    |
-| [`lint-lockfile.ts`](./lint-lockfile.ts)                         | `lint:lockfile`                               | `repo-doctor`                                          | Verifies `pnpm-lock.yaml` (or `package-lock.json`) is in sync with manifests and cleanly staged in Git.                                     |
-| [`check-nx-cycles.js`](./check-nx-cycles.js)                     | `lint:cycles`                                 | `repo-doctor`                                          | Detects circular Nx project dependencies and enforces open-core / engine-vs-app / EE layer boundaries.                                      |
-| [`normalize-headers.ts`](./normalize-headers.ts)                 | `lint:headers`                                | `repo-doctor`                                          | Enforces `AGPL-3.0-or-later` vs. `LicenseRef-ModelScript-Enterprise` SPDX headers on all tracked source/script files.                       |
-| [`lint-filenames.ts`](./lint-filenames.ts)                       | `lint:filenames`                              | Pre-commit (`lint-staged`), `repo-doctor`, cross-OS CI | Enforces cross-OS filename conventions (PascalCase web components, kebab-case IDE/LSP files, no `test-*.test.ts`).                          |
-| [`lint-package-manifests.ts`](./lint-package-manifests.ts)       | `lint:manifests`                              | `repo-doctor`, cross-OS CI, release                    | Audits workspace `package.json`, `README.md`, `Dockerfile`, `tsconfig.json` paths, UI boundaries, and version sync.                         |
-| [`lint-type-safety-ratchet.ts`](./lint-type-safety-ratchet.ts)   | `lint:types-ratchet`                          | `repo-doctor`, cross-OS CI                             | Prevents regressions in explicit `any` and `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck` counts against `config/type-safety-baseline.json`. |
-| [`verify-dist-integrity.ts`](./verify-dist-integrity.ts)         | `verify:dist`                                 | Pre-push, CI `build`, cross-OS, release                | Verifies every `./dist/...` export exists & is non-empty, and `.wasm` / `src-gen/bindings.js` assets are copied to `dist/`.                 |
-| [`verify-pack-install.ts`](./verify-pack-install.ts)             | `verify:pack`                                 | CI `build`, cross-OS, nightly                          | Checks `package.json#files` whitelists, stale `pnpm.overrides`, `npm pack --dry-run`, and live ESM imports of core SDKs.                    |
-| [`audit-language-maturity.ts`](./audit-language-maturity.ts)     | `audit:languages`                             | On-demand / `benchmark-languages.ts`                   | Audits all languages against the 6-pillar maturity rubric (`beta` / `alpha` / `pre-alpha`).                                                 |
-| [`verify-language-ui-panels.ts`](./verify-language-ui-panels.ts) | `verify:language-ui`                          | On-demand                                              | Compiles every declared language `ui.panels` and `ui.simulationCards` entry via headless Vite transform.                                    |
-| [`audit-tgg-envelopes.ts`](./audit-tgg-envelopes.ts)             | `npx tsx scripts/lint/audit-tgg-envelopes.ts` | On-demand                                              | Inventories dedicated TGG vs. inline polyglot vs. missing TGG coverage across `languages/*`.                                                |
-| [`audit-wasm-parsers.ts`](./audit-wasm-parsers.ts)               | `npx tsx scripts/lint/audit-wasm-parsers.ts`  | On-demand (post-build)                                 | Verifies every language has a built `parser.wasm` and that LSP validation has no regex fallback.                                            |
-| [`repo-hygiene.test.mjs`](./repo-hygiene.test.mjs)               | `npx tsx scripts/lint/repo-hygiene.test.mjs`  | Manual self-test                                       | Unit and smoke tests for the `scripts/lint/` and `scripts/lib/workspaces.ts` toolkit itself.                                                |
+| File                                                             | npm Script                                   | Gate / Stage                                           | What It Checks                                                                                                                              |
+| ---------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`repo-doctor.ts`](./repo-doctor.ts)                             | `lint:repo`                                  | Pre-push, CI `lint`, `ci-local.sh`                     | Runs all 6 structural hygiene checks in one process (and `--fix` auto-syncs manifests/headers/versions).                                    |
+| [`lint-lockfile.ts`](./lint-lockfile.ts)                         | `lint:lockfile`                              | `repo-doctor`                                          | Verifies `pnpm-lock.yaml` (or `package-lock.json`) is in sync with manifests and cleanly staged in Git.                                     |
+| [`check-nx-cycles.js`](./check-nx-cycles.js)                     | `lint:cycles`                                | `repo-doctor`                                          | Detects circular Nx project dependencies and enforces open-core / engine-vs-app / EE layer boundaries.                                      |
+| [`normalize-headers.ts`](./normalize-headers.ts)                 | `lint:headers`                               | `repo-doctor`                                          | Enforces `AGPL-3.0-or-later` vs. `LicenseRef-ModelScript-Enterprise` SPDX headers on all tracked source/script files.                       |
+| [`lint-filenames.ts`](./lint-filenames.ts)                       | `lint:filenames`                             | Pre-commit (`lint-staged`), `repo-doctor`, cross-OS CI | Enforces cross-OS filename conventions (PascalCase web components, kebab-case IDE/LSP files, no `test-*.test.ts`).                          |
+| [`lint-package-manifests.ts`](./lint-package-manifests.ts)       | `lint:manifests`                             | `repo-doctor`, cross-OS CI, release                    | Audits workspace `package.json`, `README.md`, `Dockerfile`, `tsconfig.json` paths, UI boundaries, and version sync.                         |
+| [`lint-type-safety-ratchet.ts`](./lint-type-safety-ratchet.ts)   | `lint:types-ratchet`                         | `repo-doctor`, cross-OS CI                             | Prevents regressions in explicit `any` and `@ts-ignore`/`@ts-expect-error`/`@ts-nocheck` counts against `config/type-safety-baseline.json`. |
+| [`verify-dist-integrity.ts`](./verify-dist-integrity.ts)         | `verify:dist`                                | Pre-push, CI `build`, cross-OS, release                | Verifies every `./dist/...` export exists & is non-empty, and `.wasm` / `src-gen/bindings.js` assets are copied to `dist/`.                 |
+| [`verify-pack-install.ts`](./verify-pack-install.ts)             | `verify:pack`                                | CI `build`, cross-OS, nightly                          | Checks `package.json#files` whitelists, stale `pnpm.overrides`, `npm pack --dry-run`, and live ESM imports of core SDKs.                    |
+| [`audit-export-compliance.ts`](./audit-export-compliance.ts)     | `audit:export-compliance`                    | Cross-OS CI, release, on-demand                        | Audits confidentiality crypto drift, restricted export markings, CE/EE key isolation, and OFAC sanctions modules.                           |
+| [`audit-language-maturity.ts`](./audit-language-maturity.ts)     | `audit:languages`                            | On-demand / `benchmark-languages.ts`                   | Audits all languages against the 6-pillar maturity rubric (`beta` / `alpha` / `pre-alpha`).                                                 |
+| [`verify-language-ui-panels.ts`](./verify-language-ui-panels.ts) | `verify:language-ui`                         | On-demand                                              | Compiles every declared language `ui.panels` and `ui.simulationCards` entry via headless Vite transform.                                    |
+| [`repo-hygiene.test.mjs`](./repo-hygiene.test.mjs)               | `npx tsx scripts/lint/repo-hygiene.test.mjs` | Manual self-test                                       | Unit and smoke tests for the `scripts/lint/` and `scripts/lib/workspaces.ts` toolkit itself.                                                |
 
 ---
 
@@ -152,20 +149,6 @@ flowchart LR
 
 - **Purpose:** Boots a headless Vite middleware server rooted at `scripts/editor` and runs `transformRequest` on every `ui.panels` and `ui.simulationCards` entry discovered across `languages/*` to catch broken TSX or unresolved imports without a full Web/IDE build.
 - **When to use:** Run `npm run verify:language-ui` after adding or editing any language's `src/ui/*.tsx` panels or `@modelscript/react` / `@modelscript/design-tokens` exports.
-
----
-
-### [`audit-tgg-envelopes.ts`](./audit-tgg-envelopes.ts)
-
-- **Purpose:** Read-only JSON inventory reporting how many languages have dedicated Triple Graph Grammar (`src/tgg`) modules (and compiled `planTGGRules`/`TggPlan` support), inline `polyglot:` definitions, or no TGG coverage yet.
-- **When to use:** Ad-hoc architecture tracking (`npx tsx scripts/lint/audit-tgg-envelopes.ts` from repo root). Always exits `0`.
-
----
-
-### [`audit-wasm-parsers.ts`](./audit-wasm-parsers.ts)
-
-- **Purpose:** Verifies that 100% of `languages/*` packages have a compiled `parser.wasm` artifact and that `packages/lsp/src/services/validation-service.ts` does not contain `fallbackRegexValidation`.
-- **When to use:** Run after a full build (`npx tsx scripts/lint/audit-wasm-parsers.ts` from repo root) to verify native WASM GLR parser coverage. Exits `1` if any language lacks `parser.wasm` or if regex fallback is present.
 
 ---
 

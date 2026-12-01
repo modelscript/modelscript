@@ -4,7 +4,6 @@
  * Modelica Flattener - CST node traversal, unwrapping, standalone parsing, and call/binding extractors.
  */
 
-import { UnifiedWorkspace } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../../../src-gen/bindings.js";
 import {
   collapseAsciiWhitespace,
@@ -13,7 +12,12 @@ import {
   isAsciiIdentStart,
   isAsciiWhitespaceCode,
 } from "../../../ascii.js";
-import { getShortClassSpecifierNode } from "../../../queries.js";
+import {
+  cstContainsNodeType,
+  cstHasError,
+  getShortClassSpecifierNode,
+  parseStandaloneExpressionCst,
+} from "../../../cst-helpers.js";
 import type { FlattenerCstNode } from "../../types.js";
 import {
   containsWholeWordOutsideStrings,
@@ -23,6 +27,8 @@ import {
   stripOuterDoubleQuotes,
   tokenizeCommentStrippedWords,
 } from "./text-scanning.js";
+
+export { cstContainsNodeType, cstHasError, parseStandaloneExpressionCst };
 
 export function flattenColonNodes(n: SyntaxNode | FlattenerCstNode | null | undefined): SyntaxNode[] {
   if (!n) return [];
@@ -138,39 +144,6 @@ export function isInsideForIndex(node: SyntaxNode | null | undefined): boolean {
   return false;
 }
 
-/** Checks iteratively whether a CST node or any descendant has a given node `type`. */
-export function cstContainsNodeType(node: SyntaxNode | null | undefined, targetType: string): boolean {
-  if (!node) return false;
-  const stack: SyntaxNode[] = [node];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    if (cur.type === targetType) return true;
-    const count = cur.childCount;
-    for (let i = count - 1; i >= 0; i--) {
-      const ch = cur.child(i);
-      if (ch) stack.push(ch);
-    }
-  }
-  return false;
-}
-
-/** Checks whether a CST subtree contains any syntax error or missing node. */
-export function cstHasError(node: SyntaxNode | null | undefined): boolean {
-  if (!node) return true;
-  if (typeof node.hasError === "boolean") return node.hasError;
-  const stack: SyntaxNode[] = [node];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    if (cur.type === "ERROR" || cur.isMissing) return true;
-    const count = cur.childCount;
-    for (let i = count - 1; i >= 0; i--) {
-      const ch = cur.child(i);
-      if (ch) stack.push(ch);
-    }
-  }
-  return false;
-}
-
 /**
  * Unwraps single-child expression wrappers and parenthesized `( expr )` primary nodes down to the
  * inner core CST expression node.
@@ -255,53 +228,6 @@ export function extractFunctionCallArgExprNodesCst(callNode: SyntaxNode | null |
   const fnArgs = argsNode.children.find((c) => c.type === "function_arguments");
   if (fnArgs) collectArgList(fnArgs);
   return out;
-}
-
-const STANDALONE_EXPR_CACHE_LIMIT = 512;
-
-const standaloneExprCstCache = new Map<string, { tree: unknown; node: SyntaxNode | null }>();
-
-/**
- * Parses a standalone Modelica expression string with the native WASM GLR parser (caching up to 512
- * parsed expressions with their backing `Tree`). Returns `null` if no parser is registered or if the
- * expression fails to parse cleanly.
- */
-export function parseStandaloneExpressionCst(exprText: string): SyntaxNode | null {
-  const trimmed = exprText.trim();
-  if (!trimmed) return null;
-  const cached = standaloneExprCstCache.get(trimmed);
-  if (cached !== undefined) return cached.node;
-  const parser = UnifiedWorkspace.getGlobalParser(".mo");
-  if (!parser) return null;
-  try {
-    const prefix = "model _Tmp equation _x = ";
-    const suffix = "; end _Tmp;";
-    const tree = parser.parse(`${prefix}${trimmed}${suffix}`);
-    const rootNode = tree?.rootNode as unknown as SyntaxNode | undefined;
-    if (!rootNode || cstHasError(rootNode)) {
-      if (standaloneExprCstCache.size >= STANDALONE_EXPR_CACHE_LIMIT) standaloneExprCstCache.clear();
-      standaloneExprCstCache.set(trimmed, { tree, node: null });
-      return null;
-    }
-    const findRhs = (n: SyntaxNode): SyntaxNode | null => {
-      if (n.type === "simple_equation") {
-        return n.children.find((c) => c.type === "expression") ?? null;
-      }
-      for (const ch of n.children) {
-        const res = findRhs(ch);
-        if (res) return res;
-      }
-      return null;
-    };
-    const rhs = findRhs(rootNode);
-    const valid =
-      rhs && rhs.startOffset === prefix.length && rhs.endOffset <= prefix.length + trimmed.length ? rhs : null;
-    if (standaloneExprCstCache.size >= STANDALONE_EXPR_CACHE_LIMIT) standaloneExprCstCache.clear();
-    standaloneExprCstCache.set(trimmed, { tree, node: valid });
-    return valid;
-  } catch {
-    return null;
-  }
 }
 
 function getBindingExprFromModificationCst(modNode: SyntaxNode | null | undefined): SyntaxNode | null {

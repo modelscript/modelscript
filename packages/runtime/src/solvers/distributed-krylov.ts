@@ -25,6 +25,7 @@
 
 import { WasmScratchPool, type WasmMemoryHost } from "@modelscript/solve";
 import { getDefaultWasmExports } from "../dae/wasm_loader.js";
+import { dotFloat64 } from "../utils/math.js";
 
 interface DistributedKrylovWasmExports extends WasmMemoryHost {
   dk_dense_lu_factor?: (m: number, luPtr: number, permPtr: number) => void;
@@ -548,14 +549,6 @@ function norm2(v: Float64Array): number {
   return Math.sqrt(sum);
 }
 
-function dot(a: Float64Array, b: Float64Array): number {
-  let sum = 0.0;
-  for (let i = 0; i < a.length; i++) {
-    sum += a[i]! * b[i]!;
-  }
-  return sum;
-}
-
 /**
  * Solves $A x = b$ using Right-Preconditioned Distributed GMRES with Restricted Additive Schwarz
  * ($M_{\text{RAS}}^{-1}$) domain-decomposition preconditioning.
@@ -836,7 +829,7 @@ export function distributedGMRES(options: DistributedGMRESOptions): DistributedG
 
       // Modified Gram-Schmidt orthogonalization
       for (let i = 0; i <= k; i++) {
-        const hij = dot(w, V[i]!);
+        const hij = dotFloat64(w, V[i]!);
         H[i]![k] = hij;
         for (let j = 0; j < n; j++) {
           w[j] = w[j]! - hij * V[i]![j]!;

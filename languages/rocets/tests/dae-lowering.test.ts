@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Causality, DAEBuilder, Variability } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { lowerRocetsToDae, parseRocetsDeck, validateRocetsFortranRoutine } from "../src/index.js";
+import { lowerRocetsToDae, parseRocetsDeck, rocetsToDae, validateRocetsFortranRoutine } from "../src/index.js";
+import { SSME_BENCHMARK_DECK } from "./rocets-benchmark-runner.js";
 
 describe("@modelscript/rocets DAE Lowering Suite", () => {
   it("lowers propulsion states and equations directly into IDaeBuilder", () => {
@@ -71,5 +73,22 @@ CONNECTIONS:
 
     const diags = validateRocetsFortranRoutine(validRoutine);
     assert.strictEqual(diags.length, 0, "Expected valid Fortran routine to pass linter");
+  });
+
+  it("lowers SSME_BENCHMARK_DECK to a well-posed square DAE with canonical port resolution", () => {
+    const model = parseRocetsDeck(SSME_BENCHMARK_DECK);
+    const dae: DAEBuilder = rocetsToDae(model);
+    const vars = dae.variables();
+    const unknowns = vars.filter(
+      (v) =>
+        (v.variability === Variability.Continuous || v.variability === Variability.Discrete) &&
+        v.causality !== Causality.Input,
+    );
+
+    assert.strictEqual(unknowns.length, dae.eqCount, `Expected square DAE, got ${unknowns.length}x${dae.eqCount}`);
+    assert.strictEqual(dae.eqCount, 17);
+    assert.ok(vars.some((v) => v.name === "MAIN_CHAMBER_Pc"));
+    assert.ok(vars.some((v) => v.name === "SHAFT_OX_omega"));
+    assert.ok(vars.some((v) => v.name === "SHAFT_FUEL_omega"));
   });
 });

@@ -5,18 +5,18 @@
 // based on the document URI.
 
 import {
-  ModelicaDiagramBackend as ModelicaDiagramBackendCore,
-  processDiagramEditBatch as processDiagramEditBatchCore,
-  type ModelicaBackendDeps,
-} from "@modelscript/modelica/diagram";
-import { computeModelicaComponentDropEdits, resolveCrossLanguageComponentDrop } from "./cross-language-drop.js";
-import {
   computeMinimalTextEdit,
   deduplicateAndSort,
   type DiagramApplyEditsParams,
   type DiagramApplyEditsResult,
   type DiagramBackend,
-} from "./diagramProtocol.js";
+} from "@modelscript/diagram/protocol";
+import {
+  ModelicaDiagramBackend as ModelicaDiagramBackendCore,
+  processDiagramEditBatch as processDiagramEditBatchCore,
+  type ModelicaBackendDeps,
+} from "@modelscript/modelica/diagram";
+import { computeModelicaComponentDropEdits, resolveCrossLanguageComponentDrop } from "./cross-language-drop.js";
 
 export { computeMinimalTextEdit, deduplicateAndSort, type DiagramBackend };
 export type { ModelicaBackendDeps };

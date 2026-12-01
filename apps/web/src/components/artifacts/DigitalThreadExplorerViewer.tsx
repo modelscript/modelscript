@@ -9,14 +9,14 @@
  * blast radius impact analysis, and SMT physics-simplex conflict reconciliation.
  */
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { AlertIcon, CheckCircleIcon, ClockIcon, GitBranchIcon, PlayIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../../api";
 import type { DigitalThreadTwin } from "../../util/digitalThread";
-import Box from "../Box";
 import { DigitalThreadTwinCard, MetricCard } from "../digital-thread";
-import Spinner from "../Spinner";
 
 export interface ThreadNode {
   domain: string;

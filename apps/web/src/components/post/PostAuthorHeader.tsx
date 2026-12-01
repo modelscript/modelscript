@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { HubotIcon, KebabHorizontalIcon, PencilIcon, RssIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import { Text, Tooltip } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import type { NotebookMetadata } from "../../util/notebook";
-import Box from "../Box";
 import FederatedDomainPill from "../FederatedDomainPill";
 import ProfileHoverCard from "../ProfileHoverCard";
 import VerifiedAccountBadge from "../VerifiedAccountBadge";

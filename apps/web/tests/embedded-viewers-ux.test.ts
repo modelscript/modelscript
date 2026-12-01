@@ -16,9 +16,9 @@ import {
   parseSimulinkTextToSystem,
   renderSimulinkSvg,
 } from "@modelscript/diagram/simulink-diagram-builder";
+import { adaptSvgMarkupForTheme } from "@modelscript/editor/internal/svg-theme";
 import { applyLspTextEditsToString } from "../../../packages/editor/src/workbench/util/text-edits.js";
 import { resolveThumbnailUrls } from "../src/components/artifacts/card/utils.js";
-import { adaptSvgMarkupForTheme } from "../src/components/artifacts/svg-theme.js";
 
 describe("Embedded Artifact Viewers UX/UI & Diagram Editing Regression Suite", () => {
   describe("1. Diagram-Only Editing Without Mounted Monaco Editor (applyLspTextEditsToString)", () => {
@@ -252,7 +252,7 @@ Model {
         "utf8",
       );
       const svgSanitizeSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../src/components/artifacts/svgSanitize.ts"),
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/internal/svg-sanitize.ts"),
         "utf8",
       );
       assert.ok(
@@ -1360,7 +1360,7 @@ end DoublePendulum3D;
 
   describe("12. CSV Telemetry Chart / Table Dual Visual Preview Mode", () => {
     it("synthesizes multi-trace telemetry SVG chart from numeric tabular rows", async () => {
-      const { buildClientTelemetrySvg } = await import("../src/components/artifacts/csv-telemetry-chart.js");
+      const { buildClientTelemetrySvg } = await import("@modelscript/editor/internal/csv-telemetry-chart");
       const headers = ["time_s", "pack_v", "pack_current_a", "temp_c"];
       const rows = [
         [0.0, 712.4, 0.0, 24.2],
@@ -1376,7 +1376,7 @@ end DoublePendulum3D;
     });
 
     it("returns null when tabular rows contain no numeric series", async () => {
-      const { buildClientTelemetrySvg } = await import("../src/components/artifacts/csv-telemetry-chart.js");
+      const { buildClientTelemetrySvg } = await import("@modelscript/editor/internal/csv-telemetry-chart");
       const headers = ["name", "role", "city"];
       const rows = [
         ["Alice", "Engineer", "Zurich"],
@@ -1387,14 +1387,6 @@ end DoublePendulum3D;
     });
 
     it("verifies CsvViewer and ViewerDispatcher dual-mode chart/table integration", () => {
-      const csvWrapperSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../src/components/artifacts/CsvViewer.tsx"),
-        "utf8",
-      );
-      assert.ok(
-        csvWrapperSrc.includes("@modelscript/editor/internal/CsvViewer"),
-        "apps/web CsvViewer.tsx must re-export @modelscript/editor/internal/CsvViewer",
-      );
       const csvViewerSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../../../packages/editor/src/internal/CsvViewer.tsx"),
         "utf8",
@@ -1414,6 +1406,10 @@ end DoublePendulum3D;
       const dispatcherSrc = fs.readFileSync(
         path.resolve(import.meta.dirname, "../src/components/artifacts/card/ViewerDispatcher.tsx"),
         "utf8",
+      );
+      assert.ok(
+        dispatcherSrc.includes("@modelscript/editor/internal/CsvViewer"),
+        "ViewerDispatcher must import CsvViewer from @modelscript/editor/internal/CsvViewer",
       );
       assert.ok(
         dispatcherSrc.includes("<CsvViewer") && dispatcherSrc.includes("thumbnailUrl={resolvedThumbnailUrl}"),
@@ -1566,7 +1562,7 @@ end DoublePendulum3D;
         "ReqifViewer.tsx",
         "CadDiffViewer.tsx",
         "SimulationPlotViewer.tsx",
-        "CsvViewer.tsx",
+        "../../../../packages/editor/src/internal/CsvViewer.tsx",
         "FmuViewer.tsx",
         "MermaidViewer.tsx",
         "SysmlViewer.tsx",

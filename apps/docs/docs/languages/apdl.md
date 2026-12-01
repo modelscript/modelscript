@@ -35,9 +35,13 @@ npm test
 # Validate and lint ANSYS APDL models
 msx lint model.apdl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/apdl test
+# Inspect parsed symbols and model summary
+msx inspect model.apdl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="apdl" />
 
 ---
 

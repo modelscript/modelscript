@@ -46,11 +46,9 @@ end BouncingBall;`;
     documentText: oldMo,
     queryEngine,
     workspaceManager: {
-      globalWorkspaceIndex: wsIndex,
       getWorkspaceIndex: () => wsIndex,
     },
     parserService: {
-      parser,
       getParser: () => parser,
     },
     notifyProgress: () => {},
@@ -72,11 +70,9 @@ end BouncingBall;`;
     documentText: newMo,
     queryEngine,
     workspaceManager: {
-      globalWorkspaceIndex: wsIndex,
       getWorkspaceIndex: () => wsIndex,
     },
     parserService: {
-      parser,
       getParser: () => parser,
     },
     notifyProgress: () => {},

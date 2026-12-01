@@ -55,7 +55,7 @@ function createHeadlessVtuDoc(xmlString: string): XmlLikeElement {
     return attrs;
   };
 
-  const makeEl = (tag: string, attrStr: string, inner: string): XmlLikeElement => {
+  const makeEl = (attrStr: string, inner: string): XmlLikeElement => {
     const attrs = parseAttrs(attrStr);
     return {
       getAttribute: (name: string) => attrs[name] ?? null,
@@ -80,14 +80,14 @@ function createHeadlessVtuDoc(xmlString: string): XmlLikeElement {
         const tagRe = new RegExp(`<${targetTag}(\\s[^>]*)?>([\\s\\S]*?)<\\/${targetTag}>`, "g");
         let match: RegExpExecArray | null;
         while ((match = tagRe.exec(inner)) !== null) {
-          results.push(makeEl(targetTag, match[1] || "", match[2] || ""));
+          results.push(makeEl(match[1] || "", match[2] || ""));
         }
         return results;
       },
     };
   };
 
-  return makeEl("root", "", xmlString);
+  return makeEl("", xmlString);
 }
 
 /**
@@ -547,128 +547,4 @@ function computeNormals(positions: Float32Array, indices: Uint32Array): Float32A
   }
 
   return normals;
-}
-
-// ── Synthetic VTU Generator (for testing/seeding) ───────────────
-
-/**
- * Generate a synthetic VTU XML string representing a simple mesh with scalar fields.
- * Useful for seeding demo data without needing an actual FEA solver.
- */
-export function generateSyntheticVtu(
-  options: {
-    gridSize?: number | undefined;
-    fields?: { name: string; generator: (x: number, y: number, z: number) => number }[] | undefined;
-  } = {},
-): string {
-  const N = options.gridSize || 20;
-  const fields = options.fields || [
-    {
-      name: "vonMisesStress",
-      generator: (x: number, y: number) => {
-        // Stress concentration at center
-        const r = Math.sqrt((x - 0.5) ** 2 + (y - 0.5) ** 2);
-        return Math.max(0, 450e6 * (1 - r * 1.5) * (1 + 0.3 * Math.sin(x * 10)));
-      },
-    },
-    {
-      name: "Displacement",
-      generator: (x: number, y: number) => {
-        return 0.002 * Math.sin(Math.PI * x) * Math.sin(Math.PI * y);
-      },
-    },
-    {
-      name: "Temperature",
-      generator: (x: number, y: number) => {
-        return 293 + 200 * Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2) / 0.1);
-      },
-    },
-  ];
-
-  // Generate a flat plate mesh
-  const points: number[] = [];
-  const cells: number[] = [];
-  const offsets: number[] = [];
-  const types: number[] = [];
-  const fieldData: Map<string, number[]> = new Map();
-
-  for (const f of fields) fieldData.set(f.name, []);
-
-  // Points
-  for (let j = 0; j <= N; j++) {
-    for (let i = 0; i <= N; i++) {
-      const x = i / N;
-      const y = j / N;
-      const z = 0.05 * Math.sin(Math.PI * x) * Math.sin(Math.PI * y); // Slight deformation
-      points.push(x, y, z);
-
-      for (const f of fields) {
-        fieldData.get(f.name)!.push(f.generator(x, y, z));
-      }
-    }
-  }
-
-  // Cells (triangles from quads)
-  let offset = 0;
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
-      const p0 = j * (N + 1) + i;
-      const p1 = p0 + 1;
-      const p2 = (j + 1) * (N + 1) + i;
-      const p3 = p2 + 1;
-
-      // Triangle 1
-      cells.push(p0, p1, p3);
-      offset += 3;
-      offsets.push(offset);
-      types.push(5); // VTK_TRIANGLE
-
-      // Triangle 2
-      cells.push(p0, p3, p2);
-      offset += 3;
-      offsets.push(offset);
-      types.push(5);
-    }
-  }
-
-  const numPoints = (N + 1) * (N + 1);
-  const numCells = N * N * 2;
-
-  let xml = `<?xml version="1.0"?>
-<VTKFile type="UnstructuredGrid" version="0.1" byte_order="LittleEndian">
-  <UnstructuredGrid>
-    <Piece NumberOfPoints="${numPoints}" NumberOfCells="${numCells}">
-      <Points>
-        <DataArray type="Float32" NumberOfComponents="3" format="ascii">
-          ${points.join(" ")}
-        </DataArray>
-      </Points>
-      <Cells>
-        <DataArray type="Int32" Name="connectivity" format="ascii">
-          ${cells.join(" ")}
-        </DataArray>
-        <DataArray type="Int32" Name="offsets" format="ascii">
-          ${offsets.join(" ")}
-        </DataArray>
-        <DataArray type="UInt8" Name="types" format="ascii">
-          ${types.join(" ")}
-        </DataArray>
-      </Cells>
-      <PointData>`;
-
-  for (const f of fields) {
-    const data = fieldData.get(f.name)!;
-    xml += `
-        <DataArray type="Float32" Name="${f.name}" NumberOfComponents="1" format="ascii">
-          ${data.join(" ")}
-        </DataArray>`;
-  }
-
-  xml += `
-      </PointData>
-    </Piece>
-  </UnstructuredGrid>
-</VTKFile>`;
-
-  return xml;
 }

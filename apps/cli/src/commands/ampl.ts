@@ -34,6 +34,7 @@ import { printArenaDAE } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { formatLintSeverity, hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 function loadFiles(files: string[]): {
   modFile?: string | undefined;
@@ -306,14 +307,14 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
             console.log("  ✔ No syntax or algebraic specification defects found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
+              const tag = formatLintSeverity(d.severity, "icon");
               const startLine = d.range?.start.line ?? 1;
               const startCol = d.range?.start.column ?? 1;
               console.log(`  ${tag} [M${d.code}] Line ${startLine}:${startCol}: ${d.message}`);
             }
           }
         }
-        const hasErrors = diags.some((d) => d.severity === "error");
+        const hasErrors = hasErrorDiagnostics(diags);
         if (hasErrors) {
           process.exitCode = 1;
         }
@@ -335,9 +336,9 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
           dataFile: datPath ? path.basename(datPath) : undefined,
           sets: model?.sets.size ?? 0,
           parameters: model?.params.size ?? 0,
-          variables: model?.vars.size ?? (problem?.variables.length ?? 0),
+          variables: model?.vars.size ?? problem?.variables.length ?? 0,
           objectives: model?.objectives.size ?? (problem ? 1 : 0),
-          constraints: model?.constraints.size ?? (problem?.constraints.length ?? 0),
+          constraints: model?.constraints.size ?? problem?.constraints.length ?? 0,
           instantiated: problem
             ? {
                 problemClass: classification?.problemClass,
@@ -445,8 +446,9 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
         } else {
           const nlContent = writeNlProblem(problem);
           if (out) {
-            fs.writeFileSync(path.resolve(process.cwd(), out), nlContent, "utf-8");
-            console.log(`[ampl] Serialized ${fileName} to ASL .nl file: ${out}`);
+            writeOrPreviewTextOutput(nlContent, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[ampl] Serialized ${fileName} to ASL .nl file: ${rawOut}`,
+            });
           } else {
             process.stdout.write(nlContent);
           }
@@ -458,8 +460,9 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
         const problem = getProblem();
         const mpsContent = writeMpsProblem(problem);
         if (out) {
-          fs.writeFileSync(path.resolve(process.cwd(), out), mpsContent, "utf-8");
-          console.log(`[ampl] Serialized ${fileName} to MPS file: ${out}`);
+          writeOrPreviewTextOutput(mpsContent, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[ampl] Serialized ${fileName} to MPS file: ${rawOut}`,
+          });
         } else {
           process.stdout.write(mpsContent);
         }
@@ -471,8 +474,9 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
         const arena = lowerAmplToDae(problem);
         const daeText = printArenaDAE(arena);
         if (out) {
-          fs.writeFileSync(path.resolve(process.cwd(), out), daeText, "utf-8");
-          console.log(`[ampl] Lowered ${fileName} to DAE arena: ${out}`);
+          writeOrPreviewTextOutput(daeText, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[ampl] Lowered ${fileName} to DAE arena: ${rawOut}`,
+          });
         } else {
           process.stdout.write(daeText);
         }
@@ -483,8 +487,9 @@ export const AmplCommand: CommandModule<Record<string, unknown>, Record<string, 
         const problem = getProblem();
         const moText = amplToModelica(problem);
         if (out) {
-          fs.writeFileSync(path.resolve(process.cwd(), out), moText, "utf-8");
-          console.log(`[ampl] Generated Modelica model: ${out}`);
+          writeOrPreviewTextOutput(moText, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[ampl] Generated Modelica model: ${rawOut}`,
+          });
         } else {
           process.stdout.write(moText);
         }

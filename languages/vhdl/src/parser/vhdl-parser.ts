@@ -5,6 +5,7 @@ import type {
   VhdlComponentDecl,
   VhdlConcStmt,
   VhdlConstantDecl,
+  VhdlContextClause,
   VhdlDesignFile,
   VhdlEntity,
   VhdlExpr,
@@ -149,6 +150,7 @@ class VhdlRecursiveParser {
     const file: VhdlDesignFile = {
       libraries: [],
       uses: [],
+      contexts: [],
       entities: [],
       architectures: [],
       packages: [],
@@ -161,6 +163,12 @@ class VhdlRecursiveParser {
         file.libraries.push(this.parseLibraryClause());
       } else if (this.checkKw("use")) {
         file.uses.push(this.parseUseClause());
+      } else if (this.checkKw("context")) {
+        if (this.peek(1).kind === "ident" && this.peek(2).kind === "ident" && this.peek(2).lower === "is") {
+          this.parseContextDeclaration(file);
+        } else {
+          file.contexts.push(this.parseContextClause());
+        }
       } else if (this.checkKw("entity")) {
         file.entities.push(this.parseEntity());
       } else if (this.checkKw("architecture")) {
@@ -194,22 +202,64 @@ class VhdlRecursiveParser {
     return { libraries, span: mergeSpan(start.span, end.span) };
   }
 
+  private parseSelectedName(): string {
+    let name = this.expectIdent().value;
+    while (this.matchSym(".")) {
+      if (this.peek().kind === "string") {
+        name += `."${this.advance().value}"`;
+      } else {
+        name += "." + this.expectIdent().value;
+      }
+    }
+    return name;
+  }
+
   private parseUseClause() {
     const start = this.expectKw("use");
     const items: string[] = [];
-    const readSelectedName = (): string => {
-      let name = this.expectIdent().value;
-      while (this.matchSym(".")) {
-        name += "." + this.expectIdent().value;
-      }
-      return name;
-    };
-    items.push(readSelectedName());
+    items.push(this.parseSelectedName());
     while (this.matchSym(",")) {
-      items.push(readSelectedName());
+      items.push(this.parseSelectedName());
     }
     const end = this.expectSym(";");
     return { items, span: mergeSpan(start.span, end.span) };
+  }
+
+  private parseContextClause(): VhdlContextClause {
+    const start = this.expectKw("context");
+    const items: string[] = [];
+    items.push(this.parseSelectedName());
+    while (this.matchSym(",")) {
+      items.push(this.parseSelectedName());
+    }
+    const end = this.expectSym(";");
+    return { items, span: mergeSpan(start.span, end.span) };
+  }
+
+  private parseContextDeclaration(file: VhdlDesignFile): void {
+    this.expectKw("context");
+    const nameTok = this.expectIdent();
+    this.expectKw("is");
+    while (!this.isEof() && !this.checkKw("end")) {
+      if (this.checkKw("library")) {
+        file.libraries.push(this.parseLibraryClause());
+      } else if (this.checkKw("use")) {
+        file.uses.push(this.parseUseClause());
+      } else if (this.checkKw("context")) {
+        file.contexts.push(this.parseContextClause());
+      } else {
+        const bad = this.advance();
+        this.errors.push({
+          message: `Unexpected token '${bad.value}' in context '${nameTok.value}'`,
+          span: bad.span,
+        });
+        this.syncToSemicolon();
+      }
+    }
+    this.expectKw("end");
+    this.matchKw("context");
+    if (this.peek().kind === "ident") this.advance();
+    this.expectSym(";");
   }
 
   private parseEntity(): VhdlEntity {
@@ -832,6 +882,13 @@ class VhdlRecursiveParser {
 
   private parseSeqStmt(): VhdlSeqStmt | undefined {
     const start = this.peek();
+    let label: string | undefined;
+
+    // Optional label: `label : <seq_stmt>`
+    if (this.peek().kind === "ident" && this.peek(1).kind === "symbol" && this.peek(1).value === ":") {
+      label = this.advance().value;
+      this.advance(); // ':'
+    }
 
     if (this.checkKw("if")) {
       return this.parseIfStmt();
@@ -840,7 +897,7 @@ class VhdlRecursiveParser {
       return this.parseCaseStmt();
     }
     if (this.checkKw("for")) {
-      return this.parseForLoopStmt(undefined, start.span);
+      return this.parseForLoopStmt(label, start.span);
     }
     if (this.checkKw("null")) {
       this.advance();
@@ -863,16 +920,15 @@ class VhdlRecursiveParser {
       const end = this.expectSym(";");
       return { kind: "wait", sensitivity, forNs, span: mergeSpan(start.span, end.span) };
     }
-
-    // Labeled for loop
-    if (this.peek().kind === "ident" && this.peek(1).value === ":" && this.peek(2).lower === "for") {
-      const label = this.advance().value;
-      this.advance(); // ':'
-      return this.parseForLoopStmt(label, start.span);
+    if (this.checkKw("report")) {
+      return this.parseReportStmt(label, start.span);
     }
 
-    // Signal or variable assignment
+    // Signal/variable assignment or procedure call statement
     if (this.peek().kind === "ident") {
+      if (this.isSeqProcedureCall()) {
+        return this.parseProcedureCallStmt(label, start.span);
+      }
       const target = this.parseTarget();
       if (this.matchSym("<=")) {
         const value = this.parseExpr();
@@ -896,6 +952,53 @@ class VhdlRecursiveParser {
     this.errors.push({ message: `Unexpected token '${bad.value}' in sequential statement`, span: bad.span });
     this.syncToSemicolon();
     return undefined;
+  }
+
+  private parseReportStmt(label: string | undefined, startSpan: VhdlSpan): VhdlSeqStmt {
+    this.expectKw("report");
+    const message = this.parseExpr();
+    let severity: VhdlExpr | undefined;
+    if (this.matchKw("severity")) {
+      severity = this.parseExpr();
+    }
+    const end = this.expectSym(";");
+    return { kind: "report", label, message, severity, span: mergeSpan(startSpan, end.span) };
+  }
+
+  private isSeqProcedureCall(): boolean {
+    let look = 1;
+    let hasDot = false;
+    while (this.peek(look).kind === "symbol" && this.peek(look).value === "." && this.peek(look + 1).kind === "ident") {
+      hasDot = true;
+      look += 2;
+    }
+    if (this.peek(look).kind === "symbol" && this.peek(look).value === "(") {
+      let depth = 1;
+      look++;
+      while (depth > 0) {
+        const t = this.peek(look);
+        if (t.kind === "eof") return true;
+        if (t.kind === "symbol") {
+          if (t.value === "(") depth++;
+          else if (t.value === ")") depth--;
+        }
+        look++;
+      }
+      const after = this.peek(look);
+      return !(after.kind === "symbol" && (after.value === "<=" || after.value === ":="));
+    }
+    const next = this.peek(look);
+    if (next.kind === "symbol" && (next.value === "<=" || next.value === ":=")) {
+      return false;
+    }
+    return hasDot || (next.kind === "symbol" && next.value === ";");
+  }
+
+  private parseProcedureCallStmt(label: string | undefined, startSpan: VhdlSpan): VhdlSeqStmt {
+    const name = this.parseSelectedName();
+    const args = this.checkSym("(") ? this.parseAssociationList() : [];
+    const end = this.expectSym(";");
+    return { kind: "procedureCall", label, name, args, span: mergeSpan(startSpan, end.span) };
   }
 
   private parseIfStmt(): VhdlSeqStmt {
@@ -1224,7 +1327,7 @@ class VhdlRecursiveParser {
 }
 
 /**
- * Parses VHDL-87/93 source code into a structured `VhdlDesignFile`.
+ * Parses VHDL-87/93/2008 source code into a structured `VhdlDesignFile`.
  */
 export function parseVhdl(source: string): VhdlDesignFile {
   const tokens = tokenizeVhdl(source);

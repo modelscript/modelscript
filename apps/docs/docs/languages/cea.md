@@ -39,9 +39,13 @@ npm test
 # Validate and lint NASA CEA models
 msx lint model.cea
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/cea test
+# Inspect parsed symbols and model summary
+msx inspect model.cea
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="cea" />
 
 ---
 

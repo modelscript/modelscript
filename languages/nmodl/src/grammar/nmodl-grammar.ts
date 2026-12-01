@@ -209,6 +209,6 @@ export const nmodlGrammar = language({
 
     CommentLine: () => /:[^\n]*|\?[^\n]*/,
     Identifier: () => /[a-zA-Z_][a-zA-Z0-9_]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
+    NumberLiteral: () => /[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?/,
   },
 });

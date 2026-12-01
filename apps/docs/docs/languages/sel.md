@@ -81,6 +81,10 @@ msx sel to-dae sel421_line_protection.txt
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="sel" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="sel" />

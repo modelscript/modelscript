@@ -1,8 +1,6 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.language.base.json",
   "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": ".",
     "jsx": "react-jsx"
   },
   "include": ["src/**/*", "tests/**/*"],

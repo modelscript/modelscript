@@ -1,6 +1,6 @@
 # Cleanroom Standard Libraries
 
-ModelScript ships **32 built-in cleanroom standard libraries** so users can parse, lint, visualize, lower to `DAEBuilder`, and simulate engineering artifacts from proprietary tools **without requiring the original vendor software or proprietary library files on disk**.
+ModelScript ships **93 built-in cleanroom standard libraries** so users can parse, lint, visualize, lower to `DAEBuilder`, and simulate engineering artifacts from proprietary tools **without requiring the original vendor software or proprietary library files on disk**.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 4. **Zero-GC AssemblyScript WASM Kernel (`dist/runtime.wasm`)** — Compiled cleanroom mathematical models using a 2048-byte aligned linear-memory slot ABI, with shared core physics kernels in `packages/runtime/assembly/physics/` (`ieee-wecc-dynamics.ts`, `protection-tcc.ts`, `thermo-eos.ts`).
 5. **Cleanroom IP Provenance** — Every component schema carries a `provenance` citation referencing published open standards (IEEE, IEC, WECC, NERC, IAPWS-IF97, ISO 20765, ASTM, OMG, NIST WebBook, FDA) or open peer-reviewed literature.
 
-## Built-In Cleanroom Standard Libraries (32)
+## Built-In Cleanroom Standard Libraries (93)
 
 ### Electrical Power Grids, Protection & EMT (11)
 
@@ -65,6 +65,17 @@ Every cleanroom standard library follows a uniform, browser- and Node.js-isomorp
 | `fea`       | `@modelscript/fea-std-lib`       | 26 Abaqus/NASTRAN element & material cards (`MAT1`, `MAT8`/`PCOMP`, `ABQ_PLASTIC_J2`, Neo-Hookean, Norton creep)              |
 | `spice`     | `@modelscript/spice-std-lib`     | 28 discrete semiconductors (Shockley, Ebers-Moll, Shichman-Hodges) + LTspice/PSpice behavioral primitives                     |
 | `ampl`      | `@modelscript/ampl-std-lib`      | 33 built-in math, statistical (`ampl_Normal`, Lanczos `ampl_Gamma`), piecewise-linear (`ampl_pwl`), and aggregation functions |
+
+### Additional Domain Cleanroom Libraries (61)
+
+In addition to the 32 highlighted flagship catalogs above, ModelScript bundles 61 domain-specific cleanroom standard libraries under `languages/<lang>/assets/<lang>-std-lib`:
+
+- **Aerospace, Flight & Embedded Control (12):** `acsl`, `arinc429`, `csmp`, `datcom`, `dynamo`, `esl`, `esterel`, `irig106`, `lustre`, `nmea0183`, `sdl`, `slam`
+- **Power Grids, Telemetry & Manufacturing (5):** `asn1`, `gerber`, `ieee-cdf`, `ihex`, `srec`
+- **CAD, ECAD, Meshes, Geometry & Geospatial (11):** `apdl`, `apt`, `dxf`, `edif`, `gcode`, `gdsii`, `iges`, `obj`, `plot3d`, `stl`, `usgs-dem`
+- **Chemistry, Thermodynamics, Combustion, Materials & Nuclear (11):** `cea`, `chemkin`, `cif`, `endf6`, `gaussian`, `iucr-cif`, `jcamp-dx`, `jedec`, `mcnp`, `melcor`, `molfile`
+- **Earth, Weather, Hydrology, Buildings & Discrete-Event Simulation (20):** `bufr`, `doe2`, `fits`, `gams`, `gpss`, `grib`, `hdf4`, `hec1`, `hec2`, `nasa-cdf`, `nec2`, `netcdf`, `rinex`, `scale`, `segy`, `simscript`, `sinda`, `trasys`, `trnsys`
+- **Digital Hardware & HDL (2):** `verilog`, `vhdl`
 
 ## Extending with Custom User Models (AssemblyScript WASM & FMI 2.0/3.0)
 

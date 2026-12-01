@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { DownloadIcon, PackageIcon } from "@primer/octicons-react";
 import { Heading, Label, Text } from "@primer/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { getLibraries, type LibraryListItem } from "../api/packages";
-import Box from "./Box";
-import Spinner from "./Spinner";
 
 type SortKey = "updated" | "downloads" | "name";
 

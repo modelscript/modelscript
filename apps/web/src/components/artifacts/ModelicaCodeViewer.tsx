@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Box from "@modelscript/editor/internal/Box";
+import { ensureMonacoThemesDefined, getMonacoThemeName } from "@modelscript/editor/internal/monaco-theme";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { compressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { CheckIcon, CodeIcon, CopyIcon, GraphIcon, StackIcon, WorkflowIcon } from "@primer/octicons-react";
 import { Button, Text } from "@primer/react";
@@ -6,9 +9,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useTheme } from "../../theme";
-import { ensureMonacoThemesDefined, getMonacoThemeName } from "../../util/monaco-theme";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { CompactTabStrip, FloatingToolBtn, FloatingTools, FooterTabs, useHasFooterSlot } from "./card/CardFooterSlot";
 import { highlightPolyglotLine, InteractiveSvgStage, sanitizeSvgMarkup } from "./PolyglotArtifactViewer";
 
@@ -94,12 +95,6 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
   }, [inlineCode, viewConfig?.url]);
 
   useEffect(() => {
-    if (!isFetchingCode && typeof window !== "undefined") {
-      window.__ARTIFACT_READY = true;
-    }
-  }, [isFetchingCode, code]);
-
-  useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
@@ -115,6 +110,12 @@ const ModelicaCodeViewer: React.FC<ModelicaCodeViewerProps> = ({ viewConfig, isF
   }, [viewConfig?.model]);
 
   const code = inlineCode || fetchedCode || `model ${safeModelIdent}\n  // Modelica source\nend ${safeModelIdent};`;
+
+  useEffect(() => {
+    if (!isFetchingCode && typeof window !== "undefined") {
+      window.__ARTIFACT_READY = true;
+    }
+  }, [isFetchingCode, code]);
 
   const title = viewConfig?.title || (viewConfig?.model ? `${viewConfig.model}.mo` : "Modelica Source");
   const dialect = viewConfig?.dialect || "modelica";

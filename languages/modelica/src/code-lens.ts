@@ -59,7 +59,6 @@ export interface CodeLensWorkspaceManager {
   getWorkspaceIndex?: (
     lang: string,
   ) => { getFileIndex: (uri: string) => { symbols: Map<unknown, unknown> } | undefined } | undefined;
-  globalWorkspaceIndex?: { getFileIndex: (uri: string) => { symbols: Map<unknown, unknown> } | undefined } | undefined;
 }
 
 export interface CodeLensDocumentManager {
@@ -663,11 +662,7 @@ export function getModelicaCodeLenses(
     }
   }
 
-  const index = (
-    typeof ctx?.workspaceManager?.getWorkspaceIndex === "function"
-      ? ctx.workspaceManager.getWorkspaceIndex("modelica")
-      : ctx?.workspaceManager?.globalWorkspaceIndex
-  )?.getFileIndex(uri);
+  const index = ctx?.workspaceManager?.getWorkspaceIndex?.("modelica")?.getFileIndex(uri);
 
   if (index) {
     const norm = (u: string | undefined) => (u ? u.replace(/^([a-z0-9+-]+):\/{1,3}/i, "$1:///").toLowerCase() : "");

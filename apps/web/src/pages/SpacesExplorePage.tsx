@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   AppsIcon,
   CommentDiscussionIcon,
@@ -23,7 +24,6 @@ import { useAuth } from "../AuthContext";
 import CreateSpaceModal from "../components/spaces/CreateSpaceModal";
 import SpaceCard from "../components/spaces/SpaceCard";
 import SpaceListItem from "../components/spaces/SpaceListItem";
-import Spinner from "../components/Spinner";
 import { usePageTitle } from "../util/title";
 
 type TabOption = "all" | "my" | "organizations" | "personal";

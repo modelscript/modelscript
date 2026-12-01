@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { normalizeUtcTimestamp } from "../../database.js";
 import {
   preloadPostHydrationBatch,
   type PostHydrationBatchContext,
@@ -9,6 +8,7 @@ import type { ArtifactViewRow, NotificationRow, PostMetadata, PostRow, PostVisib
 import { type BatchAnalyticsPayload } from "../../services/analytics-buffer.js";
 import { defaultMailer, type DigestNotificationItem } from "../../services/mailer.js";
 import { generateSnowflakeId } from "../../util/snowflake.js";
+import { normalizeUtcTimestamp } from "../facades/core.js";
 import { BaseRepository } from "./base.js";
 export class SocialRepository extends BaseRepository {
   // ── Social & Posts ──────────────────────────────────────────────

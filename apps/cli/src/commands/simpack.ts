@@ -9,10 +9,15 @@ import {
   simpackToModelica,
 } from "@modelscript/simpack";
 import fs from "node:fs";
-import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const SIMPACK_ACTIONS = [
   "inspect",
@@ -73,19 +78,11 @@ export const SimpackCommand: CommandModule<Record<string, unknown>, Record<strin
     const files = (argv["files"] as string[]) ?? [];
     const outFile = resolveOutputPath(argv);
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      if (!fs.existsSync(file)) {
-        console.error(`Error: File not found: ${file}`);
-        continue;
-      }
-
-      const content = fs.readFileSync(file, "utf-8");
-      const modelName = path.basename(file, path.extname(file));
+    for (const { rawFile: file, baseName: modelName, content } of inputs) {
       const isXml = content.trimStart().startsWith("<");
       const model = isXml ? parseSpckXml(content, modelName) : parseSimDeck(content, modelName);
 
@@ -102,9 +99,9 @@ export const SimpackCommand: CommandModule<Record<string, unknown>, Record<strin
         } else {
           console.log(`[DIAGNOSTICS] ${file}: ${diagnostics.length} item(s):`);
           for (const d of diagnostics) {
-            console.log(`  - [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+            console.log(`  - [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
           }
-          if (diagnostics.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diagnostics)) {
             process.exitCode = 1;
           }
         }
@@ -118,12 +115,9 @@ export const SimpackCommand: CommandModule<Record<string, unknown>, Record<strin
         console.log(`Overconstrained Status:      ${mobility.isOverconstrained ? "YES (M < 0)" : "NO"}`);
       } else if (action === "to-modelica") {
         const mo = simpackToModelica(model);
-        if (outFile) {
-          fs.writeFileSync(outFile, mo, "utf-8");
-          console.log(`Exported Modelica model to ${outFile}`);
-        } else {
-          console.log(mo);
-        }
+        writeOrPreviewTextOutput(mo, outFile, {
+          writtenMessage: (_resolvedPath, rawOut) => `Exported Modelica model to ${rawOut}`,
+        });
       } else if (action === "to-dae") {
         const dae = lowerSimpackToDae(model);
         console.log(`=== SIMPACK DAE Lowering: ${model.name || modelName} ===`);
@@ -164,8 +158,9 @@ export const SimpackCommand: CommandModule<Record<string, unknown>, Record<strin
             const row = [result.t[i], ...result.y[i]!].join(",");
             lines.push(row);
           }
-          fs.writeFileSync(outFile, lines.join("\n"), "utf-8");
-          console.log(`Wrote trajectory data to ${outFile}`);
+          writeOrPreviewTextOutput(lines.join("\n"), outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Wrote trajectory data to ${rawOut}`,
+          });
         }
       } else if (action === "to-fmu") {
         const { exportSimpackFmu } = await import("@modelscript/exchange");
@@ -209,12 +204,9 @@ export const SimpackCommand: CommandModule<Record<string, unknown>, Record<strin
         else if (format === "ctrf") outputText = exportHomologationCtrf(report);
         else outputText = exportHomologationHtml(report);
 
-        if (outFile) {
-          fs.writeFileSync(outFile, outputText, "utf-8");
-          console.log(`Generated ${format.toUpperCase()} report at ${outFile}`);
-        } else {
-          console.log(outputText);
-        }
+        writeOrPreviewTextOutput(outputText, outFile, {
+          writtenMessage: (_resolvedPath, rawOut) => `Generated ${format.toUpperCase()} report at ${rawOut}`,
+        });
       }
     }
   },

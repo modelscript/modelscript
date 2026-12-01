@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import React, { useEffect, useState } from "react";
-import Box from "../../../components/Box";
 import { useModelingPreferences } from "../../../ModelingPreferencesContext";
 import { DetailSubtitle, DetailTitle, FormLabel, Header, SecondaryButton } from "../settingsStyles";
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   DownloadIcon,
   GlobeIcon,
@@ -16,7 +17,6 @@ import {
   verifyAdminFederationIngress,
   type IngressVerificationResult,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, FilterPill, Input, Select, StatGrid, Table, Textarea } from "../styles";
 import type {
   AdminFederationDeliveryItem,
@@ -32,8 +32,7 @@ export interface AdminFederationTabProps {
   onDeleteDomainRule: (domain: string) => Promise<void>;
   onExportDomains?: ((format: "csv" | "json") => Promise<string | undefined>) | undefined;
   onImportDomains?:
-    | ((payload: { content: string; format: "csv" | "json"; mode: "merge" | "replace" }) => Promise<void>)
-    | undefined;
+    ((payload: { content: string; format: "csv" | "json"; mode: "merge" | "replace" }) => Promise<void>) | undefined;
   onTestDomain?:
     | ((domain: string) => Promise<{
         domain: string;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ConfigLayoutResult } from "@modelscript/dsl/codegen/config.js";
+import { ConfigLayoutResult } from "@modelscript/dsl/codegen/shared/config.js";
 
 export interface WASMMemoryLike {
   buffer: ArrayBufferLike;

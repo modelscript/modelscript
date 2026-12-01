@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { useCallback, useEffect, useState } from "react";
 import { Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type { GitlabProject } from "../api";
 import { getGitlabIssues, getGitlabMergeRequests, getGitlabPipelines, getGitlabProject } from "../api";
-import Box from "../components/Box";
-import Spinner from "../components/Spinner";
 import { usePageTitle } from "../util/title";
 import { ActionsTab, CodeTab, IssuesTab, PullRequestsTab, SettingsTab, WorkspaceHeader } from "./workspace";
 

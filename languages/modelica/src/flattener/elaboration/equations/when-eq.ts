@@ -191,7 +191,6 @@ export function lowerWhenEquation(
   let currentElseWhenClause: {
     conditionExprId: number;
     bodyEquations: { kind: EqKind; lhsExprId: number; rhsExprId: number }[];
-    equations: { kind: EqKind; lhs: number; rhs: number }[];
   } | null = null;
 
   let hasWhenLhsError = false;
@@ -243,7 +242,6 @@ export function lowerWhenEquation(
       finalRhs = castToRealExpr(finalRhs, dae);
     }
     if (currentElseWhenClause) {
-      currentElseWhenClause.equations.push({ kind: EqKind.Simple, lhs: lId, rhs: finalRhs });
       currentElseWhenClause.bodyEquations.push({
         kind: EqKind.Simple,
         lhsExprId: lId,
@@ -347,7 +345,6 @@ export function lowerWhenEquation(
       currentElseWhenClause = {
         conditionExprId: elseCondId,
         bodyEquations: [],
-        equations: [],
       };
       whenMeta?.elseWhenClauses.push(currentElseWhenClause);
       expectElseWhenCond = false;

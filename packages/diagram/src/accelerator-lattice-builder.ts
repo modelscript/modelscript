@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { escapeXml } from "./utils/xml.js";
+
 /**
  * @modelscript/diagram — High-Energy Particle Physics: Accelerator Lattice & Optics Builder
  *
@@ -10,14 +12,7 @@
  */
 
 export type ElementType =
-  | "drift"
-  | "quadrupole"
-  | "sbend"
-  | "rbend"
-  | "sextupole"
-  | "rfcavity"
-  | "marker"
-  | "collimator";
+  "drift" | "quadrupole" | "sbend" | "rbend" | "sextupole" | "rfcavity" | "marker" | "collimator";
 
 export interface AcceleratorElement {
   name: string;
@@ -678,25 +673,6 @@ export function renderAcceleratorLatticeSvg(data: AcceleratorLatticeData, option
 
   svg += `</svg>`;
   return svg;
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe.replace(/[<>&'"]/g, (c) => {
-    switch (c) {
-      case "<":
-        return "&lt;";
-      case ">":
-        return "&gt;";
-      case "&":
-        return "&amp;";
-      case "'":
-        return "&apos;";
-      case '"':
-        return "&quot;";
-      default:
-        return c;
-    }
-  });
 }
 
 // ---------------------------------------------------------------------------

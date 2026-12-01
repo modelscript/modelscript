@@ -16,6 +16,7 @@ import { Router as createRouter } from "express";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import { JWT_SECRET, optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
+import { registerTypedRoute } from "../middleware/typed-route.js";
 import { resolveRequestHost } from "../util/seo-injector.js";
 import { isCorporateOrAirgapTier } from "../util/tier-presets.js";
 import {
@@ -26,6 +27,7 @@ import {
   type TrainingRecipeOgInput,
   type TrainingRecipeViewType,
 } from "./og.js";
+import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 const OEMBED_KIND_LABELS: Record<TrainingRecipeViewType, string> = {
   "training-recipe": "Training Recipe",
@@ -369,365 +371,521 @@ export function oembedRouter(database: LibraryDatabase): Router {
   });
 
   // ── Short-Link ModelScript Snippet Storage (Solves URL length limits for large models) ──
-  router.post("/editor-snippets", optionalAuth, (req: Request, res: Response): void => {
-    if (requiresCorporateEmbedAuth(database) && !req.user) {
-      res
-        .status(401)
-        .json({ error: "Authentication required to create modelscripts on corporate air-gapped instances." });
-      return;
-    }
-
-    const { code, dialect, lang, title, view, payload } = req.body ?? {};
-    if (typeof code !== "string" || code.trim().length === 0) {
-      res.status(400).json({ error: "Field 'code' is required and must be a non-empty string." });
-      return;
-    }
-    if (code.length > 2 * 1024 * 1024) {
-      res.status(413).json({ error: "ModelScript snippet exceeds maximum size of 2 MB." });
-      return;
-    }
-
-    const effectiveDialect = String(dialect || lang || "modelica").slice(0, 64);
-    const effectiveTitle = typeof title === "string" ? title.slice(0, 200) : null;
-    const effectiveView = typeof view === "string" ? view.slice(0, 32) : "diagram";
-    const serializedPayload = JSON.stringify({
-      ...(payload && typeof payload === "object" ? payload : {}),
-      v: 1,
-      lang: effectiveDialect,
-      code,
-      ...(effectiveTitle ? { title: effectiveTitle } : {}),
-      view: effectiveView,
-    });
-    if (serializedPayload.length > 2.5 * 1024 * 1024) {
-      res.status(413).json({ error: "ModelScript payload exceeds maximum size of 2.5 MB." });
-      return;
-    }
-
-    const id = database.saveEditorSnippet(serializedPayload, effectiveDialect, effectiveTitle, req.user?.id ?? null);
-
-    res.status(201).json({
-      id,
-      dialect: effectiveDialect,
-      title: effectiveTitle,
-      view: effectiveView,
-      embedUrl: `/embed/editor?modelscript=${id}`,
-    });
-  });
-
-  router.get("/editor-snippets/:id", optionalAuth, (req: Request, res: Response): void => {
-    const rawId = req.params["id"];
-    const id = Array.isArray(rawId) ? rawId[0] : rawId;
-    if (!id) {
-      res.status(400).json({ error: "Missing modelscript ID" });
-      return;
-    }
-    const snippet = database.getEditorSnippet(id);
-    if (!snippet) {
-      res.status(404).json({ error: "ModelScript snippet not found" });
-      return;
-    }
-    let parsedPayload: Record<string, unknown> = {};
-    if (snippet.payload_json) {
-      try {
-        parsedPayload = JSON.parse(snippet.payload_json) as Record<string, unknown>;
-      } catch {
-        parsedPayload = {};
-      }
-    }
-    const isCorporate = isCorporateOrAirgapTier(database.isOpen() ? database.getInstanceSettings() : undefined);
-    res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400");
-    res.json({
-      id: snippet.id,
-      dialect: snippet.dialect,
-      code: typeof parsedPayload["code"] === "string" ? parsedPayload["code"] : "",
-      title: snippet.title ?? (typeof parsedPayload["title"] === "string" ? parsedPayload["title"] : null),
-      view: typeof parsedPayload["view"] === "string" ? parsedPayload["view"] : "diagram",
-      payload: parsedPayload,
-      created_at: snippet.created_at,
-    });
-  });
-
-  // ── Signed Intranet Embed Tokens (Cookie-free authentication for cross-origin iframes) ──
-  router.post("/artifacts/:id/embed-token", requireAuth, (req: Request, res: Response): void => {
-    const rawId = req.params["id"];
-    const artifactId = String(Array.isArray(rawId) ? rawId[0] : (rawId ?? ""));
-    if (!artifactId) {
-      res.status(400).json({ error: "Missing artifact ID" });
-      return;
-    }
-    const artifact = database.getArtifactView(artifactId);
-    if (artifact) {
-      let isPrivate = false;
-      try {
-        const cfg =
-          typeof artifact.view_config === "string"
-            ? (JSON.parse(artifact.view_config) as Record<string, unknown>)
-            : (artifact.view_config as Record<string, unknown> | undefined);
-        if (cfg && (cfg["private"] === true || cfg["visibility"] === "private")) {
-          isPrivate = true;
-        }
-      } catch {
-        // Default to non-private when view_config JSON is malformed
-      }
-      const ownerId = artifact.creator_id ?? artifact.author_id;
-      const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
-      if (isPrivate && !isAdmin && (!req.user || (ownerId && ownerId !== req.user.id))) {
-        res.status(403).json({ error: "Forbidden: Only the owner of a private artifact can generate an embed token" });
-        return;
-      }
-    }
-    const { allowedOrigins, ttlSeconds } = req.body ?? {};
-    const ttl = Math.min(Math.max(Number(ttlSeconds) || 86400 * 7, 60), 86400 * 365);
-    const origins = Array.isArray(allowedOrigins)
-      ? allowedOrigins.filter((o): o is string => typeof o === "string" && o.trim().length > 0)
-      : undefined;
-
-    const exp = Date.now() + ttl * 1000;
-    const token = createSignedEmbedToken({
-      artifactId,
-      ...(origins ? { allowedOrigins: origins } : {}),
-      exp,
-      ...(req.user?.id ? { issuedBy: req.user.id } : {}),
-    });
-
-    res.status(201).json({
-      artifactId,
-      embedToken: token,
-      expiresAt: new Date(exp).toISOString(),
-      embedUrl: `/embed/editor?fromArtifact=${encodeURIComponent(artifactId)}&embed_token=${encodeURIComponent(token)}`,
-    });
-  });
-
-  router.get("/oembed", optionalAuth, (req: Request, res: Response): void => {
-    const rawUrl = req.query["url"] as string;
-    const format = (req.query["format"] as string) || "json";
-    const maxWidth = parseInt(req.query["maxwidth"] as string, 10) || 800;
-    const maxHeight = parseInt(req.query["maxheight"] as string, 10) || 520;
-
-    if (!rawUrl) {
-      res.status(400).json({ error: "Missing required 'url' parameter" });
-      return;
-    }
-
-    if (format.toLowerCase() !== "json") {
-      res.status(501).json({ error: "Only JSON format is supported by this oEmbed provider" });
-      return;
-    }
-
-    let parsedUrl: URL;
-    try {
-      parsedUrl = new URL(rawUrl);
-    } catch {
-      res.status(400).json({ error: "Invalid URL provided" });
-      return;
-    }
-
-    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-      res.status(400).json({ error: "Invalid URL protocol; only http and https are supported" });
-      return;
-    }
-
-    const canonicalHost = resolveRequestHost(req, parsedUrl.origin);
-    if (process.env["NODE_ENV"] === "production" && process.env["PUBLIC_URL"]) {
-      try {
-        const expectedOrigin = new URL(process.env["PUBLIC_URL"]).origin;
-        if (parsedUrl.origin !== expectedOrigin && parsedUrl.origin !== canonicalHost) {
-          res.status(400).json({ error: "URL origin is not supported by this oEmbed provider" });
-          return;
-        }
-      } catch {
-        // Ignore malformed PUBLIC_URL environment variable
-      }
-    }
-
-    const settings = database.getInstanceSettings();
-    const isCorporate = isCorporateOrAirgapTier(settings);
-    const brandName = settings.instanceName || "ModelScript Network";
-    const host = process.env["NODE_ENV"] === "production" ? canonicalHost : parsedUrl.origin;
-    let title = `${brandName} Interactive Engineering Model`;
-    let description: string | undefined;
-    let authorName = `${brandName} Community`;
-    let authorUrl = host;
-    let thumbnailUrl = `${host}/api/v1/artifacts/default-thumb.webp`;
-    let embedSrc = "";
-
-    // 1. Check if URL references a stored modelscript snippet (?modelscript=<id>)
-    const snippetId = parsedUrl.searchParams.get("modelscript");
-    if (snippetId) {
-      const snippet = database.getEditorSnippet(snippetId);
-      if (snippet) {
-        title = snippet.title || `${snippet.dialect.toUpperCase()} Engineering Simulation`;
-      }
-      embedSrc = `${host}/embed/editor?modelscript=${encodeURIComponent(snippetId)}`;
-    }
-
-    // 2. Check if URL contains compressed ModelScript/Embed permalink hash (#m=...)
-    if (!embedSrc && parsedUrl.hash && parsedUrl.hash.includes("m=")) {
-      const hashPart = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
-      const mIdx = hashPart.indexOf("m=");
-      const token = mIdx !== -1 ? hashPart.slice(mIdx + 2) : "";
-      if (token) {
-        const payload = decompressEmbedPayload(token);
-        if (payload) {
-          if (payload.title) {
-            title = payload.title;
-          } else if (payload.lang) {
-            title = `${payload.lang.toUpperCase()} Engineering Simulation`;
-          }
-          if (payload.anchor?.elementId) {
-            title += ` (${payload.anchor.elementId})`;
-          }
-        }
-      }
-      embedSrc = `${host}/embed/editor#m=${token}`;
-    }
-
-    // 3. Check if URL is a social post permalink (/p/:id or /posts/:id)
-    const postMatch = parsedUrl.pathname.match(/\/(?:p|posts)\/(\d+)/);
-    if (postMatch && postMatch[1]) {
-      const embedTokenParam =
-        (typeof req.query["embed_token"] === "string" ? req.query["embed_token"] : undefined) ||
-        parsedUrl.searchParams.get("embed_token") ||
-        undefined;
-      const hasValidEmbedToken = embedTokenParam
-        ? verifySignedEmbedToken(embedTokenParam, undefined, req.headers.origin).valid
-        : false;
-      if (requiresCorporateEmbedAuth(database) && !req.user && !hasValidEmbedToken) {
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/editor-snippets",
+      summary: "Create a short-link ModelScript editor snippet",
+      tags: ["embed"],
+      middleware: [optionalAuth],
+      body: {
+        type: "object",
+        properties: {
+          code: { type: "string", required: true },
+          dialect: { type: "string" },
+          lang: { type: "string" },
+          title: { type: "string" },
+          view: { type: "string" },
+          payload: { type: "object", properties: {}, additionalProperties: true },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Editor snippet created",
+          schema: {
+            type: "object",
+            properties: {
+              id: { type: "string", required: true },
+              dialect: { type: "string", required: true },
+              title: { type: "string", required: true, nullable: true },
+              view: { type: "string", required: true },
+              embedUrl: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      if (requiresCorporateEmbedAuth(database) && !req.user) {
         res
           .status(401)
-          .json({ error: "Authentication required to unfurl internal posts on corporate air-gapped instances." });
+          .json({ error: "Authentication required to create modelscripts on corporate air-gapped instances." });
         return;
       }
 
-      const postId = postMatch[1];
-      try {
-        const post = database.getPost(postId, req.user?.id);
-        if (post) {
-          const vis = post.visibility || "public";
-          if (vis === "followers" || vis === "direct") {
-            let canAccess = hasValidEmbedToken;
-            if (!canAccess && req.user) {
-              if (req.user.id === post.author_id || req.user.role === "admin" || req.user.accountType === "admin") {
-                canAccess = true;
-              } else if (vis === "followers") {
-                canAccess = database.isFollowing(req.user.id, post.author_id);
-              } else if (vis === "direct" && req.user.username) {
-                const escaped = req.user.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                canAccess = new RegExp(`(?:^|\\s)@${escaped}\\b`, "i").test(post.content || "");
-              }
-            }
-            if (!canAccess) {
-              res.status(403).json({ error: "Forbidden: Private or followers-only posts cannot be embedded publicly" });
-              return;
-            }
-          }
+      const { code, dialect, lang, title, view, payload } = body ?? {};
+      if (typeof code !== "string" || code.trim().length === 0) {
+        res.status(400).json({ error: "Field 'code' is required and must be a non-empty string." });
+        return;
+      }
+      if (code.length > 2 * 1024 * 1024) {
+        res.status(413).json({ error: "ModelScript snippet exceeds maximum size of 2 MB." });
+        return;
+      }
 
-          const postExt = post as typeof post & {
-            author?: { display_name?: string | undefined; username?: string | undefined } | undefined;
-            artifact_id?: number | string | null | undefined;
-          };
-          title = post.title || post.content?.slice(0, 60) || title;
-          const author = post.display_name || post.username || postExt.author?.display_name || postExt.author?.username;
-          if (author) {
-            authorName = author;
-            authorUrl = `${host}/u/${post.username || postExt.author?.username || ""}`;
+      const effectiveDialect = String(dialect || lang || "modelica").slice(0, 64);
+      const effectiveTitle = typeof title === "string" ? title.slice(0, 200) : null;
+      const effectiveView = typeof view === "string" ? view.slice(0, 32) : "diagram";
+      const serializedPayload = JSON.stringify({
+        ...(payload && typeof payload === "object" ? payload : {}),
+        v: 1,
+        lang: effectiveDialect,
+        code,
+        ...(effectiveTitle ? { title: effectiveTitle } : {}),
+        view: effectiveView,
+      });
+      if (serializedPayload.length > 2.5 * 1024 * 1024) {
+        res.status(413).json({ error: "ModelScript payload exceeds maximum size of 2.5 MB." });
+        return;
+      }
+
+      const id = database.saveEditorSnippet(serializedPayload, effectiveDialect, effectiveTitle, req.user?.id ?? null);
+
+      send(201, {
+        id,
+        dialect: effectiveDialect,
+        title: effectiveTitle,
+        view: effectiveView,
+        embedUrl: `/embed/editor?modelscript=${id}`,
+      });
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/editor-snippets/:id",
+      summary: "Retrieve a stored ModelScript editor snippet",
+      tags: ["embed"],
+      middleware: [optionalAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Stored editor snippet",
+          schema: {
+            type: "object",
+            properties: {
+              id: { type: "string", required: true },
+              dialect: { type: "string", required: true },
+              code: { type: "string", required: true },
+              title: { type: "string", required: true, nullable: true },
+              view: { type: "string", required: true },
+              payload: { type: "object", required: true, properties: {}, additionalProperties: true },
+              created_at: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ params, res, send }) => {
+      const id = params.id;
+      if (!id) {
+        res.status(400).json({ error: "Missing modelscript ID" });
+        return;
+      }
+      const snippet = database.getEditorSnippet(id);
+      if (!snippet) {
+        res.status(404).json({ error: "ModelScript snippet not found" });
+        return;
+      }
+      let parsedPayload: Record<string, unknown> = {};
+      if (snippet.payload_json) {
+        try {
+          parsedPayload = JSON.parse(snippet.payload_json) as Record<string, unknown>;
+        } catch {
+          parsedPayload = {};
+        }
+      }
+      const isCorporate = isCorporateOrAirgapTier(database.isOpen() ? database.getInstanceSettings() : undefined);
+      res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400");
+      send(200, {
+        id: snippet.id,
+        dialect: snippet.dialect,
+        code: typeof parsedPayload["code"] === "string" ? parsedPayload["code"] : "",
+        title: snippet.title ?? (typeof parsedPayload["title"] === "string" ? parsedPayload["title"] : null),
+        view: typeof parsedPayload["view"] === "string" ? parsedPayload["view"] : "diagram",
+        payload: parsedPayload,
+        created_at: snippet.created_at,
+      });
+    },
+  );
+
+  // ── Signed Intranet Embed Tokens (Cookie-free authentication for cross-origin iframes) ──
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/artifacts/:id/embed-token",
+      summary: "Generate a signed intranet embed token for an artifact view",
+      tags: ["embed"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      params: {
+        type: "object",
+        properties: {
+          id: { type: "string", required: true },
+        },
+      } as const,
+      body: {
+        type: "object",
+        properties: {
+          allowedOrigins: { type: "array", items: { type: "string" } },
+          ttlSeconds: { type: "number" as "number" | "string" },
+        },
+      } as const,
+      responses: {
+        201: {
+          description: "Signed embed token created",
+          schema: {
+            type: "object",
+            properties: {
+              artifactId: { type: "string", required: true },
+              embedToken: { type: "string", required: true },
+              expiresAt: { type: "string", required: true },
+              embedUrl: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, params, body, res, send }) => {
+      const artifactId = params.id;
+      if (!artifactId) {
+        res.status(400).json({ error: "Missing artifact ID" });
+        return;
+      }
+      const artifact = database.getArtifactView(artifactId);
+      if (artifact) {
+        let isPrivate = false;
+        try {
+          const cfg =
+            typeof artifact.view_config === "string"
+              ? (JSON.parse(artifact.view_config) as Record<string, unknown>)
+              : (artifact.view_config as Record<string, unknown> | undefined);
+          if (cfg && (cfg["private"] === true || cfg["visibility"] === "private")) {
+            isPrivate = true;
           }
-          if (post.thumbnail_url) {
-            thumbnailUrl = post.thumbnail_url;
+        } catch {
+          // Default to non-private when view_config JSON is malformed
+        }
+        const ownerId = artifact.creator_id ?? artifact.author_id;
+        const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
+        if (isPrivate && !isAdmin && (!req.user || (ownerId && ownerId !== req.user.id))) {
+          res
+            .status(403)
+            .json({ error: "Forbidden: Only the owner of a private artifact can generate an embed token" });
+          return;
+        }
+      }
+      const { allowedOrigins, ttlSeconds } = body ?? {};
+      const ttl = Math.min(Math.max(Number(ttlSeconds) || 86400 * 7, 60), 86400 * 365);
+      const origins = Array.isArray(allowedOrigins)
+        ? allowedOrigins.filter((o): o is string => typeof o === "string" && o.trim().length > 0)
+        : undefined;
+
+      const exp = Date.now() + ttl * 1000;
+      const token = createSignedEmbedToken({
+        artifactId,
+        ...(origins ? { allowedOrigins: origins } : {}),
+        exp,
+        ...(req.user?.id ? { issuedBy: req.user.id } : {}),
+      });
+
+      send(201, {
+        artifactId,
+        embedToken: token,
+        expiresAt: new Date(exp).toISOString(),
+        embedUrl: `/embed/editor?fromArtifact=${encodeURIComponent(artifactId)}&embed_token=${encodeURIComponent(token)}`,
+      });
+    },
+  );
+
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1",
+      path: "/oembed",
+      summary: "Resolve oEmbed metadata for an embeddable URL",
+      tags: ["embed"],
+      middleware: [optionalAuth],
+      query: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "Target URL to unfurl." },
+          format: { type: "string", description: "Response format (only 'json' is supported)." },
+          maxwidth: { type: "string", description: "Maximum embed width in pixels." },
+          maxheight: { type: "string", description: "Maximum embed height in pixels." },
+          embed_token: { type: "string", description: "Optional signed embed token." },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "oEmbed rich response payload",
+          schema: {
+            type: "object",
+            properties: {
+              type: { type: "string", required: true },
+              version: { type: "string", required: true },
+              title: { type: "string", required: true },
+              description: { type: "string" },
+              author_name: { type: "string", required: true },
+              author_url: { type: "string", required: true },
+              provider_name: { type: "string", required: true },
+              provider_url: { type: "string", required: true },
+              cache_age: { type: "number", required: true },
+              thumbnail_url: { type: "string", required: true },
+              thumbnail_width: { type: "number", required: true },
+              thumbnail_height: { type: "number", required: true },
+              width: { type: "number", required: true },
+              height: { type: "number", required: true },
+              html: { type: "string", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, query, res, send }) => {
+      const rawUrl = query.url ?? "";
+      const format = query.format || "json";
+      const maxWidth = parseInt(query.maxwidth ?? "", 10) || 800;
+      const maxHeight = parseInt(query.maxheight ?? "", 10) || 520;
+
+      if (!rawUrl) {
+        res.status(400).json({ error: "Missing required 'url' parameter" });
+        return;
+      }
+
+      if (format.toLowerCase() !== "json") {
+        res.status(501).json({ error: "Only JSON format is supported by this oEmbed provider" });
+        return;
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        res.status(400).json({ error: "Invalid URL provided" });
+        return;
+      }
+
+      if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+        res.status(400).json({ error: "Invalid URL protocol; only http and https are supported" });
+        return;
+      }
+
+      const canonicalHost = resolveRequestHost(req, parsedUrl.origin);
+      if (process.env["NODE_ENV"] === "production" && process.env["PUBLIC_URL"]) {
+        try {
+          const expectedOrigin = new URL(process.env["PUBLIC_URL"]).origin;
+          if (parsedUrl.origin !== expectedOrigin && parsedUrl.origin !== canonicalHost) {
+            res.status(400).json({ error: "URL origin is not supported by this oEmbed provider" });
+            return;
           }
-          const artId = postExt.artifact_id || post.artifact_view_id;
-          if (artId) {
-            try {
-              const art = database.getArtifactView(artId);
-              if (art && isTrainingRecipeViewType(art.view_type)) {
-                const viewConfig =
-                  typeof art.view_config === "string" || (art.view_config && typeof art.view_config === "object")
-                    ? (art.view_config as string | Record<string, unknown>)
-                    : null;
-                const rich = formatTrainingRecipeOembedMetadata(
-                  {
-                    id: post.id,
-                    title: post.title || art.title,
-                    content: post.content,
-                    username: post.username,
-                    display_name: post.display_name,
-                    view_type: art.view_type,
-                    view_config: viewConfig,
-                  },
-                  {
-                    host,
-                    postId: post.id,
-                    existingThumbnailUrl: post.thumbnail_url,
-                    defaultTitle: title,
-                  },
-                );
-                title = rich.title;
-                description = rich.description;
-                if (rich.thumbnailUrl) {
-                  thumbnailUrl = rich.thumbnailUrl;
-                }
-              }
-            } catch {
-              // Fall back to standard post metadata
+        } catch {
+          // Ignore malformed PUBLIC_URL environment variable
+        }
+      }
+
+      const settings = database.getInstanceSettings();
+      const isCorporate = isCorporateOrAirgapTier(settings);
+      const brandName = settings.instanceName || "ModelScript Network";
+      const host = process.env["NODE_ENV"] === "production" ? canonicalHost : parsedUrl.origin;
+      let title = `${brandName} Interactive Engineering Model`;
+      let description: string | undefined;
+      let authorName = `${brandName} Community`;
+      let authorUrl = host;
+      let thumbnailUrl = `${host}/api/v1/artifacts/default-thumb.webp`;
+      let embedSrc = "";
+
+      // 1. Check if URL references a stored modelscript snippet (?modelscript=<id>)
+      const snippetId = parsedUrl.searchParams.get("modelscript");
+      if (snippetId) {
+        const snippet = database.getEditorSnippet(snippetId);
+        if (snippet) {
+          title = snippet.title || `${snippet.dialect.toUpperCase()} Engineering Simulation`;
+        }
+        embedSrc = `${host}/embed/editor?modelscript=${encodeURIComponent(snippetId)}`;
+      }
+
+      // 2. Check if URL contains compressed ModelScript/Embed permalink hash (#m=...)
+      if (!embedSrc && parsedUrl.hash && parsedUrl.hash.includes("m=")) {
+        const hashPart = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
+        const mIdx = hashPart.indexOf("m=");
+        const token = mIdx !== -1 ? hashPart.slice(mIdx + 2) : "";
+        if (token) {
+          const payload = decompressEmbedPayload(token);
+          if (payload) {
+            if (payload.title) {
+              title = payload.title;
+            } else if (payload.lang) {
+              title = `${payload.lang.toUpperCase()} Engineering Simulation`;
             }
-          }
-          if (!embedSrc && artId) {
-            embedSrc = `${host}/embed/editor#m=artifact-${artId}`;
+            if (payload.anchor?.elementId) {
+              title += ` (${payload.anchor.elementId})`;
+            }
           }
         }
-      } catch {
-        // Fall back to default title
+        embedSrc = `${host}/embed/editor#m=${token}`;
       }
-    }
 
-    // 4. Check if URL is a direct artifact viewer link (/render-artifact/:id or ?fromArtifact=:id)
-    const fromArtifactParam = parsedUrl.searchParams.get("fromArtifact");
-    const renderArtifactMatch = parsedUrl.pathname.match(/\/render-artifact\/([^/]+)/);
-    if (!embedSrc && (fromArtifactParam || renderArtifactMatch?.[1])) {
-      const artId = fromArtifactParam || renderArtifactMatch![1]!;
-      embedSrc = `${host}/embed/editor?fromArtifact=${encodeURIComponent(artId)}#m=artifact-${encodeURIComponent(artId)}`;
-    }
+      // 3. Check if URL is a social post permalink (/p/:id or /posts/:id)
+      const postMatch = parsedUrl.pathname.match(/\/(?:p|posts)\/(\d+)/);
+      if (postMatch && postMatch[1]) {
+        const embedTokenParam = query.embed_token || parsedUrl.searchParams.get("embed_token") || undefined;
+        const hasValidEmbedToken = embedTokenParam
+          ? verifySignedEmbedToken(embedTokenParam, undefined, req.headers.origin).valid
+          : false;
+        if (requiresCorporateEmbedAuth(database) && !req.user && !hasValidEmbedToken) {
+          res
+            .status(401)
+            .json({ error: "Authentication required to unfurl internal posts on corporate air-gapped instances." });
+          return;
+        }
 
-    // Default fallback embed src if none derived
-    if (!embedSrc) {
-      embedSrc = `${host}/embed/editor${parsedUrl.search || ""}${parsedUrl.hash || ""}`;
-    }
+        const postId = postMatch[1];
+        try {
+          const post = database.getPost(postId, req.user?.id);
+          if (post) {
+            const vis = post.visibility || "public";
+            if (vis === "followers" || vis === "direct") {
+              let canAccess = hasValidEmbedToken;
+              if (!canAccess && req.user) {
+                if (req.user.id === post.author_id || req.user.role === "admin" || req.user.accountType === "admin") {
+                  canAccess = true;
+                } else if (vis === "followers") {
+                  canAccess = database.isFollowing(req.user.id, post.author_id);
+                } else if (vis === "direct" && req.user.username) {
+                  const escaped = req.user.username.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                  canAccess = new RegExp(`(?:^|\\s)@${escaped}\\b`, "i").test(post.content || "");
+                }
+              }
+              if (!canAccess) {
+                res
+                  .status(403)
+                  .json({ error: "Forbidden: Private or followers-only posts cannot be embedded publicly" });
+                return;
+              }
+            }
 
-    const width = Math.min(maxWidth, 1200);
-    const height = Math.min(maxHeight, 800);
+            const postExt = post as typeof post & {
+              author?: { display_name?: string | undefined; username?: string | undefined } | undefined;
+              artifact_id?: number | string | null | undefined;
+            };
+            title = post.title || post.content?.slice(0, 60) || title;
+            const author =
+              post.display_name || post.username || postExt.author?.display_name || postExt.author?.username;
+            if (author) {
+              authorName = author;
+              authorUrl = `${host}/u/${post.username || postExt.author?.username || ""}`;
+            }
+            if (post.thumbnail_url) {
+              thumbnailUrl = post.thumbnail_url;
+            }
+            const artId = postExt.artifact_id || post.artifact_view_id;
+            if (artId) {
+              try {
+                const art = database.getArtifactView(artId);
+                if (art && isTrainingRecipeViewType(art.view_type)) {
+                  const viewConfig =
+                    typeof art.view_config === "string" || (art.view_config && typeof art.view_config === "object")
+                      ? (art.view_config as string | Record<string, unknown>)
+                      : null;
+                  const rich = formatTrainingRecipeOembedMetadata(
+                    {
+                      id: post.id,
+                      title: post.title || art.title,
+                      content: post.content,
+                      username: post.username,
+                      display_name: post.display_name,
+                      view_type: art.view_type,
+                      view_config: viewConfig,
+                    },
+                    {
+                      host,
+                      postId: post.id,
+                      existingThumbnailUrl: post.thumbnail_url,
+                      defaultTitle: title,
+                    },
+                  );
+                  title = rich.title;
+                  description = rich.description;
+                  if (rich.thumbnailUrl) {
+                    thumbnailUrl = rich.thumbnailUrl;
+                  }
+                }
+              } catch {
+                // Fall back to standard post metadata
+              }
+            }
+            if (!embedSrc && artId) {
+              embedSrc = `${host}/embed/editor#m=artifact-${artId}`;
+            }
+          }
+        } catch {
+          // Fall back to default title
+        }
+      }
 
-    const escapeHtmlAttr = (str: string): string =>
-      str
-        .replace(/&/g, "&amp;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
+      // 4. Check if URL is a direct artifact viewer link (/render-artifact/:id or ?fromArtifact=:id)
+      const fromArtifactParam = parsedUrl.searchParams.get("fromArtifact");
+      const renderArtifactMatch = parsedUrl.pathname.match(/\/render-artifact\/([^/]+)/);
+      if (!embedSrc && (fromArtifactParam || renderArtifactMatch?.[1])) {
+        const artId = fromArtifactParam || renderArtifactMatch![1]!;
+        embedSrc = `${host}/embed/editor?fromArtifact=${encodeURIComponent(artId)}#m=artifact-${encodeURIComponent(artId)}`;
+      }
 
-    const safeEmbedSrc = escapeHtmlAttr(embedSrc);
-    const iframeHtml = `<iframe src="${safeEmbedSrc}" width="100%" height="${height}" frameborder="0" allow="camera; microphone; display-capture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads" style="border: 1px solid rgba(6,182,212,0.3); border-radius: 8px;"></iframe>`;
+      // Default fallback embed src if none derived
+      if (!embedSrc) {
+        embedSrc = `${host}/embed/editor${parsedUrl.search || ""}${parsedUrl.hash || ""}`;
+      }
 
-    res.setHeader("Content-Type", "application/json");
-    res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400"); // 24h cache on public tiers
+      const width = Math.min(maxWidth, 1200);
+      const height = Math.min(maxHeight, 800);
 
-    res.json({
-      type: "rich",
-      version: "1.0",
-      title,
-      ...(description ? { description } : {}),
-      author_name: authorName,
-      author_url: authorUrl,
-      provider_name: brandName,
-      provider_url: host,
-      cache_age: 86400,
-      thumbnail_url: thumbnailUrl,
-      thumbnail_width: 1200,
-      thumbnail_height: 630,
-      width,
-      height,
-      html: iframeHtml,
-    });
-  });
+      const escapeHtmlAttr = (str: string): string =>
+        str
+          .replace(/&/g, "&amp;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+
+      const safeEmbedSrc = escapeHtmlAttr(embedSrc);
+      const iframeHtml = `<iframe src="${safeEmbedSrc}" width="100%" height="${height}" frameborder="0" allow="camera; microphone; display-capture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads" style="border: 1px solid rgba(6,182,212,0.3); border-radius: 8px;"></iframe>`;
+
+      res.setHeader("Content-Type", "application/json");
+      res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400"); // 24h cache on public tiers
+
+      send(200, {
+        type: "rich",
+        version: "1.0",
+        title,
+        ...(description ? { description } : {}),
+        author_name: authorName,
+        author_url: authorUrl,
+        provider_name: brandName,
+        provider_url: host,
+        cache_age: 86400,
+        thumbnail_url: thumbnailUrl,
+        thumbnail_width: 1200,
+        thumbnail_height: 630,
+        width,
+        height,
+        html: iframeHtml,
+      });
+    },
+  );
 
   return router;
 }

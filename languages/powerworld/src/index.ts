@@ -9,6 +9,7 @@
 
 export * from "./catalog/index.js";
 export * from "./dae/powerworld-to-dae.js";
+export * from "./errors.js";
 export * from "./grammar/index.js";
 export * from "./indexing.js";
 export * from "./language.js";

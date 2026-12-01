@@ -3,10 +3,10 @@
 // Assembles a static build of the ModelScript Studio for deployment to GitHub Pages.
 // The output directory (dist/static/) can be served by any static file server.
 
-import { createHash } from "crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join, resolve } from "path";
 import { renderLandingPageHtml } from "./landing-page.js";
+import { patchWebviewPreHtml } from "./vscode-web-patches.js";
 
 const __dirname = import.meta.dirname;
 const APP_ROOT = existsSync(resolve(__dirname, "package.json")) ? __dirname : resolve(__dirname, "..");
@@ -48,25 +48,7 @@ for (const fileName of ["index.html", "index-no-csp.html"]) {
     fileName,
   );
   if (existsSync(webviewPrePath)) {
-    let raw = readFileSync(webviewPrePath, "utf-8");
-    raw = raw.replace(
-      /if \((?:hostname === "localhost" \|\| hostname === "127\.0\.0\.1" \|\| )?(?:location\.origin === parentOrigin \|\| )?hostname === parentOriginHash/g,
-      'if (hostname === "localhost" || hostname === "127.0.0.1" || location.origin === parentOrigin || hostname === parentOriginHash',
-    );
-    const lowerRaw = raw.toLowerCase();
-    const scriptStart = lowerRaw.indexOf("<script");
-    const scriptEnd = lowerRaw.indexOf("</script>", scriptStart);
-    if (scriptStart !== -1 && scriptEnd !== -1) {
-      const contentStart = raw.indexOf(">", scriptStart) + 1;
-      const scriptContent = raw.slice(contentStart, scriptEnd);
-      if (scriptContent) {
-        const newHash = createHash("sha256").update(scriptContent, "utf8").digest("base64");
-        raw = raw.replace(
-          /script-src (?:'sha256-[A-Za-z0-9+/=]+'|'unsafe-inline') 'self'(?: https:\/\/static\.cloudflareinsights\.com; connect-src 'self' https:\/\/cloudflareinsights\.com https:\/\/\*\.cloudflareinsights\.com)?/g,
-          `script-src 'sha256-${newHash}' 'self'`,
-        );
-      }
-    }
+    const raw = patchWebviewPreHtml(readFileSync(webviewPrePath, "utf-8"), { stripCloudflareConnectSrc: true });
     writeFileSync(webviewPrePath, raw, "utf-8");
   }
 }
@@ -380,14 +362,10 @@ function renderStaticWorkbench(): string {
 
   function handleIncomingBridgeData(data) {
     if (!data || typeof data !== 'object') return;
-    if (data.type === 'MODELSCRIPT_AUTH_SYNC' && data.token) {
+    if (data.type === 'MODELSCRIPT_AUTH_SYNC' && data.user) {
       try {
-        sessionStorage.setItem('modelscript.token', data.token);
-        localStorage.setItem('modelscript.token', data.token);
-        if (data.user) {
-          sessionStorage.setItem('modelscript.user', JSON.stringify(data.user));
-          localStorage.setItem('modelscript.user', JSON.stringify(data.user));
-        }
+        sessionStorage.setItem('modelscript.user', JSON.stringify(data.user));
+        localStorage.setItem('modelscript.user', JSON.stringify(data.user));
       } catch (e) { /* ignore: storage quota/access restricted in sandboxed context */ }
     }
     if (data.type === 'MODELSCRIPT_MOUNT_ARTIFACT' && data.artifactId) {

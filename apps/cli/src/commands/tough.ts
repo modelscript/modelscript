@@ -11,15 +11,15 @@
  */
 
 import { printArenaDAE } from "@modelscript/runtime";
-import {
-  lintTough,
-  lowerToughToDae,
-  parseTough,
-  solveGeothermalWells,
-} from "@modelscript/tough";
-import fs from "node:fs";
+import { lintTough, lowerToughToDae, parseTough, solveGeothermalWells } from "@modelscript/tough";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const ToughCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "tough <action> [files...]",
@@ -46,22 +46,15 @@ export const ToughCommand: CommandModule<Record<string, unknown>, Record<string,
   },
   handler: async (argv) => {
     const action = argv["action"] as string;
-    const files = (argv["files"] as string[]) ?? [];
+    const files = (argv["files"] as string[] | undefined) ?? [];
     const out = argv["out"] as string | undefined;
 
-    if (files.length === 0) {
-      console.error("[tough] No TOUGH reservoir deck file(s) specified.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "[tough] No TOUGH reservoir deck file(s) specified.",
+      notFoundErrorMessage: (absPath) => `[tough] File not found: ${absPath}`,
+    });
 
-    for (const file of files) {
-      const absPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(absPath)) {
-        console.error(`[tough] File not found: ${absPath}`);
-        process.exit(1);
-      }
-
-      const text = fs.readFileSync(absPath, "utf-8");
+    for (const { rawFile: file, content: text } of inputs) {
       const deck = parseTough(text);
 
       switch (action) {
@@ -72,11 +65,9 @@ export const ToughCommand: CommandModule<Record<string, unknown>, Record<string,
             console.log("  ✔ No reservoir or thermodynamics diagnostics found.");
           } else {
             for (const d of diags) {
-              const tag = d.severity === "error" ? "✖ ERROR" : d.severity === "warning" ? "▲ WARN" : "ℹ INFO";
-              console.log(`  ${tag} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
+              console.log(`  ${formatLintSeverity(d.severity, "icon")} [M${d.code}] Line ${d.line ?? 1}: ${d.message}`);
             }
-            const errors = diags.filter((d) => d.severity === "error");
-            if (errors.length > 0) {
+            if (hasErrorDiagnostics(diags)) {
               process.exitCode = 1;
             }
           }
@@ -122,9 +113,9 @@ export const ToughCommand: CommandModule<Record<string, unknown>, Record<string,
           console.log(`  Variables: ${arena.getVarCount()}`);
           console.log(`  Equations: ${arena.getEqCount()}`);
           if (out) {
-            const daeText = printArenaDAE(arena);
-            fs.writeFileSync(path.resolve(process.cwd(), out), daeText, "utf-8");
-            console.log(`[tough] Saved DAE representation to ${out}`);
+            writeOrPreviewTextOutput(printArenaDAE(arena), out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[tough] Saved DAE representation to ${rawOut}`,
+            });
           }
           break;
         }

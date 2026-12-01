@@ -14,30 +14,26 @@ import { clearToken, getToken } from "../src/util/auth.js";
 describe("msx login, whoami, and logout CLI commands", () => {
   let server: http.Server;
   let serverUrl: string;
+  let tempDir: string;
 
-  const originalRcPath = path.join(os.homedir(), ".modelscriptrc");
-  let originalRcContent: string | null = null;
+  const originalRcPath = process.env.MODELSCRIPT_RC_PATH;
   const originalApiToken = process.env.MODELSCRIPT_API_TOKEN;
   const originalAuthToken = process.env.MODELSCRIPT_AUTH_TOKEN;
 
   let origLog: typeof console.log;
   let origError: typeof console.error;
-  let origWrite: typeof process.stdout.write;
 
   before(async () => {
     origLog = console.log;
     origError = console.error;
-    origWrite = process.stdout.write;
     console.log = () => {};
     console.error = () => {};
-    (process.stdout as any).write = () => true;
 
     delete process.env.MODELSCRIPT_API_TOKEN;
     delete process.env.MODELSCRIPT_AUTH_TOKEN;
 
-    if (fs.existsSync(originalRcPath)) {
-      originalRcContent = fs.readFileSync(originalRcPath, "utf8");
-    }
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "msx-login-test-"));
+    process.env.MODELSCRIPT_RC_PATH = path.join(tempDir, ".modelscriptrc");
 
     server = http.createServer((req, res) => {
       const url = new URL(req.url || "/", "http://localhost");
@@ -150,17 +146,23 @@ describe("msx login, whoami, and logout CLI commands", () => {
   after(async () => {
     console.log = origLog;
     console.error = origError;
-    process.stdout.write = origWrite;
     if (server) {
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     clearToken();
-    if (originalRcContent !== null) {
-      fs.writeFileSync(originalRcPath, originalRcContent, "utf8");
+    if (originalRcPath !== undefined) {
+      process.env.MODELSCRIPT_RC_PATH = originalRcPath;
+    } else {
+      delete process.env.MODELSCRIPT_RC_PATH;
+    }
+    if (tempDir && fs.existsSync(tempDir)) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
     if (originalApiToken !== undefined) process.env.MODELSCRIPT_API_TOKEN = originalApiToken;
+    else delete process.env.MODELSCRIPT_API_TOKEN;
     if (originalAuthToken !== undefined) process.env.MODELSCRIPT_AUTH_TOKEN = originalAuthToken;
+    else delete process.env.MODELSCRIPT_AUTH_TOKEN;
   });
 
   test("msx login --token stores credentials directly", async () => {

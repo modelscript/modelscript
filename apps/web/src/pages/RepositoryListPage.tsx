@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   AlertIcon,
   ChevronDownIcon,
@@ -25,10 +27,8 @@ import { Button, Dialog, Flash, FormControl, Heading, Select, Text, TextInput } 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
-import { createRepo, deleteRepo, getPopularRepos, getRepoFallbackStars, getRepos } from "../api";
+import { createRepo, deleteRepo, getPopularRepos, getRepoFallbackStars, getRepos, type SocialRepoRecord } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
-import Spinner from "../components/Spinner";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import type { RepositoryDTO } from "../types/api";
@@ -329,7 +329,7 @@ export const RepoAvatarBadge: React.FC<RepoAvatarBadgeProps> = ({
     provider: "github",
     namespace,
     project: name,
-    description,
+    description: description ?? undefined,
   });
   const primaryTag = tags[0] || { label: "Engineering", color: "#0f766e" };
   const glyphSize = Math.round(size * 0.5);
@@ -417,7 +417,7 @@ function parseRepositoryInput(
 
 const RepositoryListPage: React.FC = () => {
   usePageTitle("Repositories");
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasRepos = useFeatureFlag("git_repositories");
   const { token, user } = useAuth();
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "ModelScript Network";
@@ -524,15 +524,25 @@ const RepositoryListPage: React.FC = () => {
         setError(null);
 
         const [popularRes, userRes] = await Promise.all([
-          getPopularRepos(50).catch(() => ({ repos: [] as RepositoryDTO[] })),
+          getPopularRepos(50).catch(() => ({ repos: [] as SocialRepoRecord[] })),
           token
-            ? getRepos().catch(() => ({ repos: [] as RepositoryDTO[] }))
-            : Promise.resolve({ repos: [] as RepositoryDTO[] }),
+            ? getRepos().catch(() => ({ repos: [] as SocialRepoRecord[] }))
+            : Promise.resolve({ repos: [] as SocialRepoRecord[] }),
         ]);
 
         if (cancelled) return;
-        const popList = popularRes.repos || [];
-        const myList = userRes.repos || [];
+        const toRepositoryDTO = (r: SocialRepoRecord): RepositoryDTO => ({
+          ...r,
+          id: r.id ?? `${r.namespace ?? ""}/${r.project ?? r.name ?? ""}`,
+          provider: r.provider ?? "local",
+          namespace: r.namespace ?? "",
+          project: r.project ?? r.name ?? "",
+          description: r.description ?? undefined,
+          avatar_url: r.avatar_url ?? undefined,
+          is_private: r.is_private === undefined ? undefined : Boolean(r.is_private),
+        });
+        const popList = (popularRes.repos || []).map(toRepositoryDTO);
+        const myList = (userRes.repos || []).map(toRepositoryDTO);
 
         // Merge user's linked repos into allRepos so newly created/linked repos appear in All Repositories too
         const mergedMap = new Map<string, RepositoryDTO>();
@@ -1200,7 +1210,7 @@ const RepositoryListPage: React.FC = () => {
         <Dialog
           title="Connect or Create Repository"
           onClose={() => setIsCreateModalOpen(false)}
-          sx={{ width: "540px", maxWidth: "95vw" }}
+          style={{ width: "540px", maxWidth: "95vw" }}
         >
           <Box p={3}>
             <form onSubmit={handleModalCreateRepo}>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArchiveIcon,
   ClockIcon,
@@ -16,7 +17,6 @@ import { Button, Label, Text } from "@primer/react";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { submitModerationAppeal } from "../../../api";
-import Box from "../../../components/Box";
 import { formatRelativeTime, getIconForType } from "../formatters";
 import {
   EngineeringCard,
@@ -310,9 +310,9 @@ export const EngineeringNotificationCard: React.FC<EngineeringNotificationCardPr
           <Box
             mt="2px"
             style={{
-              height: density === "comfortable" ? undefined : "15px",
-              minHeight: density === "comfortable" ? undefined : "15px",
-              maxHeight: density === "comfortable" ? undefined : "15px",
+              height: "15px",
+              minHeight: "15px",
+              maxHeight: "15px",
               fontSize: "11.5px",
               lineHeight: "15px",
               color: isSimFailed ? "var(--color-danger-fg)" : "var(--color-fg-muted)",
@@ -423,7 +423,12 @@ export const EngineeringNotificationCard: React.FC<EngineeringNotificationCardPr
                 style={{ fontSize: "15px", lineHeight: "20px", display: "block" }}
                 color="var(--color-attention-fg)"
               >
-                {meta.message || `Account compute balance has dropped to ${meta.balance ?? "< 10"} credits.`}
+                {meta.message ||
+                  `Account compute balance has dropped to ${
+                    typeof meta["creditBalance"] === "number" || typeof meta["creditBalance"] === "string"
+                      ? meta["creditBalance"]
+                      : "< 10"
+                  } credits.`}
               </Text>
             )}
           </Box>

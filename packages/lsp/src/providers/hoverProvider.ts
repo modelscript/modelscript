@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { Tree } from "@modelscript/dsl/utils";
 import { getSymbolDomain, LanguageDomainId } from "@modelscript/runtime";
 import { Connection, Hover, Range, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveFeatureFlags, type LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { ValidationService } from "../services/validation-service.js";
-import type { Tree } from "../utils/cst-facade.js";
 import {
   extractCrossDomainLineHints,
   extractQualifiedTokenAtOffset,

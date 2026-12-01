@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateWit } from "@modelscript/dsl/codegen/wit.js";
+import { generateWit } from "@modelscript/dsl/codegen/emitters/wit.js";
 import expect from "expect";
 import { describe, test } from "node:test";
 

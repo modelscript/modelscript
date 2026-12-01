@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CollabManager } from "./collab-manager.js";
+import { escapeXml } from "./utils/xml.js";
 
 /**
  * Renders SVG overlay markup for multi-user visual presence:
@@ -82,13 +83,4 @@ export class CollabOverlayRenderer {
       }
     `;
   }
-}
-
-function escapeXml(unsafe: string): string {
-  return unsafe
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }

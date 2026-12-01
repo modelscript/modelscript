@@ -1,6 +1,6 @@
 ---
 title: "Diagram Auto-Layout & Orthogonal Routing"
-description: "Implementation:"
+description: "Topology-Shape-Metrics orthogonal layout, ILP port alignment, dogleg channel routing, fault-tree/sequence/swimlane/PSCAD layouts, and semantic visual diffing."
 ---
 
 # Diagram Auto-Layout & Orthogonal Routing

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Text } from "@primer/react";
 import styled from "styled-components";
-import Box from "../../../components/Box";
 import { StyledBox } from "../../workspace/styles";
 
 export const SettingsLayout = styled.div`

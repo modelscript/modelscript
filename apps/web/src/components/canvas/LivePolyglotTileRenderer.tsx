@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Scissor3DViewport } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import {
   buildCanvasAnalyticsPlotSpec,
   buildCanvasTileSourceCode,
@@ -22,7 +23,6 @@ import {
   type TileLodTier,
 } from "@modelscript/canvas";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Scissor3DViewport } from "./SharedScissor3DHost";
 
 const sharedRegistry = new TileAdapterRegistry();
 

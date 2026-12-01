@@ -2,8 +2,110 @@
 
 import axios from "axios";
 import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 const apiClient = api;
+
+const VALID_PIPELINE_STATUSES = new Set<GitlabPipeline["status"]>([
+  "running",
+  "pending",
+  "success",
+  "failed",
+  "canceled",
+  "skipped",
+]);
+
+function toPipelineStatus(status: string): GitlabPipeline["status"] {
+  return VALID_PIPELINE_STATUSES.has(status as GitlabPipeline["status"])
+    ? (status as GitlabPipeline["status"])
+    : "pending";
+}
+
+function normalizeTreeNodes(
+  items: Array<{ id: string; name: string; type: "tree" | "blob" | "commit"; path: string; mode?: string | undefined }>,
+): GitlabTreeNode[] {
+  return items
+    .filter((item): item is typeof item & { type: "tree" | "blob" } => item.type === "tree" || item.type === "blob")
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      type: item.type,
+      path: item.path,
+      mode: item.mode ?? (item.type === "tree" ? "040000" : "100644"),
+    }));
+}
+
+interface ApiIssueShape {
+  id: number;
+  iid: number;
+  project_id: number;
+  title: string;
+  description: string;
+  state: string;
+  created_at: string;
+  updated_at: string;
+  author?: { name: string; avatar_url: string | null } | undefined;
+  labels?: string[] | undefined;
+}
+
+function normalizeIssue(issue: ApiIssueShape): GitlabIssue {
+  const authorName = issue.author?.name ?? "engineer";
+  return {
+    id: issue.id,
+    iid: issue.iid,
+    project_id: issue.project_id,
+    title: issue.title,
+    description: issue.description,
+    state: issue.state,
+    created_at: issue.created_at,
+    updated_at: issue.updated_at,
+    author: {
+      name: authorName,
+      avatar_url: issue.author?.avatar_url ?? undefined,
+      username: authorName,
+    },
+    labels: Array.isArray(issue.labels) ? issue.labels : [],
+  };
+}
+
+interface ApiMergeRequestShape {
+  id: number;
+  iid: number;
+  project_id: number;
+  title: string;
+  description: string;
+  state: string;
+  created_at: string;
+  updated_at: string;
+  source_branch: string;
+  target_branch: string;
+  web_url?: string | undefined;
+  author?: { name: string; avatar_url: string | null } | undefined;
+  labels?: string[] | undefined;
+}
+
+function normalizeMergeRequest(mr: ApiMergeRequestShape): GitlabMergeRequest {
+  const authorName = mr.author?.name ?? "engineer";
+  return {
+    id: mr.id,
+    iid: mr.iid,
+    project_id: mr.project_id,
+    title: mr.title,
+    description: mr.description,
+    state: mr.state,
+    created_at: mr.created_at,
+    updated_at: mr.updated_at,
+    target_branch: mr.target_branch,
+    source_branch: mr.source_branch,
+    web_url: mr.web_url,
+    author: {
+      name: authorName,
+      avatar_url: mr.author?.avatar_url ?? undefined,
+      username: authorName,
+    },
+    labels: mr.labels,
+  };
+}
 
 export interface GitlabProject {
   id: number;
@@ -545,12 +647,12 @@ export async function getAllRepoFilePaths(
   let treeEntries: GitlabTreeNode[] = [];
   if (provider === "local") {
     try {
-      const { data } = await api.get<GitlabTreeNode[]>(
-        `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/repository/tree`,
-        { params: { ref, recursive: "true" } },
-      );
+      const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/repository/tree", {
+        params: { id: projectIdOrPath },
+        query: { ref },
+      });
       if (Array.isArray(data)) {
-        treeEntries = data;
+        treeEntries = normalizeTreeNodes(data);
       }
     } catch {
       treeEntries = await getRepositoryTree(projectIdOrPath, ref, "", provider).catch(() => [] as GitlabTreeNode[]);
@@ -743,8 +845,11 @@ export const getGitlabProject = async (
       };
     } catch {
       try {
-        const { data } = await api.get<GitlabProject>(`/gitlab/projects/${encodeURIComponent(projectIdOrPath)}`);
-        return { ...data, languages_breakdown: data.languages_breakdown || breakdown };
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}", {
+          params: { id: projectIdOrPath },
+        });
+        const project = data as unknown as GitlabProject;
+        return { ...project, languages_breakdown: project.languages_breakdown || breakdown };
       } catch (err) {
         rethrowIfAuthError(err);
         const name = projectIdOrPath.split("/").pop() || projectIdOrPath;
@@ -771,8 +876,11 @@ export const getGitlabProject = async (
   }
 
   try {
-    const { data } = await api.get<GitlabProject>(`/gitlab/projects/${encodeURIComponent(projectIdOrPath)}`);
-    return { ...data, languages_breakdown: data.languages_breakdown || breakdown };
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}", {
+      params: { id: projectIdOrPath },
+    });
+    const project = data as unknown as GitlabProject;
+    return { ...project, languages_breakdown: project.languages_breakdown || breakdown };
   } catch (err) {
     rethrowIfAuthError(err);
     const name = projectIdOrPath.split("/").pop() || projectIdOrPath;
@@ -914,11 +1022,11 @@ export const getGitlabTree = async (
       return mergeCustomFilesIntoTree(data, projectIdOrPath, path);
     } catch {
       try {
-        const { data } = await api.get<GitlabTreeNode[]>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/repository/tree`,
-          { params: { ref, path } },
-        );
-        return data;
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/repository/tree", {
+          params: { id: projectIdOrPath },
+          query: { ref, path },
+        });
+        return normalizeTreeNodes(Array.isArray(data) ? data : []);
       } catch (err) {
         rethrowIfAuthError(err);
         return getFallbackTree(projectIdOrPath, path);
@@ -927,13 +1035,11 @@ export const getGitlabTree = async (
   }
 
   try {
-    const { data } = await api.get<GitlabTreeNode[]>(
-      `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/repository/tree`,
-      {
-        params: { ref, path },
-      },
-    );
-    return data;
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/repository/tree", {
+      params: { id: projectIdOrPath },
+      query: { ref, path },
+    });
+    return normalizeTreeNodes(Array.isArray(data) ? data : []);
   } catch (err) {
     rethrowIfAuthError(err);
     return getFallbackTree(projectIdOrPath, path);
@@ -1053,11 +1159,11 @@ export const getGitlabCommits = async (
       return [...localCommits, ...data];
     } catch {
       try {
-        const { data } = await api.get<GitlabCommit[]>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/repository/commits`,
-          { params: { ref_name: refName } },
-        );
-        return data;
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/repository/commits", {
+          params: { id: projectIdOrPath },
+          query: { ref_name: refName },
+        });
+        return data.map((c) => ({ ...c, author_email: c.author_email ?? "" }));
       } catch (err) {
         rethrowIfAuthError(err);
         return localCommits;
@@ -1066,13 +1172,11 @@ export const getGitlabCommits = async (
   }
 
   try {
-    const { data } = await api.get<GitlabCommit[]>(
-      `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/repository/commits`,
-      {
-        params: { ref_name: refName },
-      },
-    );
-    return data;
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/repository/commits", {
+      params: { id: projectIdOrPath },
+      query: { ref_name: refName },
+    });
+    return data.map((c) => ({ ...c, author_email: c.author_email ?? "" }));
   } catch (err) {
     rethrowIfAuthError(err);
     return localCommits;
@@ -1204,11 +1308,11 @@ export const getGitlabPipelines = async (
       return data.length > 0 ? data : getLocalPipelines(projectIdOrPath);
     } catch {
       try {
-        const { data } = await api.get<GitlabPipeline[]>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/pipelines`,
-          { params: { ref: refName } },
-        );
-        return data;
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/pipelines", {
+          params: { id: projectIdOrPath },
+          query: { ref: refName },
+        });
+        return data.map((p) => ({ ...p, status: toPipelineStatus(p.status) }));
       } catch {
         return getLocalPipelines(projectIdOrPath);
       }
@@ -1216,13 +1320,11 @@ export const getGitlabPipelines = async (
   }
 
   try {
-    const { data } = await api.get<GitlabPipeline[]>(
-      `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/pipelines`,
-      {
-        params: { ref: refName },
-      },
-    );
-    return data;
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/pipelines", {
+      params: { id: projectIdOrPath },
+      query: { ref: refName },
+    });
+    return data.map((p) => ({ ...p, status: toPipelineStatus(p.status) }));
   } catch {
     return getLocalPipelines(projectIdOrPath);
   }
@@ -1291,10 +1393,24 @@ export const getGitlabPipelineJobs = async (
       return Array.isArray(data) ? data : [];
     } catch {
       try {
-        const { data } = await api.get<GitlabJob[]>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/pipelines/${pipelineId}/jobs`,
-        );
-        return Array.isArray(data) ? data : [];
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/pipelines/{pipeline_id}/jobs", {
+          params: { id: projectIdOrPath, pipeline_id: String(pipelineId) },
+        });
+        return Array.isArray(data)
+          ? data.map((job) => ({
+              id: job.id,
+              status: toPipelineStatus(job.status),
+              stage: job.stage,
+              name: job.name,
+              ref: job.ref,
+              created_at: job.created_at,
+              started_at: job.started_at ?? null,
+              finished_at: job.finished_at ?? null,
+              duration: job.duration ?? null,
+              web_url: (job as { web_url?: string | undefined }).web_url ?? "",
+              artifacts: (job as { artifacts?: GitlabJob["artifacts"] | undefined }).artifacts ?? [],
+            }))
+          : [];
       } catch {
         return [];
       }
@@ -1302,10 +1418,24 @@ export const getGitlabPipelineJobs = async (
   }
 
   try {
-    const { data } = await api.get<GitlabJob[]>(
-      `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/pipelines/${pipelineId}/jobs`,
-    );
-    return Array.isArray(data) ? data : [];
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/pipelines/{pipeline_id}/jobs", {
+      params: { id: projectIdOrPath, pipeline_id: String(pipelineId) },
+    });
+    return Array.isArray(data)
+      ? data.map((job) => ({
+          id: job.id,
+          status: toPipelineStatus(job.status),
+          stage: job.stage,
+          name: job.name,
+          ref: job.ref,
+          created_at: job.created_at,
+          started_at: job.started_at ?? null,
+          finished_at: job.finished_at ?? null,
+          duration: job.duration ?? null,
+          web_url: (job as { web_url?: string | undefined }).web_url ?? "",
+          artifacts: (job as { artifacts?: GitlabJob["artifacts"] | undefined }).artifacts ?? [],
+        }))
+      : [];
   } catch {
     return [];
   }
@@ -1388,8 +1518,10 @@ export const getGitlabIssues = async (projectIdOrPath: string, provider: string 
       return mergeIssuesWithLocal(Array.isArray(data) ? data : [], projectIdOrPath);
     } catch {
       try {
-        const { data } = await api.get<GitlabIssue[]>(`/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/issues`);
-        return data;
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/issues", {
+          params: { id: projectIdOrPath },
+        });
+        return Array.isArray(data) ? data.map(normalizeIssue) : [];
       } catch {
         return getLocalIssues(projectIdOrPath);
       }
@@ -1397,8 +1529,10 @@ export const getGitlabIssues = async (projectIdOrPath: string, provider: string 
   }
 
   try {
-    const { data } = await api.get<GitlabIssue[]>(`/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/issues`);
-    return data;
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/issues", {
+      params: { id: projectIdOrPath },
+    });
+    return Array.isArray(data) ? data.map(normalizeIssue) : [];
   } catch {
     return getLocalIssues(projectIdOrPath);
   }
@@ -1414,18 +1548,18 @@ export const createGitlabIssue = async (
 ): Promise<GitlabIssue> => {
   if (provider === "gitlab") {
     try {
-      const { data } = await api.post<GitlabIssue>(`/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/issues`, {
-        title,
-        description,
+      const data = await typedApiRequest("post", "/api/v1/gitlab/projects/{id}/issues", {
+        params: { id: projectIdOrPath },
+        body: { title, description },
       });
-      return data;
+      return normalizeIssue(data);
     } catch {
       try {
-        const { data } = await api.post<GitlabIssue>(`/git/projects/${encodeURIComponent(projectIdOrPath)}/issues`, {
-          title,
-          description,
+        const data = await typedApiRequest("post", "/api/v1/git/projects/{id}/issues", {
+          params: { id: projectIdOrPath },
+          body: { title, description },
         });
-        return data;
+        return normalizeIssue(data);
       } catch {
         // Fall through to local persistence so UI works without external GitLab token
       }
@@ -1627,10 +1761,10 @@ export const getGitlabMergeRequests = async (
       return mergeMrsWithLocal(Array.isArray(data) ? data : [], projectIdOrPath);
     } catch {
       try {
-        const { data } = await api.get<GitlabMergeRequest[]>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/merge_requests`,
-        );
-        return data;
+        const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/merge_requests", {
+          params: { id: projectIdOrPath },
+        });
+        return Array.isArray(data) ? data.map(normalizeMergeRequest) : [];
       } catch {
         return getLocalMergeRequests(projectIdOrPath);
       }
@@ -1638,10 +1772,10 @@ export const getGitlabMergeRequests = async (
   }
 
   try {
-    const { data } = await api.get<GitlabMergeRequest[]>(
-      `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/merge_requests`,
-    );
-    return data;
+    const data = await typedApiRequest("get", "/api/v1/gitlab/projects/{id}/merge_requests", {
+      params: { id: projectIdOrPath },
+    });
+    return Array.isArray(data) ? data.map(normalizeMergeRequest) : [];
   } catch {
     return getLocalMergeRequests(projectIdOrPath);
   }
@@ -1659,19 +1793,25 @@ export const createGitlabMergeRequest = async (
   provider: string = "gitlab",
 ): Promise<GitlabMergeRequest> => {
   if (provider === "gitlab") {
+    const body = {
+      title: payload.title,
+      description: payload.description,
+      source_branch: payload.source_branch,
+      target_branch: payload.target_branch,
+    };
     try {
-      const { data } = await api.post<GitlabMergeRequest>(
-        `/git/projects/${encodeURIComponent(projectIdOrPath)}/merge_requests`,
-        payload,
-      );
-      return data;
+      const data = await typedApiRequest("post", "/api/v1/git/projects/{id}/merge_requests", {
+        params: { id: projectIdOrPath },
+        body,
+      });
+      return normalizeMergeRequest(data);
     } catch {
       try {
-        const { data } = await api.post<GitlabMergeRequest>(
-          `/gitlab/projects/${encodeURIComponent(projectIdOrPath)}/merge_requests`,
-          payload,
-        );
-        return data;
+        const data = await typedApiRequest("post", "/api/v1/gitlab/projects/{id}/merge_requests", {
+          params: { id: projectIdOrPath },
+          body,
+        });
+        return normalizeMergeRequest(data);
       } catch {
         // Fall through to local persistence
       }
@@ -1843,12 +1983,10 @@ export const getMergeRequestFileBlobs = async (
   filePath: string,
 ): Promise<MergeRequestFileBlobsResult | null> => {
   try {
-    const encodedId = encodeURIComponent(projectId);
-    const { data } = await api.get<MergeRequestFileBlobsResult>(
-      `/git/projects/${encodedId}/merge_requests/${iid}/file_blobs`,
-      { params: { path: filePath } },
-    );
-    return data;
+    return await typedApiRequest("get", "/api/v1/git/projects/{id}/merge_requests/{iid}/file_blobs", {
+      params: { id: projectId, iid: String(iid) },
+      query: { path: filePath },
+    });
   } catch {
     return null;
   }

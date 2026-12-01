@@ -130,6 +130,7 @@ const PREP7_COMMANDS = new Set([
   "V",
   "N",
   "E",
+  "EGEN",
   "TYPE",
   "MAT",
   "REAL",
@@ -508,6 +509,18 @@ export function lintApdl(sourceOrDeck: string | ApdlParsedDeck): ApdlDiagnostic[
               stmt.column,
             );
           }
+        } else if (cmd === "EGEN") {
+          if (args[0]) checkUndefinedParams(args[0], stmt.line, stmt.column);
+          if (args[1]) checkUndefinedParams(args[1], stmt.line, stmt.column);
+          if (args[2] && args[2].toUpperCase() !== "ALL" && args[2].toUpperCase() !== "P") {
+            checkUndefinedParams(args[2], stmt.line, stmt.column);
+          }
+          if (args[3]) checkUndefinedParams(args[3], stmt.line, stmt.column);
+          if (args[4]) checkUndefinedParams(args[4], stmt.line, stmt.column);
+          const itime = Math.round(tryEval(args[0]) ?? 1);
+          if (itime > 1 && elemCount > 0) {
+            elemCount += itime - 1;
+          }
         } else if (cmd === "LMESH" || cmd === "AMESH" || cmd === "VMESH") {
           hasMeshedLines = true;
           elemCount++;
@@ -515,9 +528,17 @@ export function lintApdl(sourceOrDeck: string | ApdlParsedDeck): ApdlDiagnostic[
           hasConstraint = true;
           if (args[0] && args[0].toUpperCase() !== "ALL") checkUndefinedParams(args[0], stmt.line, stmt.column);
           if (args[2]) checkUndefinedParams(args[2], stmt.line, stmt.column);
+          if (cmd === "D") {
+            if (args[4]) checkUndefinedParams(args[4], stmt.line, stmt.column);
+            if (args[5]) checkUndefinedParams(args[5], stmt.line, stmt.column);
+          }
         } else if (cmd === "F" || cmd === "FK") {
           if (args[0] && args[0].toUpperCase() !== "ALL") checkUndefinedParams(args[0], stmt.line, stmt.column);
           if (args[2]) checkUndefinedParams(args[2], stmt.line, stmt.column);
+          if (cmd === "F") {
+            if (args[4]) checkUndefinedParams(args[4], stmt.line, stmt.column);
+            if (args[5]) checkUndefinedParams(args[5], stmt.line, stmt.column);
+          }
         } else if (cmd === "K" || cmd === "R" || cmd === "SECDATA" || cmd === "ESIZE") {
           for (const a of args) checkUndefinedParams(a, stmt.line, stmt.column);
         } else if (cmd === "SOLVE") {

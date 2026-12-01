@@ -25,18 +25,6 @@ import { WasmScratchPool, type WasmMemoryHost, type WasmScratchScope } from "@mo
 
 interface FdLineWasmExports extends WasmMemoryHost {
   fd_line_compute_gc?: (y0: number, yPolesPtr: number, yResPtr: number, nY: number, dt: number) => number;
-  fd_line_pole_conv?: (
-    polesPtr: number,
-    resPtr: number,
-    statesFromPtr: number,
-    statesToPtr: number,
-    nPoles: number,
-    inFrom: number,
-    inTo: number,
-    dt: number,
-    outSumsPtr: number,
-  ) => void;
-  fd_line_delay_interp?: (bufPtr: number, bufLen: number, writeIdx: number, delaySteps: number, frac: number) => number;
   fd_line_step?: (
     yPolesPtr: number,
     yResPtr: number,
@@ -60,25 +48,6 @@ interface FdLineWasmExports extends WasmMemoryHost {
     dt: number,
     outIHistPtr: number,
   ) => number;
-  fd_line_clarke_fwd?: (
-    vfa: number,
-    vfb: number,
-    vfc: number,
-    vta: number,
-    vtb: number,
-    vtc: number,
-    outModalVPtr: number,
-  ) => void;
-  fd_line_clarke_inv?: (
-    if0: number,
-    ifAlpha: number,
-    ifBeta: number,
-    it0: number,
-    itAlpha: number,
-    itBeta: number,
-    outFromPhasePtr: number,
-    outToPhasePtr: number,
-  ) => void;
   fd_line_overhead_constants?: (
     freqHz: number,
     conductorHeightM: number,
@@ -108,17 +77,6 @@ interface FdLineWasmExports extends WasmMemoryHost {
     outYResPtr: number,
     outHResPtr: number,
   ) => void;
-  fd_line_vector_fit_ls?: (
-    nFreq: number,
-    omegasPtr: number,
-    targetRePtr: number,
-    targetImPtr: number,
-    nPoles: number,
-    polesPtr: number,
-    d0: number,
-    outResPtr: number,
-    scratchPtr: number,
-  ) => number;
 }
 
 const _fdLineScratchPools = new WeakMap<object, WasmScratchPool>();
@@ -872,106 +830,4 @@ export function createModalFdLineState(
     iHistFromPhase: new Float64Array(3),
     iHistToPhase: new Float64Array(3),
   };
-}
-
-/**
- * Updates a 3-phase coupled modal FD line by transforming phase voltages (va, vb, vc)
- * into power-invariant Clarke modal coordinates (v0, valpha, vbeta), stepping each
- * modal line independently, and transforming modal history currents back to (ia, ib, ic).
- */
-export function updateModalFdLine(state: ModalThreePhaseFdLineState, vVec: Float64Array, dt: number): void {
-  const nfa = state.fromNodes[0] ?? -1;
-  const nfb = state.fromNodes[1] ?? -1;
-  const nfc = state.fromNodes[2] ?? -1;
-  const nta = state.toNodes[0] ?? -1;
-  const ntb = state.toNodes[1] ?? -1;
-  const ntc = state.toNodes[2] ?? -1;
-
-  const vfa = nfa >= 0 ? vVec[nfa]! : 0;
-  const vfb = nfb >= 0 ? vVec[nfb]! : 0;
-  const vfc = nfc >= 0 ? vVec[nfc]! : 0;
-  const vta = nta >= 0 ? vVec[nta]! : 0;
-  const vtb = ntb >= 0 ? vVec[ntb]! : 0;
-  const vtc = ntc >= 0 ? vVec[ntc]! : 0;
-
-  const wasm = getDefaultWasmExports() as FdLineWasmExports | null;
-  if (wasm?.fd_line_clarke_fwd && wasm.fd_line_clarke_inv && wasm.memory) {
-    let scope: WasmScratchScope | null = null;
-    try {
-      scope = getFdLinePool(wasm).scope();
-      const modalVBuf = scope.allocF64(6);
-
-      wasm.fd_line_clarke_fwd(vfa, vfb, vfc, vta, vtb, vtc, modalVBuf.ptr);
-      const mv = new Float64Array(wasm.memory.buffer, modalVBuf.ptr, 6);
-      const vf0 = mv[0]!;
-      const vfAlpha = mv[1]!;
-      const vfBeta = mv[2]!;
-      const vt0 = mv[3]!;
-      const vtAlpha = mv[4]!;
-      const vtBeta = mv[5]!;
-
-      // Release scratch scope before calling updateFdLine (which acquires its own scope)
-      scope.dispose();
-      scope = null;
-
-      updateFdLine(state.mode0, vf0, vt0, dt);
-      updateFdLine(state.modeAlpha, vfAlpha, vtAlpha, dt);
-      updateFdLine(state.modeBeta, vfBeta, vtBeta, dt);
-
-      scope = getFdLinePool(wasm).scope();
-      const invFromBuf = scope.allocF64(3);
-      const invToBuf = scope.allocF64(3);
-      wasm.fd_line_clarke_inv(
-        state.mode0.iHistFrom,
-        state.modeAlpha.iHistFrom,
-        state.modeBeta.iHistFrom,
-        state.mode0.iHistTo,
-        state.modeAlpha.iHistTo,
-        state.modeBeta.iHistTo,
-        invFromBuf.ptr,
-        invToBuf.ptr,
-      );
-      const memOut = wasm.memory.buffer;
-      state.iHistFromPhase.set(new Float64Array(memOut, invFromBuf.ptr, 3));
-      state.iHistToPhase.set(new Float64Array(memOut, invToBuf.ptr, 3));
-      return;
-    } finally {
-      scope?.dispose();
-    }
-  }
-
-  // TypeScript fallback path
-  const invSqrt3 = 1.0 / Math.sqrt(3.0);
-  const sqrt2Over3 = Math.sqrt(2.0 / 3.0);
-  const invSqrt2 = 1.0 / Math.sqrt(2.0);
-
-  // Forward Clarke transform: [v0, valpha, vbeta] = T_c * [va, vb, vc]
-  const vf0 = invSqrt3 * (vfa + vfb + vfc);
-  const vfAlpha = sqrt2Over3 * (vfa - 0.5 * vfb - 0.5 * vfc);
-  const vfBeta = invSqrt2 * (vfb - vfc);
-
-  const vt0 = invSqrt3 * (vta + vtb + vtc);
-  const vtAlpha = sqrt2Over3 * (vta - 0.5 * vtb - 0.5 * vtc);
-  const vtBeta = invSqrt2 * (vtb - vtc);
-
-  updateFdLine(state.mode0, vf0, vt0, dt);
-  updateFdLine(state.modeAlpha, vfAlpha, vtAlpha, dt);
-  updateFdLine(state.modeBeta, vfBeta, vtBeta, dt);
-
-  // Inverse Clarke transform: [ia, ib, ic] = T_c^T * [i0, ialpha, ibeta]
-  const if0 = state.mode0.iHistFrom;
-  const ifAlpha = state.modeAlpha.iHistFrom;
-  const ifBeta = state.modeBeta.iHistFrom;
-
-  state.iHistFromPhase[0] = invSqrt3 * if0 + sqrt2Over3 * ifAlpha;
-  state.iHistFromPhase[1] = invSqrt3 * if0 - 0.5 * sqrt2Over3 * ifAlpha + invSqrt2 * ifBeta;
-  state.iHistFromPhase[2] = invSqrt3 * if0 - 0.5 * sqrt2Over3 * ifAlpha - invSqrt2 * ifBeta;
-
-  const it0 = state.mode0.iHistTo;
-  const itAlpha = state.modeAlpha.iHistTo;
-  const itBeta = state.modeBeta.iHistTo;
-
-  state.iHistToPhase[0] = invSqrt3 * it0 + sqrt2Over3 * itAlpha;
-  state.iHistToPhase[1] = invSqrt3 * it0 - 0.5 * sqrt2Over3 * itAlpha + invSqrt2 * itBeta;
-  state.iHistToPhase[2] = invSqrt3 * it0 - 0.5 * sqrt2Over3 * itAlpha - invSqrt2 * itBeta;
 }

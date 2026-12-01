@@ -40,6 +40,7 @@ export const DEFAULT_SIM_WORKER_MEMORY_MB = 512;
 export const DEFAULT_SIM_WORKER_TIMEOUT_MS = 30_000;
 export const DEFAULT_SIM_WORKER_POOL_SIZE = 2;
 export const DEFAULT_MAX_TASKS_PER_WORKER = 250;
+export const DEFAULT_SIM_WORKER_MAX_QUEUE_DEPTH = 64;
 
 export type SimWorkerStatus = "ok" | "timed-out" | "oom" | "error";
 
@@ -52,6 +53,8 @@ export interface SimWorkerPoolOptions {
   maxOldGenerationSizeMb?: number | undefined;
   /** Recycle an idle worker automatically after N completed tasks (default: 250). */
   maxTasksPerWorker?: number | undefined;
+  /** Maximum number of queued tasks allowed when all workers are busy (default: 64). */
+  maxQueueDepth?: number | undefined;
   /** Optional explicit worker script override (mainly for testing). */
   workerScript?: string | URL | undefined;
   /** Optional explicit worker execArgv override. */
@@ -238,6 +241,7 @@ export class SimWorkerPool {
   private readonly defaultTimeoutMs: number;
   private readonly maxOldGenerationSizeMb: number;
   private readonly maxTasksPerWorker: number;
+  private readonly maxQueueDepth: number;
   private readonly resolvedEntry: ResolvedWorkerEntry;
 
   private readonly slots: WorkerSlot[] = [];
@@ -267,6 +271,12 @@ export class SimWorkerPool {
     const defaultMem = Number.isFinite(envMem) && envMem >= 64 ? envMem : DEFAULT_SIM_WORKER_MEMORY_MB;
     this.maxOldGenerationSizeMb = Math.max(32, Math.floor(options.maxOldGenerationSizeMb ?? defaultMem));
     this.maxTasksPerWorker = Math.max(1, Math.floor(options.maxTasksPerWorker ?? DEFAULT_MAX_TASKS_PER_WORKER));
+
+    const envQueueDepth = Number(process.env["SIM_WORKER_MAX_QUEUE_DEPTH"]);
+    const defaultQueueDepth =
+      Number.isFinite(envQueueDepth) && envQueueDepth >= 1 ? envQueueDepth : DEFAULT_SIM_WORKER_MAX_QUEUE_DEPTH;
+    this.maxQueueDepth = Math.max(0, Math.floor(options.maxQueueDepth ?? defaultQueueDepth));
+
     this.resolvedEntry = resolveSimWorkerEntry(options.workerScript, options.workerExecArgv);
 
     for (let i = 0; i < this.workerCount; i++) {
@@ -295,6 +305,17 @@ export class SimWorkerPool {
       });
     }
 
+    const idleSlot = this.slots.find((s) => !s.busy);
+    if (!idleSlot && this.pendingQueue.length >= this.maxQueueDepth) {
+      return Promise.resolve({
+        status: "error",
+        error: "Simulation worker pool queue saturated",
+        elapsedMs: 0,
+        workerId: -1,
+        terminated: false,
+      });
+    }
+
     const effectiveTimeoutMs = Math.max(1, Math.floor(timeoutMs ?? this.defaultTimeoutMs));
 
     return new Promise<SimWorkerResult<TResult>>((resolve) => {
@@ -304,7 +325,6 @@ export class SimWorkerPool {
         resolve: resolve as (result: SimWorkerResult<unknown>) => void,
       };
 
-      const idleSlot = this.slots.find((s) => !s.busy);
       if (idleSlot) {
         this.dispatchToSlot(idleSlot, pending);
       } else {

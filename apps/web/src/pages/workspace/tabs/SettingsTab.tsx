@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ActionList, Button, Dialog, Flash, Heading, Label, Text, TextInput, Textarea } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -11,8 +12,8 @@ import {
   getRepoWebhooks,
   updateRepo,
   type GitlabProject,
+  type RepoWebhookRecord,
 } from "../../../api";
-import Box from "../../../components/Box";
 import { getApiErrorMessage } from "../../../util/error";
 import { StyledBox } from "../styles";
 import { normalizeWebhookEvents } from "../utils";
@@ -35,7 +36,18 @@ interface RepoWebhook {
   url: string;
   events: string[] | string;
   active: boolean;
-  createdAt?: string;
+  createdAt?: string | undefined;
+}
+
+function toRepoWebhook(w: RepoWebhookRecord | RepoWebhook): RepoWebhook {
+  const rawCreatedAt = "createdAt" in w ? w.createdAt : (w as { created_at?: unknown }).created_at;
+  return {
+    id: w.id,
+    url: w.url,
+    events: normalizeWebhookEvents(w.events),
+    active: w.active !== undefined ? Boolean(w.active) : true,
+    createdAt: typeof rawCreatedAt === "string" ? rawCreatedAt : undefined,
+  };
 }
 
 interface ExtendedRepoFields {
@@ -107,7 +119,6 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
         const parsed = JSON.parse(raw);
         if (parsed.name) setRepoName(parsed.name);
         if (parsed.description !== undefined) setRepoDescription(parsed.description);
-        if (parsed.visibility) setVisibility(parsed.visibility);
         if (parsed.socialPreviewUrl !== undefined) setSocialPreviewUrl(parsed.socialPreviewUrl);
         if (parsed.defaultBranch) setDefaultBranch(parsed.defaultBranch);
         if (Array.isArray(parsed.collaborators)) setCollaborators(parsed.collaborators);
@@ -130,12 +141,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
     getRepoWebhooks(repoSlug)
       .then((res) => {
         if (Array.isArray(res?.webhooks)) {
-          setWebhooks(
-            res.webhooks.map((w: RepoWebhook) => ({
-              ...w,
-              events: normalizeWebhookEvents(w.events),
-            })),
-          );
+          setWebhooks(res.webhooks.map(toRepoWebhook));
         }
       })
       .catch(() => {
@@ -239,10 +245,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({ repo, provider = "gith
         events,
         active: true,
       };
-      const hook: RepoWebhook = {
-        ...rawHook,
-        events: normalizeWebhookEvents(rawHook.events),
-      };
+      const hook: RepoWebhook = toRepoWebhook(rawHook);
       const next = [...webhooks, hook];
       setWebhooks(next);
       persistLocalSettings({ webhooks: next });

@@ -10,6 +10,7 @@
 export * from "./analysis/fault-solver.js";
 export * from "./catalog/index.js";
 export * from "./dae/oneliner-to-dae.js";
+export * from "./errors.js";
 export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { api } from "./client";
+import { typedApiRequest } from "./typed-client";
 
 export const createBot = async (payload: {
   username: string;
@@ -13,8 +13,14 @@ export const createBot = async (payload: {
   api_key?: string | undefined;
   endpoint_url?: string | undefined;
 }) => {
-  const { data } = await api.post("/users/me/bots", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/users/me/bots", { body: payload });
+  return {
+    ...data,
+    bot: {
+      ...data.bot,
+      display_name: data.bot.display_name ?? payload.display_name,
+    },
+  };
 };
 
 export const updateBot = async (
@@ -30,21 +36,25 @@ export const updateBot = async (
     endpoint_url?: string | undefined;
   },
 ) => {
-  const { data } = await api.patch(`/users/me/bots/${botId}`, payload);
-  return data;
+  return typedApiRequest("patch", "/api/v1/users/me/bots/{botId}", {
+    params: { botId: String(botId) },
+    body: payload,
+  });
 };
 
 export const getBots = async () => {
-  const { data } = await api.get("/users/me/bots");
+  const data = await typedApiRequest("get", "/api/v1/users/me/bots");
   return data.bots;
 };
 
 export const deleteBot = async (botId: number) => {
-  const { data } = await api.delete(`/users/me/bots/${botId}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/me/bots/{botId}", {
+    params: { botId: String(botId) },
+  });
 };
 
 export const rotateBotToken = async (botId: number): Promise<{ success: boolean; token: string }> => {
-  const { data } = await api.post<{ success: boolean; token: string }>(`/users/me/bots/${botId}/rotate-token`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/me/bots/{botId}/rotate-token", {
+    params: { botId: String(botId) },
+  });
 };

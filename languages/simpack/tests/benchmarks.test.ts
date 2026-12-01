@@ -87,6 +87,53 @@ describe("SIMPACK Double-Wishbone Automotive Suspension Benchmark", () => {
     assert.equal(bgResult.y[0]![bgZIdx], 0.05);
   });
 
+  it("should maintain finite values throughout the full simulateArena trajectory for raw and baumgarte DAE", async () => {
+    await initBltWasm();
+
+    const xml = fs.readFileSync(fixturePath, "utf-8");
+    const model = parseSpckXml(xml, "DoubleWishbone");
+
+    // Default (algebraic) mode without explicit outputStringIds
+    const rawDae = lowerSimpackToDae(model);
+    const rawHubZIdx = rawDae.lookupVariable("b_hub.z");
+    assert.ok(rawHubZIdx >= 0);
+    rawDae.setVarStartValue(rawHubZIdx, 0.05);
+    const rawResult = simulateArena(rawDae, { startTime: 0, stopTime: 0.4, step: 0.002 });
+    const rawZIdx = rawResult.states.indexOf("b_hub.z");
+    assert.ok(rawZIdx >= 0, "b_hub.z must remain in states for default lowering");
+    assert.ok(rawResult.t.length > 100);
+    for (let stepIdx = 0; stepIdx < rawResult.y.length; stepIdx++) {
+      const row = rawResult.y[stepIdx]!;
+      for (let colIdx = 0; colIdx < row.length; colIdx++) {
+        assert.ok(
+          Number.isFinite(row[colIdx]),
+          `raw trajectory non-finite at step=${stepIdx} state=${rawResult.states[colIdx]}`,
+        );
+      }
+    }
+    assert.ok(Number.isFinite(rawResult.y[rawResult.y.length - 1]![rawZIdx]));
+
+    // Baumgarte stabilization mode
+    const bgDae = lowerSimpackToDae(model, undefined, { stabilization: "baumgarte" });
+    const bgHubZIdx = bgDae.lookupVariable("b_hub.z");
+    assert.ok(bgHubZIdx >= 0);
+    bgDae.setVarStartValue(bgHubZIdx, 0.05);
+    const bgResult = simulateArena(bgDae, { startTime: 0, stopTime: 0.1, step: 0.002 });
+    const bgZIdx = bgResult.states.indexOf("b_hub.z");
+    assert.ok(bgZIdx >= 0);
+    assert.equal(bgResult.y[0]![bgZIdx], 0.05);
+    for (let stepIdx = 0; stepIdx < bgResult.y.length; stepIdx++) {
+      const row = bgResult.y[stepIdx]!;
+      for (let colIdx = 0; colIdx < row.length; colIdx++) {
+        assert.ok(
+          Number.isFinite(row[colIdx]),
+          `baumgarte trajectory non-finite at step=${stepIdx} state=${bgResult.states[colIdx]}`,
+        );
+      }
+    }
+    assert.ok(Number.isFinite(bgResult.y[bgResult.y.length - 1]![bgZIdx]));
+  });
+
   it("should evaluate all suspension joints in WebAssembly linear memory", async () => {
     const bridge = getWasmKinematicsBridge();
     const xml = fs.readFileSync(fixturePath, "utf-8");

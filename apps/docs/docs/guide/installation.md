@@ -88,6 +88,7 @@ Deploy a self-hosted federated ModelScript node or an air-gapped Enterprise Appl
 ```bash
 # Option A: Self-Hosted Federated Node (Community Edition — recommended)
 export PUBLIC_DOMAIN=hub.example.org
+export PUBLIC_URL=https://hub.example.org
 export JWT_SECRET=$(openssl rand -hex 32)
 docker compose -f docker-compose.federated.yml up -d
 
@@ -103,7 +104,7 @@ See the [Self-Hosting Guide](../network/self-hosting.md) for federated node upgr
 
 ## For Contributors & Compiler Developers
 
-To build and hack on the ModelScript monorepo locally, install **Node.js ≥ 24** (matching `.nvmrc`) and **pnpm** (via `corepack enable`).
+To build and hack on the ModelScript monorepo locally, install **Node.js ≥ 24** (matching `.nvmrc`) and **pnpm** (`pnpm@10.34.9`, via `corepack enable`).
 
 ### 1. Clone & Install
 
@@ -126,7 +127,7 @@ pnpm --filter @modelscript/modelica test:unit  # Run tests for a single package
 ### 3. Launch Local Development Servers
 
 ```bash
-pnpm run dev           # Start API backend, LSP workers, and Studio
+pnpm run dev           # Start API backend (@modelscript/api) and Web SPA (@modelscript/web)
 ```
 
 ---

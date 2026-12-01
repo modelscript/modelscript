@@ -44,3 +44,11 @@ msx magicdraw render VehicleArchitecture.mdzip --diagramKind BDD -o architecture
 ## Benchmarks
 
 <LanguageBenchmarks lang="magicdraw" />
+
+---
+
+## Diagnostic Rules
+
+<LintRules lang="magicdraw" />
+
+---

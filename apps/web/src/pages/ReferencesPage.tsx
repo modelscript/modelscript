@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   BookmarkFillIcon as BookmarkCheck,
   BookmarkIcon as BookmarkPlus,
@@ -53,7 +54,6 @@ import {
   type ScholarlyWorkDto,
 } from "../api/references";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import { CiteButton } from "../components/citations/CiteButton";
 import { ToastContext } from "../components/ToastContext";
 import { useFeatureFlag } from "../FeatureFlagContext";
@@ -130,7 +130,7 @@ import {
 
 export const ReferencesPage: React.FC = () => {
   usePageTitle("Scholarly References & OpenAlex Catalog — ModelScript");
-  const hasReferences = useFeatureFlag(["references", "scientific_references"]);
+  const hasReferences = useFeatureFlag("references");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();

@@ -4,6 +4,26 @@ import crypto from "node:crypto";
 import type { FederationRelayRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
+export interface FederationActorProfileRow {
+  id: number;
+  display_name: string | null;
+  bio: string | null;
+  avatar_url: string | null;
+  rsa_public_key: string | null;
+  ed25519_public_key: string | null;
+  actor_url: string | null;
+  inbox_url: string | null;
+  outbox_url: string | null;
+  discoverable: number;
+  indexable: number;
+  locked: number;
+  also_known_as: string | null;
+  moved_to_actor_url: string | null;
+  profile_fields: string | null;
+  signing_verified: number;
+  signing_policy_strict: number;
+}
+
 export class FederationRepository extends BaseRepository {
   // ── Federation Domain Moderation ─────────────────────────────────
 
@@ -786,5 +806,48 @@ export class FederationRepository extends BaseRepository {
         idOrActorUrl,
       );
     }
+  }
+
+  /**
+   * Loads ActivityPub actor profile fields for a local user ID.
+   */
+  getActorProfileByUserId(userId: number): FederationActorProfileRow | undefined {
+    return this.get<FederationActorProfileRow>(
+      `SELECT id, display_name, bio, avatar_url, rsa_public_key, ed25519_public_key,
+              actor_url, inbox_url, outbox_url,
+              COALESCE(discoverable, 1) as discoverable,
+              COALESCE(indexable, 1) as indexable,
+              COALESCE(locked, 0) as locked,
+              also_known_as, moved_to_actor_url, profile_fields,
+              COALESCE(signing_verified, 0) as signing_verified,
+              COALESCE(signing_policy_strict, 0) as signing_policy_strict
+       FROM users WHERE id = ?`,
+      userId,
+    );
+  }
+
+  /**
+   * Lists accepted follower actor URLs for a user filtered to a specific remote domain.
+   */
+  getFollowerActorsByDomain(followingUserId: number, remoteDomain: string): string[] {
+    const rows = this.all<{ actor_url: string | null }>(
+      `SELECT u.actor_url FROM follows f JOIN users u ON f.follower_id = u.id
+       WHERE f.following_id = ? AND LOWER(u.remote_domain) = ? AND (f.state = 'accepted' OR f.state IS NULL)`,
+      followingUserId,
+      remoteDomain,
+    );
+    return rows.map((r) => r.actor_url).filter((u): u is string => Boolean(u));
+  }
+
+  /**
+   * Finds the stringified post ID of a user's repost/announce targeting another post.
+   */
+  findRepostId(authorId: number, repostOfId: string | number): string | undefined {
+    const row = this.get<{ id: string }>(
+      `SELECT CAST(id AS TEXT) as id FROM posts WHERE author_id = ? AND repost_of_id = ?`,
+      authorId,
+      repostOfId,
+    );
+    return row?.id;
   }
 }

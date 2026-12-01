@@ -58,9 +58,13 @@ Native **WMO FM 94 BUFR (Binary Universal Form for the Representation of Meteoro
 # Validate and lint WMO BUFR files
 msx lint sample.bufr
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/bufr test
+# Inspect parsed symbols and model summary
+msx inspect sample.bufr
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="bufr" />
 
 ---
 

@@ -1,17 +1,15 @@
 # `scripts/tools` — Developer, Compliance & Asset Utilities
 
-This directory contains standalone developer-experience (DX) utilities, the isolated single-language editor launcher, GDPR/CCPA user-data export tooling, and procedural CAD/icon asset generators.
+This directory contains standalone developer-experience (DX) utilities, the isolated single-language editor launcher, and GDPR/CCPA user-data export tooling.
 
 ## Quick Reference
 
-| File                                                       | npm Script / Invocation                                   | When to Use                                                                                                            |
-| ---------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| [`dev-doctor.ts`](./dev-doctor.ts)                         | `npm run doctor:dev`                                      | Verify local Node version (`.nvmrc`), CPU/RAM, `asc`, `omc`, MSL 4.1.0, `data/`, Docker, and docs setup on onboarding. |
-| [`clean-scratch.ts`](./clean-scratch.ts)                   | `npm run clean:scratch`                                   | Delete untracked `scratch*` files/dirs, `blink.log`, and `asc_error.log` without touching git-tracked files.           |
-| [`language-editor.ts`](./language-editor.ts)               | `npm run editor -- <lang>`                                | Launch an isolated Vite + Monaco/Editor + LSP dev server for a single language in `languages/<lang>/`.                 |
-| [`export-user-data.ts`](./export-user-data.ts)             | `npx tsx scripts/tools/export-user-data.ts [opts]`        | Batch-export GDPR Art. 20 / CCPA user data archives (`.zip` with offline HTML viewer or `.json`) from SQLite.          |
-| [`generate-drone-step.ts`](./generate-drone-step.ts)       | `npx tsx scripts/tools/generate-drone-step.ts [out.step]` | Procedurally generate an ISO-10303-21 (STEP AP214) quadcopter chassis B-Rep CAD fixture.                               |
-| [`generate-desktop-icons.py`](./generate-desktop-icons.py) | `python3 scripts/tools/generate-desktop-icons.py`         | Generate multi-size PNG/ICO/ICNS Tauri desktop icons from `languages/modelscript/assets/icon-dark.png`.                |
+| File                                           | npm Script / Invocation                            | When to Use                                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [`dev-doctor.ts`](./dev-doctor.ts)             | `npm run doctor:dev`                               | Verify local Node version (`.nvmrc`), CPU/RAM, `asc`, `omc`, MSL 4.1.0, `data/`, Docker, and docs setup on onboarding. |
+| [`clean-scratch.ts`](./clean-scratch.ts)       | `npm run clean:scratch`                            | Delete untracked `scratch*` files/dirs, `blink.log`, and `asc_error.log` without touching git-tracked files.           |
+| [`language-editor.ts`](./language-editor.ts)   | `npm run editor -- <lang>`                         | Launch an isolated Vite + Monaco/Editor + LSP dev server for a single language in `languages/<lang>/`.                 |
+| [`export-user-data.ts`](./export-user-data.ts) | `npx tsx scripts/tools/export-user-data.ts [opts]` | Batch-export GDPR Art. 20 / CCPA user data archives (`.zip` with offline HTML viewer or `.json`) from SQLite.          |
 
 ---
 
@@ -66,18 +64,3 @@ This directory contains standalone developer-experience (DX) utilities, the isol
   - `--format, -f <zip|json>`, `--json`.
   - `--sqlite, -s, --dir, -d <path>` (default `./data`), `--quiet, -q`, `--help, -h`, `NO_COLOR`.
 - **Exit codes:** `0` on success (or `--help` / `--all` with 0 users); `1` on invalid targets or any failed export job.
-
----
-
-### [`generate-drone-step.ts`](./generate-drone-step.ts)
-
-- **Purpose:** Zero-dependency procedural ISO-10303-21 (STEP AP214 `AUTOMOTIVE_DESIGN`) B-Rep generator that emits a 20-solid quadcopter chassis assembly (`DroneChassisCAD`: central body, top cover, electronics bay, 4 arms, 4 motors, 2 landing skids, 4 struts, camera mount/housing, battery).
-- **When to use:** Authoring or regenerating deterministic STEP B-Rep CAD fixtures (e.g., `packages/examples/drone-chassis/cad/drone.step`).
-- **CLI arguments:** Optional `argv[2]` output file path (defaults to `/dev/stdout`).
-
----
-
-### [`generate-desktop-icons.py`](./generate-desktop-icons.py)
-
-- **Purpose:** Python/Pillow script that scales `languages/modelscript/assets/icon-dark.png` onto a 512x512 RGBA canvas and generates Tauri desktop icon assets (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, multi-size `icon.ico`, `icon.icns`) in `apps/desktop/src-tauri/icons/`.
-- **When to use:** Standalone brand/icon regeneration whenever updating desktop app branding (requires `Pillow` and a Tauri `apps/desktop/` checkout).

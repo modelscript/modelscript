@@ -55,9 +55,13 @@ const trace = simulateEsterelTrace(program, [[], ["A"], ["B"], ["R"], ["A", "B"]
 # Validate and lint Esterel models
 msx lint model.strl
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/esterel test
+# Inspect parsed symbols and model summary
+msx inspect model.strl
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="esterel" />
 
 ---
 

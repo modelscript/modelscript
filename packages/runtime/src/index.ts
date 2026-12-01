@@ -183,11 +183,7 @@ export * from "./workspace/query_engine.js";
 export * from "./workspace/wasm-kernel-host.js";
 export * from "./workspace/wasm_string_pool.js";
 export * from "./workspace/workspace.js";
-export {
-  LanguageWorkspaceIndex,
-  LanguageWorkspaceIndex as WasmWorkspaceIndex,
-  LanguageWorkspaceIndex as WorkspaceIndex,
-} from "./workspace/workspace.js";
+export { LanguageWorkspaceIndex } from "./workspace/workspace.js";
 export * from "./workspace/workspace_linter.js";
 export type { SyntaxNode };
 import type { SyntaxNode } from "@modelscript/dsl/utils";
@@ -229,6 +225,7 @@ export * from "./ml/dynamic-m-zonotope.js";
 export * from "./ml/eval-harness.js";
 export * from "./ml/formal-certification-pipeline.js";
 export * from "./ml/hypergraph-compiler.js";
+export * from "./ml/language-rlvr-harness.js";
 export * from "./ml/recipe-debugger.js";
 export * from "./ml/rlvr-env.js";
 export * from "./ml/rlvr-isolation.js";
@@ -240,6 +237,10 @@ export * from "./ml/webgpu-zonotope-wgsl.js";
 export * from "./solvers/distributed-krylov.js";
 export * from "./solvers/sparse_arnoldi.js";
 export * from "./util/snowflake.js";
+export * from "./utils/hash.js";
+export * from "./utils/math.js";
+export * from "./utils/xml.js";
+export * from "./utils/zip.js";
 export * from "./workspace/manifest-projection.js";
 export * from "./workspace/manifest.js";
 export * from "./workspace/package_index.js";

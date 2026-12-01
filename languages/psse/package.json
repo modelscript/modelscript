@@ -69,7 +69,7 @@
     "build": "pnpm run sync:schemas && node ../../scripts/build/build-language-parser.js && pnpm run build:wasm && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:wasm": "tsx scripts/build-wasm.js",
-    "clean": "rimraf dist src-gen as-gen *.wasm",
+    "clean": "rimraf dist build",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",
     "sync:schemas": "tsx scripts/sync-dyr-schemas.ts",

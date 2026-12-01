@@ -19,6 +19,8 @@ import {
   StencilSectionCapQuad,
   StudioSsaoPass,
 } from "@modelscript/cad-viewer/HeroCadMaterials.js";
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { getCadComponents } from "@modelscript/editor/workbench/util/lsp-bridge";
 import { tessellateStepWithOcct } from "@modelscript/step";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
@@ -34,9 +36,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { convertCadGeometry } from "../../api";
 import { useTheme } from "../../theme";
 import { buildEditorUrlForArtifact } from "../../util/editor-routing";
-import Box from "../Box";
 import { DraftingTriangleIcon } from "../icons";
-import Spinner from "../Spinner";
 import { useToast } from "../ToastContext";
 import AutoThumbnailCapture from "./AutoThumbnailCapture";
 import { adaptSvgMarkupForTheme } from "./PolyglotArtifactViewer";
@@ -606,7 +606,7 @@ const StepMeshItem: React.FC<{
           transparent={isTranslucent}
           opacity={effectiveOpacity}
           depthWrite={!isTranslucent}
-          polygonOffset={renderMode === "solid"}
+          polygonOffset={renderMode === "shaded"}
           polygonOffsetFactor={1}
           polygonOffsetUnits={1}
           side={THREE.DoubleSide}
@@ -614,7 +614,7 @@ const StepMeshItem: React.FC<{
           clipShadows={true}
         />
       </mesh>
-      {renderMode === "solid" && !isDefective && (
+      {renderMode === "shaded" && !isDefective && (
         <CadEdgeOverlay
           geometry={geo}
           position={offset}

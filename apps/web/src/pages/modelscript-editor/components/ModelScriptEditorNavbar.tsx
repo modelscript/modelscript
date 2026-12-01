@@ -185,8 +185,8 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   const effectivePublishLabel = publishLabel || (fromArtifactParam ? "Post your fork" : "Post");
 
   const activeLangInfo = getLanguageInfo(currentLang);
-  const hasMlArena = useFeatureFlag(["ml_arena", "ai_studio", "rlhf_arena"]);
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasMlArena = useFeatureFlag("ml_arena");
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const hasModelScriptAi = useFeatureFlag("modelscript_ai");
   const supportsDiagram = activeLangInfo.supportsDiagram ?? true;
   const supportsSimulation = activeLangInfo.supportsSimulation ?? true;
@@ -588,7 +588,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
         {/* Language-specific tools (borderless, folds cleanly into Tools ▾) */}
         <LanguageToolbarButtons
           languageId={currentLang}
-          activeView={activeTabId}
+          activeView={activeTabId === "studio" ? "inspector" : activeTabId}
           maxPrimary={activeTabId === "icon" ? 6 : 0}
           autoFit
           plain

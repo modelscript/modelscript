@@ -21,7 +21,6 @@ import {
   StmtKind,
   Variability,
   VarType,
-  type WorkspaceIndex,
 } from "@modelscript/runtime";
 
 import {
@@ -36,16 +35,16 @@ import {
 import {
   findCstDescendants,
   findFirstDescendant,
-  lowerSysmlExpr,
   prefixSysmlExpression,
   SysML2CstFlattener,
   type SysML2Token,
   type SysmlCstNode,
-  SysmlExprParser,
   tokenizeSysml,
 } from "./flattener/cst-lowerer.js";
+import { lowerSysmlExprSnippet } from "./flattener/expression-lowerer.js";
+import { lowerTokenExprFallback } from "./flattener/string-expr-parser.js";
 
-export { getSysmlParser, lowerSysmlExpr, prefixSysmlExpression, SysmlExprParser, tokenizeSysml };
+export { getSysmlParser, prefixSysmlExpression, tokenizeSysml };
 export type { SysML2Token, SysmlWasmParser };
 
 /**
@@ -96,7 +95,7 @@ export interface SysML2LowerOptions {
   overrides?: Record<string, number> | undefined;
   rootComponentName?: string | undefined;
   queryDb?: QueryDB | undefined;
-  workspaceIndex?: WorkspaceIndex | LanguageWorkspaceIndex | undefined;
+  workspaceIndex?: LanguageWorkspaceIndex | undefined;
 }
 
 /**
@@ -108,16 +107,14 @@ export class SysML2DaeLowerer {
    * Lowers an expression string into an arena ExprId.
    */
   public static lowerExpression(exprText: string, arena: DAEBuilder): number {
-    return lowerSysmlExpr(exprText, arena);
+    return lowerSysmlExprSnippet(exprText, arena);
   }
 
   /**
    * Lowers a pre-tokenized expression into an arena ExprId.
    */
   private static lowerTokens(tokens: SysML2Token[], arena: DAEBuilder): number {
-    if (tokens.length === 0) return arena.addRealLiteral(0);
-    const parser = new SysmlExprParser(tokens, arena);
-    return parser.parse();
+    return lowerTokenExprFallback(tokens, arena);
   }
 
   /**
@@ -754,14 +751,12 @@ export class SysML2DaeLowerer {
     try {
       executeArenaStatements(arena, startStmtIdx, stmtCount, denseEnv);
     } catch (err: unknown) {
-      if (
-        !(
-          err &&
-          typeof err === "object" &&
-          "__brand" in err &&
-          (err as { __brand?: string }).__brand === "ArenaReturnSignal"
-        )
-      ) {
+      if (!(
+        err &&
+        typeof err === "object" &&
+        "__brand" in err &&
+        (err as { __brand?: string }).__brand === "ArenaReturnSignal"
+      )) {
         throw err;
       }
     }

@@ -56,7 +56,7 @@ test("Web Cloud Simulation Lifecycle & Telemetry", async (t) => {
     assert.equal(res.status, 402);
     assert.equal(res.body.error, "Payment Required: Insufficient Compute Credits");
     assert.ok(res.body.message.includes("Insufficient compute credits"));
-    assert.equal(res.body.balance, 0.05);
+    assert.equal(res.body.creditBalance, 0.05);
     assert.ok(res.body.required >= 7.5);
     assert.equal(res.body.profile, "hpc-mpi-64");
   });

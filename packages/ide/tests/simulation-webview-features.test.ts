@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { lttbDecimate } from "@modelscript/simulate/charts";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import * as vscode from "vscode";
@@ -9,7 +10,6 @@ import {
   evaluateWaterCompliance,
   SimulationPanel,
 } from "../src/simulation-panel.js";
-import { lttbDecimate } from "../src/utils/lttb.js";
 
 describe("Simulation Results Webview Upgrades (P0-P3 Features)", () => {
   it("renders toolbar with X-axis selector, normalize toggle, dual-Y toggle, measurement cursors, pin run, and export buttons", () => {

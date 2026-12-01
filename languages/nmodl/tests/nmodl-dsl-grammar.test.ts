@@ -75,4 +75,80 @@ DERIVATIVE states {
     assert.ok(tree.rootNode, "Tree should have rootNode");
     assert.equal(tree.rootNode.type, "Document");
   });
+
+  it("tokenizes leading-dot and scientific floats without errors across all NMODL blocks", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const { createWasmParser } = await import("../src-gen/bindings.js");
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const wasmBytes = fs.readFileSync(wasmPath);
+    const { parser } = await createWasmParser(wasmBytes);
+
+    const sample = `TITLE LeadingDotFloats
+NEURON {
+  SUFFIX hh_dot
+  USEION na READ ena WRITE ina
+}
+UNITS {
+  (mS) = (.001)
+}
+PARAMETER {
+  gnabar = .12 (S/cm2) <0, 1e9>
+  gkbar = .036 (S/cm2) <.001, .5>
+  gl = .0003 (S/cm2) <-.05, .5e-3>
+  vshift = -.05 (mV)
+  scale = +.5e-3 (ms)
+  trail = 12. (mV)
+}
+STATE {
+  m
+}
+ASSIGNED {
+  v (mV)
+  ina (mA)
+}
+INITIAL {
+  m = .12
+}
+BREAKPOINT {
+  SOLVE states METHOD cnexp
+  ina = .12 * m * (v - -.05)
+}
+DERIVATIVE states {
+  m' = (.5e-3 - m) / .036
+}
+PROCEDURE rates(v(mV)) {
+  alpha = .1 * v + .07 * v
+  beta = vtrap(.1, .07)
+}
+FUNCTION vtrap(x, y) {
+  vtrap = .0003 * x + -.05
+}
+`;
+    const tree = parser.parse(sample);
+    assert.ok(tree?.rootNode);
+    assert.equal(tree.rootNode.type, "Document");
+    assert.equal(tree.rootNode.hasError, false, "WASM CST should have zero parse errors for leading-dot floats");
+
+    const numbers: string[] = [];
+    const walk = (node: any) => {
+      if (node.type === "NumberLiteral") {
+        numbers.push(node.text);
+      }
+      for (let i = 0; i < node.childCount; i++) {
+        walk(node.child(i));
+      }
+    };
+    walk(tree.rootNode);
+
+    for (const expected of [".001", ".12", ".036", ".0003", "-.05", "+.5e-3", "12.", ".5e-3", ".1", ".07"]) {
+      assert.ok(
+        numbers.includes(expected),
+        `Expected NumberLiteral '${expected}' in CST, got ${JSON.stringify(numbers)}`,
+      );
+    }
+  });
 });

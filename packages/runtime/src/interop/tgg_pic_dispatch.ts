@@ -9,6 +9,7 @@
  */
 
 import { getDefaultWasmExports } from "../dae/wasm_dae.js";
+import { fnv1a32 } from "../utils/hash.js";
 
 export interface WasmPicExports {
   pic_packKey?: (sourceDomainId: number, sourceKindTag: number, targetDomainId: number) => number;
@@ -37,12 +38,7 @@ export type PicDispatchMode = "auto" | "ts" | "diff";
  * avoiding collision with `0xffff` reserved for empty slots.
  */
 export function hashKindTag16(kind: string): number {
-  let h = 0x811c9dc5;
-  const norm = kind.trim().toLowerCase();
-  for (let i = 0; i < norm.length; i++) {
-    h ^= norm.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
+  const h = fnv1a32(kind.trim().toLowerCase());
   const tag = ((h >>> 16) ^ (h & 0xffff)) & 0xffff;
   return tag === 0xffff ? 0xfffe : tag;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArrowLeftIcon,
   BeakerIcon,
@@ -33,7 +34,6 @@ import {
   type StudyRunResultsPayload,
   type StudyStandardFormat,
 } from "../api";
-import Box from "../components/Box";
 import { CircleIconButton } from "../components/SharedStyles";
 import { useLanguageEnabled } from "../FeatureFlagContext";
 import { safeJsonParse } from "../util/json";
@@ -148,15 +148,17 @@ const TemplateDetailPage: React.FC = () => {
     getJobTemplate(id)
       .then((data) => {
         if (data?.template) {
-          const tpl = data.template as ScriptTemplate;
+          const tpl = data.template as unknown as ScriptTemplate;
           setTemplate(tpl);
+          const studyDefFromApi = data.studyDefinition as StudyDefinitionPayload | undefined;
           const parsedConfig =
-            data.studyDefinition ||
+            studyDefFromApi ||
             tpl.studyDefinition ||
             (typeof tpl.config === "string"
-              ? safeJsonParse<StudyDefinitionPayload>(tpl.config, {} as StudyDefinitionPayload)
-              : tpl.config);
-          setStudyDef(parsedConfig || null);
+              ? safeJsonParse<StudyDefinitionPayload | null>(tpl.config, null)
+              : tpl.config) ||
+            null;
+          setStudyDef(parsedConfig);
           if (
             parsedConfig?.standardFormat === "sedml" ||
             parsedConfig?.standardFormat === "ssp-ssv" ||
@@ -291,8 +293,9 @@ const TemplateDetailPage: React.FC = () => {
         .then((res) => {
           if (Array.isArray(res?.models) && res.models.length > 0) {
             setCompatibleModels(res.models);
-            if (res.models[0]) {
-              setSelectedModelId((curr) => curr || res.models[0].id);
+            const firstModel = res.models[0];
+            if (firstModel) {
+              setSelectedModelId((curr) => curr || firstModel.id);
             }
           }
         })
@@ -453,9 +456,16 @@ const TemplateDetailPage: React.FC = () => {
       const res = await inspectModelSource(customCode, customModelName);
       if (res.modelName) setCustomModelName(res.modelName);
       if (Array.isArray(res.parameters)) {
-        setInspectedParams(res.parameters);
+        const paramsList = res.parameters as {
+          name: string;
+          value?: number | undefined;
+          defaultValue?: number | string | boolean | undefined;
+          unit?: string | undefined;
+          description?: string | undefined;
+        }[];
+        setInspectedParams(paramsList);
         const nextOverrides: Record<string, number> = {};
-        for (const p of res.parameters) {
+        for (const p of paramsList) {
           const numVal = Number(p.value ?? p.defaultValue ?? 1.0);
           nextOverrides[p.name] = Number.isFinite(numVal) ? numVal : 1.0;
         }
@@ -531,7 +541,7 @@ const TemplateDetailPage: React.FC = () => {
     setError(null);
     try {
       const data = await runJobTemplate(id, buildRunPayload("local-wasm"));
-      const resolvedResults = data.studyResults || data.results;
+      const resolvedResults = (data.studyResults || data.results) as StudyRunResultsPayload | undefined;
       if (resolvedResults && data.jobId) {
         setPreviewResult({
           jobId: data.jobId,
@@ -579,19 +589,22 @@ const TemplateDetailPage: React.FC = () => {
   const rawConfig =
     typeof template.config === "string"
       ? safeJsonParse<Record<string, unknown>>(template.config, {})
-      : (template.config as Record<string, unknown>);
+      : (template.config as unknown as Record<string, unknown>);
   const stepsList: (string | TemplateStepItem)[] = Array.isArray(studyDef?.execution?.pipelineSteps)
     ? studyDef.execution.pipelineSteps
     : Array.isArray(studyDef?.steps)
       ? studyDef.steps
       : Array.isArray(rawConfig?.steps)
-        ? rawConfig.steps
+        ? (rawConfig.steps as (string | TemplateStepItem)[])
         : [];
   const studyKindKey = studyDef?.archetype || studyDef?.kind || "time-domain";
   const archetypeInfo = ARCHETYPE_BADGE_MAP[studyKindKey] || ARCHETYPE_BADGE_MAP["time-domain"]!;
   const isPackageTemplate = studyDef?.sourceType === "package" || Boolean(studyDef?.packageName);
   const resolvedSolver =
-    studyDef?.execution?.recommendedSolver || studyDef?.solver || rawConfig?.solver || "SUNDIALS CVODE";
+    studyDef?.execution?.recommendedSolver ||
+    studyDef?.solver ||
+    (typeof rawConfig?.solver === "string" ? rawConfig.solver : undefined) ||
+    "SUNDIALS CVODE";
   const resolvedDialects = studyDef?.modelContract?.domains || studyDef?.modelContract?.dialects || ["modelica"];
   const activeModelDisplayName = activeModel?.modelName || activeModel?.qualifiedName || activeModel?.name || "Default";
 
@@ -843,7 +856,9 @@ const TemplateDetailPage: React.FC = () => {
                   Estimated Wall Time
                 </Text>
                 <Text fontWeight="bold" fontSize="13px">
-                  {studyDef?.estimatedDuration || rawConfig?.estimatedDuration || "5s – 2m"}
+                  {studyDef?.estimatedDuration ||
+                    (typeof rawConfig?.estimatedDuration === "string" ? rawConfig.estimatedDuration : undefined) ||
+                    "5s – 2m"}
                 </Text>
               </Box>
               <Box>

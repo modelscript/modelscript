@@ -16,6 +16,8 @@ export interface InferredSramSpec {
   raddrExpr: VerilogExpr;
   readTargetSig: string;
   isSyncRead: boolean;
+  /** True when inferred as a small microprocessor register-file bank (`32..thresholdBits-1` bits). */
+  isRegFile?: boolean | undefined;
   sourceItems: Set<VerilogModuleItem>;
 }
 
@@ -211,9 +213,12 @@ export function detectBehavioralSrams(
   mod: VerilogModule,
   params: ReadonlyMap<string, number>,
   thresholdBits: number = 256,
+  inferRegFile: boolean = true,
 ): Map<string, InferredSramSpec> {
   void params;
   const result = new Map<string, InferredSramSpec>();
+  const alwaysCount = mod.items.reduce((acc, it) => acc + (it.kind === "always" ? 1 : 0), 0);
+  const allowSmallRegFile = inferRegFile && alwaysCount >= 4;
 
   for (const [arrayName, net] of mod.nets) {
     if (!net.arraySize) continue;
@@ -221,7 +226,9 @@ export function detectBehavioralSrams(
     const hi = Math.max(net.arraySize.msb, net.arraySize.lsb);
     const depth = hi - lo + 1;
     const dataWidth = net.range ? Math.max(1, Math.abs(net.range.msb - net.range.lsb) + 1) : 1;
-    if (depth <= 0 || dataWidth * depth < thresholdBits) continue;
+    const totalBits = dataWidth * depth;
+    const isRegFile = allowSmallRegFile && totalBits >= 32 && totalBits < thresholdBits && depth >= 2 && dataWidth >= 4;
+    if (depth <= 0 || (!isRegFile && totalBits < thresholdBits)) continue;
 
     const addrBits = Math.max(1, Math.ceil(Math.log2(Math.max(2, depth))));
 
@@ -300,8 +307,8 @@ export function detectBehavioralSrams(
 
     const sourceItems = new Set<VerilogModuleItem>([detectedWrite.item, chosenRead.item]);
     result.set(arrayName, {
-      instanceId: `sram__${arrayName}`,
-      macroName: "SRAM_1RW",
+      instanceId: isRegFile ? `regfile__${arrayName}` : `sram__${arrayName}`,
+      macroName: isRegFile ? `REGFILE_${depth}x${dataWidth}` : "SRAM_1RW",
       arrayName,
       addrBits,
       dataWidth,
@@ -313,6 +320,7 @@ export function detectBehavioralSrams(
       raddrExpr: chosenRead.raddrExpr,
       readTargetSig: chosenRead.readTargetSig,
       isSyncRead: chosenRead.isSyncRead,
+      isRegFile,
       sourceItems,
     });
   }

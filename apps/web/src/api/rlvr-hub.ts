@@ -4,6 +4,8 @@
  * Typed client helpers for the ModelScript Hub RLVR REST API (`/api/v1/rlvr`).
  */
 
+import { getCsrfHeaders } from "./client";
+
 export type RlvrExportFormat = "inspect_ai" | "harbor" | "hf_dataset";
 
 export interface RlvrPublicKeyResponse {
@@ -201,7 +203,10 @@ function extractErrorMessage(body: unknown, status: number, statusText: string):
 }
 
 async function requestRlvrJson<T>(url: string, init: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, {
+    credentials: "include",
+    ...init,
+  });
   let parsedBody: unknown = null;
   try {
     parsedBody = await res.json();
@@ -246,10 +251,11 @@ export async function verifyRlvrCertificate(
 ): Promise<RlvrVerifyCertificateResponse> {
   return requestRlvrJson<RlvrVerifyCertificateResponse>(buildRlvrUrl("/api/v1/rlvr/verify-certificate", baseUrl), {
     method: "POST",
-    headers: {
+    credentials: "include",
+    headers: getCsrfHeaders({
       "Content-Type": "application/json",
       Accept: "application/json",
-    },
+    }),
     body: JSON.stringify({ certificateId }),
     ...(signal ? { signal } : {}),
   });
@@ -265,10 +271,11 @@ export async function enqueueRlvrEvalJob(
 ): Promise<RlvrEvalJob> {
   return requestRlvrJson<RlvrEvalJob>(buildRlvrUrl("/api/v1/rlvr/eval-jobs", baseUrl), {
     method: "POST",
-    headers: {
+    credentials: "include",
+    headers: getCsrfHeaders({
       "Content-Type": "application/json",
       Accept: "application/json",
-    },
+    }),
     body: JSON.stringify(payload),
     ...(signal ? { signal } : {}),
   });

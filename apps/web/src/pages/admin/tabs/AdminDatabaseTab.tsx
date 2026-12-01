@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   ArchiveIcon,
   CheckCircleIcon,
@@ -20,7 +21,6 @@ import {
   uploadAdminBackup,
 } from "../../../api";
 import { getCsrfHeaders } from "../../../api/client";
-import Box from "../../../components/Box";
 import { ActionButton, Badge, Card, Input, StatGrid, Table } from "../styles";
 import type { AdminBackupInfo, AdminDbStatus } from "../types";
 

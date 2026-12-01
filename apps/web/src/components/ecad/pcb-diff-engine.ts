@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad";
+import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad/ecad";
 import type { DiffFeature, PcbDesignData, PcbDiffResult } from "./types.js";
 
 function floatEq(a: number, b: number, eps = 0.01): boolean {
@@ -14,17 +14,21 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
 
   for (let i = 0; i < revB.traces.length; i++) {
     const tb = revB.traces[i];
+    if (!tb) continue;
     let matchIdx = -1;
     let isIdentical = false;
 
     for (let j = 0; j < revA.traces.length; j++) {
       if (usedTracesA.has(j)) continue;
       const ta = revA.traces[j];
+      if (!ta) continue;
 
       if (ta.layer === tb.layer && ta.points.length === tb.points.length) {
         let ptsMatch = true;
         for (let p = 0; p < tb.points.length; p++) {
-          if (!floatEq(ta.points[p].x, tb.points[p].x) || !floatEq(ta.points[p].y, tb.points[p].y)) {
+          const pa = ta.points[p];
+          const pb = tb.points[p];
+          if (!pa || !pb || !floatEq(pa.x, pb.x) || !floatEq(pa.y, pb.y)) {
             ptsMatch = false;
             break;
           }
@@ -42,7 +46,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
     if (matchIdx !== -1) {
       usedTracesA.add(matchIdx);
       const ta = revA.traces[matchIdx];
-      if (isIdentical) {
+      if (!ta || isIdentical) {
         diffTraces.push({ status: "unchanged", feature: tb });
       } else {
         diffTraces.push({
@@ -61,6 +65,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
   for (let j = 0; j < revA.traces.length; j++) {
     if (!usedTracesA.has(j)) {
       const ta = revA.traces[j];
+      if (!ta) continue;
       diffTraces.push({
         status: "removed",
         feature: ta,
@@ -75,12 +80,14 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
 
   for (let i = 0; i < revB.pads.length; i++) {
     const pb = revB.pads[i];
+    if (!pb) continue;
     let matchIdx = -1;
     let isIdentical = false;
 
     for (let j = 0; j < revA.pads.length; j++) {
       if (usedPadsA.has(j)) continue;
       const pa = revA.pads[j];
+      if (!pa) continue;
 
       // Match by component + pinName or location
       const samePin = pa.component === pb.component && pa.pinName === pb.pinName;
@@ -105,7 +112,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
     if (matchIdx !== -1) {
       usedPadsA.add(matchIdx);
       const pa = revA.pads[matchIdx];
-      if (isIdentical) {
+      if (!pa || isIdentical) {
         diffPads.push({ status: "unchanged", feature: pb });
       } else {
         diffPads.push({
@@ -123,6 +130,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
   for (let j = 0; j < revA.pads.length; j++) {
     if (!usedPadsA.has(j)) {
       const pa = revA.pads[j];
+      if (!pa) continue;
       diffPads.push({ status: "removed", feature: pa, changeSummary: `Removed pad ${pa.component}.${pa.pinName}` });
     }
   }
@@ -133,12 +141,14 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
 
   for (let i = 0; i < revB.vias.length; i++) {
     const vb = revB.vias[i];
+    if (!vb) continue;
     let matchIdx = -1;
     let isIdentical = false;
 
     for (let j = 0; j < revA.vias.length; j++) {
       if (usedViasA.has(j)) continue;
       const va = revA.vias[j];
+      if (!va) continue;
       if (floatEq(va.center.x, vb.center.x) && floatEq(va.center.y, vb.center.y)) {
         matchIdx = j;
         if (
@@ -155,7 +165,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
     if (matchIdx !== -1) {
       usedViasA.add(matchIdx);
       const va = revA.vias[matchIdx];
-      if (isIdentical) {
+      if (!va || isIdentical) {
         diffVias.push({ status: "unchanged", feature: vb });
       } else {
         diffVias.push({
@@ -173,6 +183,7 @@ export function computePcbDiff(revA: PcbDesignData, revB: PcbDesignData): PcbDif
   for (let j = 0; j < revA.vias.length; j++) {
     if (!usedViasA.has(j)) {
       const va = revA.vias[j];
+      if (!va) continue;
       diffVias.push({ status: "removed", feature: va, changeSummary: `Removed via on net ${va.netId}` });
     }
   }

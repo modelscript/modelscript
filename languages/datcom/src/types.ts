@@ -36,6 +36,7 @@ export interface DatcomNacaCard {
   surface: "W" | "H" | "V" | "F";
   series: number;
   designation: string;
+  meanLineA?: number | undefined;
   line: number;
   raw: string;
 }

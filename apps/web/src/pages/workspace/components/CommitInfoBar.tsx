@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckCircleFillIcon,
   CheckIcon,
@@ -13,7 +14,6 @@ import {
 import { Avatar, Text } from "@primer/react";
 import React, { useState } from "react";
 import type { GitlabCommit } from "../../../api";
-import Box from "../../../components/Box";
 import { getAvatarUrl } from "../../../util/avatar";
 import { getRelativeTime } from "../utils";
 

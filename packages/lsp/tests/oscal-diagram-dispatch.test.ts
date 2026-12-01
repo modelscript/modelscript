@@ -75,12 +75,6 @@ test("OSCAL Diagram Dispatch & Data Generation", async (t) => {
   });
 
   const genericBackend: any = {
-    deps: {
-      getDocumentText: (uri: string) => {
-        if (uri === dummyOscalUri) return sampleOscalJson;
-        return undefined;
-      },
-    },
     getData: async () => null,
     getComponentProperties: () => null,
     applyEdits: async () => ({ seq: 1, edits: [], renderHint: "none" }),
@@ -88,6 +82,10 @@ test("OSCAL Diagram Dispatch & Data Generation", async (t) => {
 
   const dispatch = createDiagramDispatch({
     generic: genericBackend,
+    getDocumentText: (uri: string) => {
+      if (uri === dummyOscalUri) return sampleOscalJson;
+      return undefined;
+    },
   });
 
   await t.test(

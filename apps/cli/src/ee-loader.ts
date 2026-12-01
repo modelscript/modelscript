@@ -70,6 +70,15 @@ export async function loadCliEnterpriseModule(): Promise<CliEnterpriseModule | n
     }
   }
 
+  try {
+    const pkgName = "@modelscript/ee";
+    const mod = (await import(pkgName)) as CliEnterpriseModule;
+    cachedModule = mod;
+    return mod;
+  } catch {
+    // @modelscript/ee is not installed
+  }
+
   cachedModule = null;
   return null;
 }

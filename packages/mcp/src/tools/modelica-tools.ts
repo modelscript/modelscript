@@ -493,11 +493,12 @@ export function registerModelicaTools(server: McpServer, ctx: ServerContext): vo
         if (ctx.checkQuota) {
           const quota = await ctx.checkQuota({ toolName: "modelica_simulate", profile: "standard" });
           if (!quota.allowed) {
+            const creditBalance = (quota as { creditBalance?: number | undefined }).creditBalance;
             return {
               content: [
                 {
                   type: "text" as const,
-                  text: `Payment Required (402) - Insufficient Compute Credits: ${quota.reason || "Credit balance insufficient"}. Required: ${quota.required ?? "?"}, Balance: ${quota.balance ?? "?"}. Top up at /settings.`,
+                  text: `Payment Required (402) - Insufficient Compute Credits: ${quota.reason || "Credit balance insufficient"}. Required: ${quota.required ?? "?"}, Balance: ${creditBalance ?? "?"}. Top up at /settings.`,
                 },
               ],
               isError: true,

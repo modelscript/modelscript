@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express from "express";
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
+import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { provisioningRouter } from "../src/routes/provisioning.js";
 import { FactoryProvisioningService } from "../src/services/security/factory-provisioning-service.js";
 
@@ -142,15 +144,33 @@ describe("Factory Provisioning & Anti-Cloning Gateway", () => {
     app.use(express.json());
     app.use("/api/v1/provisioning", provisioningRouter(prov));
 
+    const adminToken = jwt.sign(
+      { id: 1, username: "prov_admin", email: "prov-admin@test", role: "admin", accountType: "admin" },
+      JWT_SECRET,
+      { algorithm: "HS256", expiresIn: "1h" },
+    );
+    const adminHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${adminToken}`,
+    };
+
     const server = app.listen(0);
-    const address = server.address() as any;
+    const address = server.address() as { port: number };
     const baseUrl = `http://127.0.0.1:${address.port}`;
 
     try {
+      // 0. Rejects unauthenticated requests
+      const unauthRes = await fetch(`${baseUrl}/api/v1/provisioning/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(unauthRes.status, 401);
+
       // 1. Create Batch
       const batchRes = await fetch(`${baseUrl}/api/v1/provisioning/batch`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: adminHeaders,
         body: JSON.stringify({
           sku: "SMART-METER-4G",
           cmPartnerId: "JABIL-PENANG",
@@ -171,7 +191,7 @@ describe("Factory Provisioning & Anti-Cloning Gateway", () => {
 
       const provRes = await fetch(`${baseUrl}/api/v1/provisioning/device-cert`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: adminHeaders,
         body: JSON.stringify({
           batchId: batchData.batchId,
           ateFixtureId: "JABIL-ATE-03",
@@ -187,7 +207,7 @@ describe("Factory Provisioning & Anti-Cloning Gateway", () => {
       // 3. Provision Unit 2 (Must be 403 Forbidden - Quota Exceeded)
       const provRes2 = await fetch(`${baseUrl}/api/v1/provisioning/device-cert`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: adminHeaders,
         body: JSON.stringify({
           batchId: batchData.batchId,
           ateFixtureId: "JABIL-ATE-03",

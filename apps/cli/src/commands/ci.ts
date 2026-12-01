@@ -1,0 +1,2014 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
+import { LanguageResolver } from "../util/language-registry.js";
+import { buildSarifLog, type DiagItemForSarif, type SarifLog } from "../util/sarif.js";
+
+const require = createRequire(import.meta.url);
+
+export const SUPPORTED_POLYGLOT_EXTENSIONS = [
+  ".mo",
+  ".msx",
+  ".sysml",
+  ".kerml",
+  ".raw",
+  ".dyr",
+  ".pscx",
+  ".cir",
+  ".sp",
+  ".kicad_sch",
+  ".kicad_pcb",
+  ".ato",
+  ".opi",
+  ".lps",
+  ".xodr",
+  ".xosc",
+  ".step",
+  ".stp",
+  ".qif",
+  ".reqif",
+  ".idf",
+  ".inp",
+  ".mod",
+  ".owl",
+  ".ssp",
+  ".ssd",
+] as const;
+
+export const SUPPORTED_POLYGLOT_EXTENSION_SET = new Set<string>(SUPPORTED_POLYGLOT_EXTENSIONS);
+
+const IGNORED_DIRS = new Set(["node_modules", "dist", ".git", "build", ".modelscript-sweep"]);
+
+export type CiDomainPresetId = "power-grid" | "mbse" | "pcb" | "pipeline" | "aerospace" | "medical";
+
+export interface CiDomainPreset {
+  id: CiDomainPresetId;
+  name: string;
+  description: string;
+  languages: string[];
+  extensions: string[];
+  complianceStandards: string[];
+  requiredLanguages: string[];
+  strict: boolean;
+  failOnWarning: boolean;
+}
+
+export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
+  "power-grid": {
+    id: "power-grid",
+    name: "Power Grid & EMT Compliance",
+    description: "PSS/E, PSCAD, and OpenDSS transmission, distribution, and EMT compliance gate.",
+    languages: ["psse", "pscad", "opendss"],
+    extensions: [".raw", ".dyr", ".pscx", ".dss"],
+    complianceStandards: ["NERC-MOD-032", "NERC-PRC-024", "IEEE-2800-2022", "FERC-CEII"],
+    requiredLanguages: [],
+    strict: true,
+    failOnWarning: false,
+  },
+  mbse: {
+    id: "mbse",
+    name: "MBSE & Systems Engineering",
+    description: "Modelica, SysML v2, MagicDraw, ReqIF, and SSP architecture & requirements verification gate.",
+    languages: ["modelica", "sysml2", "magicdraw", "reqif", "ssp"],
+    extensions: [".mo", ".sysml", ".kerml", ".reqif", ".ssp", ".ssd"],
+    complianceStandards: ["OMG-SysML-v2", "OMG-ReqIF-1.2", "ISO-80000"],
+    requiredLanguages: [],
+    strict: false,
+    failOnWarning: false,
+  },
+  pcb: {
+    id: "pcb",
+    name: "PCB, Analog SPICE & Hardware",
+    description: "KiCad, SPICE, and atopile schematic, netlist, and PCB design rule gate.",
+    languages: ["kicad", "spice", "atopile"],
+    extensions: [".kicad_sch", ".kicad_pcb", ".cir", ".sp", ".ato"],
+    complianceStandards: ["IPC-2581", "ERC/DRC"],
+    requiredLanguages: [],
+    strict: false,
+    failOnWarning: false,
+  },
+  pipeline: {
+    id: "pipeline",
+    name: "Pipeline & Flow Assurance",
+    description: "OLGA multiphase flow assurance and LPS pipeline surge verification gate.",
+    languages: ["olga", "lps"],
+    extensions: [".opi", ".lps"],
+    complianceStandards: ["ASME-B31.4", "ASME-B31.8", "NACE-MR0175"],
+    requiredLanguages: [],
+    strict: true,
+    failOnWarning: false,
+  },
+  aerospace: {
+    id: "aerospace",
+    name: "Aerospace, Autonomy & Digital Thread",
+    description: "Simulink, OpenDRIVE, OpenSCENARIO, STEP, and QIF safety & metrology gate.",
+    languages: ["simulink", "opendrive", "openscenario", "step", "qif"],
+    extensions: [".xodr", ".xosc", ".step", ".stp", ".qif"],
+    complianceStandards: ["DO-178C", "IEEE-2846-RSS", "ISO-23952-QIF"],
+    requiredLanguages: [],
+    strict: true,
+    failOnWarning: false,
+  },
+  medical: {
+    id: "medical",
+    name: "Medical Devices, Radiotherapy & QSP",
+    description: "DICOM-RT, 3MF additive manufacturing, and SBML systems pharmacology compliance gate.",
+    languages: ["dicom-rt", "three-mf", "sbml"],
+    extensions: [".inp", ".xml", ".3mf"],
+    complianceStandards: ["FDA-21-CFR-Part-11", "QUANTEC"],
+    requiredLanguages: [],
+    strict: true,
+    failOnWarning: false,
+  },
+};
+
+export const STDLIB_CORE_ASSET_DIRS = [
+  "packages/pdk-sky130/assets",
+  "packages/pdk-gf180mcu/assets",
+  "packages/pdk-ihp-sg13g2/assets",
+  "languages/sysml2",
+  "languages/modelica",
+] as const;
+
+export interface CiDossierPresetMetadata {
+  id: CiDomainPresetId;
+  name: string;
+  complianceStandards: string[];
+}
+
+export interface CiDiagnostic {
+  file: string;
+  language: string;
+  line: number;
+  column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  severity: "error" | "warning" | "info";
+  code: string;
+  rule: string;
+  message: string;
+}
+
+export interface CiFileResult {
+  file: string;
+  language: string;
+  sha256: string;
+  bytes: number;
+  status: "pass" | "warn" | "fail";
+  durationMs: number;
+  diagnostics: CiDiagnostic[];
+}
+
+export interface CiSafetyGateConfig {
+  requireZeroErrors?: boolean | undefined;
+  requireAllDomainsPass?: boolean | undefined;
+  requiredLanguages?: string[] | undefined;
+  disallowEmptyWorkspace?: boolean | undefined;
+}
+
+export interface CiGateConfig {
+  paths?: string[] | undefined;
+  strict?: boolean | undefined;
+  failOnWarning?: boolean | undefined;
+  maxErrors?: number | undefined;
+  maxWarnings?: number | undefined;
+  exclude?: string[] | undefined;
+  sarif?: string | undefined;
+  junit?: string | undefined;
+  dossier?: string | undefined;
+  safetyGate?: CiSafetyGateConfig | undefined;
+}
+
+export interface CiDossier {
+  schemaVersion: "1.0";
+  generatedAt: string;
+  tool: {
+    name: "ModelScript";
+    command: "msx ci gate";
+  };
+  preset?: CiDossierPresetMetadata | undefined;
+  status: "pass" | "fail";
+  exitCode: 0 | 1 | 2 | 3;
+  summary: {
+    fileCount: number;
+    passedCount: number;
+    warnCount: number;
+    failedCount: number;
+    errorCount: number;
+    warningCount: number;
+    infoCount: number;
+    totalDiagnostics: number;
+  };
+  inputs: Array<{
+    file: string;
+    language: string;
+    sha256: string;
+    bytes: number;
+  }>;
+  results: CiFileResult[];
+  integrity: {
+    algorithm: "sha256";
+    inputsSha256: string;
+    resultsSha256: string;
+    digest: string;
+  };
+  sha256: string;
+}
+
+export interface AirgapBundleFileEntry {
+  path: string;
+  sha256: string;
+  size: number;
+}
+
+export interface AirgapBundleManifest {
+  version: "1.0";
+  generatedAt: string;
+  preset?: string | undefined;
+  fileCount: number;
+  totalBytes: number;
+  files: AirgapBundleFileEntry[];
+}
+
+export interface CiArgs {
+  action: string;
+  paths?: string[] | undefined;
+  config?: string | undefined;
+  preset?: string | undefined;
+  sarif?: string | undefined;
+  junit?: string | undefined;
+  dossier?: string | undefined;
+  strict?: boolean | undefined;
+  failOnWarning?: boolean | undefined;
+  "fail-on-warning"?: boolean | undefined;
+  json?: boolean | undefined;
+  source?: string | undefined;
+  out?: string | undefined;
+}
+
+function sha256Hex(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function normalizeSeverity(sev: string | undefined): "error" | "warning" | "info" {
+  if (sev === "error" || sev === "warning") return sev;
+  return "info";
+}
+
+function lineColFromOffset(text: string, offset: number): { line: number; column: number } {
+  const clamped = Math.max(0, Math.min(offset, text.length));
+  const slice = text.slice(0, clamped);
+  const lines = slice.split("\n");
+  return {
+    line: lines.length,
+    column: (lines[lines.length - 1]?.length ?? 0) + 1,
+  };
+}
+
+/**
+ * Matches a file extension against the supported polyglot extensions (including compound suffixes).
+ */
+export function getPolyglotExtension(filePath: string): string | undefined {
+  const lower = filePath.toLowerCase();
+  for (const ext of SUPPORTED_POLYGLOT_EXTENSIONS) {
+    if (lower.endsWith(ext)) {
+      return ext;
+    }
+  }
+  const ext = path.extname(lower);
+  return SUPPORTED_POLYGLOT_EXTENSION_SET.has(ext) ? ext : undefined;
+}
+
+/**
+ * Detects the canonical engineering language identifier for a polyglot file path and optional content.
+ */
+export function detectPolyglotLanguage(filePath: string, content?: string): string {
+  const ext = getPolyglotExtension(filePath) ?? path.extname(filePath).toLowerCase();
+  switch (ext) {
+    case ".mo":
+      return "modelica";
+    case ".msx":
+      return "modelscript";
+    case ".sysml":
+    case ".kerml":
+      return "sysml2";
+    case ".raw":
+    case ".dyr":
+      return "psse";
+    case ".pscx":
+      return "pscad";
+    case ".dss":
+      return "opendss";
+    case ".cir":
+    case ".sp":
+      return "spice";
+    case ".kicad_sch":
+    case ".kicad_pcb":
+      return "kicad";
+    case ".ato":
+      return "atopile";
+    case ".opi":
+      return "olga";
+    case ".lps":
+      return "lps";
+    case ".xodr":
+      return "opendrive";
+    case ".xosc":
+      return "openscenario";
+    case ".step":
+    case ".stp":
+      return "step";
+    case ".qif":
+      return "qif";
+    case ".reqif":
+      return "reqif";
+    case ".idf":
+      return "energyplus";
+    case ".mod":
+      return "ampl";
+    case ".owl":
+      return "owl2";
+    case ".ssp":
+    case ".ssd":
+      return "ssp";
+    case ".3mf":
+      return "three-mf";
+    case ".xml": {
+      const header = (content ?? "").slice(0, 4096);
+      if (/<sbml\b|sbml\.org/i.test(header)) return "sbml";
+      if (/<(?:Dicom|NativeDicomModel|RTPlan|RTStruct|RTDose)\b/i.test(header)) return "dicom-rt";
+      return "xml";
+    }
+    case ".inp": {
+      const header = (content ?? "").slice(0, 4096);
+      if (/^\s*\[(?:SUBCATCHMENTS|RAINGAGES|INFILTRATION|CONDUITS|OUTFALLS)\]/im.test(header)) return "swmm";
+      if (/^\s*\[(?:JUNCTIONS|PIPES|RESERVOIRS|TANKS|DEMANDS)\]/im.test(header)) return "epanet";
+      if (/\b(?:SIMO|RIFLEX|STASK|SIMA|ENVIRON|BODY)\b/i.test(header)) return "sima";
+      if (/\b(?:FLOWSHEET|PROPERTIES|COMPONENTS|STREAM|BLOCK)\b/i.test(header)) return "aspen";
+      if (/^\s*=\s*\S+|\b(?:HYDRO|HTSTR|TMDPVOL|SNGLJUN|MFLOWJ)\b/im.test(header)) return "relap5";
+      return "fea";
+    }
+    default:
+      return "unknown";
+  }
+}
+
+/**
+ * Recursively discovers supported polyglot files across input paths.
+ */
+export function discoverPolyglotFiles(
+  inputPaths: readonly string[],
+  options: { exclude?: readonly string[] | undefined; extensions?: ReadonlySet<string> | undefined } = {},
+): { files: string[]; missingPaths: string[] } {
+  const allowedExts = options.extensions ?? SUPPORTED_POLYGLOT_EXTENSION_SET;
+  const excludePatterns = (options.exclude ?? []).map((p) => p.replace(/\\/g, "/"));
+  const found = new Set<string>();
+  const missingPaths: string[] = [];
+
+  const isExcluded = (absPath: string): boolean => {
+    if (excludePatterns.length === 0) return false;
+    const norm = absPath.replace(/\\/g, "/");
+    return excludePatterns.some((pat) => norm.includes(pat));
+  };
+
+  const walk = (target: string) => {
+    const abs = path.resolve(target);
+    if (isExcluded(abs)) return;
+    if (!fs.existsSync(abs)) {
+      missingPaths.push(target);
+      return;
+    }
+    const stat = fs.statSync(abs);
+    if (stat.isFile()) {
+      const ext = getPolyglotExtension(abs) ?? path.extname(abs).toLowerCase();
+      if (allowedExts.has(ext)) {
+        found.add(abs);
+      }
+      return;
+    }
+    if (stat.isDirectory()) {
+      const entries = fs.readdirSync(abs, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+      for (const entry of entries) {
+        if (IGNORED_DIRS.has(entry.name)) continue;
+        const child = path.join(abs, entry.name);
+        if (entry.isDirectory()) {
+          walk(child);
+        } else if (entry.isFile()) {
+          if (isExcluded(child)) continue;
+          const ext = getPolyglotExtension(child) ?? path.extname(child).toLowerCase();
+          if (allowedExts.has(ext)) {
+            found.add(child);
+          }
+        }
+      }
+    }
+  };
+
+  for (const p of inputPaths) {
+    walk(p);
+  }
+
+  return {
+    files: Array.from(found).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    missingPaths,
+  };
+}
+
+function isWasmUnavailableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    /Parser binary for language/i.test(msg) ||
+    /Cannot find module/i.test(msg) ||
+    /ENOENT.*parser\.wasm/i.test(msg) ||
+    /WASM parser/i.test(msg)
+  );
+}
+
+function checkBalancedDelimiters(
+  text: string,
+  file: string,
+  language: string,
+  pairs: Array<[string, string]>,
+): CiDiagnostic[] {
+  const counts = new Map<string, number>();
+  for (const [open, close] of pairs) {
+    counts.set(`${open}:${close}`, 0);
+  }
+
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    for (const ch of line) {
+      for (const [open, close] of pairs) {
+        const key = `${open}:${close}`;
+        if (ch === open) {
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        } else if (ch === close) {
+          const next = (counts.get(key) ?? 0) - 1;
+          if (next < 0) {
+            return [
+              {
+                file,
+                language,
+                line: i + 1,
+                column: line.indexOf(close) + 1,
+                severity: "error",
+                code: `${language.toUpperCase()}-SYNTAX`,
+                rule: "unbalanced-delimiter",
+                message: `Unexpected closing delimiter '${close}' without matching '${open}'.`,
+              },
+            ];
+          }
+          counts.set(key, next);
+        }
+      }
+    }
+  }
+
+  for (const [open, close] of pairs) {
+    const rem = counts.get(`${open}:${close}`) ?? 0;
+    if (rem > 0) {
+      return [
+        {
+          file,
+          language,
+          line: Math.max(1, lines.length),
+          column: 1,
+          severity: "error",
+          code: `${language.toUpperCase()}-SYNTAX`,
+          rule: "unbalanced-delimiter",
+          message: `Unclosed delimiter '${open}' (missing ${rem} '${close}').`,
+        },
+      ];
+    }
+  }
+  return [];
+}
+
+function checkModelicaStructuralFallback(text: string, file: string): CiDiagnostic[] {
+  const diags = checkBalancedDelimiters(text, file, "modelica", [
+    ["(", ")"],
+    ["[", "]"],
+  ]);
+  const headerRe =
+    /^\s*(?:partial\s+)?(?:model|package|block|function|record|connector|type)\s+([A-Za-z_][A-Za-z0-9_]*)\b/gm;
+  const match = headerRe.exec(text);
+  if (!match) {
+    diags.push({
+      file,
+      language: "modelica",
+      line: 1,
+      column: 1,
+      severity: "error",
+      code: "M1001",
+      rule: "parse-error",
+      message: "No valid Modelica class definition found.",
+    });
+    return diags;
+  }
+  const className = match[1]!;
+  const endRe = new RegExp(`\\bend\\s+${className}\\s*;`);
+  if (!endRe.test(text)) {
+    const lines = text.split(/\r?\n/);
+    diags.push({
+      file,
+      language: "modelica",
+      line: Math.max(1, lines.length),
+      column: 1,
+      severity: "error",
+      code: "M2005",
+      rule: "identifier-mismatch",
+      message: `Missing matching 'end ${className};' terminator.`,
+    });
+  }
+  return diags;
+}
+
+function checkXmlStructuralFallback(text: string, file: string, language: string): CiDiagnostic[] {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("<")) {
+    return [
+      {
+        file,
+        language,
+        line: 1,
+        column: 1,
+        severity: "error",
+        code: `${language.toUpperCase()}-XML`,
+        rule: "invalid-xml",
+        message: `Expected XML document starting with '<' for ${language} file.`,
+      },
+    ];
+  }
+  return [];
+}
+
+let cachedModelicaParser:
+  Awaited<ReturnType<(typeof import("@modelscript/modelica/parser"))["createWasmParser"]>> | null | undefined;
+
+async function tryGetModelicaParser() {
+  if (cachedModelicaParser !== undefined) return cachedModelicaParser;
+  try {
+    const { createWasmParser } = await import("@modelscript/modelica/parser");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    if (!fs.existsSync(wasmPath)) {
+      cachedModelicaParser = null;
+      return null;
+    }
+    cachedModelicaParser = await createWasmParser(wasmPath);
+    return cachedModelicaParser;
+  } catch {
+    cachedModelicaParser = null;
+    return null;
+  }
+}
+
+let cachedSysmlParser: Awaited<ReturnType<(typeof import("@modelscript/dsl"))["createWasmParser"]>> | null | undefined;
+
+async function tryGetSysmlParser() {
+  if (cachedSysmlParser !== undefined) return cachedSysmlParser;
+  try {
+    const { createWasmParser } = await import("@modelscript/dsl");
+    const wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    if (!fs.existsSync(wasmPath)) {
+      cachedSysmlParser = null;
+      return null;
+    }
+    cachedSysmlParser = await createWasmParser(wasmPath);
+    return cachedSysmlParser;
+  } catch {
+    cachedSysmlParser = null;
+    return null;
+  }
+}
+
+/**
+ * Inspects and lints a single polyglot engineering file using ModelScript's existing domain
+ * parsers and linters, degrading gracefully to structural checks if a WASM parser binary
+ * is unavailable in the current environment.
+ */
+export async function checkPolyglotFile(filePath: string): Promise<CiFileResult> {
+  const start = performance.now();
+  const absPath = path.resolve(filePath);
+  const buf = fs.readFileSync(absPath);
+  const sha256 = sha256Hex(buf);
+  const bytes = buf.byteLength;
+  const text = buf.toString("utf-8");
+  const language = detectPolyglotLanguage(absPath, text);
+  const diagnostics: CiDiagnostic[] = [];
+
+  if (text.trim().length === 0) {
+    diagnostics.push({
+      file: absPath,
+      language,
+      line: 1,
+      column: 1,
+      severity: "error",
+      code: "CI-EMPTY",
+      rule: "empty-file",
+      message: "Model file is empty.",
+    });
+  } else {
+    try {
+      await runDomainChecksForFile(absPath, text, language, diagnostics);
+    } catch (err: unknown) {
+      if (!isWasmUnavailableError(err)) {
+        diagnostics.push({
+          file: absPath,
+          language,
+          line: 1,
+          column: 1,
+          severity: "error",
+          code: `${language.toUpperCase()}-ERROR`,
+          rule: "parse-error",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
+  const hasError = diagnostics.some((d) => d.severity === "error");
+  const hasWarn = diagnostics.some((d) => d.severity === "warning");
+  const status: CiFileResult["status"] = hasError ? "fail" : hasWarn ? "warn" : "pass";
+  const durationMs = Math.round((performance.now() - start) * 100) / 100;
+
+  return {
+    file: absPath,
+    language,
+    sha256,
+    bytes,
+    status,
+    durationMs,
+    diagnostics,
+  };
+}
+
+async function runDomainChecksForFile(
+  filePath: string,
+  text: string,
+  language: string,
+  diagnostics: CiDiagnostic[],
+): Promise<void> {
+  if (language === "modelica") {
+    try {
+      const { runModelicaFastStaticLints, getModelicaErrorCodeDef } = await import("@modelscript/modelica");
+      for (const d of runModelicaFastStaticLints(text)) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: 1,
+          column: 1,
+          severity: normalizeSeverity(d.severity),
+          code: `M${d.code}`,
+          rule: d.rule,
+          message: d.message,
+        });
+      }
+
+      const loaded = await tryGetModelicaParser();
+      if (loaded) {
+        const tree = loaded.parser.parse(text);
+        const root = tree?.rootNode as { id?: number; ptr?: number; hasError?: boolean | (() => boolean) } | undefined;
+        if (root && loaded.facade && typeof loaded.facade.getDiagnostics === "function") {
+          const rootPtr = root.id ?? root.ptr ?? 0;
+          if (rootPtr) {
+            if (typeof loaded.facade.loadSource === "function") loaded.facade.loadSource(text);
+            for (const cd of loaded.facade.getDiagnostics(rootPtr, 0, 0, text)) {
+              const codeNum = typeof cd.code === "number" ? cd.code : 1001;
+              const def = getModelicaErrorCodeDef(codeNum);
+              const pos = lineColFromOffset(text, cd.startOffset ?? 0);
+              const defMsg = (def?.message as ((arg: string) => string) | undefined)?.("Syntax error");
+              diagnostics.push({
+                file: filePath,
+                language,
+                line: pos.line,
+                column: pos.column,
+                severity: normalizeSeverity(
+                  cd.severity === 1 ? "error" : cd.severity === 2 ? "warning" : def?.severity,
+                ),
+                code: `M${codeNum}`,
+                rule: def ? def.rule : `M${codeNum}`,
+                message: cd.message || defMsg || "Syntax error",
+              });
+            }
+          }
+        } else if (root?.hasError && (typeof root.hasError === "function" ? root.hasError() : root.hasError)) {
+          diagnostics.push({
+            file: filePath,
+            language,
+            line: 1,
+            column: 1,
+            severity: "error",
+            code: "M1001",
+            rule: "parse-error",
+            message: "Syntax error detected in Modelica file.",
+          });
+        }
+      } else {
+        diagnostics.push(...checkModelicaStructuralFallback(text, filePath));
+      }
+    } catch (err) {
+      if (isWasmUnavailableError(err)) {
+        diagnostics.push(...checkModelicaStructuralFallback(text, filePath));
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+
+  if (language === "sysml2") {
+    try {
+      const { runSysML2FastStaticLints, getSysML2ErrorCodeDef } = await import("@modelscript/sysml2");
+      for (const d of runSysML2FastStaticLints(text)) {
+        const pos = lineColFromOffset(text, d.startOffset ?? 0);
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: pos.line,
+          column: pos.column,
+          severity: normalizeSeverity(d.severity),
+          code: `S${d.code}`,
+          rule: d.rule,
+          message: d.message,
+        });
+      }
+
+      const loaded = await tryGetSysmlParser();
+      if (loaded) {
+        const tree = loaded.parser.parse(text);
+        const root = tree?.rootNode as { id?: number; ptr?: number; hasError?: boolean | (() => boolean) } | undefined;
+        if (root && loaded.facade && typeof loaded.facade.getDiagnostics === "function") {
+          const rootPtr = root.id ?? root.ptr ?? 0;
+          if (rootPtr) {
+            if (typeof loaded.facade.loadSource === "function") loaded.facade.loadSource(text);
+            for (const cd of loaded.facade.getDiagnostics(rootPtr, 0, 0, text)) {
+              const codeNum = typeof cd.code === "number" ? cd.code : 1001;
+              const def = getSysML2ErrorCodeDef(codeNum);
+              const pos = lineColFromOffset(text, cd.startOffset ?? 0);
+              const defMsg = !cd.message
+                ? (def?.message as ((...a: string[]) => string) | undefined)?.("Syntax error", "", "", "")
+                : undefined;
+              diagnostics.push({
+                file: filePath,
+                language,
+                line: pos.line,
+                column: pos.column,
+                severity: normalizeSeverity(
+                  cd.severity === 1 ? "error" : cd.severity === 2 ? "warning" : (def?.severity ?? "error"),
+                ),
+                code: `S${codeNum}`,
+                rule: def ? def.rule : `S${codeNum}`,
+                message: cd.message || defMsg || "Syntax error",
+              });
+            }
+          }
+        } else if (root?.hasError && (typeof root.hasError === "function" ? root.hasError() : root.hasError)) {
+          diagnostics.push({
+            file: filePath,
+            language,
+            line: 1,
+            column: 1,
+            severity: "error",
+            code: "S1001",
+            rule: "parse-error",
+            message: "Syntax error detected in SysML v2 file.",
+          });
+        }
+      } else {
+        diagnostics.push(...checkBalancedDelimiters(text, filePath, language, [["{", "}"]]));
+      }
+    } catch (err) {
+      if (isWasmUnavailableError(err)) {
+        diagnostics.push(...checkBalancedDelimiters(text, filePath, language, [["{", "}"]]));
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+
+  if (language === "psse") {
+    if (filePath.toLowerCase().endsWith(".dyr")) {
+      // PSS/E dynamics (.dyr) records should terminate with '/'
+      const hasContent = text
+        .split(/\r?\n/)
+        .some((l) => l.trim().length > 0 && !l.trim().startsWith("//") && !l.trim().startsWith("/*"));
+      if (hasContent && !text.includes("/")) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: 1,
+          column: 1,
+          severity: "error",
+          code: "PSSE-DYR-001",
+          rule: "psse-dyr-delimiter",
+          message: "PSS/E dynamics (.dyr) record must be terminated with '/'.",
+        });
+      }
+      return;
+    }
+    const { parseRaw, lintPsse } = await import("@modelscript/psse");
+    const parsed = parseRaw(text);
+    for (const pd of lintPsse(parsed, { tier: "deep" })) {
+      const pos = lineColFromOffset(text, pd.startOffset ?? 0);
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: pos.line,
+        column: pos.column,
+        severity: pd.severity,
+        code: pd.code,
+        rule: pd.code.toLowerCase(),
+        message: pd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "pscad") {
+    const { parsePscx, lintPscx } = await import("@modelscript/pscad");
+    const project = parsePscx(text);
+    for (const pd of lintPscx(project, { tier: "deep" })) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: pd.line ?? 1,
+        column: pd.column ?? 1,
+        severity: pd.severity,
+        code: pd.code,
+        rule: pd.code.toLowerCase(),
+        message: pd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "opendss") {
+    const { parseOpenDss, lintOpenDss } = await import("@modelscript/opendss");
+    const deck = parseOpenDss(text, filePath);
+    for (const dd of lintOpenDss(deck)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: dd.range?.startLine ?? 1,
+        column: dd.range?.startCol ?? 1,
+        severity: dd.severity,
+        code: String(dd.code),
+        rule: dd.rule,
+        message: dd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "sbml") {
+    try {
+      const { parseSbml, lintSbml } = await import("@modelscript/sbml");
+      const doc = parseSbml(text);
+      for (const sd of lintSbml(doc)) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: sd.range?.startLine ?? 1,
+          column: sd.range?.startColumn ?? 1,
+          severity: normalizeSeverity(sd.severity),
+          code: `M${sd.code}`,
+          rule: sd.rule,
+          message: sd.message,
+        });
+      }
+    } catch (err) {
+      if (isWasmUnavailableError(err)) {
+        diagnostics.push(...checkXmlStructuralFallback(text, filePath, language));
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+
+  if (language === "three-mf") {
+    const buf = fs.readFileSync(filePath);
+    const isZip = buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b;
+    if (isZip) {
+      return;
+    }
+    try {
+      const { parseThreeMf, lintThreeMfDocument } = await import("@modelscript/three-mf");
+      const doc = parseThreeMf(text);
+      for (const td of lintThreeMfDocument(doc)) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: td.range?.startLine ?? 1,
+          column: td.range?.startColumn ?? 1,
+          severity: normalizeSeverity(td.severity),
+          code: String(td.code),
+          rule: td.rule ?? String(td.code).toLowerCase(),
+          message: td.message,
+        });
+      }
+    } catch (err) {
+      if (isWasmUnavailableError(err)) {
+        diagnostics.push(...checkXmlStructuralFallback(text, filePath, language));
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+
+  if (language === "dicom-rt" || language === "xml") {
+    diagnostics.push(...checkXmlStructuralFallback(text, filePath, language));
+    return;
+  }
+
+  if (language === "spice") {
+    const { parseSpice, lintSpiceCircuit } = await import("@modelscript/spice");
+    const circuit = parseSpice(text);
+    for (const sd of lintSpiceCircuit(circuit)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: sd.span?.startLine ?? 1,
+        column: sd.span?.startCol ?? 1,
+        severity: sd.severity,
+        code: typeof sd.code === "number" ? `M${sd.code}` : String(sd.code || "SPICE"),
+        rule: sd.rule || String(sd.code || "spice-lint").toLowerCase(),
+        message: sd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "kicad") {
+    const { parseKiCadBoard, parseKiCadSchematic, lintKiCadBoard, lintKiCadSchematic } =
+      await import("@modelscript/kicad");
+    if (filePath.toLowerCase().endsWith(".kicad_pcb")) {
+      const board = parseKiCadBoard(text);
+      for (const kd of lintKiCadBoard(board)) {
+        const pos = kd.span ? lineColFromOffset(text, kd.span.startOffset) : { line: 1, column: 1 };
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: pos.line,
+          column: pos.column,
+          severity: kd.severity,
+          code: kd.code,
+          rule: kd.code.toLowerCase(),
+          message: kd.message,
+        });
+      }
+    } else {
+      const sch = parseKiCadSchematic(text);
+      for (const kd of lintKiCadSchematic(sch)) {
+        const pos = kd.span ? lineColFromOffset(text, kd.span.startOffset) : { line: 1, column: 1 };
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: pos.line,
+          column: pos.column,
+          severity: kd.severity,
+          code: kd.code,
+          rule: kd.code.toLowerCase(),
+          message: kd.message,
+        });
+      }
+    }
+    return;
+  }
+
+  if (language === "atopile") {
+    const { parseAtopile, lintAtopile } = await import("@modelscript/atopile");
+    const parsed = parseAtopile(text);
+    for (const ad of lintAtopile(parsed)) {
+      const pos = ad.span ? lineColFromOffset(text, ad.span.startOffset) : { line: 1, column: 1 };
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: ad.span?.line ?? pos.line,
+        column: pos.column,
+        severity: ad.severity,
+        code: ad.code,
+        rule: ad.code.toLowerCase(),
+        message: ad.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "olga") {
+    const { parseOlga, lintOlgaModel } = await import("@modelscript/olga");
+    const model = parseOlga(text);
+    for (const od of lintOlgaModel(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: 1,
+        column: 1,
+        severity: od.severity,
+        code: od.code,
+        rule: od.rule,
+        message: od.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "lps") {
+    const { parseLps, lintLpsModel } = await import("@modelscript/lps");
+    const model = parseLps(text, filePath);
+    for (const ld of lintLpsModel(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: 1,
+        column: 1,
+        severity: ld.severity,
+        code: ld.code,
+        rule: ld.rule,
+        message: ld.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "opendrive") {
+    const { parseOpenDrive, lintOpenDrive } = await import("@modelscript/opendrive");
+    const doc = parseOpenDrive(text);
+    for (const d of lintOpenDrive(doc)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: d.range?.startLine ?? 1,
+        column: d.range?.startColumn ?? 1,
+        severity: d.severity,
+        code: String(d.code),
+        rule: String(d.code).toLowerCase(),
+        message: d.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "openscenario") {
+    const { parseOpenScenario, lintOpenScenario } = await import("@modelscript/openscenario");
+    const doc = parseOpenScenario(text);
+    for (const d of lintOpenScenario(doc)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: d.range?.startLine ?? 1,
+        column: d.range?.startColumn ?? 1,
+        severity: normalizeSeverity(d.severity),
+        code: String(d.code),
+        rule: d.rule,
+        message: d.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "step") {
+    if (!/\bISO-10303-21\s*;/.test(text) || !/\bEND-ISO-10303-21\s*;/.test(text)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: 1,
+        column: 1,
+        severity: "error",
+        code: "STEP-001",
+        rule: "step-envelope",
+        message: "STEP Part 21 file must contain ISO-10303-21; header and END-ISO-10303-21; footer.",
+      });
+    }
+    return;
+  }
+
+  if (language === "qif") {
+    const { parseQif, lintQifDocument } = await import("@modelscript/qif");
+    const doc = parseQif(text, filePath);
+    for (const qd of lintQifDocument(doc)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: qd.range?.startLine ?? 1,
+        column: qd.range?.startColumn ?? 1,
+        severity: qd.severity,
+        code: String(qd.code),
+        rule: qd.rule ?? String(qd.code).toLowerCase(),
+        message: qd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "reqif") {
+    const { parseReqIf, lintReqIf } = await import("@modelscript/reqif");
+    const doc = parseReqIf(text);
+    for (const rd of lintReqIf(doc)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: rd.span?.startLine ?? 1,
+        column: rd.span?.startCol ?? 1,
+        severity: rd.severity,
+        code: String(rd.code),
+        rule: rd.rule,
+        message: rd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "energyplus") {
+    const { parseEnergyPlus, lintEnergyPlus } = await import("@modelscript/energyplus");
+    const doc = parseEnergyPlus(text, filePath);
+    for (const ed of lintEnergyPlus(doc)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: ed.range?.startLine ?? 1,
+        column: ed.range?.startColumn ?? 1,
+        severity: ed.severity,
+        code: String(ed.code),
+        rule: String(ed.code).toLowerCase(),
+        message: ed.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "ampl") {
+    const { parseAmplModel, lintAmpl } = await import("@modelscript/ampl");
+    const model = parseAmplModel(text);
+    for (const ad of lintAmpl(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: ad.range?.start.line ?? 1,
+        column: ad.range?.start.column ?? 1,
+        severity: ad.severity,
+        code: `M${ad.code}`,
+        rule: `M${ad.code}`,
+        message: ad.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "ssp") {
+    if (filePath.toLowerCase().endsWith(".ssp")) {
+      const buf = fs.readFileSync(filePath);
+      const isZip = buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b;
+      if (!isZip && !text.trim().startsWith("<")) {
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: 1,
+          column: 1,
+          severity: "error",
+          code: "SSP-001",
+          rule: "ssp-container",
+          message: "SSP file is neither a valid ZIP container nor an XML SSD descriptor.",
+        });
+      }
+      return;
+    }
+    const { lintSsd } = await import("@modelscript/ssp");
+    for (const sd of lintSsd(text)) {
+      const pos = lineColFromOffset(text, sd.startOffset ?? 0);
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: pos.line,
+        column: pos.column,
+        severity: sd.severity,
+        code: sd.code,
+        rule: sd.code.toLowerCase(),
+        message: sd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "swmm") {
+    const { parseSwmm, lintSwmm } = await import("@modelscript/swmm");
+    const model = parseSwmm(text);
+    for (const sd of lintSwmm(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: sd.range?.startLine ?? 1,
+        column: sd.range?.startColumn ?? 1,
+        severity: sd.severity,
+        code: `M${sd.code}`,
+        rule: sd.rule,
+        message: sd.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "epanet") {
+    const { parseEpanet, lintEpanet } = await import("@modelscript/epanet");
+    const model = parseEpanet(text);
+    for (const ed of lintEpanet(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: ed.range?.startLine ?? 1,
+        column: ed.range?.startColumn ?? 1,
+        severity: ed.severity,
+        code: String(ed.code),
+        rule: String(ed.code).toLowerCase(),
+        message: ed.message,
+      });
+    }
+    return;
+  }
+
+  if (language === "fea") {
+    const { parseFeaDeck, lintFeaModel } = await import("@modelscript/fea");
+    const ext = path.extname(filePath).slice(1) || "inp";
+    const model = parseFeaDeck(text, ext);
+    for (const fd of lintFeaModel(model)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: fd.line ?? 1,
+        column: 1,
+        severity: fd.severity,
+        code: typeof fd.code === "number" ? `M${fd.code}` : String(fd.code),
+        rule: fd.rule ?? String(fd.code).toLowerCase(),
+        message: fd.message,
+      });
+    }
+    return;
+  }
+
+  // Generic / ModelScript / OWL2 fallback via LanguageResolver (graceful if WASM unavailable)
+  try {
+    const lang = await LanguageResolver.resolve(filePath, language === "unknown" ? undefined : language);
+    const { parser } = await lang.loadParser();
+    const tree = parser.parse(text);
+    const root = tree?.rootNode as { hasError?: boolean | (() => boolean) } | undefined;
+    if (language === "owl2" && root) {
+      const { lintOwl2Document } = await import("@modelscript/owl2");
+      for (const od of lintOwl2Document(root as Parameters<typeof lintOwl2Document>[0], text, {
+        profile: "DL",
+        checkConsistency: true,
+      })) {
+        const pos = lineColFromOffset(text, od.startOffset);
+        diagnostics.push({
+          file: filePath,
+          language,
+          line: pos.line,
+          column: pos.column,
+          severity: normalizeSeverity(od.severity),
+          code: String(od.code),
+          rule: od.rule,
+          message: od.message,
+        });
+      }
+      return;
+    }
+    if (root?.hasError && (typeof root.hasError === "function" ? root.hasError() : root.hasError)) {
+      diagnostics.push({
+        file: filePath,
+        language,
+        line: 1,
+        column: 1,
+        severity: "error",
+        code: `${language.toUpperCase()}-SYNTAX`,
+        rule: "syntax-error",
+        message: `Syntax errors detected in ${lang.manifest.name} document.`,
+      });
+    }
+  } catch (err) {
+    if (isWasmUnavailableError(err)) {
+      if (language === "owl2" && text.trim().startsWith("<")) {
+        diagnostics.push(...checkXmlStructuralFallback(text, filePath, language));
+      } else {
+        diagnostics.push(...checkBalancedDelimiters(text, filePath, language, [["{", "}"]]));
+      }
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Converts CI gate file results into an OASIS SARIF v2.1.0 log object.
+ */
+export function toSarifReport(results: readonly CiFileResult[], baseDir: string = process.cwd()): SarifLog {
+  const diagItems: DiagItemForSarif[] = [];
+  for (const fileRes of results) {
+    for (const d of fileRes.diagnostics) {
+      diagItems.push({
+        resource: d.file || fileRes.file,
+        line: Math.max(1, d.line),
+        col: Math.max(1, d.column),
+        severity: d.severity,
+        code: d.code,
+        lintName: d.rule || d.code || `${fileRes.language}-lint`,
+        message: d.message,
+      });
+    }
+  }
+  return buildSarifLog(diagItems, baseDir);
+}
+
+/**
+ * Escapes XML special characters (`&`, `<`, `>`, `"`, `'`) safely for JUnit XML output.
+ */
+export function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/**
+ * Serializes CI gate results into a JUnit XML report (`<testsuites><testsuite>...`).
+ */
+export function toJunitXml(
+  results: readonly CiFileResult[],
+  suiteName = "modelscript-ci",
+  failOnWarning = false,
+): string {
+  const totalTimeSec = results.reduce((sum, r) => sum + (r.durationMs || 0), 0) / 1000;
+  let failureCount = 0;
+  const testcaseBlocks: string[] = [];
+
+  for (const res of results) {
+    const blockingDiags = res.diagnostics.filter(
+      (d) => d.severity === "error" || (failOnWarning && d.severity === "warning"),
+    );
+    const isFailure = res.status === "fail" || blockingDiags.length > 0;
+    const caseTimeSec = ((res.durationMs || 0) / 1000).toFixed(4);
+    const className = escapeXml(`modelscript.${res.language}`);
+    const testName = escapeXml(res.file);
+
+    if (isFailure) {
+      failureCount++;
+      const primary = blockingDiags[0];
+      const failMsg = primary ? `${primary.code}: ${primary.message}` : `CI gate failed for ${res.file}`;
+      const failType = primary ? primary.rule || primary.code : "ci-failure";
+      const bodyLines = (blockingDiags.length > 0 ? blockingDiags : res.diagnostics)
+        .map((d) => `[${d.severity.toUpperCase()}] ${d.file}:${d.line}:${d.column} [${d.code}/${d.rule}] ${d.message}`)
+        .join("\n");
+      testcaseBlocks.push(
+        `    <testcase classname="${className}" name="${testName}" time="${caseTimeSec}">\n` +
+          `      <failure message="${escapeXml(failMsg)}" type="${escapeXml(failType)}">${escapeXml(bodyLines || failMsg)}</failure>\n` +
+          `    </testcase>`,
+      );
+    } else {
+      const nonBlocking = res.diagnostics
+        .map((d) => `[${d.severity.toUpperCase()}] ${d.file}:${d.line}:${d.column} [${d.code}/${d.rule}] ${d.message}`)
+        .join("\n");
+      if (nonBlocking) {
+        testcaseBlocks.push(
+          `    <testcase classname="${className}" name="${testName}" time="${caseTimeSec}">\n` +
+            `      <system-out>${escapeXml(nonBlocking)}</system-out>\n` +
+            `    </testcase>`,
+        );
+      } else {
+        testcaseBlocks.push(`    <testcase classname="${className}" name="${testName}" time="${caseTimeSec}" />`);
+      }
+    }
+  }
+
+  const escapedSuite = escapeXml(suiteName);
+  const timeStr = totalTimeSec.toFixed(4);
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<testsuites name="${escapedSuite}" tests="${results.length}" failures="${failureCount}" errors="0" time="${timeStr}">`,
+    `  <testsuite name="${escapedSuite}" tests="${results.length}" failures="${failureCount}" errors="0" time="${timeStr}">`,
+    ...testcaseBlocks,
+    `  </testsuite>`,
+    `</testsuites>`,
+    "",
+  ].join("\n");
+}
+
+function isSafetyGateDiagnostic(d: CiDiagnostic): boolean {
+  return (
+    /^(?:M7\d{3}|S7\d{3}|X7\d{3}|SAFETY)/i.test(d.code) ||
+    d.rule === "formal-proof-defect" ||
+    d.rule.startsWith("safety-")
+  );
+}
+
+/**
+ * Evaluates deterministic CI gate exit codes:
+ * - `0`: pass
+ * - `1`: lint/diagnostic fail
+ * - `2`: safety/gate policy fail
+ */
+export function evaluateCiGateExitCode(
+  results: readonly CiFileResult[],
+  options: {
+    strict?: boolean | undefined;
+    failOnWarning?: boolean | undefined;
+    config?: CiGateConfig | undefined;
+  } = {},
+): 0 | 1 | 2 {
+  const strict = Boolean(options.strict ?? options.config?.strict);
+  const failOnWarning = Boolean(options.failOnWarning ?? options.config?.failOnWarning);
+  const config = options.config;
+
+  let errorCount = 0;
+  let warningCount = 0;
+  let hasSafetyViolation = false;
+  const languagesPresent = new Set<string>();
+
+  for (const r of results) {
+    languagesPresent.add(r.language);
+    if (r.status === "fail" && r.diagnostics.every((d) => d.severity !== "error")) {
+      errorCount++;
+    }
+    for (const d of r.diagnostics) {
+      if (d.severity === "error") {
+        errorCount++;
+        if (isSafetyGateDiagnostic(d)) {
+          hasSafetyViolation = true;
+        }
+      } else if (d.severity === "warning") {
+        warningCount++;
+      }
+    }
+  }
+
+  if (config?.safetyGate?.disallowEmptyWorkspace && results.length === 0) {
+    return 2;
+  }
+  if (config?.safetyGate?.requiredLanguages) {
+    for (const reqLang of config.safetyGate.requiredLanguages) {
+      if (!languagesPresent.has(reqLang.toLowerCase())) {
+        return 2;
+      }
+    }
+  }
+  if (config?.maxErrors !== undefined && errorCount > config.maxErrors) {
+    return 2;
+  }
+  if (config?.maxWarnings !== undefined && warningCount > config.maxWarnings) {
+    return 2;
+  }
+  if (config?.safetyGate?.requireAllDomainsPass && errorCount > 0) {
+    return 2;
+  }
+  if (config?.safetyGate?.requireZeroErrors && errorCount > 0) {
+    return 2;
+  }
+  if (hasSafetyViolation) {
+    return 2;
+  }
+
+  if (errorCount > 0) {
+    return 1;
+  }
+  if ((failOnWarning || strict) && warningCount > 0) {
+    return 1;
+  }
+  return 0;
+}
+
+export function mergeCiPresetConfig(
+  preset: CiDomainPreset | undefined,
+  config: CiGateConfig | undefined,
+): CiGateConfig | undefined {
+  if (!preset) return config;
+  const mergedSafetyGate: CiSafetyGateConfig = {
+    ...(preset.requiredLanguages.length > 0 ? { requiredLanguages: [...preset.requiredLanguages] } : {}),
+    ...config?.safetyGate,
+  };
+  return {
+    ...config,
+    strict: config?.strict ?? preset.strict,
+    failOnWarning: config?.failOnWarning ?? preset.failOnWarning,
+    safetyGate: mergedSafetyGate,
+  };
+}
+
+/**
+ * Builds a deterministic, SHA-256-hashed JSON verification dossier summarizing inputs and results.
+ */
+export function buildCiDossier(
+  results: readonly CiFileResult[],
+  options: {
+    exitCode?: 0 | 1 | 2 | 3 | undefined;
+    generatedAt?: string | undefined;
+    preset?: CiDomainPreset | CiDossierPresetMetadata | undefined;
+  } = {},
+): CiDossier {
+  const sortedResults = [...results].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const inputs = sortedResults.map((r) => ({
+    file: r.file,
+    language: r.language,
+    sha256: r.sha256,
+    bytes: r.bytes,
+  }));
+
+  const normalizedResults = sortedResults.map((r) => ({
+    file: r.file,
+    language: r.language,
+    status: r.status,
+    diagnostics: r.diagnostics.map((d) => ({
+      line: d.line,
+      column: d.column,
+      severity: d.severity,
+      code: d.code,
+      rule: d.rule,
+      message: d.message,
+    })),
+  }));
+
+  const inputsSha256 = sha256Hex(JSON.stringify(inputs));
+  const resultsSha256 = sha256Hex(JSON.stringify(normalizedResults));
+  const digest = sha256Hex(JSON.stringify({ inputsSha256, resultsSha256, inputs, results: normalizedResults }));
+
+  let passedCount = 0;
+  let warnCount = 0;
+  let failedCount = 0;
+  let errorCount = 0;
+  let warningCount = 0;
+  let infoCount = 0;
+  let totalDiagnostics = 0;
+
+  for (const r of sortedResults) {
+    if (r.status === "fail") failedCount++;
+    else if (r.status === "warn") warnCount++;
+    else passedCount++;
+
+    for (const d of r.diagnostics) {
+      totalDiagnostics++;
+      if (d.severity === "error") errorCount++;
+      else if (d.severity === "warning") warningCount++;
+      else infoCount++;
+    }
+  }
+
+  const exitCode = options.exitCode ?? (errorCount > 0 ? 1 : 0);
+
+  return {
+    schemaVersion: "1.0",
+    generatedAt: options.generatedAt ?? new Date().toISOString(),
+    tool: {
+      name: "ModelScript",
+      command: "msx ci gate",
+    },
+    ...(options.preset
+      ? {
+          preset: {
+            id: options.preset.id,
+            name: options.preset.name,
+            complianceStandards: [...options.preset.complianceStandards],
+          },
+        }
+      : {}),
+    status: exitCode === 0 ? "pass" : "fail",
+    exitCode,
+    summary: {
+      fileCount: sortedResults.length,
+      passedCount,
+      warnCount,
+      failedCount,
+      errorCount,
+      warningCount,
+      infoCount,
+      totalDiagnostics,
+    },
+    inputs,
+    results: sortedResults,
+    integrity: {
+      algorithm: "sha256",
+      inputsSha256,
+      resultsSha256,
+      digest,
+    },
+    sha256: digest,
+  };
+}
+
+/**
+ * Walks `sourceDir`, copies files into `outDir`, computes SHA-256 digests for every
+ * relative path, and writes `<outDir>/bundle-manifest.json` compatible with
+ * `verifyAirgapRuntimePosture`.
+ */
+export function createAirgapBundle(sourceDir: string, outDir: string): AirgapBundleManifest {
+  const absSource = path.resolve(sourceDir);
+  const absOut = path.resolve(outDir);
+
+  if (!fs.existsSync(absSource) || !fs.statSync(absSource).isDirectory()) {
+    throw new Error(`Air-gap bundle source directory does not exist or is not a directory: ${sourceDir}`);
+  }
+
+  fs.mkdirSync(absOut, { recursive: true });
+
+  const collected: Array<{ absPath: string; relPath: string }> = [];
+  const walk = (dir: string) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const full = path.join(dir, entry.name);
+      if (path.resolve(full) === absOut) continue;
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        const rel = path.relative(absSource, full).replace(/\\/g, "/");
+        if (rel === "bundle-manifest.json") continue;
+        collected.push({ absPath: full, relPath: rel });
+      }
+    }
+  };
+  walk(absSource);
+
+  collected.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
+
+  const files: AirgapBundleFileEntry[] = [];
+  let totalBytes = 0;
+
+  for (const item of collected) {
+    const buf = fs.readFileSync(item.absPath);
+    const digest = sha256Hex(buf);
+    const size = buf.byteLength;
+    const dest = path.join(absOut, item.relPath);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (path.resolve(item.absPath) !== path.resolve(dest)) {
+      fs.writeFileSync(dest, buf);
+    }
+    files.push({
+      path: item.relPath,
+      sha256: digest,
+      size,
+    });
+    totalBytes += size;
+  }
+
+  const manifest: AirgapBundleManifest = {
+    version: "1.0",
+    generatedAt: new Date().toISOString(),
+    fileCount: files.length,
+    totalBytes,
+    files,
+  };
+
+  fs.writeFileSync(path.join(absOut, "bundle-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf-8");
+  return manifest;
+}
+
+const STDLIB_LANGUAGE_EXCLUDED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".cache",
+  "coverage",
+  "ctrf",
+  "tests",
+  "testsuite",
+  "as-gen",
+  "src-gen",
+  "dist",
+  "build",
+  "src",
+  "assembly",
+  "transformers",
+  "examples",
+  "scripts",
+]);
+
+function findStdlibCoreRoot(startDir?: string): { rootDir: string; assetDirs: string[] } | undefined {
+  const resolveExisting = (dir: string): string[] =>
+    STDLIB_CORE_ASSET_DIRS.filter((rel) => {
+      const candidate = path.join(dir, rel);
+      return fs.existsSync(candidate) && fs.statSync(candidate).isDirectory();
+    });
+
+  if (startDir) {
+    const abs = path.resolve(startDir);
+    const assetDirs = resolveExisting(abs);
+    return assetDirs.length > 0 ? { rootDir: abs, assetDirs } : undefined;
+  }
+
+  let current = path.resolve(process.cwd());
+  while (true) {
+    const assetDirs = resolveExisting(current);
+    if (assetDirs.length > 0) {
+      return { rootDir: current, assetDirs };
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
+/**
+ * Discovers local ModelScript standard-library and PDK asset directories and packages
+ * them into `<outDir>/bundle-manifest.json` for offline air-gapped deployments.
+ */
+export function createStdlibCoreAirgapBundle(
+  outDir: string,
+  options: { rootDir?: string | undefined } = {},
+): AirgapBundleManifest {
+  const searchStart = path.resolve(options.rootDir ?? process.cwd());
+  const discovered = findStdlibCoreRoot(options.rootDir);
+  if (!discovered) {
+    throw new Error(
+      `No stdlib-core asset directories found under '${searchStart}'. Expected one or more of: ${STDLIB_CORE_ASSET_DIRS.join(", ")}. Pass --source <dir> explicitly or run from a ModelScript workspace root.`,
+    );
+  }
+
+  const absOut = path.resolve(outDir);
+  fs.mkdirSync(absOut, { recursive: true });
+
+  const collected: Array<{ absPath: string; relPath: string }> = [];
+  const walk = (dir: string, excludedDirs: ReadonlySet<string>) => {
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const entry of entries) {
+      if (excludedDirs.has(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (path.resolve(full) === absOut) continue;
+      if (entry.isDirectory()) {
+        walk(full, excludedDirs);
+      } else if (entry.isFile()) {
+        const rel = path.relative(discovered.rootDir, full).replace(/\\/g, "/");
+        if (rel === "bundle-manifest.json") continue;
+        collected.push({ absPath: full, relPath: rel });
+      }
+    }
+  };
+
+  for (const relBase of discovered.assetDirs) {
+    const baseFull = path.join(discovered.rootDir, relBase);
+    const excluded = relBase.startsWith("languages/")
+      ? STDLIB_LANGUAGE_EXCLUDED_DIRS
+      : new Set([".git", "node_modules"]);
+    walk(baseFull, excluded);
+  }
+
+  collected.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
+
+  const files: AirgapBundleFileEntry[] = [];
+  let totalBytes = 0;
+
+  for (const item of collected) {
+    const buf = fs.readFileSync(item.absPath);
+    const digest = sha256Hex(buf);
+    const size = buf.byteLength;
+    const dest = path.join(absOut, item.relPath);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (path.resolve(item.absPath) !== path.resolve(dest)) {
+      fs.writeFileSync(dest, buf);
+    }
+    files.push({
+      path: item.relPath,
+      sha256: digest,
+      size,
+    });
+    totalBytes += size;
+  }
+
+  const manifest: AirgapBundleManifest = {
+    version: "1.0",
+    generatedAt: new Date().toISOString(),
+    preset: "stdlib-core",
+    fileCount: files.length,
+    totalBytes,
+    files,
+  };
+
+  fs.writeFileSync(path.join(absOut, "bundle-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf-8");
+  return manifest;
+}
+
+function loadCiGateConfig(configArg?: string): CiGateConfig | undefined {
+  const defaultPath = path.resolve(process.cwd(), "modelscript.ci.json");
+  const explicit = Boolean(configArg);
+  const targetPath = configArg ? path.resolve(process.cwd(), configArg) : defaultPath;
+
+  if (!fs.existsSync(targetPath)) {
+    if (explicit) {
+      throw new Error(`CI configuration file not found: ${configArg}`);
+    }
+    return undefined;
+  }
+
+  const raw = fs.readFileSync(targetPath, "utf-8");
+  return JSON.parse(raw) as CiGateConfig;
+}
+
+function writeArtifactFile(outPath: string, content: string): string {
+  const resolved = path.resolve(process.cwd(), outPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, content, "utf-8");
+  return resolved;
+}
+
+export const Ci: CommandModule<{}, CiArgs> = {
+  command: "ci <action> [paths..]",
+  describe: "Headless polyglot CI/CD verification gates, SARIF/JUnit/dossier reporting, and air-gap bundling",
+  builder: (yargs: Argv) => {
+    return yargs
+      .positional("action", {
+        type: "string",
+        choices: ["gate", "airgap-bundle"] as const,
+        demandOption: true,
+        description: "CI action to execute: gate | airgap-bundle",
+      })
+      .positional("paths", {
+        type: "string",
+        array: true,
+        default: [] as string[],
+        description: "Model files or directories to verify in CI gate",
+      })
+      .option("config", {
+        type: "string",
+        description: "Path to CI gate configuration file (default: modelscript.ci.json)",
+      })
+      .option("preset", {
+        type: "string",
+        description:
+          "Preset profile: gate domain (power-grid, mbse, pcb, pipeline, aerospace, medical) or airgap-bundle (stdlib-core)",
+      })
+      .option("sarif", {
+        type: "string",
+        description: "Write SARIF 2.1.0 diagnostic report to path",
+      })
+      .option("junit", {
+        type: "string",
+        description: "Write JUnit XML test report to path",
+      })
+      .option("dossier", {
+        type: "string",
+        description: "Write SHA-256 hashed verification dossier JSON to path",
+      })
+      .option("strict", {
+        type: "boolean",
+        description: "Enforce strict gate checks (treat warnings as failures)",
+      })
+      .option("fail-on-warning", {
+        type: "boolean",
+        description: "Exit non-zero if any warning diagnostics are emitted",
+      })
+      .option("json", {
+        type: "boolean",
+        default: false,
+        description: "Emit machine-readable JSON output to stdout",
+      })
+      .option("source", {
+        type: "string",
+        description: "Source directory for airgap-bundle",
+      })
+      .option("out", {
+        type: "string",
+        description: "Output directory for airgap-bundle",
+      }) as unknown as Argv<CiArgs>;
+  },
+  handler: async (args: ArgumentsCamelCase<CiArgs>) => {
+    const action = (args.action || "").toLowerCase();
+    const asJson = Boolean(args.json);
+
+    if (action === "airgap-bundle") {
+      try {
+        const presetArg = args.preset?.trim();
+        if (presetArg && presetArg !== "stdlib-core") {
+          console.error(`Error: Unknown airgap-bundle preset '${args.preset}'. Supported preset: stdlib-core.`);
+          process.exitCode = 3;
+          return;
+        }
+
+        const sourceDir = args.source ?? (presetArg === "stdlib-core" ? undefined : args.paths?.[0]);
+        const outDir = args.out ?? (presetArg === "stdlib-core" && !args.source ? args.paths?.[0] : args.paths?.[1]);
+
+        if (!outDir || (!sourceDir && presetArg !== "stdlib-core")) {
+          console.error(
+            "Error: 'msx ci airgap-bundle' requires --source <dir> (or --preset stdlib-core) and --out <dir>.",
+          );
+          process.exitCode = 3;
+          return;
+        }
+
+        const manifest =
+          !sourceDir && presetArg === "stdlib-core"
+            ? createStdlibCoreAirgapBundle(outDir)
+            : createAirgapBundle(sourceDir!, outDir);
+        if (asJson) {
+          console.log(JSON.stringify(manifest, null, 2));
+        } else {
+          console.log(
+            `✔ Air-gap bundle created in ${path.resolve(outDir)} (${manifest.fileCount} file(s), ${manifest.totalBytes} bytes)`,
+          );
+          console.log(`  Manifest: ${path.join(path.resolve(outDir), "bundle-manifest.json")}`);
+        }
+      } catch (err: unknown) {
+        console.error(`Error [airgap-bundle]: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+
+    if (action === "gate") {
+      try {
+        let preset: CiDomainPreset | undefined;
+        if (args.preset !== undefined) {
+          const presetKey = args.preset.trim() as CiDomainPresetId;
+          if (!Object.prototype.hasOwnProperty.call(CI_DOMAIN_PRESETS, presetKey)) {
+            console.error(
+              `Error: Unknown CI domain preset '${args.preset}'. Available presets: ${Object.keys(CI_DOMAIN_PRESETS).join(", ")}.`,
+            );
+            process.exitCode = 3;
+            return;
+          }
+          preset = CI_DOMAIN_PRESETS[presetKey];
+        }
+
+        const rawConfig = loadCiGateConfig(args.config);
+        const config = mergeCiPresetConfig(preset, rawConfig);
+        const targetPaths =
+          args.paths && args.paths.length > 0
+            ? args.paths
+            : config?.paths && config.paths.length > 0
+              ? config.paths
+              : ["."];
+
+        const { files, missingPaths } = discoverPolyglotFiles(targetPaths, {
+          exclude: config?.exclude,
+          ...(preset ? { extensions: new Set([...SUPPORTED_POLYGLOT_EXTENSION_SET, ...preset.extensions]) } : {}),
+        });
+
+        if (missingPaths.length > 0) {
+          console.error(`Error: Input path(s) not found: ${missingPaths.join(", ")}`);
+          process.exitCode = 3;
+          return;
+        }
+
+        const results: CiFileResult[] = [];
+        for (const file of files) {
+          results.push(await checkPolyglotFile(file));
+        }
+
+        const rawFailOnWarning = args.failOnWarning ?? args["fail-on-warning"];
+        const strict = args.strict !== undefined ? Boolean(args.strict) : Boolean(config?.strict);
+        const failOnWarning =
+          rawFailOnWarning !== undefined ? Boolean(rawFailOnWarning) : Boolean(config?.failOnWarning);
+        const exitCode = evaluateCiGateExitCode(results, {
+          strict,
+          failOnWarning,
+          config,
+        });
+
+        const dossier = buildCiDossier(results, { exitCode, preset });
+
+        const sarifPath = args.sarif ?? config?.sarif;
+        if (sarifPath) {
+          writeArtifactFile(sarifPath, JSON.stringify(toSarifReport(results), null, 2) + "\n");
+        }
+
+        const junitPath = args.junit ?? config?.junit;
+        if (junitPath) {
+          writeArtifactFile(junitPath, toJunitXml(results, "modelscript-ci", failOnWarning || strict));
+        }
+
+        const dossierPath = args.dossier ?? config?.dossier;
+        if (dossierPath) {
+          writeArtifactFile(dossierPath, JSON.stringify(dossier, null, 2) + "\n");
+        }
+
+        if (asJson) {
+          console.log(JSON.stringify(dossier, null, 2));
+        } else {
+          const badge = exitCode === 0 ? "PASS" : exitCode === 2 ? "SAFETY_GATE_FAIL" : "FAIL";
+          console.log(
+            `[msx ci gate] ${badge} (exit=${exitCode}) — ${dossier.summary.fileCount} file(s), ` +
+              `${dossier.summary.errorCount} error(s), ${dossier.summary.warningCount} warning(s)`,
+          );
+          for (const r of results) {
+            for (const d of r.diagnostics) {
+              console.log(`  [${d.severity.toUpperCase()}] ${d.file}:${d.line}:${d.column} [${d.code}] ${d.message}`);
+            }
+          }
+          console.log(`  Dossier SHA-256: ${dossier.sha256}`);
+        }
+
+        process.exitCode = exitCode;
+      } catch (err: unknown) {
+        console.error(`Error [ci gate]: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+
+    console.error(`Error: Unknown ci action '${args.action}'. Expected 'gate' or 'airgap-bundle'.`);
+    process.exitCode = 3;
+  },
+};

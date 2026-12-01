@@ -44,8 +44,7 @@ flowchart TD
 
 - **Zero GC Overhead**: Solves directly in pure TypeScript using typed linear memory arrays (`Float64Array`, `Int32Array`).
 - **Sub-10ms Solve Times**: Fast Cholesky / dense matrix decomposition, ideal for real-time digital twins, interactive UI dashboards, and embedded simulation loops.
-- **Integrated Unit Commitment**: Built-in Branch-and-Bound MILP solver for 24-hour generation scheduling with minimum up/down times, ramp rates, spinning reserves, and battery energy storage (BESS).
-- **Automated N-1 SCOPF**: Line Outage Distribution Factor (LODF) screening with iterative cutting-plane redispatch for contingency security.
+- **Programmatic Unit Commitment & N-1 SCOPF (`@modelscript/simulate/opf`)**: The underlying Tier 2 library also provides Branch-and-Bound MILP Unit Commitment (`solveDirectUnitCommitment`) and LODF-based N-1 Security-Constrained OPF (`solveDirectScopf`) via the TypeScript API; from the CLI, `msx opf` accepts `solve`, `to-ampl`, and `to-exago` (including `msx opf to-exago --app scopflow` for ExaGO SCOPF deck export).
 
 ### Tier 1: Algebraic AMPL Projection (`--tier=ampl`)
 
@@ -201,7 +200,7 @@ Multi-period binary generation commitment problem across $T$ hours:
 - **Minimum Up/Down Times**: $u_{g,t} = 1$ for at least $UT_g$ hours following startup; $u_{g,t} = 0$ for $DT_g$ hours following shutdown.
 - **Ramping Limits**: $|P_{g,t} - P_{g,t-1}| \le R_g \cdot \Delta t$.
 - **Spinning Reserves**: System-wide headroom $\sum_g (u_{g,t} P_{g,\max} - P_{g,t}) \ge R_{\text{req}, t}$.
-- **BESS Dynamics**: State-of-charge tracking $\text{SOC}_{t+1} = \text{SOC}_t + \eta_{\text{ch}} P_{\text{ch}, t} - \frac{1}{\eta_{\text{dis}}} P_{\text{dis}, t}$.
+- **BESS Dynamics**: State-of-charge tracking $\text{SOC}_{t+1} = \text{SOC}*t + \eta*{\text{ch}} P_{\text{ch}, t} - \frac{1}{\eta_{\text{dis}}} P_{\text{dis}, t}$.
 
 ### 4. Direct N-1 Security-Constrained OPF (`solveDirectScopf`)
 

@@ -14,7 +14,7 @@ import { expandPathToPolygon, inferTopStructure, mergeBBox, type GdsiiBBox } fro
 import type { GdsiiLibrary, GdsiiPoint, GdsiiStrans, GdsiiStructure } from "../types.js";
 import { encodeRgbaToPng, rgbaToPngDataUrl } from "./png.js";
 
-export type GdsiiDieStyle = "optical-microscope" | "iridescent" | "darkfield" | "sem";
+export type GdsiiDieStyle = "optical-microscope" | "iridescent" | "darkfield" | "sem" | "vintage-nmos";
 
 export interface GdsiiOpticalLayerMaterial {
   layer: number;
@@ -222,6 +222,271 @@ export const DEFAULT_OPTICAL_CMOS_STACK: GdsiiOpticalLayerMaterial[] = [
     roughness: 0.14,
     opacity: 0.98,
     diffractionStrength: 0.2,
+  },
+  // Native SkyWater SKY130A foundry physical silicon & metal layers (64..72)
+  {
+    layer: 64,
+    name: "SKY130_NWELL",
+    zMinUm: -0.45,
+    thicknessUm: 0.45,
+    baseRgb: [0.07, 0.16, 0.42],
+    oxideThicknessNm: 220,
+    metallic: 0.22,
+    roughness: 0.5,
+    opacity: 0.46,
+    diffractionStrength: 0.18,
+  },
+  {
+    layer: 65,
+    name: "SKY130_DIFF",
+    zMinUm: 0.0,
+    thicknessUm: 0.16,
+    baseRgb: [0.12, 0.56, 0.42],
+    oxideThicknessNm: 150,
+    metallic: 0.36,
+    roughness: 0.38,
+    opacity: 0.88,
+    diffractionStrength: 0.3,
+  },
+  {
+    layer: 66,
+    name: "SKY130_POLY",
+    zMinUm: 0.16,
+    thicknessUm: 0.2,
+    baseRgb: [0.86, 0.24, 0.46],
+    oxideThicknessNm: 300,
+    metallic: 0.54,
+    roughness: 0.34,
+    opacity: 0.92,
+    diffractionStrength: 0.58,
+  },
+  {
+    layer: 67,
+    name: "SKY130_LI1",
+    zMinUm: 0.36,
+    thicknessUm: 0.22,
+    baseRgb: [0.86, 0.68, 0.28],
+    oxideThicknessNm: 410,
+    metallic: 0.84,
+    roughness: 0.26,
+    opacity: 0.88,
+    diffractionStrength: 0.52,
+  },
+  {
+    layer: 68,
+    name: "SKY130_MET1",
+    zMinUm: 0.58,
+    thicknessUm: 0.32,
+    baseRgb: [0.22, 0.78, 0.92],
+    oxideThicknessNm: 540,
+    metallic: 0.9,
+    roughness: 0.22,
+    opacity: 0.88,
+    diffractionStrength: 0.68,
+  },
+  {
+    layer: 69,
+    name: "SKY130_MET2",
+    zMinUm: 1.0,
+    thicknessUm: 0.36,
+    baseRgb: [0.68, 0.46, 0.94],
+    oxideThicknessNm: 680,
+    metallic: 0.9,
+    roughness: 0.22,
+    opacity: 0.88,
+    diffractionStrength: 0.68,
+  },
+  {
+    layer: 70,
+    name: "SKY130_MET3",
+    zMinUm: 1.48,
+    thicknessUm: 0.4,
+    baseRgb: [0.22, 0.84, 0.62],
+    oxideThicknessNm: 820,
+    metallic: 0.9,
+    roughness: 0.22,
+    opacity: 0.88,
+    diffractionStrength: 0.68,
+  },
+  {
+    layer: 71,
+    name: "SKY130_MET4",
+    zMinUm: 2.0,
+    thicknessUm: 0.44,
+    baseRgb: [0.92, 0.64, 0.26],
+    oxideThicknessNm: 980,
+    metallic: 0.93,
+    roughness: 0.2,
+    opacity: 0.9,
+    diffractionStrength: 0.62,
+  },
+  {
+    layer: 72,
+    name: "SKY130_MET5",
+    zMinUm: 2.6,
+    thicknessUm: 0.65,
+    baseRgb: [0.96, 0.9, 0.68],
+    oxideThicknessNm: 1140,
+    metallic: 0.96,
+    roughness: 0.14,
+    opacity: 0.96,
+    diffractionStrength: 0.22,
+  },
+];
+
+/** Non-physical foundry marker / PR-boundary / implant-mask GDS layers (e.g. Sky130 prBoundary=236, areaid=81). */
+const NON_PHYSICAL_FOUNDRY_MARKER_LAYERS = new Set<number>([78, 81, 83, 93, 94, 95, 122, 236]);
+
+/**
+ * 1970s depletion-load NMOS brightfield microscope stack (e.g. Visual6502 / MOS 6502):
+ * deep charcoal substrate, vivid emerald-green diffusion, rich magenta-crimson polysilicon,
+ * warm gold contacts & bond pads, and translucent cool-silver/blue metal so the underlying
+ * transistor & PLA geometry shines cleanly through the routing layers.
+ */
+export const VINTAGE_NMOS_OPTICAL_STACK: GdsiiOpticalLayerMaterial[] = [
+  {
+    layer: 1,
+    name: "NWELL",
+    zMinUm: -0.5,
+    thicknessUm: 0.5,
+    baseRgb: [0.07, 0.12, 0.09],
+    oxideThicknessNm: 180,
+    metallic: 0.14,
+    roughness: 0.55,
+    opacity: 0.48,
+    diffractionStrength: 0.06,
+  },
+  {
+    layer: 2,
+    name: "ACTIVE",
+    zMinUm: 0.0,
+    thicknessUm: 0.18,
+    baseRgb: [0.16, 0.62, 0.36],
+    oxideThicknessNm: 160,
+    metallic: 0.34,
+    roughness: 0.36,
+    opacity: 0.92,
+    diffractionStrength: 0.16,
+  },
+  {
+    layer: 3,
+    name: "POLY",
+    zMinUm: 0.18,
+    thicknessUm: 0.24,
+    baseRgb: [0.82, 0.16, 0.44],
+    oxideThicknessNm: 290,
+    metallic: 0.48,
+    roughness: 0.32,
+    opacity: 0.94,
+    diffractionStrength: 0.22,
+  },
+  {
+    layer: 4,
+    name: "CONTACT",
+    zMinUm: 0.42,
+    thicknessUm: 0.2,
+    baseRgb: [0.92, 0.76, 0.28],
+    oxideThicknessNm: 340,
+    metallic: 0.75,
+    roughness: 0.26,
+    opacity: 0.98,
+    diffractionStrength: 0.14,
+  },
+  {
+    layer: 5,
+    name: "METAL1",
+    zMinUm: 0.62,
+    thicknessUm: 0.32,
+    baseRgb: [0.46, 0.74, 0.68],
+    oxideThicknessNm: 480,
+    metallic: 0.86,
+    roughness: 0.24,
+    opacity: 0.52,
+    diffractionStrength: 0.18,
+  },
+  {
+    layer: 6,
+    name: "VIA1",
+    zMinUm: 0.94,
+    thicknessUm: 0.24,
+    baseRgb: [0.78, 0.68, 0.38],
+    oxideThicknessNm: 540,
+    metallic: 0.85,
+    roughness: 0.24,
+    opacity: 0.82,
+    diffractionStrength: 0.12,
+  },
+  {
+    layer: 7,
+    name: "METAL2",
+    zMinUm: 1.18,
+    thicknessUm: 0.34,
+    baseRgb: [0.42, 0.58, 0.78],
+    oxideThicknessNm: 620,
+    metallic: 0.86,
+    roughness: 0.24,
+    opacity: 0.46,
+    diffractionStrength: 0.18,
+  },
+  {
+    layer: 8,
+    name: "VIA2",
+    zMinUm: 1.52,
+    thicknessUm: 0.26,
+    baseRgb: [0.76, 0.64, 0.42],
+    oxideThicknessNm: 700,
+    metallic: 0.85,
+    roughness: 0.24,
+    opacity: 0.8,
+    diffractionStrength: 0.12,
+  },
+  {
+    layer: 9,
+    name: "METAL3",
+    zMinUm: 1.78,
+    thicknessUm: 0.36,
+    baseRgb: [0.58, 0.46, 0.76],
+    oxideThicknessNm: 780,
+    metallic: 0.84,
+    roughness: 0.25,
+    opacity: 0.38,
+    diffractionStrength: 0.16,
+  },
+  {
+    layer: 10,
+    name: "VIA3",
+    zMinUm: 2.14,
+    thicknessUm: 0.3,
+    baseRgb: [0.8, 0.68, 0.36],
+    oxideThicknessNm: 860,
+    metallic: 0.88,
+    roughness: 0.22,
+    opacity: 0.85,
+    diffractionStrength: 0.12,
+  },
+  {
+    layer: 11,
+    name: "METAL4",
+    zMinUm: 2.44,
+    thicknessUm: 0.4,
+    baseRgb: [0.68, 0.58, 0.34],
+    oxideThicknessNm: 960,
+    metallic: 0.9,
+    roughness: 0.22,
+    opacity: 0.68,
+    diffractionStrength: 0.15,
+  },
+  {
+    layer: 12,
+    name: "PAD",
+    zMinUm: 2.84,
+    thicknessUm: 0.65,
+    baseRgb: [0.64, 0.54, 0.24],
+    oxideThicknessNm: 1100,
+    metallic: 0.92,
+    roughness: 0.18,
+    opacity: 0.98,
+    diffractionStrength: 0.1,
   },
 ];
 
@@ -570,6 +835,11 @@ export function renderGdsiiDieShot(library: GdsiiLibrary, options?: GdsiiDieRend
   const showDieFrame = options?.showDieFrame ?? true;
 
   const customMaterialMap = new Map<number, GdsiiOpticalLayerMaterial>();
+  if (style === "vintage-nmos") {
+    for (const mat of VINTAGE_NMOS_OPTICAL_STACK) {
+      customMaterialMap.set(mat.layer, mat);
+    }
+  }
   if (options?.layerMaterials) {
     for (const mat of options.layerMaterials) {
       customMaterialMap.set(mat.layer, mat);
@@ -926,8 +1196,11 @@ export function renderGdsiiDieShot(library: GdsiiLibrary, options?: GdsiiDieRend
     visit(topStructure, IDENTITY_AFFINE, 0, new Set());
   }
 
-  // Sort active layers bottom-to-top by zMinUm
+  // Sort active physical layers bottom-to-top by zMinUm, skipping non-physical foundry
+  // marker/PR-boundary layers (e.g. Sky130 layer 236 prBoundary / 81 areaid) unless explicitly overridden.
+  const explicitOverrideLayers = new Set<number>(options?.layerMaterials?.map((m) => m.layer) ?? []);
   const activeEntries = [...layerCovBuffers.entries()]
+    .filter(([layer]) => explicitOverrideLayers.has(layer) || !NON_PHYSICAL_FOUNDRY_MARKER_LAYERS.has(layer))
     .map(([layer, buf]) => ({
       layer,
       buf,
@@ -975,9 +1248,22 @@ export function renderGdsiiDieShot(library: GdsiiLibrary, options?: GdsiiDieRend
 
   const baseBg: [number, number, number] =
     options?.backgroundRgb ??
-    (style === "darkfield" ? [0.006, 0.009, 0.018] : style === "sem" ? [0.04, 0.042, 0.045] : [0.022, 0.036, 0.068]);
+    (style === "darkfield"
+      ? [0.006, 0.009, 0.018]
+      : style === "sem"
+        ? [0.04, 0.042, 0.045]
+        : style === "vintage-nmos"
+          ? [0.012, 0.014, 0.016]
+          : [0.022, 0.036, 0.068]);
 
-  const iridFactor = style === "iridescent" ? iridescenceStrength * 1.75 : style === "sem" ? 0 : iridescenceStrength;
+  const iridFactor =
+    style === "iridescent"
+      ? iridescenceStrength * 1.75
+      : style === "sem"
+        ? 0
+        : style === "vintage-nmos"
+          ? iridescenceStrength * 0.25
+          : iridescenceStrength;
   const gradScale = 0.55 * bevelStrength;
 
   for (let py = 0; py < height; py++) {

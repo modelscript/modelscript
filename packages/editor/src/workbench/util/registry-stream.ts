@@ -6,7 +6,7 @@ import {
   type EngineeringDomainId,
   type GalleryComponentItem,
   type RegistryPackage,
-} from "../componentGalleryCatalog";
+} from "@modelscript/rotunda/componentGalleryCatalog";
 import { inferModelDomain } from "../openModelCatalog";
 import { globalClassIconCache } from "./lsp-bridge";
 

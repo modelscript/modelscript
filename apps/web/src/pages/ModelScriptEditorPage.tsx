@@ -14,12 +14,13 @@ import {
   compressEditorPayload,
   decompressEditorPayload,
   resolveEditorShortlink,
+  type CompressedEditorPayload,
 } from "@modelscript/editor/workbench/util/permalink";
 import { AlertIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { createArtifactView, getArtifactView, getPost } from "../api";
+import { createArtifactView, getArtifactView, getPost, type ArtifactViewRecord } from "../api";
 import { useAuth } from "../AuthContext";
 import { parseTrainingStudioUrlParams } from "../components/artifacts/training-recipe-composer-helpers";
 import { analyzeSnippetDiagnostics } from "../components/compose/snippet-diagnostics";
@@ -48,9 +49,13 @@ import {
   ModelScriptEditorShareModal,
   TemplateGalleryModal,
   type HeroExample,
-  type ModelScriptDecodedPayload,
 } from "./modelscript-editor";
 import { EXAMPLE_INDEX, EXAMPLE_INDEX_BY_ID, loadExampleById } from "./modelscript-editor/generated/example-loader";
+
+type EditorPayloadState = Omit<CompressedEditorPayload, "code"> & {
+  code?: string | undefined;
+  [key: string]: unknown;
+};
 
 const TrainingRecipeComposerForm = React.lazy(() =>
   import("../components/artifacts/TrainingRecipeComposerForm").then((m) => ({
@@ -228,14 +233,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     ) {
       return null;
     }
-    return decompressEditorPayload(location.hash) as
-      | (ModelScriptDecodedPayload & {
-          files?: Record<string, string>;
-          activeFile?: string;
-          isMultiFile?: boolean;
-          artifactId?: string | number;
-        })
-      | null;
+    return decompressEditorPayload(location.hash) as EditorPayloadState | null;
   }, [location.hash]);
 
   const initialFilesFromHash =
@@ -361,7 +359,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   const [isCreateRepoModalOpen, setIsCreateRepoModalOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
-  const [payload, setPayload] = useState<ModelScriptDecodedPayload | null>(null);
+  const [payload, setPayload] = useState<EditorPayloadState | null>(null);
 
   useEffect(() => {
     if (fromArtifactParam) {
@@ -624,14 +622,7 @@ export const ModelScriptEditorPage: React.FC = () => {
       !location.hash.startsWith("#m=artifact-") &&
       !/^#m=\d+$/.test(location.hash)
     ) {
-      const p = decompressEditorPayload(location.hash) as
-        | (ModelScriptDecodedPayload & {
-            files?: Record<string, string>;
-            activeFile?: string;
-            isMultiFile?: boolean;
-            artifactId?: string | number;
-          })
-        | null;
+      const p = decompressEditorPayload(location.hash) as EditorPayloadState | null;
 
       if (p) {
         if (hasIde && p.isMultiFile && (p.artifactId || fromArtifactParam)) {
@@ -739,7 +730,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         try {
           const res = await getArtifactView(effectiveArtifactId);
           if (cancelled) return;
-          const art = res?.artifactView || res;
+          const art = (res?.artifactView || res) as ArtifactViewRecord | undefined;
           if (!art) {
             toast.error("Failed to load model into ModelScript Editor");
             setCurrentCode((prev) => prev || HERO_EXAMPLES[0]!.code);
@@ -752,9 +743,16 @@ export const ModelScriptEditorPage: React.FC = () => {
             return;
           }
 
-          const cfg = typeof art.view_config === "string" ? safeJsonParse(art.view_config, {}) : art.view_config || {};
+          const cfg =
+            typeof art.view_config === "string"
+              ? safeJsonParse<Record<string, unknown>>(art.view_config, {})
+              : ((art.view_config as Record<string, unknown> | undefined) ?? {});
 
-          let code: string = cfg.code || cfg.modelicaCode || cfg.source || cfg.content || "";
+          let code: string =
+            (typeof cfg.code === "string" ? cfg.code : "") ||
+            (typeof cfg.modelicaCode === "string" ? cfg.modelicaCode : "") ||
+            (typeof cfg.source === "string" ? cfg.source : "") ||
+            (typeof cfg.content === "string" ? cfg.content : "");
           const filesMap =
             cfg.files && typeof cfg.files === "object" && !Array.isArray(cfg.files)
               ? (cfg.files as Record<string, string>)
@@ -790,9 +788,9 @@ export const ModelScriptEditorPage: React.FC = () => {
           const resolvedTitle =
             titleParam ||
             art.title ||
-            cfg.title ||
-            cfg.modelName ||
-            cfg.projectTitle ||
+            (typeof cfg.title === "string" ? cfg.title : "") ||
+            (typeof cfg.modelName === "string" ? cfg.modelName : "") ||
+            (typeof cfg.projectTitle === "string" ? cfg.projectTitle : "") ||
             `Artifact #${effectiveArtifactId}`;
           const detectedLang =
             langParam ||
@@ -813,13 +811,21 @@ export const ModelScriptEditorPage: React.FC = () => {
             setIsDirty(false);
             setCurrentCode(code);
             const isMulti = Boolean(filesMap && Object.keys(filesMap).length > 1);
-            const rawDeps = cfg.dependencies || art.dependencies;
-            const dependencies = Array.isArray(rawDeps) && rawDeps.length > 0 ? rawDeps : undefined;
+            const rawDeps = cfg.dependencies || (art as ArtifactViewRecord & { dependencies?: unknown }).dependencies;
+            const dependencies =
+              Array.isArray(rawDeps) && rawDeps.length > 0
+                ? (rawDeps as Array<{ name: string; version: string; [key: string]: unknown }>)
+                : undefined;
             if (dependencies) {
               mountArtifactDependencies(dependencies);
             }
-            const simPreview = cfg.simulationPreview;
-            const previewVars =
+            const simPreview =
+              cfg.simulationPreview &&
+              typeof cfg.simulationPreview === "object" &&
+              !Array.isArray(cfg.simulationPreview)
+                ? (cfg.simulationPreview as { states?: unknown; startTime?: unknown; stopTime?: unknown })
+                : undefined;
+            const rawPreviewVars =
               (Array.isArray(simPreview?.states) && simPreview.states.length > 0
                 ? simPreview.states
                 : Array.isArray(cfg.simulationVariables) && cfg.simulationVariables.length > 0
@@ -833,6 +839,9 @@ export const ModelScriptEditorPage: React.FC = () => {
                     .map((s) => s.trim())
                     .filter(Boolean)
                 : undefined);
+            const previewVars = Array.isArray(rawPreviewVars)
+              ? rawPreviewVars.filter((v): v is string => typeof v === "string")
+              : undefined;
             if (previewVars && previewVars.length > 0) {
               setInitialSimVars(previewVars);
             }
@@ -842,7 +851,7 @@ export const ModelScriptEditorPage: React.FC = () => {
             const artifactDiagramType =
               diagramTypeParam ||
               (typeof payloadDiagramTypeRef.current === "string" ? payloadDiagramTypeRef.current : undefined) ||
-              cfg.diagramType ||
+              (typeof cfg.diagramType === "string" ? cfg.diagramType : undefined) ||
               (cfg.diagramMode === "ibd" ? "IBD" : cfg.diagramMode === "bdd" ? "BDD" : undefined) ||
               (detectedLang === "sysml2" &&
               (cfg.rootPartDef || (Array.isArray(cfg.parts) && cfg.parts.length > 0) || !cfg.diagramType)

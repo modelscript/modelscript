@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { isHomePolyglotSandboxEnabled } from "../data/feature-flags";
 import { METRICS } from "../data/metrics";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
@@ -124,7 +125,7 @@ onBeforeUnmount(() => {
         </a>
       </div>
 
-      <a class="hero-try-cta" href="#polyglot-sandbox">
+      <a v-if="isHomePolyglotSandboxEnabled" class="hero-try-cta" href="#polyglot-sandbox">
         <span class="hero-try-text">
           Try me live<br />
           in your browser!

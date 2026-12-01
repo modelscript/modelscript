@@ -47,10 +47,6 @@ test("LSP Interop Endpoints: modelscript/exportFmu", async (t) => {
   const xVar = builder.addVariable("x", 0 /* Real */, 0 /* Continuous */, 0 /* Local */);
   builder.setVarState(xVar);
 
-  (globalThis as any).flattenArenaFromInstance = () => {
-    return builder;
-  };
-
   const mockWorkspaceManager: any = {
     documentInstances,
     workspaceInstances,
@@ -74,6 +70,7 @@ test("LSP Interop Endpoints: modelscript/exportFmu", async (t) => {
     documents: mockDocuments,
     workspaceManager: mockWorkspaceManager,
     validationService: mockValidationService,
+    flattenArenaFromInstance: () => builder,
     state: {
       activeValidationPromises,
     },

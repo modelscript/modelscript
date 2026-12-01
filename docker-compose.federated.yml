@@ -47,12 +47,18 @@ services:
         condition: service_healthy
       web:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/metrics || caddy version >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 
   api:
     # Defaults to open-source Community Edition (api-ce). Enterprise licensees may set
     # MSX_API_IMAGE=ghcr.io/modelscript/api-ee and MSX_EDITION=ee.
     image: ${MSX_API_IMAGE:-ghcr.io/modelscript/api-ce}:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -187,9 +193,22 @@ services:
         max-file: "3"
     volumes:
       - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      # Provision ./config/mosquitto.passwd (or set MOSQUITTO_PASSWD_FILE) before enabling --profile historian:
+      #   docker run --rm -v "$(pwd)/config:/config" eclipse-mosquitto:2 mosquitto_passwd -c -b /config/mosquitto.passwd <user> <pass>
+      - type: bind
+        source: ${MOSQUITTO_PASSWD_FILE:-./config/mosquitto.passwd}
+        target: /mosquitto/config/passwd
+        read_only: true
+        bind:
+          create_host_path: false
       - mqtt-data:/mosquitto/data
     networks:
       - data
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   tunnel:
     image: cloudflare/cloudflared:latest

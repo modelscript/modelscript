@@ -214,7 +214,7 @@ async function waitForLargeCanvasBox(page: import("playwright").Page, timeout = 
   return handle.jsonValue();
 }
 
-describe("@modelscript/web 3D CAD WebGL2 E2E (ModelScript & ModelScript)", () => {
+describe("@modelscript/web 3D CAD WebGL2 E2E (ModelScript)", () => {
   it("renders OpenSCAD (.scad) and STEP (.step) 3D CAD geometry in ModelScript WebGL2 CadViewer with interactive CUT X / SPLIT HUD and zero pageerrors", async (t) => {
     const indexHtml = path.join(DIST_DIR, "index.html");
     if (!fs.existsSync(indexHtml)) {

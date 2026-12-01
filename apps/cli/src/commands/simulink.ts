@@ -12,6 +12,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import { formatLintSeverity, writeOrPreviewTextOutput } from "../util/language-command-helpers.js";
 
 function loadSimulinkModel(filePath: string): SimulinkModel {
   const ext = path.extname(filePath).toLowerCase();
@@ -80,7 +81,7 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
             console.log(`[Simulink Linter] ${file}: ${diagnostics.length} diagnostic(s) found:`);
             for (const d of diagnostics) {
               const loc = `${d.range.startLine}:${d.range.startColumn}`;
-              console.log(`  [${loc}] [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+              console.log(`  [${loc}] [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
             }
           }
           break;
@@ -103,13 +104,9 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
           const model = loadSimulinkModel(fullPath);
           const mo = simulinkToModelica(model);
           const out = argv["out"] as string | undefined;
-          if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, mo, "utf-8");
-            console.log(`[Simulink -> Modelica] Written to ${out}`);
-          } else {
-            console.log(mo);
-          }
+          writeOrPreviewTextOutput(mo, out, {
+            writtenMessage: (_resolvedPath, rawOut) => `[Simulink -> Modelica] Written to ${rawOut}`,
+          });
           break;
         }
 
@@ -136,8 +133,7 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
           const moText = fs.readFileSync(moPath, "utf-8");
           const originalText = fs.readFileSync(fullPath, "utf-8");
           const strategy = argv["strategy"] as
-            | NonNullable<Parameters<typeof synchronizeModelicaToSimulink>[2]>["strategy"]
-            | undefined;
+            NonNullable<Parameters<typeof synchronizeModelicaToSimulink>[2]>["strategy"] | undefined;
           const result = synchronizeModelicaToSimulink(originalText, moText, { strategy });
 
           console.log(`[Simulink Sync] Reconciled ${result.changes.length} change(s) from '${fromMo}' into '${file}':`);
@@ -148,9 +144,9 @@ export const SimulinkCommand: CommandModule<Record<string, unknown>, Record<stri
 
           const out = argv["out"] as string | undefined;
           if (out) {
-            const outPath = path.resolve(process.cwd(), out);
-            fs.writeFileSync(outPath, result.updatedText, "utf-8");
-            console.log(`[Simulink Sync] Saved synchronized model to ${out}`);
+            writeOrPreviewTextOutput(result.updatedText, out, {
+              writtenMessage: (_resolvedPath, rawOut) => `[Simulink Sync] Saved synchronized model to ${rawOut}`,
+            });
           } else {
             fs.writeFileSync(fullPath, result.updatedText, "utf-8");
             console.log(`[Simulink Sync] Updated in-place: ${file}`);

@@ -10,6 +10,7 @@ const pnpmCmd = isWin ? "pnpm.cmd" : "pnpm";
 const publicLspDir = path.join(docsRoot, "docs", "public", "lsp");
 const publicEditorDir = path.join(docsRoot, "docs", "public", "assets", "docs-editor");
 const publicExamplesDir = path.join(docsRoot, "docs", "public", "data", "examples");
+const publicSlmDatasetsDir = path.join(docsRoot, "docs", "public", "assets", "slm-datasets");
 const stagedEditorDir = path.join(docsRoot, ".cache", `docs-editor-${process.pid}`);
 const distEditorDir = path.join(docsRoot, "docs", ".vitepress", "dist", "assets", "docs-editor");
 
@@ -55,6 +56,7 @@ async function main(): Promise<void> {
   fs.rmSync(publicLspDir, { recursive: true, force: true });
   fs.rmSync(publicEditorDir, { recursive: true, force: true });
   fs.rmSync(publicExamplesDir, { recursive: true, force: true });
+  fs.rmSync(publicSlmDatasetsDir, { recursive: true, force: true });
 
   try {
     // 2. Build VitePress site and React/Monaco docs-editor bundle in parallel

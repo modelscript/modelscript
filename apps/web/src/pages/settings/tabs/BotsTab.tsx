@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   AlertIcon,
   ArrowLeftIcon,
@@ -13,7 +14,6 @@ import {
 import { Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { createBot, deleteBot, getBots, rotateBotToken, updateBot } from "../../../api/bots";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
 import { useToast } from "../../../components/ToastContext";
 import { getApiErrorMessage } from "../../../util/error";

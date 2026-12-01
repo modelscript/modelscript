@@ -30,7 +30,7 @@ sequenceDiagram
     participant WorkerB as "Node B WASM Verification Worker"
 
     Alice->>NodeA: Sign post via `msx sign` (eddsa-jcs-2022) & publish model
-    NodeA->>NodeB: POST /api/v1/inbox (HTTP Signature + JSON-LD Create Activity)
+    NodeA->>NodeB: POST /inbox (HTTP Signature + JSON-LD Create Activity)
     NodeB->>NodeA: GET /.well-known/webfinger & Fetch Actor Public Key
     NodeB->>WorkerB: Verify HTTP Signature, W3C Proof & SHA-256 Artifact Digest
     WorkerB-->>NodeB: Compile in sandboxed WASM arena & attach Verification Badge
@@ -47,7 +47,7 @@ Host: modelscript.net
 Accept: application/jrd+json
 ```
 
-The server returns a JSON Resource Descriptor (JRD) linking to the actor's ActivityPub profile document (`/api/v1/users/alice`), outbox (`/api/v1/users/alice/outbox`), shared inbox (`/api/v1/inbox`), and public key registry.
+The server returns a JSON Resource Descriptor (JRD) linking to the actor's ActivityPub profile document (`/users/alice`), user inbox (`/users/alice/inbox`), shared inbox (`/inbox`), and instance actor outbox (`/actor/outbox`).
 
 ### 2.2 ActivityStreams 2.0 Payload with Engineering Extensions
 
@@ -68,7 +68,7 @@ When an engineer publishes a model, the instance serializes an ActivityStreams 2
   ],
   "id": "https://modelscript.net/activities/98412",
   "type": "Create",
-  "actor": "https://modelscript.net/api/v1/users/alice",
+  "actor": "https://modelscript.net/users/alice",
   "object": {
     "id": "https://modelscript.net/posts/4821",
     "type": "Note",
@@ -84,7 +84,7 @@ When an engineer publishes a model, the instance serializes an ActivityStreams 2
     "proof": {
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "verificationMethod": "https://modelscript.net/api/v1/users/alice#ed25519-key-1",
+      "verificationMethod": "https://modelscript.net/users/alice#ed25519-key-1",
       "proofPurpose": "assertionMethod",
       "proofValue": "z3y8Bk7..."
     }
@@ -98,7 +98,7 @@ When an engineer publishes a model, the instance serializes an ActivityStreams 2
 
 ModelScript Network separates **transport authentication** from **author non-repudiation**:
 
-1. **Server-to-Server HTTP Signatures (`draft-cavage-http-signatures`)**: Every outbound `POST /api/v1/inbox` delivery is signed over `(request-target)`, `host`, `date`, and `digest` (`SHA-256` of the HTTP body) using the originating node's RSA-2048/Ed25519 actor key.
+1. **Server-to-Server HTTP Signatures (`draft-cavage-http-signatures`)**: Every outbound `POST /inbox` delivery is signed over `(request-target)`, `host`, `date`, and `digest` (`SHA-256` of the HTTP body) using the originating node's RSA-2048/Ed25519 actor key.
 2. **End-to-End W3C Data Integrity Proofs (`eddsa-jcs-2022`)**: Engineers with **Signed Accounts** (`msx keys register`) sign the canonicalized JSON (RFC 8785 JCS) of their posts and models using their personal, non-custodial Ed25519 keypair (`msx sign`). Even if a remote server forwards or boosts (`Announce`) the post across multiple hops, any receiving node can independently verify that the author's mathematical equations and source code were not altered in transit.
 
 ---

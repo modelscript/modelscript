@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import { parseModelicaParameters } from "@modelscript/editor/internal/modelica-params";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { extractModelsFromCanvasDocument, type RotundaModelEntry } from "@modelscript/rotunda/types.js";
 import { BaseStyles, ThemeProvider } from "@primer/react";
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
@@ -10,6 +13,7 @@ import {
   StudioInspectorSidebar,
   ViewerDispatcher,
   resolveThumbnailUrls,
+  type ArtifactCardRecord,
 } from "../components/artifacts/card";
 import {
   buildArtifactRotundaDocument,
@@ -21,13 +25,9 @@ import {
   buildLiveArtifactRotundaRenderer,
   useArtifactRotundaGeometry,
 } from "../components/artifacts/RotundaGeometryBridge";
-import Box from "../components/Box";
-import Spinner from "../components/Spinner";
 import { useFeatureFlag } from "../FeatureFlagContext";
-import type { ArtifactViewDTO } from "../types/api";
 import { buildEditorUrlForArtifact } from "../util/editor-routing";
 import { safeJsonParse } from "../util/json";
-import { parseModelicaParameters } from "../util/modelica-params";
 import { getCachedArtifact } from "../util/offline-storage";
 import { usePageTitle } from "../util/title";
 
@@ -39,7 +39,7 @@ export default function RenderArtifactPage() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [artifact, setArtifact] = useState<ArtifactViewDTO | null>(null);
+  const [artifact, setArtifact] = useState<ArtifactCardRecord | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isStudioSidebarOpen, setIsStudioSidebarOpen] = useState<boolean>(
@@ -54,7 +54,7 @@ export default function RenderArtifactPage() {
   const [isDiffOpen, setIsDiffOpen] = useState<boolean>(false);
   const [isHpcModalOpen, setIsHpcModalOpen] = useState<boolean>(false);
   const hasCloudSolverFlag = useFeatureFlag("cae_cloud_solver");
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
 
   // Preserve clean chromeless viewport for headless Puppeteer thumbnail capture, ?embed=1 blog/external embeds, or explicit ?chromeless=1
   const isChromeless = useMemo(() => {
@@ -195,7 +195,7 @@ export default function RenderArtifactPage() {
       try {
         const data = await getArtifactView(id);
         if (cancelled) return;
-        const resolved = data?.artifactView || data?.artifact_view || data;
+        const resolved = (data?.artifactView || data?.artifact_view || data) as ArtifactCardRecord | undefined;
         if (!resolved || (!resolved.view_type && !resolved.view_config)) {
           setError(`Artifact #${id} could not be found.`);
           window.__ARTIFACT_READY = true;
@@ -254,15 +254,7 @@ export default function RenderArtifactPage() {
       asId(viewConfig.forked_from_artifact_id) ??
       asId(viewConfig.upstreamArtifactId);
     if (fromCfg !== null) return fromCfg;
-    const artExt = artifact as
-      | (ArtifactViewDTO & {
-          name?: string | undefined;
-          metadata?: Record<string, unknown> | string | undefined;
-          forked_from_id?: number | string | undefined;
-          post?: { forked_from_post_id?: number | string | undefined } | undefined;
-        })
-      | null;
-    const rawMeta = artExt?.metadata;
+    const rawMeta = artifact?.metadata;
     const meta: Record<string, unknown> =
       typeof rawMeta === "string"
         ? safeJsonParse<Record<string, unknown>>(rawMeta, {})
@@ -273,8 +265,8 @@ export default function RenderArtifactPage() {
       asId(meta.forkedFromArtifactId) ??
       asId(meta.forked_from_artifact_id) ??
       asId(meta.forked_from_post_id) ??
-      asId(artExt?.forked_from_id) ??
-      asId(artExt?.post?.forked_from_post_id) ??
+      asId(artifact?.forked_from_id) ??
+      asId(artifact?.post?.forked_from_post_id) ??
       null
     );
   }, [viewConfig, artifact]);
@@ -374,7 +366,7 @@ export default function RenderArtifactPage() {
             artifactId: parsedArtifactId,
             viewType: artifact.view_type,
             viewConfig,
-            title: artifact.title || (artifact as ArtifactViewDTO & { name?: string | undefined }).name,
+            title: artifact.title || artifact.name || undefined,
           }),
         );
       } else if (e.key === "c" || e.key === "C") {
@@ -625,7 +617,7 @@ export default function RenderArtifactPage() {
                 artifactId={parsedArtifactId}
                 artifactTitle={
                   artifact?.title ||
-                  (artifact as (ArtifactViewDTO & { name?: string | undefined }) | null)?.name ||
+                  artifact?.name ||
                   (typeof viewConfig?.title === "string" ? viewConfig.title : undefined) ||
                   `Artifact #${parsedArtifactId}`
                 }

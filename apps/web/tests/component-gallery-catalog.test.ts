@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   CURATED_PACKAGES,
   DOMAIN_FILTERS,
   GALLERY_COMPONENTS,
   inferDomainForFqn,
-} from "../../../packages/editor/src/workbench/componentGalleryCatalog";
+} from "@modelscript/rotunda/componentGalleryCatalog";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

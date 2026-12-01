@@ -24,6 +24,7 @@ import {
 } from "./flattener/expressions/cst-utils.js";
 import { getSymbolQualifiedName } from "./flattener/expressions/functions.js";
 import { getFlatteningState } from "./flattener/support/state.js";
+import type { FlattenerBackend } from "./flattener/types.js";
 
 interface ConnExtraStateFields {
   innerOuterNames?: Iterable<unknown> | undefined;
@@ -66,7 +67,6 @@ interface ConnIfEquationEntry {
 interface ConnElseIfClauseLike {
   conditionExprId: number;
   bodyEquations?: ConnIfEquationEntry[] | undefined;
-  equations?: Array<{ lhs: number; rhs: number }> | undefined;
 }
 
 interface ConnIfMetaLike {
@@ -271,7 +271,7 @@ export class ModelicaPortBalancer {
     dae: DAEBuilder,
     options?: {
       omcCompatibility?: boolean | undefined;
-      useWasmKernel?: boolean | undefined;
+      backend?: FlattenerBackend | undefined;
       isOldFrontend?: boolean | undefined;
       flowThreshold?: number | undefined;
     },
@@ -323,7 +323,7 @@ export class ModelicaPortBalancer {
       hasConnectEq &&
       !hasOutsideConnect &&
       !hasStreamVar &&
-      options?.useWasmKernel !== false &&
+      options?.backend !== "ts" &&
       flattenerExports &&
       typeof flattenerExports.flattener_expandConnections === "function" &&
       !options?.omcCompatibility &&
@@ -1887,19 +1887,11 @@ export class ModelicaPortBalancer {
             bEq.lhsExprId = rewriteStreamExpr(bEq.lhsExprId);
             bEq.rhsExprId = rewriteStreamExpr(bEq.rhsExprId);
           }
-          for (const bEq of meta.equations) {
-            bEq.lhs = rewriteStreamExpr(bEq.lhs);
-            bEq.rhs = rewriteStreamExpr(bEq.rhs);
-          }
           for (const ew of meta.elseWhenClauses) {
             ew.conditionExprId = rewriteStreamExpr(ew.conditionExprId);
             for (const bEq of ew.bodyEquations) {
               bEq.lhsExprId = rewriteStreamExpr(bEq.lhsExprId);
               bEq.rhsExprId = rewriteStreamExpr(bEq.rhsExprId);
-            }
-            for (const bEq of ew.equations) {
-              bEq.lhs = rewriteStreamExpr(bEq.lhs);
-              bEq.rhs = rewriteStreamExpr(bEq.rhs);
             }
           }
           if (meta.elseEquations) {
@@ -1944,10 +1936,6 @@ export class ModelicaPortBalancer {
                   if (Array.isArray(ei.bodyEquations)) {
                     pruneAndRewriteEqList(ei.bodyEquations, rootMeta);
                   }
-                  for (const e2 of ei.equations ?? []) {
-                    e2.lhs = rewriteStreamExpr(e2.lhs);
-                    e2.rhs = rewriteStreamExpr(e2.rhs);
-                  }
                 }
                 if (Array.isArray(bEq.elseEquations)) {
                   pruneAndRewriteEqList(bEq.elseEquations, rootMeta);
@@ -1976,10 +1964,6 @@ export class ModelicaPortBalancer {
             if (ei.bodyEquations) {
               pruneAndRewriteEqList(ei.bodyEquations, targetRoot);
             }
-            for (const bEq of ei.equations ?? []) {
-              bEq.lhs = rewriteStreamExpr(bEq.lhs);
-              bEq.rhs = rewriteStreamExpr(bEq.rhs);
-            }
           }
           if (meta.elseEquations) {
             pruneAndRewriteEqList(meta.elseEquations, targetRoot);
@@ -1997,10 +1981,6 @@ export class ModelicaPortBalancer {
           for (const bEq of meta.bodyEquations) {
             bEq.lhsExprId = rewriteStreamExpr(bEq.lhsExprId);
             bEq.rhsExprId = rewriteStreamExpr(bEq.rhsExprId);
-          }
-          for (const bEq of meta.equations) {
-            bEq.lhs = rewriteStreamExpr(bEq.lhs);
-            bEq.rhs = rewriteStreamExpr(bEq.rhs);
           }
         }
       }

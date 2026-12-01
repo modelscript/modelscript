@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   BookIcon,
   CheckIcon,
@@ -41,7 +42,6 @@ import {
 } from "../api";
 import { useAuth } from "../AuthContext";
 import CreateSpaceModal from "../components/spaces/CreateSpaceModal";
-import Spinner from "../components/Spinner";
 import { useToast } from "../components/ToastContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";

@@ -17,6 +17,7 @@ import {
   getVoltageColor,
   renderPsseSvg,
 } from "./psse-diagram-builder.js";
+import { escapeXml } from "./utils/xml.js";
 
 export interface PsseSldBusItem {
   busNumber: number;
@@ -70,15 +71,6 @@ export interface PsseSldDrawing {
   branches: PsseSldBranchItem[];
   components: PsseSldComponentItem[];
   annotations: PsseSldAnnotationItem[];
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /**

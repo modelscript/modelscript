@@ -10,6 +10,11 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "energyplus <action> [files...]",
@@ -65,19 +70,11 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
     const outFile = (argv["out"] ?? argv["output"] ?? argv["o"]) as string | undefined;
     const format = argv["json"] ? "json" : ((argv["format"] as "terminal" | "json") ?? "terminal");
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      const fullPath = path.resolve(process.cwd(), file);
-      if (!fs.existsSync(fullPath)) {
-        console.error(`Error: File not found: ${file}`);
-        process.exit(1);
-      }
-
-      const content = fs.readFileSync(fullPath, "utf-8");
+    for (const { rawFile: file, absPath: fullPath, content } of inputs) {
       const doc = parseEnergyPlus(content, file);
 
       switch (action) {
@@ -101,12 +98,9 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
               constructionsCount: doc.constructions.length,
             };
             const jsonStr = JSON.stringify(payload, null, 2);
-            if (outFile) {
-              fs.writeFileSync(path.resolve(process.cwd(), outFile), jsonStr, "utf-8");
-              console.log(`Saved EnergyPlus summary to ${outFile}`);
-            } else {
-              console.log(jsonStr);
-            }
+            writeOrPreviewTextOutput(jsonStr, outFile, {
+              writtenMessage: (_resolvedPath, rawOut) => `Saved EnergyPlus summary to ${rawOut}`,
+            });
           } else {
             console.log(`\n=== US DOE EnergyPlus Building: ${doc.building?.name ?? path.basename(file)} ===`);
             console.log(`Thermal Zones: ${doc.zones.length}`);
@@ -124,8 +118,9 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
                 zonesCount: doc.zones.length,
                 surfacesCount: doc.surfaces.length,
               };
-              fs.writeFileSync(path.resolve(process.cwd(), outFile), JSON.stringify(payload, null, 2), "utf-8");
-              console.log(`Saved EnergyPlus summary to ${outFile}`);
+              writeOrPreviewTextOutput(JSON.stringify(payload, null, 2), outFile, {
+                writtenMessage: (_resolvedPath, rawOut) => `Saved EnergyPlus summary to ${rawOut}`,
+              });
             }
           }
           break;
@@ -142,7 +137,7 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
               console.log(`Found ${diags.length} diagnostic(s) in ${file}:`);
               for (const d of diags) {
                 const loc = `${file}:${d.range.startLine}:${d.range.startColumn}`;
-                console.log(`  [${d.code}] [${d.severity.toUpperCase()}] ${loc} - ${d.message}`);
+                console.log(`  [${d.code}] ${formatLintSeverity(d.severity, "bracket")} ${loc} - ${d.message}`);
               }
             }
           }
@@ -151,12 +146,9 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
 
         case "to-modelica": {
           const modelica = energyPlusToModelica(doc);
-          if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), modelica, "utf-8");
-            console.log(`Saved Modelica building thermal model to ${outFile}`);
-          } else {
-            console.log(modelica);
-          }
+          writeOrPreviewTextOutput(modelica, outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Saved Modelica building thermal model to ${rawOut}`,
+          });
           break;
         }
 
@@ -167,8 +159,9 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
             eqCount: arena.getEqCount(),
           };
           if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), JSON.stringify(meta, null, 2), "utf-8");
-            console.log(`Saved DAE metadata to ${outFile}`);
+            writeOrPreviewTextOutput(JSON.stringify(meta, null, 2), outFile, {
+              writtenMessage: (_resolvedPath, rawOut) => `Saved DAE metadata to ${rawOut}`,
+            });
           }
           if (format === "json") {
             if (!outFile) {
@@ -272,12 +265,9 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
               zones: zoneResults,
             };
             const jsonStr = JSON.stringify(payload, null, 2);
-            if (outFile) {
-              fs.writeFileSync(path.resolve(process.cwd(), outFile), jsonStr, "utf-8");
-              console.log(`Saved thermal balance results to ${outFile}`);
-            } else {
-              console.log(jsonStr);
-            }
+            writeOrPreviewTextOutput(jsonStr, outFile, {
+              writtenMessage: (_resolvedPath, rawOut) => `Saved thermal balance results to ${rawOut}`,
+            });
           } else {
             console.log(
               `Steady-State Thermal Balance for ${doc.building?.name ?? path.basename(file)} (T_amb = ${tAmb}°C):`,
@@ -317,11 +307,13 @@ export const EnergyPlusCommand: CommandModule<Record<string, unknown>, Record<st
           }
 
           if (outFile) {
-            fs.writeFileSync(path.resolve(process.cwd(), outFile), syncResult.updatedText, "utf-8");
-            console.log(`Saved synchronized EnergyPlus model to ${outFile}`);
+            writeOrPreviewTextOutput(syncResult.updatedText, outFile, {
+              writtenMessage: (_resolvedPath, rawOut) => `Saved synchronized EnergyPlus model to ${rawOut}`,
+            });
           } else {
-            fs.writeFileSync(fullPath, syncResult.updatedText, "utf-8");
-            console.log(`Updated in-place: ${file}`);
+            writeOrPreviewTextOutput(syncResult.updatedText, fullPath, {
+              writtenMessage: () => `Updated in-place: ${file}`,
+            });
           }
           break;
         }

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type {
+  ZonotopePendingOverride,
+  ZonotopeWorkbenchState,
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
 import React, { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkDirective from "remark-directive";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
 import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
-import type { ZonotopePendingOverride, ZonotopeWorkbenchState } from "../util/zonotope-workbench-state.js";
 import { DiagramMacro } from "./macros/DiagramMacro.js";
 import { RequirementsMacro } from "./macros/RequirementsMacro.js";
 import { remarkInterpolation } from "./remark-interpolation-plugin.js";

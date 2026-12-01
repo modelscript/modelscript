@@ -4,9 +4,20 @@
  * Pure CST and token-level helper utilities for the Modelica class flattener.
  */
 
-import { UnifiedWorkspace } from "@modelscript/runtime";
-import { Cst, type SyntaxNode } from "../../../src-gen/bindings.js";
-import { getShortClassSpecifierNode } from "../../queries.js";
+import type { SyntaxNode } from "../../../src-gen/bindings.js";
+import {
+  CLASS_HEADER_PREFIX_WORDS,
+  collectCstLeafTexts,
+  collectCstLeafTokens,
+  findFirstCstNode,
+  getClassHeaderWordsCst,
+  getShortClassSpecifierNode,
+  hasClassPrefixWordCst,
+  hasOperatorRecordPrefixCst,
+  parseStandaloneMoCst,
+  someCommandLineOptionModCst,
+  TRIVIA_COMMENT_TYPES,
+} from "../../cst-helpers.js";
 import {
   cstHasError,
   extractFunctionCallArgExprNodesCst,
@@ -18,90 +29,23 @@ import {
   isAsciiWhitespaceCode,
   stripLeadingDot,
   stripOuterDoubleQuotes,
-  tokenizeCommentStrippedWords,
 } from "../expressions/index.js";
 import { type DiagnosticRange, getElementDiagRange } from "../support/range-utils.js";
 import type { CstNodeLike } from "./types.js";
 
-export const TRIVIA_COMMENT_TYPES = new Set(["comment", "line_comment", "block_comment"]);
+export {
+  CLASS_HEADER_PREFIX_WORDS,
+  collectCstLeafTexts,
+  collectCstLeafTokens,
+  findFirstCstNode,
+  getClassHeaderWordsCst,
+  hasClassPrefixWordCst,
+  hasOperatorRecordPrefixCst,
+  parseStandaloneMoCst,
+  TRIVIA_COMMENT_TYPES,
+};
+
 export const PRIMITIVE_TYPE_WORDS = new Set(["Real", "Integer", "Boolean", "String"]);
-export const CLASS_HEADER_PREFIX_WORDS = new Set([
-  "final",
-  "inner",
-  "outer",
-  "redeclare",
-  "replaceable",
-  "encapsulated",
-  "partial",
-  "expandable",
-  "pure",
-  "impure",
-  "operator",
-  "class",
-  "model",
-  "record",
-  "block",
-  "connector",
-  "type",
-  "package",
-  "function",
-  "uniontype",
-]);
-
-export function parseStandaloneMoCst(code: string): SyntaxNode | null {
-  const parser = UnifiedWorkspace.getGlobalParser(".mo");
-  if (!parser) return null;
-  try {
-    return (parser.parse(code)?.rootNode as SyntaxNode | null | undefined) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function collectCstLeafTokens(
-  node: CstNodeLike | null | undefined,
-  options?: { skipStrings?: boolean; skipDescription?: boolean },
-): CstNodeLike[] {
-  const out: CstNodeLike[] = [];
-  if (!node) return out;
-  const skipStrings = options?.skipStrings ?? true;
-  const skipDescription = options?.skipDescription ?? false;
-  const visit = (n: CstNodeLike): void => {
-    const t = n.type ?? "";
-    if (TRIVIA_COMMENT_TYPES.has(t)) return;
-    if (skipStrings && (t === "string_literal" || t === "STRING")) return;
-    if (skipDescription && (t === "description" || t === "description_string" || t === "annotation_clause")) return;
-    if (!Array.isArray(n.children) || n.children.length === 0) {
-      if (n.text?.trim()) out.push(n);
-      return;
-    }
-    for (const c of n.children) visit(c);
-  };
-  visit(node);
-  return out;
-}
-
-export function collectCstLeafTexts(
-  node: CstNodeLike | null | undefined,
-  options?: { skipStrings?: boolean; skipDescription?: boolean },
-): string[] {
-  return collectCstLeafTokens(node, options).map((n) => n.text!.trim());
-}
-
-export function findFirstCstNode(
-  node: CstNodeLike | null | undefined,
-  predicate: (n: CstNodeLike) => boolean,
-): CstNodeLike | null {
-  if (!node) return null;
-  if (predicate(node)) return node;
-  if (Array.isArray(node.children)) {
-    for (const c of node.children) {
-      const found = findFirstCstNode(c, predicate);
-      if (found) return found;
-    }
-  }
-  return null;
-}
 
 export function consumeStringOrCommentEnd(s: string, i: number): number {
   const ch = s[i];
@@ -134,40 +78,6 @@ export function readAsciiIdentEnd(s: string, i: number): number {
   let j = i + 1;
   while (j < s.length && isAsciiIdentContinue(s.charCodeAt(j))) j++;
   return j;
-}
-
-export function getClassHeaderWordsCst(cst: CstNodeLike | null | undefined): string[] {
-  if (!cst) return [];
-  if (cst.type === "class_definition" && Array.isArray(cst.children) && cst.children.length > 0) {
-    const words: string[] = [];
-    for (const ch of cst.children) {
-      if (ch.type === "class_specifier") break;
-      words.push(...tokenizeCommentStrippedWords(ch.text ?? ""));
-    }
-    if (words.length > 0) return words;
-  }
-  const pfxNode =
-    Cst.ClassDefinition.classPrefixes(cst as unknown as SyntaxNode) ??
-    cst.children?.find((c) => c.type === "class_prefixes");
-  if (pfxNode) {
-    return tokenizeCommentStrippedWords(pfxNode.text ?? "");
-  }
-  const leaves = collectCstLeafTexts(cst, { skipStrings: true });
-  const words: string[] = [];
-  for (const tok of leaves) {
-    if (!CLASS_HEADER_PREFIX_WORDS.has(tok)) break;
-    words.push(tok);
-  }
-  return words;
-}
-
-export function hasClassPrefixWordCst(cst: CstNodeLike | null | undefined, word: string): boolean {
-  return getClassHeaderWordsCst(cst).includes(word);
-}
-
-export function hasOperatorRecordPrefixCst(cst: CstNodeLike | null | undefined): boolean {
-  const words = getClassHeaderWordsCst(cst);
-  return words.some((w, i) => w === "operator" && words[i + 1] === "record");
 }
 
 export function cstHasUnqualifiedImportWildcard(importCst: CstNodeLike | null | undefined): boolean {
@@ -461,24 +371,14 @@ export function cstDirectNodeHasCommandLineFlag(
   flag: string,
   stopAtNestedClasses: boolean,
 ): boolean {
-  const visit = (n: CstNodeLike): boolean => {
-    if (stopAtNestedClasses && n !== node && n.type === "class_definition") return false;
-    if (n.type === "element_modification") {
-      const nameNode = n.children?.find((c) => c.type === "name" || c.type === "identifier");
-      if (nameNode?.text?.trim() === "__OpenModelica_commandLineOptions") {
-        const modNode = n.children?.find((c) => c.type === "modification" || c.type === "modification_expression");
-        const strNode = findFirstCstNode(modNode ?? n, (c) => c.type === "string_literal" || c.type === "STRING");
-        if (strNode?.text && optStringContainsFlag(strNode.text, flag)) {
-          return true;
-        }
-      }
-    }
-    for (const c of n.children ?? []) {
-      if (visit(c)) return true;
-    }
-    return false;
-  };
-  return visit(node);
+  return someCommandLineOptionModCst(
+    node,
+    (modNode, elemMod) => {
+      const strNode = findFirstCstNode(modNode ?? elemMod, (c) => c.type === "string_literal" || c.type === "STRING");
+      return Boolean(strNode?.text && optStringContainsFlag(strNode.text, flag));
+    },
+    { stopAtNestedClasses },
+  );
 }
 
 export function hasCommandLineFlagInCst(cst: CstNodeLike | null | undefined, flag: string): boolean {

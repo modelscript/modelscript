@@ -8,14 +8,14 @@
  * configuring Formal Verification / Dynamic-m Gates, and selecting Output Artifacts.
  */
 
-import React, { useCallback, useMemo, useState } from "react";
-import { checkZonotopeFeasibility, extractNumericParamsFromSource } from "../util/zonotope-feasibility.js";
 import {
   DEFAULT_MODALITY_BUDGETS,
   toApiHypergraphOverrides,
   type ModalityPerturbationBudgets,
   type ZonotopeWorkbenchState,
-} from "../util/zonotope-workbench-state.js";
+} from "@modelscript/cad-viewer/zonotope-workbench-state.js";
+import React, { useCallback, useMemo, useState } from "react";
+import { checkZonotopeFeasibility, extractNumericParamsFromSource } from "../util/zonotope-feasibility.js";
 
 export interface RecipeRewardWeights {
   gate1Syntax: number;

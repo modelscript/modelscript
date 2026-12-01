@@ -60,9 +60,13 @@ Native **ENDF-6 (Evaluated Nuclear Data File Format, BNL/NNDC 1968–1980s+)** e
 # Validate and lint ENDF-6 files
 msx lint sample.endf
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/endf6 test
+# Inspect parsed symbols and model summary
+msx inspect sample.endf
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="endf6" />
 
 ---
 

@@ -76,6 +76,10 @@ msx atp to-dae lightning_surge.atp
 
 ---
 
+## Diagnostic & Lint Rules
+
+<LintRules lang="atp" />
+
 ## Verification, Maturity & Benchmarks
 
 <LanguageBenchmarks lang="atp" />

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { CheckIcon, CopyIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import { useMemo, useState } from "react";
 import styled from "styled-components";
-import Box from "../Box";
 
 export interface OtdrTraceViewerProps {
   viewConfig: {

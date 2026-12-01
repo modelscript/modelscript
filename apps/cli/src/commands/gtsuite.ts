@@ -26,9 +26,14 @@ import {
   verifyEngineGates,
   type GtCylinderComponent,
 } from "@modelscript/gtsuite";
-import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "gtsuite <action> [files...]",
@@ -116,20 +121,13 @@ export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<strin
     const duration = (argv["duration"] as number) ?? 0.5;
     const view = (argv["view"] as "schematic" | "pv") ?? "schematic";
 
-    if (files.length === 0) {
-      process.stderr.write("Error: No GT-SUITE model file provided.\n");
-      process.exitCode = 1;
-      return;
-    }
+    const [input] = resolveCliInputFiles(files.slice(0, 1), {
+      emptyErrorMessage: "Error: No GT-SUITE model file provided.",
+      notFoundErrorMessage: (absPath) => `Error: File not found: ${absPath}`,
+    });
 
-    const filePath = path.resolve(process.cwd(), files[0]!);
-    if (!fs.existsSync(filePath)) {
-      process.stderr.write(`Error: File not found: ${filePath}\n`);
-      process.exitCode = 1;
-      return;
-    }
-
-    const sourceText = fs.readFileSync(filePath, "utf-8");
+    const filePath = input!.absPath;
+    const sourceText = input!.content;
     const model = parseGtmModel(sourceText);
     if (speed !== undefined) {
       model.simulationSettings.engineSpeedRpm = speed;
@@ -147,11 +145,13 @@ export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<strin
             process.stdout.write(`Found ${diags.length} diagnostic(s) in '${model.name}':\n`);
             for (const d of diags) {
               const compStr = d.componentId ? ` [${d.componentId}]` : "";
-              process.stdout.write(`  [${d.severity.toUpperCase()}] [${d.code}]${compStr} - ${d.message}\n`);
+              process.stdout.write(
+                `  ${formatLintSeverity(d.severity, "bracket")} [${d.code}]${compStr} - ${d.message}\n`,
+              );
             }
           }
         }
-        if (diags.some((d) => d.severity === "error")) {
+        if (hasErrorDiagnostics(diags)) {
           process.exitCode = 1;
         }
         break;
@@ -201,8 +201,9 @@ export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<strin
               `${p.timeS.toFixed(4)},${p.crankAngleDeg.toFixed(1)},${(p.cylinderPressurePa[0]! / 1e5).toFixed(2)},${p.engineBrakeTorqueNm.toFixed(1)},${p.enginePowerKw.toFixed(1)},${p.bsfcGPerKwh.toFixed(1)},${p.noxPpm.toFixed(1)}`,
             );
           }
-          fs.writeFileSync(outPath, rows.join("\n"), "utf-8");
-          process.stdout.write(`✓ Saved simulation trajectory to ${outPath}\n`);
+          writeOrPreviewTextOutput(rows.join("\n"), outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✓ Saved simulation trajectory to ${rawOut}`,
+          });
         }
 
         if (format === "json") {
@@ -221,34 +222,25 @@ export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<strin
 
       case "to-modelica": {
         const code = gtsuiteToModelica(model);
-        if (outPath) {
-          fs.writeFileSync(outPath, code, "utf-8");
-          process.stdout.write(`✓ Exported Modelica model to ${outPath}\n`);
-        } else {
-          process.stdout.write(code + "\n");
-        }
+        writeOrPreviewTextOutput(code, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `✓ Exported Modelica model to ${rawOut}`,
+        });
         break;
       }
 
       case "to-sysml2": {
         const code = gtsuiteToSysml2(model);
-        if (outPath) {
-          fs.writeFileSync(outPath, code, "utf-8");
-          process.stdout.write(`✓ Exported SysML v2 model to ${outPath}\n`);
-        } else {
-          process.stdout.write(code + "\n");
-        }
+        writeOrPreviewTextOutput(code, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `✓ Exported SysML v2 model to ${rawOut}`,
+        });
         break;
       }
 
       case "to-ssp": {
         const code = gtsuiteToSsp(model);
-        if (outPath) {
-          fs.writeFileSync(outPath, code, "utf-8");
-          process.stdout.write(`✓ Exported FMI SSP XML to ${outPath}\n`);
-        } else {
-          process.stdout.write(code + "\n");
-        }
+        writeOrPreviewTextOutput(code, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `✓ Exported FMI SSP XML to ${rawOut}`,
+        });
         break;
       }
 
@@ -259,20 +251,18 @@ export const GtSuiteCommand: CommandModule<Record<string, unknown>, Record<strin
         process.stdout.write(`  Variables : ${dae.varCount}\n`);
         process.stdout.write(`  Equations : ${dae.eqCount}\n`);
         if (outPath) {
-          fs.writeFileSync(outPath, JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), "utf-8");
-          process.stdout.write(`✔ DAE metadata written to: ${outPath}\n`);
+          writeOrPreviewTextOutput(JSON.stringify({ varCount: dae.varCount, eqCount: dae.eqCount }, null, 2), outPath, {
+            writtenMessage: (_resolvedPath, rawOut) => `✔ DAE metadata written to: ${rawOut}`,
+          });
         }
         break;
       }
 
       case "diagram": {
         const svg = renderGtSuiteSchematicSvg(model, { view });
-        if (outPath) {
-          fs.writeFileSync(outPath, svg, "utf-8");
-          process.stdout.write(`✓ Exported ${view} SVG diagram to ${outPath}\n`);
-        } else {
-          process.stdout.write(svg + "\n");
-        }
+        writeOrPreviewTextOutput(svg, outPath, {
+          writtenMessage: (_resolvedPath, rawOut) => `✓ Exported ${view} SVG diagram to ${rawOut}`,
+        });
         break;
       }
 

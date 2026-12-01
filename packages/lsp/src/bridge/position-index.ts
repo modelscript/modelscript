@@ -2,55 +2,117 @@
 
 import type { LSPRange } from "./types.js";
 
+/** Zero-based LSP line and UTF-16 character position. */
+export interface TextPosition {
+  line: number;
+  character: number;
+}
+
 /**
- * Converts byte offsets to LSP line/character positions.
+ * Computes 0-based UTF-16 character offsets for the start of each line.
+ * Handles LF (`\n`), CRLF (`\r\n`), and standalone CR (`\r`) line endings.
+ */
+export function computeLineStarts(text: string): number[] {
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code === 13) {
+      if (i + 1 < text.length && text.charCodeAt(i + 1) === 10) {
+        i++;
+      }
+      lineStarts.push(i + 1);
+    } else if (code === 10) {
+      lineStarts.push(i + 1);
+    }
+  }
+  return lineStarts;
+}
+
+/**
+ * Converts a 0-based UTF-16 character offset to a 0-based LSP `{ line, character }`.
+ * Clamps out-of-bounds offsets to `[0, text.length]` and mid-CRLF offsets before the EOL.
+ */
+export function offsetToPosition(text: string, offset: number, lineStarts?: readonly number[]): TextPosition {
+  let clamped = Number.isNaN(offset) ? 0 : Math.max(0, Math.min(offset, text.length));
+  const starts = lineStarts ?? computeLineStarts(text);
+  if (starts.length === 0) {
+    return { line: 0, character: clamped };
+  }
+
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid]! <= clamped) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  const lineStart = starts[lo]!;
+  if (
+    clamped > lineStart &&
+    clamped < text.length &&
+    text.charCodeAt(clamped - 1) === 13 &&
+    text.charCodeAt(clamped) === 10
+  ) {
+    clamped--;
+  }
+
+  return { line: lo, character: Math.max(0, clamped - lineStart) };
+}
+
+/**
+ * Converts a 0-based LSP `{ line, character }` position to a 0-based UTF-16 character offset,
+ * clamping out-of-bounds lines and line characters safely.
+ */
+export function positionToOffset(text: string, position: TextPosition, lineStarts?: readonly number[]): number;
+export function positionToOffset(text: string, line: number, character: number, lineStarts?: readonly number[]): number;
+export function positionToOffset(
+  text: string,
+  positionOrLine: TextPosition | number,
+  characterOrLineStarts?: number | readonly number[],
+  maybeLineStarts?: readonly number[],
+): number {
+  const line = typeof positionOrLine === "number" ? positionOrLine : positionOrLine.line;
+  const character = typeof positionOrLine === "number" ? (characterOrLineStarts as number) : positionOrLine.character;
+  const lineStarts =
+    typeof positionOrLine === "number" ? maybeLineStarts : (characterOrLineStarts as readonly number[] | undefined);
+
+  if (line < 0 || Number.isNaN(line)) return 0;
+  const starts = lineStarts ?? computeLineStarts(text);
+  if (line >= starts.length) return text.length;
+
+  const lineStart = starts[line]!;
+  if (character <= 0 || Number.isNaN(character)) return lineStart;
+
+  const nextLineStart = line + 1 < starts.length ? starts[line + 1]! : text.length;
+  let offset = Math.min(lineStart + character, nextLineStart);
+  while (offset > lineStart && (text.charCodeAt(offset - 1) === 13 || text.charCodeAt(offset - 1) === 10)) {
+    offset--;
+  }
+  return offset;
+}
+
+/**
+ * Converts character offsets to LSP line/character positions.
  * Must be initialized with the source text.
  */
 export class PositionIndex {
   /** Character offset of the start of each 0-indexed line. */
   private lineStarts: number[];
-  /** UTF-8 byte offset of the start of each 0-indexed line. */
-  private byteLineStarts: number[];
   /** Raw document source text. */
   private sourceText: string;
-  /** Fast-path flag indicating whether the source contains only 7-bit ASCII characters. */
-  private isPureAscii: boolean;
 
   /**
-   * Builds a line-start lookup table for both character and UTF-8 byte offsets.
+   * Builds a line-start lookup table for character offsets.
    *
    * @param sourceText - Full source text of the document.
    */
   constructor(sourceText: string) {
     this.sourceText = sourceText;
-    this.lineStarts = [0];
-    this.byteLineStarts = [0];
-
-    let pureAscii = true;
-    let byteOffset = 0;
-
-    for (let i = 0; i < sourceText.length; i++) {
-      const code = sourceText.charCodeAt(i);
-      if (code > 0x7f) {
-        pureAscii = false;
-        if (code >= 0xd800 && code <= 0xdbff && i + 1 < sourceText.length) {
-          byteOffset += 4;
-          i++; // Skip low surrogate
-          continue;
-        } else if (code <= 0x7ff) {
-          byteOffset += 2;
-        } else {
-          byteOffset += 3;
-        }
-      } else {
-        byteOffset += 1;
-        if (code === 0x0a) {
-          this.lineStarts.push(i + 1);
-          this.byteLineStarts.push(byteOffset);
-        }
-      }
-    }
-    this.isPureAscii = pureAscii;
+    this.lineStarts = computeLineStarts(sourceText);
   }
 
   // ── Canonical character-offset API ──────────────────────────────────────
@@ -61,17 +123,7 @@ export class PositionIndex {
    * representation used by SyntaxNode.startOffset, SymbolEntry, etc.
    */
   charOffsetToPosition(charOffset: number): { line: number; character: number } {
-    let lo = 0;
-    let hi = this.lineStarts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.lineStarts[mid]! <= charOffset) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return { line: lo, character: Math.max(0, charOffset - this.lineStarts[lo]!) };
+    return offsetToPosition(this.sourceText, charOffset, this.lineStarts);
   }
 
   /**
@@ -85,8 +137,7 @@ export class PositionIndex {
    * Convert an LSP line/character position back to a character offset.
    */
   positionToCharOffset(line: number, character: number): number {
-    if (line < 0 || line >= this.lineStarts.length) return 0;
-    return Math.min(this.lineStarts[line]! + character, this.sourceText.length);
+    return positionToOffset(this.sourceText, line, character, this.lineStarts);
   }
 
   /**
@@ -97,81 +148,6 @@ export class PositionIndex {
       start: this.charOffsetToPosition(startOffset),
       end: this.charOffsetToPosition(endOffset),
     };
-  }
-
-  // ── Deprecated byte-based API ───────────────────────────────────────────
-  // These methods convert UTF-8 byte offsets to positions. Since the codebase
-  // is migrating to character offsets everywhere, prefer the methods above.
-
-  /** @deprecated Use {@link charOffsetToPosition} with character offsets instead. */
-  offsetToPosition(offset: number): { line: number; character: number } {
-    let lo = 0;
-    let hi = this.byteLineStarts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.byteLineStarts[mid]! <= offset) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-
-    const byteDelta = offset - this.byteLineStarts[lo]!;
-    if (this.isPureAscii || byteDelta <= 0) {
-      return { line: lo, character: Math.max(0, byteDelta) };
-    }
-
-    const lineStartChar = this.lineStarts[lo]!;
-    const nextLineStartChar = lo + 1 < this.lineStarts.length ? this.lineStarts[lo + 1]! : this.sourceText.length;
-    let currByte = 0;
-    let charIdx = lineStartChar;
-
-    while (charIdx < nextLineStartChar && currByte < byteDelta) {
-      const code = this.sourceText.charCodeAt(charIdx);
-      if (code <= 0x7f) {
-        currByte += 1;
-        charIdx += 1;
-      } else if (code >= 0xd800 && code <= 0xdbff && charIdx + 1 < nextLineStartChar) {
-        currByte += 4;
-        charIdx += 2;
-      } else if (code <= 0x7ff) {
-        currByte += 2;
-        charIdx += 1;
-      } else {
-        currByte += 3;
-        charIdx += 1;
-      }
-    }
-
-    return { line: lo, character: charIdx - lineStartChar };
-  }
-
-  /** @deprecated Use {@link positionToCharOffset} instead. */
-  positionToOffset(line: number, character: number): number {
-    if (line < 0 || line >= this.lineStarts.length) return 0;
-    if (this.isPureAscii) {
-      return this.lineStarts[line]! + character;
-    }
-
-    const lineStartChar = this.lineStarts[line]!;
-    const targetCharIdx = Math.min(lineStartChar + character, this.sourceText.length);
-    let byteDelta = 0;
-
-    for (let i = lineStartChar; i < targetCharIdx; i++) {
-      const code = this.sourceText.charCodeAt(i);
-      if (code <= 0x7f) {
-        byteDelta += 1;
-      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < targetCharIdx) {
-        byteDelta += 4;
-        i++;
-      } else if (code <= 0x7ff) {
-        byteDelta += 2;
-      } else {
-        byteDelta += 3;
-      }
-    }
-
-    return this.byteLineStarts[line]! + byteDelta;
   }
 
   /** Total number of lines in the source. */

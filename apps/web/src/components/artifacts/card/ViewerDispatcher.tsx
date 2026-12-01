@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import {
   DslArtifactPanelWrapper,
   hasArtifactLanguagePanel,
 } from "@modelscript/editor/workbench/util/LanguagePanelHost";
 import React, { Suspense } from "react";
 import styledImport from "styled-components";
-import Box from "../../Box";
-import Spinner from "../../Spinner";
 import LazyHeavyViewer from "../LazyHeavyViewer";
 import type { AnySpatialPin } from "../spatial-pin";
 import ViewerErrorBoundary from "../ViewerErrorBoundary";
@@ -36,7 +36,7 @@ const AasPackageViewer = React.lazy(() => import("../AasPackageViewer"));
 const AudioViewer = React.lazy(() => import("../AudioViewer"));
 const CadStepViewer = React.lazy(() => import("../CadStepViewer"));
 const CfdAnimationViewer = React.lazy(() => import("../CfdAnimationViewer"));
-const CsvViewer = React.lazy(() => import("../CsvViewer"));
+const CsvViewer = React.lazy(() => import("@modelscript/editor/internal/CsvViewer"));
 const DigitalThreadExplorerViewer = React.lazy(() => import("../DigitalThreadExplorerViewer"));
 const DigitalTwinDashboardViewer = React.lazy(() => import("../DigitalTwinDashboardViewer"));
 const GCodeViewer = React.lazy(() => import("../GCodeViewer"));
@@ -624,7 +624,7 @@ export const ViewerDispatcher: React.FC<ViewerDispatcherProps> = ({
           <TrainingRecipeArtifactCard
             artifactId={artifactId}
             viewType={artifact.view_type}
-            title={artifact.title || artifact.name}
+            title={artifact.title || artifact.name || undefined}
             viewConfig={viewConfig}
             isFullScreen={isFullScreen}
           />

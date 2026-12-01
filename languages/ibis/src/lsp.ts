@@ -3,7 +3,7 @@
 import { collectWasmSyntaxErrors } from "@modelscript/dsl";
 import { lowerIbisToDae } from "./dae/ibis-to-dae.js";
 import { lintIbis } from "./lints/index.js";
-import { getIbisWasmParser, parseIbis } from "./parser/ibis-parser.js";
+import { getIbisWasmParser, parseIbis, resolveIbisModel } from "./parser/ibis-parser.js";
 import { ibisToModelica } from "./projections/ibis-to-modelica.js";
 import { calculateOutputResistance, evaluateBufferCurrent } from "./solvers/buffer-solver.js";
 
@@ -257,7 +257,7 @@ export function getIbisHover(text: string, pos: LspPosition): LspHover | undefin
 
       for (const [pinName, pin] of comp.pins) {
         if (pin.line === line) {
-          const mod = deck.models.get(pin.modelName);
+          const mod = resolveIbisModel(deck, pin.modelName);
           return {
             contents: {
               kind: "markdown",

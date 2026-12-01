@@ -525,27 +525,6 @@ export function getMqttWsUrl(): string {
   return "wss://modelscript.net/mqtt";
 }
 
-/**
- * Returns the configured or default local LLM inference URL (Ollama/vLLM).
- */
-export function getOllamaUrl(): string {
-  try {
-    const aiCfg = vscode.workspace?.getConfiguration?.("modelscript.ai");
-    const customAi = aiCfg?.get<string>("ollamaUrl");
-    if (customAi && typeof customAi === "string" && customAi.trim().length > 0) {
-      return customAi.trim().replace(/\/+$/, "");
-    }
-    const llmCfg = vscode.workspace?.getConfiguration?.("modelscript.llm");
-    const customLlm = llmCfg?.get<string>("ollamaUrl");
-    if (customLlm && typeof customLlm === "string" && customLlm.trim().length > 0) {
-      return customLlm.trim().replace(/\/+$/, "");
-    }
-  } catch {
-    // Fallback
-  }
-  return "http://localhost:11434";
-}
-
 function normalizeModelScriptBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
   if (trimmed.endsWith("/api/v1") || trimmed.endsWith("/registry")) {

@@ -198,4 +198,149 @@ describe("Pantelides Dummy-Derivative & Alias Simulation Hardening", () => {
     const lastQ = res.y[res.y.length - 1]![0]!;
     assert.ok(Math.abs(lastQ - 3.0) < 1e-9, `Expected q(1.0) = 3.0, got ${lastQ}`);
   });
+
+  it("reduces Index-3 rigid gear + damper + spring rotational drivetrain without flow-poisoning potential vars", () => {
+    // Mirrors Modelica.Mechanics.Rotational.Examples.First kinematic + constitutive structure:
+    //   inertia1 (J=0.1) -- idealGear (ratio=10, support=fixed) -- inertia2 (J=2, fixed=true)
+    //     -- damper (d=10, to fixed) and spring (c=1e4) -- inertia3 (J=2)
+    //   spring.tau = c * spring.phi_rel couples flow (spring.tau) to potential (spring.phi_rel).
+    const arena = new DAEBuilder();
+    const addCont = (name: string, start = 0, fixed = false, flow = false) => {
+      const idx = arena.addVariable(name, VarType.Real, Variability.Continuous, Causality.Local, start);
+      if (fixed) arena.setVarFixed(idx, true);
+      if (flow) arena.setVarFlow(idx, true);
+      return idx;
+    };
+    const addParam = (name: string, val: number) =>
+      arena.addVariable(name, VarType.Real, Variability.Parameter, Causality.Local, val);
+
+    addParam("inertia1.J", 0.1);
+    addParam("inertia2.J", 2.0);
+    addParam("inertia3.J", 2.0);
+    addParam("idealGear.ratio", 10.0);
+    addParam("spring.c", 1e4);
+    addParam("damper.d", 10.0);
+
+    addCont("fixed.flange.phi", 0.0);
+    addCont("fixed.flange.tau", 0.0, false, true);
+    addCont("inertia1.phi", 0.0);
+    addCont("inertia1.w", 0.0);
+    addCont("inertia1.a", 0.0);
+    addCont("inertia1.flange_a.phi", 0.0);
+    addCont("inertia1.flange_b.phi", 0.0);
+    addCont("inertia1.flange_a.tau", 0.0, false, true);
+    addCont("inertia1.flange_b.tau", 0.0, false, true);
+    addCont("idealGear.phi_support", 0.0);
+    addCont("idealGear.phi_a", 0.0);
+    addCont("idealGear.phi_b", 0.0);
+    addCont("idealGear.flange_a.phi", 0.0);
+    addCont("idealGear.flange_b.phi", 0.0);
+    addCont("idealGear.flange_a.tau", 0.0, false, true);
+    addCont("idealGear.flange_b.tau", 0.0, false, true);
+    addCont("inertia2.phi", 0.0, true);
+    addCont("inertia2.w", 0.0, true);
+    addCont("inertia2.a", 0.0);
+    addCont("inertia2.flange_a.phi", 0.0);
+    addCont("inertia2.flange_b.phi", 0.0);
+    addCont("inertia2.flange_a.tau", 0.0, false, true);
+    addCont("inertia2.flange_b.tau", 0.0, false, true);
+    addCont("spring.phi_rel", 0.0, true);
+    addCont("spring.tau", 0.0);
+    addCont("spring.flange_a.phi", 0.0);
+    addCont("spring.flange_b.phi", 0.0);
+    addCont("spring.flange_a.tau", 0.0, false, true);
+    addCont("spring.flange_b.tau", 0.0, false, true);
+    addCont("inertia3.phi", 0.0);
+    addCont("inertia3.w", 0.0, true);
+    addCont("inertia3.a", 0.0);
+    addCont("inertia3.flange_a.phi", 0.0);
+    addCont("inertia3.flange_a.tau", 0.0, false, true);
+    const damperPhiRel = addCont("damper.phi_rel", 0.0);
+    addCont("damper.w_rel", 0.0);
+    addCont("damper.a_rel", 0.0);
+    addCont("damper.tau", 0.0);
+    addCont("damper.flange_a.phi", 0.0);
+    addCont("damper.flange_b.phi", 0.0);
+    addCont("damper.flange_a.tau", 0.0, false, true);
+    addCont("damper.flange_b.tau", 0.0, false, true);
+
+    const eq = (l: number, r: number) => arena.addEquation(EqKind.Simple, l, r);
+    const n = (s: string) => arena.addNameExpr(s);
+    const add = (a: number, b: number) => arena.addBinaryExpr(BinOp.Add, a, b);
+    const sub = (a: number, b: number) => arena.addBinaryExpr(BinOp.Sub, a, b);
+    const mul = (a: number, b: number) => arena.addBinaryExpr(BinOp.Mul, a, b);
+
+    eq(n("fixed.flange.phi"), arena.addRealLiteral(0.0));
+    eq(n("idealGear.phi_support"), n("fixed.flange.phi"));
+    eq(n("inertia1.flange_a.tau"), arena.addRealLiteral(5.0)); // constant driving torque +5
+    eq(n("inertia1.phi"), n("inertia1.flange_a.phi"));
+    eq(n("inertia1.phi"), n("inertia1.flange_b.phi"));
+    eq(n("inertia1.w"), arena.addDerExpr(n("inertia1.phi")));
+    eq(n("inertia1.a"), arena.addDerExpr(n("inertia1.w")));
+    eq(mul(n("inertia1.J"), n("inertia1.a")), add(n("inertia1.flange_a.tau"), n("inertia1.flange_b.tau")));
+    eq(n("idealGear.phi_a"), sub(n("idealGear.flange_a.phi"), n("idealGear.phi_support")));
+    eq(n("idealGear.phi_b"), sub(n("idealGear.flange_b.phi"), n("idealGear.phi_support")));
+    eq(n("idealGear.phi_a"), mul(n("idealGear.ratio"), n("idealGear.phi_b")));
+    eq(
+      arena.addRealLiteral(0.0),
+      add(mul(n("idealGear.ratio"), n("idealGear.flange_a.tau")), n("idealGear.flange_b.tau")),
+    );
+    eq(n("inertia2.phi"), n("inertia2.flange_a.phi"));
+    eq(n("inertia2.phi"), n("inertia2.flange_b.phi"));
+    eq(n("inertia2.w"), arena.addDerExpr(n("inertia2.phi")));
+    eq(n("inertia2.a"), arena.addDerExpr(n("inertia2.w")));
+    eq(mul(n("inertia2.J"), n("inertia2.a")), add(n("inertia2.flange_a.tau"), n("inertia2.flange_b.tau")));
+    eq(n("spring.tau"), mul(n("spring.c"), n("spring.phi_rel")));
+    eq(n("spring.phi_rel"), sub(n("spring.flange_b.phi"), n("spring.flange_a.phi")));
+    eq(n("spring.flange_b.tau"), n("spring.tau"));
+    eq(n("spring.flange_a.tau"), arena.addNegateExpr(n("spring.tau")));
+    eq(n("inertia3.phi"), n("inertia3.flange_a.phi"));
+    eq(n("inertia3.w"), arena.addDerExpr(n("inertia3.phi")));
+    eq(n("inertia3.a"), arena.addDerExpr(n("inertia3.w")));
+    eq(mul(n("inertia3.J"), n("inertia3.a")), n("inertia3.flange_a.tau"));
+    eq(n("damper.tau"), mul(n("damper.d"), n("damper.w_rel")));
+    eq(n("damper.phi_rel"), sub(n("damper.flange_b.phi"), n("damper.flange_a.phi")));
+    eq(n("damper.w_rel"), arena.addDerExpr(n("damper.phi_rel")));
+    eq(n("damper.a_rel"), arena.addDerExpr(n("damper.w_rel")));
+    eq(n("damper.flange_b.tau"), n("damper.tau"));
+    eq(n("damper.flange_a.tau"), arena.addNegateExpr(n("damper.tau")));
+    eq(n("inertia1.flange_b.phi"), n("idealGear.flange_a.phi"));
+    eq(n("idealGear.flange_b.phi"), n("inertia2.flange_a.phi"));
+    eq(n("inertia2.flange_b.phi"), n("spring.flange_a.phi"));
+    eq(n("damper.flange_a.phi"), n("inertia2.flange_b.phi"));
+    eq(n("damper.flange_b.phi"), n("fixed.flange.phi"));
+    eq(n("spring.flange_b.phi"), n("inertia3.flange_a.phi"));
+    eq(add(n("inertia1.flange_b.tau"), n("idealGear.flange_a.tau")), arena.addRealLiteral(0.0));
+    eq(add(n("idealGear.flange_b.tau"), n("inertia2.flange_a.tau")), arena.addRealLiteral(0.0));
+    eq(
+      add(add(n("inertia2.flange_b.tau"), n("spring.flange_a.tau")), n("damper.flange_a.tau")),
+      arena.addRealLiteral(0.0),
+    );
+    eq(add(n("spring.flange_b.tau"), n("inertia3.flange_a.tau")), arena.addRealLiteral(0.0));
+
+    const sim = new ArenaSimulator(arena);
+    sim.prepare();
+    assert.equal(sim.stateVars.size, 4, `Expected 4 true states, got ${sim.stateVars.size}`);
+    assert.equal(sim.dummyDerivatives.size, 0);
+
+    const res = simulateArena(arena, {
+      startTime: 0,
+      stopTime: 0.5,
+      step: 0.002,
+      solver: "dopri5",
+      atol: 1e-7,
+      rtol: 1e-7,
+      outputStringIds: [
+        arena.getVarNameId(damperPhiRel),
+        arena.interner.intern("inertia2.phi"),
+        arena.interner.intern("inertia2.w"),
+        arena.interner.intern("inertia3.w"),
+      ],
+    });
+    const last = res.y[res.y.length - 1]!;
+    // With positive driving torque +5 on inertia1, inertia2 accelerates positively and damper.phi_rel = -inertia2.phi < 0
+    assert.ok(last[1]! > 0.1, `Expected inertia2.phi(0.5) > 0.1, got ${last[1]}`);
+    assert.ok(Math.abs(last[0]! + last[1]!) < 1e-10, `damper.phi_rel + inertia2.phi = ${last[0]! + last[1]!}`);
+    assert.ok(last[2]! > 0.5 && last[3]! > 0.5, `Expected positive angular velocities, got ${last[2]}, ${last[3]}`);
+  });
 });

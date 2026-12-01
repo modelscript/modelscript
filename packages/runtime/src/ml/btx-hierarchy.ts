@@ -16,7 +16,7 @@
  *      upward alignment split propagation, and lazy `(pkg@ver, baseSeedCid, quantProfile)` detection
  */
 
-import { fnv1a32 } from "./hypergraph-compiler.js";
+import { fnv1a32 } from "../utils/hash.js";
 import type {
   BtxDatasetSplitRef,
   BtxManifestSpec,

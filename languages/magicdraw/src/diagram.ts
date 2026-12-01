@@ -80,7 +80,7 @@ export interface MagicDrawDiagramModel {
 }
 
 export const magicDrawDiagramConfig: DiagramConfig = {
-  nodes: {
+  entities: {
     packagedElement: {
       role: "node",
       shape: "rect",

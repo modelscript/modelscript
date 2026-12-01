@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
+import { verifyCiServiceToken, type CiScope, type CiServiceTokenClaims } from "../auth/ci-workload-auth.js";
 import { resolveActiveEnterpriseLicense, type EnterpriseFeature, type LicenseVerificationResult } from "./verifier.js";
 
 export interface RequireEnterpriseFeatureOptions {
   exemptPaths?: string[];
 }
 
-export interface AuthenticatedEnterpriseUser {
+interface AuthenticatedEnterpriseUser {
   id?: unknown;
   role?: string | undefined;
   accountType?: string | undefined;
@@ -50,19 +51,87 @@ export function verifyAdminOrAuditorUser(
     return false;
   }
 
+  const tokenScopes = (req as Request & { tokenScopes?: string[] | undefined }).tokenScopes;
+  if (tokenScopes && !tokenScopes.includes("*") && !tokenScopes.includes("admin")) {
+    res.status(403).json({
+      error: "Forbidden",
+      message: `Insufficient token scopes: 'admin' or '*' scope is required to ${actionDescription}.`,
+    });
+    return false;
+  }
+
   return true;
 }
 
+function extractExplicitCiToken(req: Request): string | null {
+  const authHeader = req.headers["authorization"];
+  if (typeof authHeader === "string") {
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    const bearerToken = match?.[1]?.trim();
+    if (bearerToken && bearerToken.startsWith("msx_ci_")) {
+      return bearerToken;
+    }
+  }
+
+  const customHeader = req.headers["x-msx-ci-token"];
+  if (typeof customHeader === "string" && customHeader.trim()) {
+    return customHeader.trim();
+  }
+
+  return null;
+}
+
 /**
- * Express middleware requiring an authenticated `"admin"` or `"auditor"` user.
+ * Express middleware requiring an authenticated `"admin"` or `"auditor"` user
+ * (or a scoped non-interactive CI service token when `allowedCiScope` is specified).
  * When `productionOnly` is true, enforcement applies only when `NODE_ENV === "production"`.
  */
-export function requireAdminOrAuditor(options?: { productionOnly?: boolean; actionDescription?: string }) {
+export function requireAdminOrAuditor(options?: {
+  productionOnly?: boolean;
+  actionDescription?: string;
+  allowedCiScope?: CiScope;
+}) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (options?.productionOnly && process.env["NODE_ENV"] !== "production") {
       next();
       return;
     }
+
+    if (options?.allowedCiScope) {
+      const ciToken = extractExplicitCiToken(req);
+      if (ciToken !== null) {
+        const secret = process.env["MSX_CI_TOKEN_SECRET"] || process.env["JWT_SECRET"] || "";
+        if (!secret) {
+          res.status(401).json({
+            error: "Unauthorized",
+            code: "CI_TOKEN_INVALID",
+            message: "CI service token verification secret is not configured.",
+          });
+          return;
+        }
+
+        const rawRepoHeader = req.headers["x-msx-ci-repo"];
+        const repoHeader = typeof rawRepoHeader === "string" ? rawRepoHeader.trim() : undefined;
+        const result = verifyCiServiceToken(ciToken, secret, options.allowedCiScope, repoHeader);
+        if (!result.valid) {
+          const isForbidden =
+            result.reason.includes("lacks required scope") ||
+            result.reason.includes("repoAllowlist") ||
+            result.reason.includes("Repository context is required");
+          res.status(isForbidden ? 403 : 401).json({
+            error: isForbidden ? "Forbidden" : "Unauthorized",
+            code: isForbidden ? "CI_TOKEN_FORBIDDEN" : "CI_TOKEN_INVALID",
+            message: result.reason,
+          });
+          return;
+        }
+
+        (req as Request & { ciWorkload?: CiServiceTokenClaims }).ciWorkload = result.claims;
+        next();
+        return;
+      }
+    }
+
     if (!verifyAdminOrAuditorUser(req, res, options?.actionDescription)) {
       return;
     }

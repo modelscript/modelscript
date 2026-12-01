@@ -19,7 +19,10 @@ import { NodeFileSystem } from "../src/util/filesystem.js";
 test("CLI Auth Utilities", async (t) => {
   const origEnvToken = process.env.MODELSCRIPT_API_TOKEN;
   const origEnvUrl = process.env.MODELSCRIPT_API_URL;
+  const origEnvRcPath = process.env.MODELSCRIPT_RC_PATH;
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "msx-auth-home-"));
+  const rcPath = path.join(tempHome, ".modelscriptrc");
+  process.env.MODELSCRIPT_RC_PATH = rcPath;
 
   // Override homedir or environment for safety
   delete process.env.MODELSCRIPT_API_TOKEN;
@@ -47,11 +50,6 @@ test("CLI Auth Utilities", async (t) => {
     });
 
     await t.test("saveApiUrl, saveToken, and clearToken persistence", () => {
-      const rcPath = path.join(os.homedir(), ".modelscriptrc");
-      let originalRc: string | null = null;
-      if (fs.existsSync(rcPath)) {
-        originalRc = fs.readFileSync(rcPath, "utf8");
-      }
       try {
         saveApiUrl("http://persist.example.com/");
         assert.strictEqual(getApiUrl(), "http://persist.example.com");
@@ -60,11 +58,16 @@ test("CLI Auth Utilities", async (t) => {
         assert.strictEqual(getToken(), "persisted-token-456");
 
         clearToken();
+        assert.strictEqual(getToken(), undefined);
+        assert.strictEqual(getApiUrl(), "http://persist.example.com");
+
+        // When only token is present, clearToken removes the rc file completely
+        fs.unlinkSync(rcPath);
+        saveToken("only-token-789");
+        clearToken();
         assert.strictEqual(fs.existsSync(rcPath), false);
       } finally {
-        if (originalRc !== null) {
-          fs.writeFileSync(rcPath, originalRc, "utf8");
-        } else if (fs.existsSync(rcPath)) {
+        if (fs.existsSync(rcPath)) {
           fs.unlinkSync(rcPath);
         }
       }
@@ -79,7 +82,11 @@ test("CLI Auth Utilities", async (t) => {
     });
   } finally {
     if (origEnvToken !== undefined) process.env.MODELSCRIPT_API_TOKEN = origEnvToken;
+    else delete process.env.MODELSCRIPT_API_TOKEN;
     if (origEnvUrl !== undefined) process.env.MODELSCRIPT_API_URL = origEnvUrl;
+    else delete process.env.MODELSCRIPT_API_URL;
+    if (origEnvRcPath !== undefined) process.env.MODELSCRIPT_RC_PATH = origEnvRcPath;
+    else delete process.env.MODELSCRIPT_RC_PATH;
     fs.rmSync(tempHome, { recursive: true, force: true });
   }
 });

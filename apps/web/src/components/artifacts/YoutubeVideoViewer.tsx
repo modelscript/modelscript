@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { PlayIcon } from "@primer/octicons-react";
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
 import { sanitizeHttpUrl } from "../../util/url";
-import Box from "../Box";
 
 export interface YoutubeVideoViewerConfig {
   videoId?: string | undefined;

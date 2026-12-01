@@ -17,6 +17,12 @@ import path from "node:path";
 import type { CommandModule } from "yargs";
 
 import { normalizeDomainAction, resolveOutputPath } from "../util/cli-options.js";
+import {
+  formatLintSeverity,
+  hasErrorDiagnostics,
+  resolveCliInputFiles,
+  writeOrPreviewTextOutput,
+} from "../util/language-command-helpers.js";
 
 const GENSYS_ACTIONS = [
   "inspect",
@@ -168,28 +174,17 @@ export const GensysCommand: CommandModule<Record<string, unknown>, Record<string
       else if (format === "ctrf") outputText = exportHomologationCtrf(report);
       else outputText = exportHomologationHtml(report);
 
-      if (outFile) {
-        fs.writeFileSync(outFile, outputText, "utf-8");
-        console.log(`Generated ${format.toUpperCase()} homologation report at ${outFile}`);
-      } else {
-        console.log(outputText);
-      }
+      writeOrPreviewTextOutput(outputText, outFile, {
+        writtenMessage: (_resolvedPath, rawOut) => `Generated ${format.toUpperCase()} homologation report at ${rawOut}`,
+      });
       return;
     }
 
-    if (files.length === 0) {
-      console.error("Error: No input files provided.");
-      process.exit(1);
-    }
+    const inputs = resolveCliInputFiles(files, {
+      emptyErrorMessage: "Error: No input files provided.",
+    });
 
-    for (const file of files) {
-      if (!fs.existsSync(file)) {
-        console.error(`Error: File not found: ${file}`);
-        continue;
-      }
-
-      const content = fs.readFileSync(file, "utf-8");
-      const modelName = path.basename(file, path.extname(file));
+    for (const { rawFile: file, baseName: modelName, content } of inputs) {
       const model = parseGensysDeck(content, modelName);
 
       if (action === "inspect" || action === "summary") {
@@ -205,20 +200,17 @@ export const GensysCommand: CommandModule<Record<string, unknown>, Record<string
         } else {
           console.log(`[FAIL] ${file}: ${diagnostics.length} diagnostic(s):`);
           for (const d of diagnostics) {
-            console.log(`  - [${d.code}] ${d.severity.toUpperCase()}: ${d.message}`);
+            console.log(`  - [${d.code}] ${formatLintSeverity(d.severity, "plain")}: ${d.message}`);
           }
-          if (diagnostics.some((d) => d.severity === "error")) {
+          if (hasErrorDiagnostics(diagnostics)) {
             process.exitCode = 1;
           }
         }
       } else if (action === "to-modelica") {
         const mo = gensysToModelica(model);
-        if (outFile) {
-          fs.writeFileSync(outFile, mo, "utf-8");
-          console.log(`Exported Modelica model to ${outFile}`);
-        } else {
-          console.log(mo);
-        }
+        writeOrPreviewTextOutput(mo, outFile, {
+          writtenMessage: (_resolvedPath, rawOut) => `Exported Modelica model to ${rawOut}`,
+        });
       } else if (action === "to-dae") {
         const dae = lowerGensysToDae(model);
         console.log(`=== GENSYS DAE Lowering: ${model.name || modelName} ===`);
@@ -259,8 +251,9 @@ export const GensysCommand: CommandModule<Record<string, unknown>, Record<string
             const row = [result.t[i], ...result.y[i]!].join(",");
             lines.push(row);
           }
-          fs.writeFileSync(outFile, lines.join("\n"), "utf-8");
-          console.log(`Wrote trajectory data to ${outFile}`);
+          writeOrPreviewTextOutput(lines.join("\n"), outFile, {
+            writtenMessage: (_resolvedPath, rawOut) => `Wrote trajectory data to ${rawOut}`,
+          });
         }
       } else if (action === "to-fmu") {
         const { exportGensysFmu } = await import("@modelscript/exchange");

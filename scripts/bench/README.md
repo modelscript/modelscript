@@ -18,14 +18,13 @@ flowchart LR
 
 ## Quick Reference
 
-| File                                                                       | npm Script(s)                                             | When to Use                                                                                                                             |
-| -------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [`benchmark-dae-scale.ts`](./benchmark-dae-scale.ts)                       | `bench:dae-scale`                                         | Verify $O(E)$ linear scaling of DAE constant folding, alias elimination, Pantelides, and WASM BLT up to 100k (or 1M) equations.         |
-| [`benchmark-languages.ts`](./benchmark-languages.ts)                       | `bench:languages`, `bench:languages:record`               | Measure parse/lint/lower/solve performance and parity across all language packages; refresh `polyglot-baseline.json` and docs metrics.  |
-| [`benchmark-polyglot-runner.ts`](./benchmark-polyglot-runner.ts)           | `bench:polyglot`                                          | Benchmark end-to-end cross-domain SysML v2 + Modelica indexing, DAE flattening, and `UnifiedVerifier` incremental re-verification.      |
-| [`benchmark-polyglot-incremental.ts`](./benchmark-polyglot-incremental.ts) | `npx tsx scripts/bench/benchmark-polyglot-incremental.ts` | Earlier standalone SysML v2 + Modelica edit-latency micro-benchmark (largely superseded by `benchmark-polyglot-runner.ts`).             |
-| [`benchmark-triplestore.ts`](./benchmark-triplestore.ts)                   | `bench:triplestore`                                       | 8-tier WASM triplestore, RoaringBitmap, EL++ reasoner, and paged B+Tree scalability suite (with Jena/SQLite/N3/Comunica comparisons).   |
-| [`fetch-benchmarks.ts`](./fetch-benchmarks.ts)                             | `fetch:benchmarks`                                        | Download, verify, and extract external engineering benchmark suites into `.cache/benchmarks/` (or generate synthetic offline fixtures). |
+| File                                                             | npm Script(s)                               | When to Use                                                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [`benchmark-dae-scale.ts`](./benchmark-dae-scale.ts)             | `bench:dae-scale`                           | Verify $O(E)$ linear scaling of DAE constant folding, alias elimination, Pantelides, and WASM BLT up to 100k (or 1M) equations.         |
+| [`benchmark-languages.ts`](./benchmark-languages.ts)             | `bench:languages`, `bench:languages:record` | Measure parse/lint/lower/solve performance and parity across all language packages; refresh `polyglot-baseline.json` and docs metrics.  |
+| [`benchmark-polyglot-runner.ts`](./benchmark-polyglot-runner.ts) | `bench:polyglot`                            | Benchmark end-to-end cross-domain SysML v2 + Modelica indexing, DAE flattening, and `UnifiedVerifier` incremental re-verification.      |
+| [`benchmark-triplestore.ts`](./benchmark-triplestore.ts)         | `bench:triplestore`                         | 8-tier WASM triplestore, RoaringBitmap, EL++ reasoner, and paged B+Tree scalability suite (with Jena/SQLite/N3/Comunica comparisons).   |
+| [`fetch-benchmarks.ts`](./fetch-benchmarks.ts)                   | `fetch:benchmarks`                          | Download, verify, and extract external engineering benchmark suites into `.cache/benchmarks/` (or generate synthetic offline fixtures). |
 
 ---
 
@@ -77,14 +76,6 @@ flowchart LR
   4. Incremental decision-table analysis delta.
 - **CLI flags:** None (programmatic export `runGenericPolyglotBenchmark({ scale, threshold })` accepts custom scale/threshold).
 - **Callers:** Root `package.json` (`bench:polyglot`).
-
----
-
-### [`benchmark-polyglot-incremental.ts`](./benchmark-polyglot-incremental.ts)
-
-- **Purpose:** Earlier standalone micro-benchmark timing cold start and four SysML v2 / Modelica edit scenarios at `N = 10` cells against a `< 300 ms` target.
-- **When to use:** Largely superseded by [`benchmark-polyglot-runner.ts`](./benchmark-polyglot-runner.ts). Run directly via `npx tsx scripts/bench/benchmark-polyglot-incremental.ts` only for quick, isolated parser/flattener edit timing without `UnifiedVerifier`.
-- **Callers:** Not wired into `package.json` or CI.
 
 ---
 

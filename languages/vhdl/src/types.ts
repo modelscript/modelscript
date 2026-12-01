@@ -183,6 +183,20 @@ export type VhdlSeqStmt =
       span: VhdlSpan;
     }
   | { kind: "wait"; sensitivity?: string[] | undefined; forNs?: number | undefined; span: VhdlSpan }
+  | {
+      kind: "report";
+      label?: string | undefined;
+      message: VhdlExpr;
+      severity?: VhdlExpr | undefined;
+      span: VhdlSpan;
+    }
+  | {
+      kind: "procedureCall";
+      label?: string | undefined;
+      name: string;
+      args: Array<{ formal?: string | undefined; actual: VhdlExpr }>;
+      span: VhdlSpan;
+    }
   | { kind: "null"; span: VhdlSpan };
 
 /** Concurrent statements inside architecture body. */
@@ -226,6 +240,11 @@ export interface VhdlLibraryClause {
 }
 
 export interface VhdlUseClause {
+  items: string[];
+  span: VhdlSpan;
+}
+
+export interface VhdlContextClause {
   items: string[];
   span: VhdlSpan;
 }
@@ -276,6 +295,7 @@ export interface VhdlParseError {
 export interface VhdlDesignFile {
   libraries: VhdlLibraryClause[];
   uses: VhdlUseClause[];
+  contexts: VhdlContextClause[];
   entities: VhdlEntity[];
   architectures: VhdlArchitecture[];
   packages: VhdlPackage[];

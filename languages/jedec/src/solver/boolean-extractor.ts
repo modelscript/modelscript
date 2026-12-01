@@ -54,6 +54,20 @@ export function encodeProductTermRow(
 }
 
 /**
+ * Returns true if GAL16V8 Product Term Disable (PTD) fuses at 2128..2191 should be enforced.
+ * Enforced when default fuse state is 1 or any PTD fuse is programmed to 1; skipped only for
+ * minimal `F0*` synthetic fixtures that omit the `L2128` PTD block entirely.
+ */
+function isGal16V8PtdEnforced(doc: JedecDocument, profile: JedecDeviceProfile): boolean {
+  if (profile.deviceName !== "GAL16V8" || doc.fuses.length < 2194) return false;
+  if (doc.defaultFuseState === 1) return true;
+  for (let i = 2128; i < 2192; i++) {
+    if (doc.fuses[i] === 1) return true;
+  }
+  return false;
+}
+
+/**
  * Extracts a single product term from `fuses` at `rowIndex`.
  */
 function extractProductTerm(
@@ -62,7 +76,19 @@ function extractProductTerm(
   rowIndex: number,
   localIndex: number,
   isOutputEnable: boolean,
+  ptdDisabled = false,
 ): JedecProductTerm {
+  if (ptdDisabled) {
+    return {
+      rowIndex,
+      localIndex,
+      isOutputEnable,
+      alwaysFalse: true,
+      alwaysTrue: false,
+      literals: [],
+      expression: "0",
+    };
+  }
   const cols = profile.matrixCols;
   const base = rowIndex * cols;
 
@@ -135,7 +161,7 @@ export function computeFuseUtilization(
 
   if (equations) {
     for (const eq of equations) {
-      if (eq.activeTerms.length > 0 || (eq.oeTerm && !eq.oeTerm.alwaysFalse)) {
+      if (!eq.outputDisabled && (eq.activeTerms.length > 0 || (eq.oeTerm && !eq.oeTerm.alwaysFalse))) {
         activeOutputs++;
       }
       for (const term of eq.allTerms) {
@@ -174,6 +200,7 @@ export function extractJedecEquations(
   profileOverride?: JedecDeviceProfile,
 ): JedecBooleanExtractionResult {
   const profile = profileOverride ?? getJedecDeviceProfile(doc);
+  const ptdEnforced = isGal16V8PtdEnforced(doc, profile);
   const equations: JedecOutputEquation[] = [];
 
   for (const mc of profile.macrocells) {
@@ -184,7 +211,8 @@ export function extractJedecEquations(
     for (let localIdx = 0; localIdx < mc.rowCount; localIdx++) {
       const rowIndex = mc.startRow + localIdx;
       const isOe = mc.hasOeRow && localIdx === 0;
-      const term = extractProductTerm(doc.fuses, profile, rowIndex, localIdx, isOe);
+      const ptdDisabled = ptdEnforced && (doc.fuses[2128 + rowIndex] ?? 0) === 0;
+      const term = extractProductTerm(doc.fuses, profile, rowIndex, localIdx, isOe, ptdDisabled);
       allTerms.push(term);
       if (isOe) {
         oeTerm = term;
@@ -226,6 +254,7 @@ export function extractJedecEquations(
       pin: mc.pin,
       signalName: mc.signalName,
       activeLow,
+      ...(mc.outputDisabled ? { outputDisabled: true } : {}),
       oeTerm,
       activeTerms,
       allTerms,
@@ -269,6 +298,7 @@ export function evaluateOutputEquation(
   eq: JedecOutputEquation,
   pinStates: ReadonlyMap<number, boolean>,
 ): "H" | "L" | "Z" {
+  if (eq.outputDisabled) return "Z";
   if (eq.oeTerm) {
     const oeActive = evaluateProductTerm(eq.oeTerm, pinStates);
     if (!oeActive) return "Z";

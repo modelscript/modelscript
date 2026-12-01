@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { api } from "./client";
+import { typedApiRequest, type TypedApiOptions } from "./typed-client";
 
 export interface UserAboutData {
   username: string;
@@ -31,8 +32,10 @@ export interface UserAboutData {
 }
 
 export const getUserAbout = async (username: string): Promise<UserAboutData> => {
-  const { data } = await api.get(`/users/${encodeURIComponent(username)}/about`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/users/{username}/about", {
+    params: { username },
+  });
+  return data as unknown as UserAboutData;
 };
 
 export interface SocialMutationResponse {
@@ -205,40 +208,48 @@ export interface SearchCompletionItem {
 export const getUserProfile = async (
   username: string,
 ): Promise<SocialUserRecord & { user?: SocialUserRecord | undefined }> => {
-  const { data } = await api.get(`/users/${encodeURIComponent(username)}`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/users/{username}", {
+    params: { username },
+  });
+  return data as unknown as SocialUserRecord & { user?: SocialUserRecord | undefined };
 };
 
 export const followUser = async (username: string): Promise<SocialMutationResponse> => {
-  const { data } = await api.post(`/users/${encodeURIComponent(username)}/follow`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/{username}/follow", {
+    params: { username },
+  });
 };
 
 export const unfollowUser = async (username: string): Promise<SocialMutationResponse> => {
-  const { data } = await api.delete(`/users/${encodeURIComponent(username)}/follow`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/{username}/follow", {
+    params: { username },
+  });
 };
 
 export const blockUser = async (username: string): Promise<SocialMutationResponse> => {
-  const { data } = await api.post(`/users/${encodeURIComponent(username)}/block`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/{username}/block", {
+    params: { username },
+  });
 };
 
 export const unblockUser = async (username: string, userId?: number): Promise<SocialMutationResponse> => {
-  const query = userId !== undefined ? `?userId=${encodeURIComponent(String(userId))}` : "";
-  const { data } = await api.delete(`/users/${encodeURIComponent(username)}/block${query}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/{username}/block", {
+    params: { username },
+    ...(userId !== undefined ? { query: { userId: String(userId) } } : {}),
+  });
 };
 
 export const muteUser = async (username: string): Promise<SocialMutationResponse> => {
-  const { data } = await api.post(`/users/${encodeURIComponent(username)}/mute`);
-  return data;
+  return typedApiRequest("post", "/api/v1/users/{username}/mute", {
+    params: { username },
+  });
 };
 
 export const unmuteUser = async (username: string, userId?: number): Promise<SocialMutationResponse> => {
-  const query = userId !== undefined ? `?userId=${encodeURIComponent(String(userId))}` : "";
-  const { data } = await api.delete(`/users/${encodeURIComponent(username)}/mute${query}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/users/{username}/mute", {
+    params: { username },
+    ...(userId !== undefined ? { query: { userId: String(userId) } } : {}),
+  });
 };
 
 const notifyAdminReportCreated = () => {
@@ -252,9 +263,12 @@ export const reportUser = async (
   reason?: string,
   details?: string,
 ): Promise<SocialMutationResponse> => {
-  const { data } = await api.post(`/users/${encodeURIComponent(username)}/report`, {
-    reason,
-    ...(details !== undefined ? { details } : {}),
+  const data = await typedApiRequest("post", "/api/v1/users/{username}/report", {
+    params: { username },
+    body: {
+      reason,
+      ...(details !== undefined ? { details } : {}),
+    } as TypedApiOptions<"/api/v1/users/{username}/report", "post">["body"],
   });
   notifyAdminReportCreated();
   return data;
@@ -272,10 +286,13 @@ export const reportPost = async (
   federatedFlagQueued?: boolean | undefined;
   message?: string | undefined;
 }> => {
-  const { data } = await api.post(`/social/posts/${postId}/report`, {
-    reason,
-    ...(details !== undefined ? { details } : {}),
-    ...(forwardFederatedFlag !== undefined ? { forwardFederatedFlag } : {}),
+  const data = await typedApiRequest("post", "/api/v1/social/posts/{id}/report", {
+    params: { id: String(postId) },
+    body: {
+      reason,
+      ...(details !== undefined ? { details } : {}),
+      ...(forwardFederatedFlag !== undefined ? { forwardFederatedFlag } : {}),
+    },
   });
   notifyAdminReportCreated();
   return data;
@@ -287,11 +304,13 @@ export const reportResource = async (
   reason: string,
   details?: string,
 ): Promise<{ success: boolean; reportId: number; status: string; targetType: string }> => {
-  const { data } = await api.post("/social/reports", {
-    targetType,
-    targetResourceId,
-    reason,
-    ...(details !== undefined ? { details } : {}),
+  const data = await typedApiRequest("post", "/api/v1/social/reports", {
+    body: {
+      targetType,
+      targetResourceId,
+      reason,
+      ...(details !== undefined ? { details } : {}),
+    },
   });
   notifyAdminReportCreated();
   return data;
@@ -302,10 +321,12 @@ export const submitModerationAppeal = async (
   details?: string,
   postId?: number,
 ): Promise<{ success: boolean; appealId: number; reportId: number; status: string; message?: string | undefined }> => {
-  const { data } = await api.post("/users/me/appeals", {
-    reason,
-    ...(details !== undefined ? { details } : {}),
-    ...(postId !== undefined ? { postId } : {}),
+  const data = await typedApiRequest("post", "/api/v1/users/me/appeals", {
+    body: {
+      reason,
+      ...(details !== undefined ? { details } : {}),
+      ...(postId !== undefined ? { postId } : {}),
+    },
   });
   notifyAdminReportCreated();
   return data;
@@ -314,23 +335,27 @@ export const submitModerationAppeal = async (
 export const updateUserProfile = async (
   profileData: Record<string, unknown>,
 ): Promise<{ user?: SocialUserRecord | undefined; [key: string]: unknown }> => {
-  const { data } = await api.put("/users/me", profileData);
-  return data;
+  return typedApiRequest("put", "/api/v1/users/me", {
+    body: profileData as TypedApiOptions<"/api/v1/users/me", "put">["body"],
+  });
 };
 
 export const getUserFollowers = async (username: string): Promise<{ followers: SocialUserRecord[] }> => {
-  const { data } = await api.get(`/users/${encodeURIComponent(username)}/followers`);
-  return data;
+  return typedApiRequest("get", "/api/v1/users/{username}/followers", {
+    params: { username },
+  });
 };
 
 export const getUserFollowing = async (username: string): Promise<{ following: SocialUserRecord[] }> => {
-  const { data } = await api.get(`/users/${encodeURIComponent(username)}/following`);
-  return data;
+  return typedApiRequest("get", "/api/v1/users/{username}/following", {
+    params: { username },
+  });
 };
 
 export const getUserSuggestions = async (limit = 4): Promise<{ suggestions: SocialUserRecord[] }> => {
-  const { data } = await api.get("/users/suggestions", { params: { limit } });
-  return data;
+  return typedApiRequest("get", "/api/v1/users/suggestions", {
+    query: { limit: String(limit) },
+  });
 };
 
 export const getUserPosts = async (
@@ -338,13 +363,14 @@ export const getUserPosts = async (
   type?: "posts" | "replies" | "reposts" | "artifacts" | "articles",
   limit?: number,
 ): Promise<{ posts: SocialPostRecord[] }> => {
-  const params: Record<string, string | number> = {};
-  if (type) params["type"] = type;
-  if (limit !== undefined) params["limit"] = limit;
-  const { data } = await api.get(`/social/users/${encodeURIComponent(username)}/posts`, {
-    params: Object.keys(params).length > 0 ? params : undefined,
+  const query: TypedApiOptions<"/api/v1/social/users/{username}/posts", "get">["query"] = {};
+  if (type) query.type = type;
+  if (limit !== undefined) query.limit = limit;
+  const data = await typedApiRequest("get", "/api/v1/social/users/{username}/posts", {
+    params: { username },
+    ...(Object.keys(query).length > 0 ? { query } : {}),
   });
-  return data;
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getTimeline = async (options?: {
@@ -356,108 +382,148 @@ export const getTimeline = async (options?: {
   artifactType?: string | undefined;
   tag?: string | undefined;
 }): Promise<{ posts: SocialPostRecord[] }> => {
-  const endpoint = options?.federated
-    ? "/social/timeline/federated"
-    : options?.following
-      ? "/social/timeline/following"
-      : "/social/timeline";
-  const params: Record<string, string | number> = {};
-  if (options?.sort) params.sort = options.sort;
-  if (options?.limit !== undefined) params.limit = options.limit;
-  if (options?.offset !== undefined) params.offset = options.offset;
-  if (options?.artifactType) params.artifactType = options.artifactType;
-  if (options?.tag) params.tag = options.tag;
-  const { data } = await api.get(endpoint, { params: Object.keys(params).length > 0 ? params : undefined });
-  return data;
+  const query: {
+    sort?: string;
+    limit?: string | number;
+    offset?: string | number;
+    artifactType?: string;
+    tag?: string;
+  } = {};
+  if (options?.sort) query.sort = options.sort;
+  if (options?.limit !== undefined) query.limit = options.limit;
+  if (options?.offset !== undefined) query.offset = options.offset;
+  if (options?.artifactType) query.artifactType = options.artifactType;
+  if (options?.tag) query.tag = options.tag;
+  if (options?.federated) {
+    const data = await typedApiRequest("get", "/api/v1/social/timeline/federated", {
+      ...(Object.keys(query).length > 0 ? { query } : {}),
+    });
+    return data as unknown as { posts: SocialPostRecord[] };
+  }
+  if (options?.following) {
+    const data = await typedApiRequest("get", "/api/v1/social/timeline/following", {
+      ...(Object.keys(query).length > 0 ? { query } : {}),
+    });
+    return data as unknown as { posts: SocialPostRecord[] };
+  }
+  const data = await typedApiRequest("get", "/api/v1/social/timeline", {
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+  });
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getPost = async (id: string | number): Promise<{ post: SocialPostRecord }> => {
-  const { data } = await api.get(`/social/posts/${id}`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { post: SocialPostRecord };
 };
 
 export const getPostReplies = async (id: string | number): Promise<{ posts: SocialPostRecord[] }> => {
-  const { data } = await api.get(`/social/posts/${id}/replies`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/replies", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getPostParents = async (id: string | number): Promise<{ posts: SocialPostRecord[] }> => {
-  const { data } = await api.get(`/social/posts/${id}/parents`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/parents", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getPostQuotes = async (
   id: string | number,
 ): Promise<{ quotes?: SocialPostRecord[] | undefined; posts?: SocialPostRecord[] | undefined }> => {
-  const { data } = await api.get(`/social/posts/${id}/quotes`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/quotes", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { quotes?: SocialPostRecord[] | undefined; posts?: SocialPostRecord[] | undefined };
 };
 
 export const getPostReposts = async (
   id: string | number,
 ): Promise<{ reposts?: SocialUserRecord[] | undefined; posts?: SocialPostRecord[] | undefined }> => {
-  const { data } = await api.get(`/social/posts/${id}/reposts`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/reposts", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { reposts?: SocialUserRecord[] | undefined; posts?: SocialPostRecord[] | undefined };
 };
 
 export const recordPostView = async (
   id: string | number,
 ): Promise<{ success?: boolean; counted?: boolean } | undefined> => {
-  const res = await api.post(`/social/posts/${id}/view`).catch(() => null);
-  return res?.data;
+  const data = await typedApiRequest("post", "/api/v1/social/posts/{id}/view", {
+    params: { id: String(id) },
+  }).catch(() => undefined);
+  return data;
 };
 
 export const getPostAnalytics = async (id: string | number): Promise<Record<string, unknown>> => {
-  const { data } = await api.get(`/social/posts/${id}/analytics`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/analytics", {
+    params: { id: String(id) },
+  });
+  return data as unknown as Record<string, unknown>;
 };
 
 export const likePost = async (id: string | number): Promise<{ liked: boolean }> => {
-  const { data } = await api.post(`/social/posts/${id}/like`);
-  return data;
+  return typedApiRequest("post", "/api/v1/social/posts/{id}/like", {
+    params: { id: String(id) },
+  });
 };
 
 export const repostPost = async (id: string | number): Promise<{ reposted: boolean }> => {
-  const { data } = await api.post(`/social/posts/${id}/repost`);
-  return data;
+  return typedApiRequest("post", "/api/v1/social/posts/{id}/repost", {
+    params: { id: String(id) },
+  });
 };
 
 export const bookmarkPost = async (id: string | number): Promise<{ bookmarked: boolean }> => {
-  const { data } = await api.post(`/social/posts/${id}/bookmark`);
-  return data;
+  return typedApiRequest("post", "/api/v1/social/posts/{id}/bookmark", {
+    params: { id: String(id) },
+  });
 };
 
 export const createPost = async (payload: Record<string, unknown>): Promise<{ post: SocialPostRecord }> => {
-  const { data } = await api.post("/social/posts", payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/social/posts", {
+    body: payload as TypedApiOptions<"/api/v1/social/posts", "post">["body"],
+  });
+  return data as unknown as { post: SocialPostRecord };
 };
 
 export const updatePost = async (
   id: string | number,
   payload: Record<string, unknown>,
 ): Promise<{ post: SocialPostRecord }> => {
-  const { data } = await api.put(`/social/posts/${id}`, payload);
-  return data;
+  const data = await typedApiRequest("put", "/api/v1/social/posts/{id}", {
+    params: { id: String(id) },
+    body: payload as TypedApiOptions<"/api/v1/social/posts/{id}", "put">["body"],
+  });
+  return data as unknown as { post: SocialPostRecord };
 };
 
 export const getPostRevisions = async (
   postId: string | number,
 ): Promise<{ postId: string; currentRev: number; revisions: SocialPostRevisionRecord[] }> => {
-  const { data } = await api.get(`/social/posts/${postId}/revisions`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/posts/{id}/revisions", {
+    params: { id: String(postId) },
+  });
+  return data as unknown as { postId: string; currentRev: number; revisions: SocialPostRevisionRecord[] };
 };
 
 export const getBookmarks = async (): Promise<{ posts: SocialPostRecord[] }> => {
-  const { data } = await api.get("/social/bookmarks");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/bookmarks");
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getNotifications = async (
   category?: string,
 ): Promise<{ notifications: SocialNotificationRecord[]; unreadCount?: number | undefined }> => {
-  const params = category && category !== "all" ? { category } : undefined;
-  const { data } = await api.get("/social/notifications", { params });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/notifications", {
+    ...(category && category !== "all" ? { query: { category } } : {}),
+  });
+  return data as unknown as { notifications: SocialNotificationRecord[]; unreadCount?: number | undefined };
 };
 
 const NOTIFICATION_CATEGORIES = new Set(["all", "engineering", "packages", "mentions", "system"]);
@@ -485,7 +551,9 @@ export const markNotificationsRead = async (
       };
     }
   }
-  await api.post("/social/notifications/read", body);
+  await typedApiRequest("post", "/api/v1/social/notifications/read", {
+    body: body as TypedApiOptions<"/api/v1/social/notifications/read", "post">["body"],
+  });
 };
 
 export const triageNotifications = async (options: {
@@ -498,33 +566,39 @@ export const triageNotifications = async (options: {
   const cleanIds = options.ids
     ? Array.from(new Set(options.ids.filter((v) => v !== undefined && v !== null && v !== "")))
     : undefined;
-  await api.post("/social/notifications/triage", {
+  const body = {
     ...(cleanIds && cleanIds.length > 0 ? { ids: cleanIds, notification_ids: cleanIds } : {}),
     ...(options.category && options.category !== "all" ? { category: options.category } : {}),
     ...(typeof options.archived === "boolean" ? { archived: options.archived } : {}),
     ...(typeof options.starred === "boolean" ? { starred: options.starred } : {}),
     ...(typeof options.read === "boolean" ? { read: options.read } : {}),
+  };
+  await typedApiRequest("post", "/api/v1/social/notifications/triage", {
+    body: body as TypedApiOptions<"/api/v1/social/notifications/triage", "post">["body"],
   });
 };
 
 export const getFeeds = async (): Promise<{ feeds: SocialFeedRecord[] }> => {
-  const { data } = await api.get("/social/feeds");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/social/feeds");
+  return data as unknown as { feeds: SocialFeedRecord[] };
 };
 
 export const subscribeFeed = async (url: string): Promise<SocialMutationResponse> => {
-  const { data } = await api.post("/social/feeds/subscribe", { url });
-  return data;
+  return typedApiRequest("post", "/api/v1/social/feeds/subscribe", {
+    body: { url },
+  });
 };
 
 export const unsubscribeFeed = async (id: string | number): Promise<SocialMutationResponse> => {
-  const { data } = await api.delete(`/social/feeds/${id}/unsubscribe`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/social/feeds/{id}/unsubscribe", {
+    params: { id: String(id) },
+  });
 };
 
 export const getTrending = async (limit = 4): Promise<{ topics: SocialTopicRecord[] }> => {
-  const { data } = await api.get("/social/trending", { params: { limit } });
-  return data;
+  return typedApiRequest("get", "/api/v1/social/trending", {
+    query: { limit: String(limit) },
+  });
 };
 
 export const getExplore = async (options?: {
@@ -533,13 +607,15 @@ export const getExplore = async (options?: {
   artifactType?: string | undefined;
   tag?: string | undefined;
 }): Promise<{ posts: SocialPostRecord[] }> => {
-  const params: Record<string, string | number> = {};
-  if (options?.limit !== undefined) params.limit = options.limit;
-  if (options?.offset !== undefined) params.offset = options.offset;
-  if (options?.artifactType) params.artifactType = options.artifactType;
-  if (options?.tag) params.tag = options.tag;
-  const { data } = await api.get("/social/explore", { params: Object.keys(params).length > 0 ? params : undefined });
-  return data;
+  const query: TypedApiOptions<"/api/v1/social/explore", "get">["query"] = {};
+  if (options?.limit !== undefined) query.limit = String(options.limit);
+  if (options?.offset !== undefined) query.offset = String(options.offset);
+  if (options?.artifactType) query.artifactType = options.artifactType;
+  if (options?.tag) query.tag = options.tag;
+  const data = await typedApiRequest("get", "/api/v1/social/explore", {
+    ...(Object.keys(query).length > 0 ? { query } : {}),
+  });
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getTopicPosts = async (
@@ -551,48 +627,58 @@ export const getTopicPosts = async (
     sort?: "recent" | "top" | undefined;
   },
 ): Promise<{ posts: SocialPostRecord[] }> => {
-  const params: Record<string, string | number> = {};
-  if (options?.limit !== undefined) params.limit = options.limit;
-  if (options?.offset !== undefined) params.offset = options.offset;
-  if (options?.artifactType) params.artifactType = options.artifactType;
-  if (options?.sort) params.sort = options.sort;
-  const { data } = await api.get(`/social/topics/${encodeURIComponent(topic)}/posts`, {
-    params: Object.keys(params).length > 0 ? params : undefined,
+  const query: TypedApiOptions<"/api/v1/social/topics/{concept}/posts", "get">["query"] = {};
+  if (options?.limit !== undefined) query.limit = options.limit;
+  if (options?.offset !== undefined) query.offset = options.offset;
+  if (options?.artifactType) query.artifactType = options.artifactType;
+  if (options?.sort) query.sort = options.sort;
+  const data = await typedApiRequest("get", "/api/v1/social/topics/{concept}/posts", {
+    params: { concept: topic },
+    ...(Object.keys(query).length > 0 ? { query } : {}),
   });
-  return data;
+  return data as unknown as { posts: SocialPostRecord[] };
 };
 
 export const getRelatedTopics = async (topic: string, limit = 8): Promise<{ topics: SocialTopicRecord[] }> => {
-  const { data } = await api.get(`/social/topics/${encodeURIComponent(topic)}/related`, {
-    params: { limit },
+  const data = await typedApiRequest("get", "/api/v1/social/topics/{concept}/related", {
+    params: { concept: topic },
+    query: { limit },
   });
-  return data;
+  return data as unknown as { topics: SocialTopicRecord[] };
 };
 
 export const getRepos = async (username?: string): Promise<{ repos: SocialRepoRecord[] }> => {
   if (username) {
     try {
-      const { data } = await api.get(`/users/${encodeURIComponent(username)}/repos`);
-      return data;
+      const data = await typedApiRequest("get", "/api/v1/users/{username}/repos", {
+        params: { username },
+      });
+      return data as unknown as { repos: SocialRepoRecord[] };
     } catch {
-      const { data } = await api.get("/repos", { params: { username } });
-      return data;
+      const data = await typedApiRequest("get", "/api/v1/repos", {
+        query: { username },
+      });
+      return data as unknown as { repos: SocialRepoRecord[] };
     }
   }
-  const { data } = await api.get("/repos");
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/repos");
+  return data as unknown as { repos: SocialRepoRecord[] };
 };
 
 export const getPopularRepos = async (limit?: number): Promise<{ repos: SocialRepoRecord[] }> => {
-  const { data } = await api.get("/repos/popular", { params: limit ? { limit } : undefined });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/repos/popular", {
+    ...(limit ? { query: { limit: String(limit) } } : {}),
+  });
+  return data as unknown as { repos: SocialRepoRecord[] };
 };
 
 export const createRepo = async (
   repoData: Record<string, unknown>,
 ): Promise<{ repo?: SocialRepoRecord | undefined; [key: string]: unknown }> => {
-  const { data } = await api.post("/repos", repoData);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/repos", {
+    body: repoData as TypedApiOptions<"/api/v1/repos", "post">["body"],
+  });
+  return data as unknown as { repo?: SocialRepoRecord | undefined; [key: string]: unknown };
 };
 
 export const updateRepo = async (
@@ -604,29 +690,36 @@ export const updateRepo = async (
 };
 
 export const deleteRepo = async (id: string | number): Promise<SocialMutationResponse> => {
-  const { data } = await api.delete(`/repos/${encodeURIComponent(String(id))}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/repos/{id}", {
+    params: { id: String(id) },
+  });
 };
 
 export const getRepoWebhooks = async (id: string | number): Promise<{ webhooks: RepoWebhookRecord[] }> => {
-  const { data } = await api.get(`/repos/${encodeURIComponent(String(id))}/webhooks`);
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/repos/{id}/webhooks", {
+    params: { id: String(id) },
+  });
+  return data as unknown as { webhooks: RepoWebhookRecord[] };
 };
 
 export const createRepoWebhook = async (
   id: string | number,
   payload: Record<string, unknown>,
 ): Promise<{ webhook?: RepoWebhookRecord | undefined; [key: string]: unknown }> => {
-  const { data } = await api.post(`/repos/${encodeURIComponent(String(id))}/webhooks`, payload);
-  return data;
+  const data = await typedApiRequest("post", "/api/v1/repos/{id}/webhooks", {
+    params: { id: String(id) },
+    body: payload as TypedApiOptions<"/api/v1/repos/{id}/webhooks", "post">["body"],
+  });
+  return data as unknown as { webhook?: RepoWebhookRecord | undefined; [key: string]: unknown };
 };
 
 export const deleteRepoWebhook = async (
   repoId: string | number,
   webhookId: number,
 ): Promise<SocialMutationResponse> => {
-  const { data } = await api.delete(`/repos/${encodeURIComponent(String(repoId))}/webhooks/${webhookId}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/repos/{id}/webhooks/{webhookId}", {
+    params: { id: String(repoId), webhookId: String(webhookId) },
+  });
 };
 
 export const getSearchCompletions = async (
@@ -637,23 +730,34 @@ export const getSearchCompletions = async (
   completions?: SearchCompletionItem[] | undefined;
   posts?: SocialPostRecord[] | undefined;
 }> => {
-  const { data } = await api.get("/search/completions", { params: { q: query, limit } });
-  return data;
+  const data = await typedApiRequest("get", "/api/v1/search/completions", {
+    query: { q: query, limit },
+  });
+  return data as unknown as {
+    suggestions?: SearchCompletionItem[] | undefined;
+    completions?: SearchCompletionItem[] | undefined;
+    posts?: SocialPostRecord[] | undefined;
+  };
 };
 
 export const searchPosts = async (query: string, limit = 30): Promise<{ posts: SocialPostRecord[] }> => {
   try {
-    const { data } = await api.get("/social/explore", { params: { q: query, limit } });
+    const data = await typedApiRequest("get", "/api/v1/social/explore", {
+      query: { q: query, limit: String(limit) },
+    });
     if (Array.isArray(data?.posts)) {
-      return { posts: data.posts };
+      return { posts: data.posts as unknown as SocialPostRecord[] };
     }
   } catch {
     // Fall through to completions fallback
   }
   try {
-    const { data } = await api.get("/search/completions", { params: { q: query, limit } });
-    if (Array.isArray(data?.posts)) {
-      return { posts: data.posts };
+    const data = await typedApiRequest("get", "/api/v1/search/completions", {
+      query: { q: query, limit },
+    });
+    const completions = data as unknown as { posts?: SocialPostRecord[] | undefined };
+    if (Array.isArray(completions?.posts)) {
+      return { posts: completions.posts };
     }
   } catch {
     // Ignore search failure
@@ -667,8 +771,9 @@ export const resolveFederatedActor = async (handle: string): Promise<Record<stri
 };
 
 export const deletePost = async (id: number | string): Promise<SocialMutationResponse> => {
-  const { data } = await api.delete(`/social/posts/${id}`);
-  return data;
+  return typedApiRequest("delete", "/api/v1/social/posts/{id}", {
+    params: { id: String(id) },
+  });
 };
 
 export type AiDraftTone = "technical" | "concise" | "expand" | "hashtags";
@@ -716,11 +821,13 @@ export interface AiPolishResponse {
 }
 
 export const draftPostWithAi = async (payload: AiDraftRequest): Promise<AiDraftResponse> => {
-  const { data } = await api.post<AiDraftResponse>("/social/ai/draft", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/social/ai/draft", {
+    body: payload as TypedApiOptions<"/api/v1/social/ai/draft", "post">["body"],
+  });
 };
 
 export const polishPostWithAi = async (payload: AiPolishRequest): Promise<AiPolishResponse> => {
-  const { data } = await api.post<AiPolishResponse>("/social/ai/polish", payload);
-  return data;
+  return typedApiRequest("post", "/api/v1/social/ai/polish", {
+    body: payload as TypedApiOptions<"/api/v1/social/ai/polish", "post">["body"],
+  });
 };

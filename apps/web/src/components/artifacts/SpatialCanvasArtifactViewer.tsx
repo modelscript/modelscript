@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { SharedScissor3DHost } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import {
   createCanonicalPolyglotDemoBoard,
   deserializeCanvasDocument,
@@ -17,7 +18,6 @@ import type { RotundaEnvironmentId } from "@modelscript/rotunda/types.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFeatureFlag } from "../../FeatureFlagContext";
 import { renderLiveWebTileContent } from "../canvas/LivePolyglotTileRenderer";
-import { SharedScissor3DHost } from "../canvas/SharedScissor3DHost";
 import {
   parseRotundaEnvironmentId,
   parseSurfacePresentationMode,
@@ -63,7 +63,7 @@ export const SpatialCanvasArtifactViewer: React.FC<SpatialCanvasArtifactViewerPr
     [viewConfig],
   );
 
-  const hasVrRotunda = useFeatureFlag(["vr_rotunda", "vr", "webxr_vr"]);
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const [doc, setDoc] = useState<CanvasDocument>(() => inlineDoc ?? createCanonicalPolyglotDemoBoard());
   const [surfaceMode, setSurfaceMode] = useState<SurfacePresentationMode>(initialResolvedMode);
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import {
   CheckCircleIcon,
   EyeIcon,
@@ -12,7 +13,6 @@ import {
 import { Button, Dialog } from "@primer/react";
 import React, { useEffect, useRef, useState } from "react";
 import { type AdminUserForensics, getAdminUserForensics } from "../../../api/admin";
-import Box from "../../../components/Box";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import {
   ActionButton,

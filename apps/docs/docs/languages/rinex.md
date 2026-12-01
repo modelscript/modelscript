@@ -61,9 +61,13 @@ Native **RINEX v2 (Receiver Independent Exchange Format, Gurtner et al. 1989)** 
 # Validate and lint RINEX v2 files
 msx lint sample.obs
 
-# Run package test suite (8 suites, Alpha maturity)
-pnpm --filter @modelscript/rinex test
+# Inspect parsed symbols and model summary
+msx inspect sample.obs
 ```
+
+## Diagnostic Rules
+
+<LintRules lang="rinex" />
 
 ---
 

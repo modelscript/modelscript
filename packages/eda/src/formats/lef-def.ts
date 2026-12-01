@@ -12,12 +12,21 @@ export interface LefLayer {
   spacingUm?: number | undefined;
 }
 
+export interface LefPinRect {
+  layer: string;
+  x0Um: number;
+  y0Um: number;
+  x1Um: number;
+  y1Um: number;
+}
+
 export interface LefMacro {
   name: string;
   className?: string | undefined;
   widthUm: number;
   heightUm: number;
   pins: string[];
+  pinRects?: Record<string, LefPinRect[]> | undefined;
 }
 
 export interface LefLibrary {
@@ -62,13 +71,48 @@ export function parseLef(text: string): LefLibrary {
     const body = mm[2]!;
     const clsM = /\bCLASS\s+(\S+)/i.exec(body);
     const sizeM = /\bSIZE\s+([0-9.]+)\s+BY\s+([0-9.]+)/i.exec(body);
-    const pins = [...body.matchAll(/^\s*PIN\s+(\S+)/gim)].map((m) => m[1]!);
+    const pins: string[] = [];
+    const pinRects: Record<string, LefPinRect[]> = {};
+    const pinBlockRe = /^\s*PIN\s+(\S+)\s*\n([\s\S]*?)^\s*END\s+\1\b/gim;
+    let pm: RegExpExecArray | null;
+    while ((pm = pinBlockRe.exec(body)) !== null) {
+      const pinName = pm[1]!;
+      const pinBody = pm[2]!;
+      pins.push(pinName);
+      const rects: LefPinRect[] = [];
+      const portRe = /\bPORT\b([\s\S]*?)\bEND\b/gi;
+      let ptm: RegExpExecArray | null;
+      while ((ptm = portRe.exec(pinBody)) !== null) {
+        let curLayer = "li1";
+        const tokens = ptm[1]!.split(/\n+/);
+        for (const line of tokens) {
+          const layM = /\bLAYER\s+(\S+)/i.exec(line);
+          if (layM) curLayer = layM[1]!;
+          const rectRe = /\bRECT\s+(-?[0-9.]+)\s+(-?[0-9.]+)\s+(-?[0-9.]+)\s+(-?[0-9.]+)/gi;
+          let rm: RegExpExecArray | null;
+          while ((rm = rectRe.exec(line)) !== null) {
+            rects.push({
+              layer: curLayer,
+              x0Um: Number.parseFloat(rm[1]!),
+              y0Um: Number.parseFloat(rm[2]!),
+              x1Um: Number.parseFloat(rm[3]!),
+              y1Um: Number.parseFloat(rm[4]!),
+            });
+          }
+        }
+      }
+      if (rects.length > 0) pinRects[pinName] = rects;
+    }
+    if (pins.length === 0) {
+      pins.push(...[...body.matchAll(/^\s*PIN\s+(\S+)/gim)].map((m) => m[1]!));
+    }
     macros[name] = {
       name,
       className: clsM?.[1],
       widthUm: sizeM ? Number.parseFloat(sizeM[1]!) : 0,
       heightUm: sizeM ? Number.parseFloat(sizeM[2]!) : 0,
       pins,
+      ...(Object.keys(pinRects).length > 0 ? { pinRects } : {}),
     };
   }
 

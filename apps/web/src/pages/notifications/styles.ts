@@ -191,28 +191,6 @@ export const CompactAvatarsGroup = styled.div`
   }
 `;
 
-export const AvatarsRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-`;
-
-export const AvatarOverflowPill = styled.span`
-  height: 36px;
-  min-width: 36px;
-  padding: 0 8px;
-  border-radius: 18px;
-  background: var(--color-canvas-subtle);
-  border: 1px solid var(--color-border-default);
-  color: var(--color-fg-muted);
-  font-size: 12px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-`;
-
 export const UnreadDotButton = styled.button`
   width: 18px;
   height: 18px;

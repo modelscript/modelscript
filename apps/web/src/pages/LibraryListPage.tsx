@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
+import Spinner from "@modelscript/editor/internal/Spinner";
 import { AlertIcon, PlusIcon, SearchIcon, SyncIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -7,9 +9,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { LibraryListItem, PendingPackageTransfer } from "../api";
 import { acceptPackageTransfer, cancelPackageTransfer, getLibraries, getPendingPackageTransfers } from "../api";
 import { useAuth } from "../AuthContext";
-import Box from "../components/Box";
 import PublishPackageModal from "../components/PublishPackageModal";
-import Spinner from "../components/Spinner";
 import { filterAndSortLibraries, type SortOption } from "../util/package-helpers";
 import { usePageTitle } from "../util/title";
 import { CardList, LibraryFilterBar, PackageCardItem, PendingTransfersBanner } from "./libraries";

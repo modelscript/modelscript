@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Dialog, Text } from "@primer/react";
 import React from "react";
 import styled from "styled-components";
 import { useFeatureFlag } from "../FeatureFlagContext.js";
-import Box from "./Box";
 
 const Kbd = styled.kbd`
   display: inline-block;
@@ -79,8 +79,8 @@ interface KeyboardShortcutsModalProps {
 
 const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen, onClose }) => {
   const hasCae = useFeatureFlag("cae_cloud_solver");
-  const hasFeeds = useFeatureFlag(["feeds_page", "rss_feeds"]);
-  const hasRepos = useFeatureFlag(["git_repositories", "repositories"]);
+  const hasFeeds = useFeatureFlag("feeds_page");
+  const hasRepos = useFeatureFlag("git_repositories");
 
   const filteredShortcuts = React.useMemo(() => {
     return SHORTCUTS.map((category) => {

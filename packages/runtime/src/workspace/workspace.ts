@@ -396,7 +396,7 @@ function extractStringList(node: WorkspaceCstNode, paths?: string[]): string[] {
 }
 
 /**
- * Single-language multi-file workspace symbol indexer (`WorkspaceIndex` / `WasmWorkspaceIndex`).
+ * Single-language multi-file workspace symbol indexer (`LanguageWorkspaceIndex` / `WorkspaceIndex`).
  *
  * Manages document URI-to-`fileId` mappings, demand-driven lazy CST loaders for large libraries
  * (such as the Modelica Standard Library), incremental CST re-indexing with stable `SymbolId`
@@ -796,18 +796,6 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
       this._structuralRevision++;
       this.bumpFileStructuralRevision(uri);
     }
-  }
-
-  /**
-   * @deprecated Backwards-compatible alias for reindexDocument. Use `reindexDocument` instead.
-   */
-  markDirty(
-    uri: string,
-    loader?: () => WorkspaceCstNode | null | undefined,
-    editRanges?: readonly { startOffset: number; endOffset: number }[],
-    totalDelta?: number,
-  ): void {
-    this.reindexDocument(uri, loader, editRanges, totalDelta);
   }
 
   /** Accumulated set of `SymbolId`s modified since the last `takeGlobalChangedIds()` call. */
@@ -3648,8 +3636,3 @@ export class UnifiedWorkspace implements IWorkspaceIndex {
     return this.getIndex({ eager: false });
   }
 }
-
-/** @deprecated Use `LanguageWorkspaceIndex` instead. */
-export { LanguageWorkspaceIndex as WasmWorkspaceIndex };
-/** @deprecated Use `LanguageWorkspaceIndex` for single-language index or `UnifiedWorkspace` for multi-language workspace. */
-export { LanguageWorkspaceIndex as WorkspaceIndex };

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { ArrowLeftIcon, KeyIcon, ShieldCheckIcon } from "@primer/octicons-react";
 import React, { useEffect, useRef, useState } from "react";
 import { addPublicKey, getPublicKeys, revokeAllSessions, revokePublicKey, type PublicKeyInfo } from "../../../api";
 import { useAuth } from "../../../AuthContext";
 import TwoFactorModal from "../../../components/auth/TwoFactorModal";
-import Box from "../../../components/Box";
 import { CircleIconButton } from "../../../components/SharedStyles";
 import { useToast } from "../../../components/ToastContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";

@@ -14,7 +14,7 @@ import type {
   PsseCase,
   TransformerRecord,
 } from "@modelscript/psse";
-import type { MatpowerCase } from "../types.js";
+import { MATPOWER_BUS_TYPES, type MatpowerCase } from "../types.js";
 
 /**
  * Converts a MatpowerCase into a PSS/E Raw Case.
@@ -98,6 +98,15 @@ export function matpowerToPsseRaw(mpc: MatpowerCase): PsseCase {
       pt: g.pmax,
       pb: g.pmin,
     });
+
+    // Synchronize active slack/PV generator voltage setpoints onto BusRecord.vm
+    // so downstream PSS/E solvers honor MATPOWER gen.vg over flat bus.vm starts.
+    if (g.status > 0 && g.vg > 0) {
+      const bus = buses.get(g.bus);
+      if (bus && (bus.ide === MATPOWER_BUS_TYPES.PV || bus.ide === MATPOWER_BUS_TYPES.REF)) {
+        bus.vm = g.vg;
+      }
+    }
   }
 
   const branches: BranchRecord[] = [];

@@ -11,7 +11,6 @@
  */
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
-import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
 import { WasmScratchPool, type WasmMemoryHost, type WasmScratchScope } from "@modelscript/solve";
 import type { CommonSolverResult, SolverStats } from "../core/problem-types.js";
 import { RODAS4P_GAMMA, type Rodas4PEventCallback, type Rodas4PEventFunction, type Rodas4POptions } from "./rodas4p.js";
@@ -109,38 +108,6 @@ const C2 = 3.0 * GAMMA;
 const C3 = 0.21;
 const C4 = 0.63;
 
-const A21 = 3.0;
-const A31 = 1.831036793486759;
-const A32 = 0.4955183967433795;
-const A41 = 2.304376582692669;
-const A42 = -0.05249275245743001;
-const A43 = -1.176798761832782;
-const A51 = -7.170454962423024;
-const A52 = -4.741636671481785;
-const A53 = -16.31002631330971;
-const A54 = -1.062004044111401;
-
-const C21 = -12.0;
-const C31 = -8.791795173947035;
-const C32 = -2.207865586973518;
-const C41 = 10.81793056857153;
-const C42 = 6.780270611428266;
-const C43 = 19.5348594464241;
-const C51 = 34.19095006749676;
-const C52 = 15.49671153725963;
-const C53 = 54.7476087596413;
-const C54 = 14.16005392148534;
-const C61 = 34.62605830930532;
-const C62 = 15.30084976114473;
-const C63 = 56.99955578662667;
-const C64 = 18.40807009793095;
-const C65 = -5.714285714285717;
-
-const D1 = 0.25;
-const D2 = -0.5;
-const D3 = -0.023504;
-const D4 = -0.0362;
-
 export type Rodas5POptions = Rodas4POptions;
 export type Rodas5PResult = CommonSolverResult & {
   t: number[];
@@ -184,21 +151,6 @@ function computeDfDtFD(f: (t: number, y: number[]) => number[], t: number, y: nu
   return dfdt;
 }
 
-function applyMassVec(out: Float64Array, v: Float64Array, massMatrix: number[][] | undefined, n: number): void {
-  if (!massMatrix) {
-    out.set(v);
-    return;
-  }
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    const row = massMatrix[i];
-    if (row) {
-      for (let j = 0; j < n; j++) s += (row[j] ?? 0) * v[j]!;
-    }
-    out[i] = s;
-  }
-}
-
 function hermiteInterp(
   y0: number[],
   y1: number[],
@@ -225,106 +177,6 @@ interface RodasStepCounters {
   nfev: number;
   njev: number;
   nlu: number;
-}
-
-function rodasBaseStep(
-  f: (t: number, y: number[]) => number[],
-  t: number,
-  y: number[],
-  h: number,
-  massMatrix: number[][] | undefined,
-  counters: RodasStepCounters,
-): number[] | null {
-  const n = y.length;
-  const f0 = f(t, y);
-  counters.nfev++;
-  const J = computeJacobianFD(f, t, y, f0);
-  counters.njev++;
-  counters.nfev += n;
-  const dfdt = computeDfDtFD(f, t, y, f0);
-  counters.nfev++;
-
-  const invGh = 1.0 / (GAMMA * h);
-  const W = new Float64Array(n * n);
-  for (let i = 0; i < n; i++) {
-    const mRow = massMatrix ? massMatrix[i] : undefined;
-    for (let j = 0; j < n; j++) {
-      const mij = mRow ? (mRow[j] ?? 0) : i === j ? 1.0 : 0.0;
-      W[i * n + j] = invGh * mij - J[i * n + j]!;
-    }
-  }
-  const fact = luFactorFlat(W, n);
-  counters.nlu++;
-
-  const invH = 1.0 / h;
-  const k1 = new Float64Array(n);
-  const k2 = new Float64Array(n);
-  const k3 = new Float64Array(n);
-  const k4 = new Float64Array(n);
-  const k5 = new Float64Array(n);
-  const k6 = new Float64Array(n);
-  const Mk1 = new Float64Array(n);
-  const Mk2 = new Float64Array(n);
-  const Mk3 = new Float64Array(n);
-  const Mk4 = new Float64Array(n);
-  const Mk5 = new Float64Array(n);
-  const yStage = new Array<number>(n);
-
-  // Stage 1
-  for (let i = 0; i < n; i++) k1[i] = (f0[i] ?? 0) + h * D1 * dfdt[i]!;
-  luSolveFlat(fact, k1);
-  applyMassVec(Mk1, k1, massMatrix, n);
-
-  // Stage 2
-  for (let i = 0; i < n; i++) yStage[i] = y[i]! + A21 * k1[i]!;
-  const f1 = f(t + C2 * h, yStage);
-  counters.nfev++;
-  for (let i = 0; i < n; i++) k2[i] = (f1[i] ?? 0) + invH * C21 * Mk1[i]! + h * D2 * dfdt[i]!;
-  luSolveFlat(fact, k2);
-  applyMassVec(Mk2, k2, massMatrix, n);
-
-  // Stage 3
-  for (let i = 0; i < n; i++) yStage[i] = y[i]! + A31 * k1[i]! + A32 * k2[i]!;
-  const f2 = f(t + C3 * h, yStage);
-  counters.nfev++;
-  for (let i = 0; i < n; i++) k3[i] = (f2[i] ?? 0) + invH * (C31 * Mk1[i]! + C32 * Mk2[i]!) + h * D3 * dfdt[i]!;
-  luSolveFlat(fact, k3);
-  applyMassVec(Mk3, k3, massMatrix, n);
-
-  // Stage 4
-  for (let i = 0; i < n; i++) yStage[i] = y[i]! + A41 * k1[i]! + A42 * k2[i]! + A43 * k3[i]!;
-  const f3 = f(t + C4 * h, yStage);
-  counters.nfev++;
-  for (let i = 0; i < n; i++)
-    k4[i] = (f3[i] ?? 0) + invH * (C41 * Mk1[i]! + C42 * Mk2[i]! + C43 * Mk3[i]!) + h * D4 * dfdt[i]!;
-  luSolveFlat(fact, k4);
-  applyMassVec(Mk4, k4, massMatrix, n);
-
-  // Stage 5
-  for (let i = 0; i < n; i++) yStage[i] = y[i]! + A51 * k1[i]! + A52 * k2[i]! + A53 * k3[i]! + A54 * k4[i]!;
-  const f4 = f(t + h, yStage);
-  counters.nfev++;
-  for (let i = 0; i < n; i++)
-    k5[i] = (f4[i] ?? 0) + invH * (C51 * Mk1[i]! + C52 * Mk2[i]! + C53 * Mk3[i]! + C54 * Mk4[i]!);
-  luSolveFlat(fact, k5);
-  applyMassVec(Mk5, k5, massMatrix, n);
-
-  // Stage 6 (4th-order stiffly accurate solution)
-  const yEmb = new Array<number>(n);
-  for (let i = 0; i < n; i++) yEmb[i] = yStage[i]! + k5[i]!;
-  const f5 = f(t + h, yEmb);
-  counters.nfev++;
-  for (let i = 0; i < n; i++)
-    k6[i] = (f5[i] ?? 0) + invH * (C61 * Mk1[i]! + C62 * Mk2[i]! + C63 * Mk3[i]! + C64 * Mk4[i]! + C65 * Mk5[i]!);
-  luSolveFlat(fact, k6);
-
-  const yOut = new Array<number>(n);
-  for (let i = 0; i < n; i++) {
-    const v = yEmb[i]! + k6[i]!;
-    if (!Number.isFinite(v)) return null;
-    yOut[i] = v;
-  }
-  return yOut;
 }
 
 function rodasBaseStepWasm(
@@ -551,20 +403,22 @@ export function rodas5p(
   let rejected = 0;
   let prevEvVals = evFns ? evFns.map((fn) => fn(t, y)) : null;
 
-  const wasm = n > 0 ? (getDefaultWasmExports() as Rodas5PWasmExports | null) : null;
-  const useWasmDense = Boolean(
-    n > 0 &&
-    wasm &&
-    typeof wasm.__new === "function" &&
-    typeof wasm.rodas5p_assemble_and_factor === "function" &&
-    typeof wasm.rodas5p_stage_step === "function" &&
-    typeof wasm.rodas5p_richardson_update_and_error === "function",
-  );
-
   let wasmScope: WasmScratchScope | null = null;
   let wasmCtx: Rodas5PWasmContext | null = null;
 
-  if (useWasmDense && wasm) {
+  if (n > 0) {
+    const wasm = getDefaultWasmExports() as Rodas5PWasmExports | null;
+    if (
+      !wasm ||
+      typeof wasm.rodas5p_assemble_and_factor !== "function" ||
+      typeof wasm.rodas5p_stage_step !== "function" ||
+      typeof wasm.rodas5p_richardson_update_and_error !== "function"
+    ) {
+      throw new Error(
+        "rodas5p requires WebAssembly runtime exports (rodas5p_assemble_and_factor, rodas5p_stage_step, rodas5p_richardson_update_and_error)",
+      );
+    }
+
     const hasMass = massMatrix ? 1 : 0;
     wasmScope = getRodas5PPool(wasm).scope();
     const alloc8 = (bytes: number): number => wasmScope!.allocU8((bytes + 7) & ~7).ptr;
@@ -630,43 +484,47 @@ export function rodas5p(
       let yNew: number[];
       let errNorm: number;
 
-      if (wasmCtx) {
+      if (n === 0) {
+        yNew = [];
+        errNorm = 0;
+      } else {
+        const ctx = wasmCtx!;
         // 1 coarse step of h + 2 half steps of h/2 -> Richardson 5th-order L-stable update in WASM
-        writeVecToWasm(wasmCtx.wasm, wasmCtx.yOuterPtr, y, n);
-        const okCoarse = rodasBaseStepWasm(wasmCtx, f, t, y, h, counters);
+        writeVecToWasm(ctx.wasm, ctx.yOuterPtr, y, n);
+        const okCoarse = rodasBaseStepWasm(ctx, f, t, y, h, counters);
         if (!okCoarse) {
           h *= 0.25;
           rejected++;
           continue;
         }
-        new Float64Array(wasmCtx.wasm.memory.buffer, wasmCtx.yCoarsePtr, n).set(
-          new Float64Array(wasmCtx.wasm.memory.buffer, wasmCtx.yStagePtr, n),
+        new Float64Array(ctx.wasm.memory.buffer, ctx.yCoarsePtr, n).set(
+          new Float64Array(ctx.wasm.memory.buffer, ctx.yStagePtr, n),
         );
 
-        const okMid = rodasBaseStepWasm(wasmCtx, f, t, y, 0.5 * h, counters);
+        const okMid = rodasBaseStepWasm(ctx, f, t, y, 0.5 * h, counters);
         if (!okMid) {
           h *= 0.25;
           rejected++;
           continue;
         }
-        readVecFromWasm(wasmCtx.wasm, wasmCtx.yStagePtr, wasmCtx.yMidJs, n);
+        readVecFromWasm(ctx.wasm, ctx.yStagePtr, ctx.yMidJs, n);
 
-        const okFine = rodasBaseStepWasm(wasmCtx, f, t + 0.5 * h, wasmCtx.yMidJs, 0.5 * h, counters);
+        const okFine = rodasBaseStepWasm(ctx, f, t + 0.5 * h, ctx.yMidJs, 0.5 * h, counters);
         if (!okFine) {
           h *= 0.25;
           rejected++;
           continue;
         }
-        new Float64Array(wasmCtx.wasm.memory.buffer, wasmCtx.yFinePtr, n).set(
-          new Float64Array(wasmCtx.wasm.memory.buffer, wasmCtx.yStagePtr, n),
+        new Float64Array(ctx.wasm.memory.buffer, ctx.yFinePtr, n).set(
+          new Float64Array(ctx.wasm.memory.buffer, ctx.yStagePtr, n),
         );
 
-        errNorm = wasmCtx.wasm.rodas5p_richardson_update_and_error!(
+        errNorm = ctx.wasm.rodas5p_richardson_update_and_error!(
           n,
-          wasmCtx.yOuterPtr,
-          wasmCtx.yCoarsePtr,
-          wasmCtx.yFinePtr,
-          wasmCtx.yNewPtr,
+          ctx.yOuterPtr,
+          ctx.yCoarsePtr,
+          ctx.yFinePtr,
+          ctx.yNewPtr,
           atol,
           rtol,
         );
@@ -676,31 +534,7 @@ export function rodas5p(
           continue;
         }
         yNew = new Array<number>(n);
-        readVecFromWasm(wasmCtx.wasm, wasmCtx.yNewPtr, yNew, n);
-      } else {
-        // 1 coarse step of h + 2 half steps of h/2 -> Richardson 5th-order L-stable update (TS fallback)
-        const yCoarse = rodasBaseStep(f, t, y, h, massMatrix, counters);
-        const yMid = yCoarse ? rodasBaseStep(f, t, y, 0.5 * h, massMatrix, counters) : null;
-        const yFine = yMid ? rodasBaseStep(f, t + 0.5 * h, yMid, 0.5 * h, massMatrix, counters) : null;
-
-        if (!yCoarse || !yFine) {
-          h *= 0.25;
-          rejected++;
-          continue;
-        }
-
-        yNew = new Array<number>(n);
-        let errSq = 0;
-        for (let i = 0; i < n; i++) {
-          const diff = yFine[i]! - yCoarse[i]!;
-          const yn = yFine[i]! + diff / 15.0; // (16 * yFine - yCoarse) / 15
-          yNew[i] = yn;
-          const sc = atol + rtol * Math.max(Math.abs(y[i]!), Math.abs(yn));
-          const e = Math.abs(diff) / (15.0 * sc);
-          errSq += e * e;
-        }
-
-        errNorm = Math.sqrt(errSq / Math.max(1, n));
+        readVecFromWasm(ctx.wasm, ctx.yNewPtr, yNew, n);
       }
 
       if (errNorm <= 1.0 || h <= minStep * 1.01) {

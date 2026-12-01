@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Box from "@modelscript/editor/internal/Box";
 import { Text } from "@primer/react";
 import React from "react";
-import Box from "../../../components/Box";
 import ComposeBox from "../../../components/ComposeBox";
 import Post from "../../../components/Post";
 import type { PostItem } from "../../../types/api";
@@ -53,7 +53,7 @@ export const PostDetailThreadView: React.FC<PostDetailThreadViewProps> = ({
         </div>
 
         <div id="article-discussion" style={{ scrollMarginTop: "70px" }}>
-          {user && (
+          {Boolean(user) && (
             <ReplyInputContainer>
               <ComposeBox replyToPost={post} onPostCreated={onReplyCreated} />
             </ReplyInputContainer>

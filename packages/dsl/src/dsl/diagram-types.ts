@@ -219,7 +219,6 @@ export interface VisualNodeConfig<
   style?: VisualStyle | undefined;
   size?: { width: number; height: number } | undefined;
   spatial?: SpatialPlacementConfig<FieldName> | undefined;
-  placement?: SpatialPlacementConfig<FieldName> | undefined; // Alias for backward-compat
   ports?: VisualPortConfig<RuleName, FieldName, QueryName, ModelAttrs> | undefined;
   compartments?: VisualCompartmentConfig<RuleName, FieldName, QueryName, ModelAttrs>[] | undefined;
 
@@ -241,10 +240,7 @@ export interface VisualNodeConfig<
   graphics?:
     | {
         query?:
-          | FieldName
-          | QueryName
-          | ((db: CodeGraph<ModelAttrs, RuleName, FieldName>, node: u32) => Cursor)
-          | undefined;
+          FieldName | QueryName | ((db: CodeGraph<ModelAttrs, RuleName, FieldName>, node: u32) => Cursor) | undefined;
         primitives?: Record<string, Record<string, string>> | undefined;
       }
     | undefined;
@@ -264,7 +260,6 @@ export interface VisualNodeConfig<
 
   /** Reactive simulation animation & dynamic expression evaluation */
   dynamics?: ReactiveDynamicsConfig | undefined;
-  animation?: ReactiveDynamicsConfig | undefined; // Alias for backward-compat
 }
 
 /** Visual Edge & Connection configuration */
@@ -284,7 +279,6 @@ export interface VisualEdgeConfig<
 
   /** Live simulation animation for edge states (e.g. flow velocity, current, active transitions) */
   dynamics?: ReactiveDynamicsConfig | undefined;
-  animation?: ReactiveDynamicsConfig | undefined; // Alias for backward-compat
 }
 
 /** General Diagram Projection (View / Slice / Perspective) */
@@ -293,7 +287,6 @@ export interface DiagramProjectionConfig<RuleName extends string = string, _Fiel
   description?: string | undefined;
   /** Perspective / Viewpoint identifier */
   perspective?: string | undefined;
-  viewpoint?: string | undefined; // Alias for backward-compat
   /** Explicit list of grammar rules included in this projection */
   includeRules?: (RuleName | string)[] | undefined;
   /** Explicit list of grammar rules excluded from this projection */
@@ -313,9 +306,7 @@ export interface DiagramProjectionConfig<RuleName extends string = string, _Fiel
   expose?: string[] | ((db: CodeGraph, root: u32) => Cursor) | undefined;
   /** Node filter predicate */
   filter?:
-    | ((db: CodeGraph, node: u32) => boolean)
-    | { bivarianceHack(entry: unknown): boolean }["bivarianceHack"]
-    | undefined;
+    ((db: CodeGraph, node: u32) => boolean) | { bivarianceHack(entry: unknown): boolean }["bivarianceHack"] | undefined;
   /** Layout strategy */
   defaultLayout?: "dagre" | "elk" | "grid" | "force" | "tree" | "sequence" | "circular" | "manual" | undefined;
 }
@@ -324,15 +315,12 @@ export interface DiagramProjectionConfig<RuleName extends string = string, _Fiel
 export interface InModelProjectionDiscoveryConfig<RuleName extends string = string, FieldName extends string = string> {
   /** The grammar rule defining views/projections in user code (e.g. 'ViewUsage', 'ViewDefinition') */
   rule?: NoInfer<RuleName> | undefined;
-  viewRule?: NoInfer<RuleName> | undefined; // Alias for backward-compat
   /** Perspective / viewpoint definition rule */
   perspectiveRule?: NoInfer<RuleName> | undefined;
-  viewpointRule?: NoInfer<RuleName> | undefined; // Alias for backward-compat
   /** Field extracting the projection name */
   nameField?: FieldName | undefined;
   /** Field extracting the viewpoint / perspective target reference */
   perspectiveField?: FieldName | undefined;
-  viewpointField?: FieldName | undefined; // Alias for backward-compat
   /** Field extracting the expose / scope query expression */
   exposeField?: FieldName | undefined;
   /** Field extracting the filter predicate expression */
@@ -360,8 +348,7 @@ export interface VisualMutationConfig {
   createEdge?: ((source: string, target: string, sourcePort?: string, targetPort?: string) => string) | undefined;
   createNode?: ((ruleName: string, name: string, x: number, y: number) => string) | undefined;
   updatePlacement?:
-    | ((db: CodeGraph, node: u32, x: number, y: number, w: number, h: number, rot: number) => void)
-    | undefined;
+    ((db: CodeGraph, node: u32, x: number, y: number, w: number, h: number, rot: number) => void) | undefined;
   deleteEntity?: ((db: CodeGraph, node: u32) => void) | undefined;
   renameEntity?: ((db: CodeGraph, node: u32, newName: string) => void) | undefined;
 
@@ -370,8 +357,7 @@ export interface VisualMutationConfig {
   edgeTemplate?: string | ((source: string, target: string) => string) | undefined;
   /** Per-relationship and per-view edge templates */
   edgeTemplates?:
-    | Record<string, string | ((src: string, tgt: string, srcPort?: string, tgtPort?: string) => string)>
-    | undefined;
+    Record<string, string | ((src: string, tgt: string, srcPort?: string, tgtPort?: string) => string)> | undefined;
   /** Section names for inserting elements (e.g. { edge: "equations", node: "elements" }) */
   sections?: Record<string, string> | undefined;
   defaultSection?: string | undefined;
@@ -599,11 +585,9 @@ export interface DiagramConfig<
 
   /** Static / built-in diagram projections */
   projections?: Record<string, DiagramProjectionConfig<RuleName, FieldName>> | undefined;
-  views?: Record<string, DiagramProjectionConfig<RuleName, FieldName>> | undefined; // Alias for backward-compat
 
   /** Dynamic in-model projection / view discovery from user AST (e.g. SysML2 views) */
   inModelProjections?: InModelProjectionDiscoveryConfig<RuleName, FieldName> | undefined;
-  inModelViews?: InModelProjectionDiscoveryConfig<RuleName, FieldName> | undefined; // Alias for backward-compat
 
   /** In-model graphic annotations & vector shape extraction (optional fallback) */
   annotations?: GraphicAnnotationsConfig<RuleName, FieldName> | undefined;
@@ -613,19 +597,14 @@ export interface DiagramConfig<
 
   /** Universal reactive dynamics & simulation animation protocol (e.g. DynamicSelect) */
   dynamics?: ReactiveDynamicsConfig | undefined;
-  dynamicSelect?: ReactiveDynamicsConfig | undefined; // Alias for backward-compat
 
   /** Visual entity / node configurations */
   entities?:
-    | Partial<Record<NoInfer<RuleName>, VisualNodeConfig<RuleName, FieldName, QueryName, ModelAttrs>>>
-    | undefined;
-  nodes?: Partial<Record<NoInfer<RuleName>, VisualNodeConfig<RuleName, FieldName, QueryName, ModelAttrs>>> | undefined; // Alias for backward-compat
+    Partial<Record<NoInfer<RuleName>, VisualNodeConfig<RuleName, FieldName, QueryName, ModelAttrs>>> | undefined;
 
   /** Visual relationship / edge configurations */
   connections?:
-    | Partial<Record<NoInfer<RuleName>, VisualEdgeConfig<RuleName, FieldName, QueryName, ModelAttrs>>>
-    | undefined;
-  edges?: Partial<Record<NoInfer<RuleName>, VisualEdgeConfig<RuleName, FieldName, QueryName, ModelAttrs>>> | undefined; // Alias for backward-compat
+    Partial<Record<NoInfer<RuleName>, VisualEdgeConfig<RuleName, FieldName, QueryName, ModelAttrs>>> | undefined;
 
   /** Visual mutations (Unparser-backed AST transformations) */
   mutations?: VisualMutationConfig | undefined;
@@ -691,9 +670,9 @@ export function compileDiagramConfigToPolyglot(diagramConfig?: DiagramConfig): {
     return { gfxConfig, graphicsConfig: gfxConfig, options: {} };
   }
 
-  // Compile nodes / entities
-  const nodes = diagramConfig.nodes || diagramConfig.entities || {};
-  for (const [ruleName, nodeCfg] of Object.entries(nodes)) {
+  // Compile entities
+  const entities = diagramConfig.entities || {};
+  for (const [ruleName, nodeCfg] of Object.entries(entities)) {
     if (!nodeCfg) continue;
     const role = nodeCfg.role || (nodeCfg.shape === "subsystem" || nodeCfg.shape === "package" ? "group" : "node");
     const shape = nodeCfg.shape || "rect";
@@ -759,14 +738,14 @@ export function compileDiagramConfigToPolyglot(diagramConfig?: DiagramConfig): {
         ports: portsObj,
         compartments,
         attrs: nodeAttrs,
-        animation: nodeCfg.animation || (nodeCfg as { animations?: ReactiveDynamicsConfig }).animations,
+        animation: nodeCfg.dynamics || (nodeCfg as { animations?: ReactiveDynamicsConfig }).animations,
       },
     };
   }
 
-  // Compile edges / connections
-  const edges = diagramConfig.edges || diagramConfig.connections || {};
-  for (const [ruleName, edgeCfg] of Object.entries(edges)) {
+  // Compile connections
+  const connections = diagramConfig.connections || {};
+  for (const [ruleName, edgeCfg] of Object.entries(connections)) {
     if (!edgeCfg) continue;
 
     const formatMarker = (marker?: string) => {
@@ -813,20 +792,20 @@ export function compileDiagramConfigToPolyglot(diagramConfig?: DiagramConfig): {
                 },
               }
             : undefined,
-        animation: edgeCfg.animation || (edgeCfg as { animations?: ReactiveDynamicsConfig }).animations,
+        animation: edgeCfg.dynamics || (edgeCfg as { animations?: ReactiveDynamicsConfig }).animations,
       },
     };
   }
 
   const options = {
-    customProjections: diagramConfig.projections || diagramConfig.views,
+    customProjections: diagramConfig.projections,
     structuralKinds: diagramConfig.structuralRules ? [...diagramConfig.structuralRules] : undefined,
     standaloneKinds: diagramConfig.standaloneRules ? [...diagramConfig.standaloneRules] : undefined,
     usageKinds: diagramConfig.usageRules ? [...diagramConfig.usageRules] : undefined,
     definitionKinds: diagramConfig.definitionRules ? [...diagramConfig.definitionRules] : undefined,
     portKinds: diagramConfig.portRules ? [...diagramConfig.portRules] : undefined,
     reactiveDynamics: diagramConfig.reactiveDynamics,
-    inModelDiscovery: diagramConfig.inModelProjections || diagramConfig.inModelViews,
+    inModelDiscovery: diagramConfig.inModelProjections,
     solderDots: true,
     mutations: diagramConfig.mutations,
     palette: diagramConfig.palette,

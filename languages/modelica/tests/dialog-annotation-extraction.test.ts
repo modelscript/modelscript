@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { createWasmParser } from "@modelscript/modelica/parser";
 import assert from "node:assert";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { buildComponentProperties } from "../src/diagram/data.js";
-import { computeParameterEdit } from "../src/diagram/edits.js";
+import { applyEditsToText, computeParameterEdit } from "../src/diagram/edits.js";
 import { ModelicaVariability } from "../src/types.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const modelicaWasm = path.resolve(__dirname, "../dist/parser.wasm");
 
 describe("Modelica Dialog(...) Annotation Extraction & Property Schema", () => {
   it("extracts Dialog(tab, group, enable) into structured EntityPropertySchema tabs and groups", () => {
@@ -183,51 +190,40 @@ describe("Modelica Dialog(...) Annotation Extraction & Property Schema", () => {
     assert.ok(props.iconSvg.includes("R=100"), "iconSvg must evaluate component's R=100 parameter");
   });
 
-  it("computes surgical parameter edits on AST modifications", () => {
-    // Mock class instance with AST declaration node
+  it("computes surgical parameter edits on CST modifications", async () => {
+    const { parser } = await createWasmParser(modelicaWasm);
+    const code = `model Circuit
+  Resistor r1(R=100);
+end Circuit;`;
+    const tree = parser.parse(code);
+    const findNodeByType = (node: any, type: string): any => {
+      if (!node) return null;
+      if (node.type === type) return node;
+      for (const ch of node.children || []) {
+        const found = findNodeByType(ch, type);
+        if (found) return found;
+      }
+      return null;
+    };
+    const compDecl = findNodeByType(tree.rootNode, "component_declaration");
+    assert.ok(compDecl, "component_declaration CST node must exist");
+
     const classInstance = {
       name: "Circuit",
-      components: [
-        {
-          name: "r1",
-          abstractSyntaxNode: {
-            declaration: {
-              modification: {
-                classModification: {
-                  startPosition: { row: 5, column: 14 },
-                  endPosition: { row: 5, column: 23 },
-                  modificationArguments: [
-                    {
-                      name: { parts: [{ text: "R" }] },
-                      modification: {
-                        startPosition: { row: 5, column: 17 },
-                        endPosition: { row: 5, column: 21 },
-                      },
-                      startPosition: { row: 5, column: 14 },
-                      endPosition: { row: 5, column: 21 },
-                    },
-                  ],
-                },
-              },
-            },
-          },
-        },
-      ],
+      components: [{ name: "r1", cstNode: compDecl }],
     };
 
     // Update existing modifier R = 220
     const edits = computeParameterEdit(classInstance as any, "r1", "R", "220");
     assert.strictEqual(edits.length, 1);
     assert.strictEqual(edits[0].newText, "=220");
-    assert.strictEqual(edits[0].range.start.line, 5);
-    assert.strictEqual(edits[0].range.start.character, 17);
-    assert.strictEqual(edits[0].range.end.character, 21);
+    assert.strictEqual(edits[0].range.start.line, 1);
+    assert.ok(applyEditsToText(code, edits).includes("Resistor r1(R=220);"));
 
     // Append new modifier use_HeatPort = true
     const addEdits = computeParameterEdit(classInstance as any, "r1", "use_HeatPort", "true");
     assert.strictEqual(addEdits.length, 1);
-    assert.strictEqual(addEdits[0].newText, ", use_HeatPort=true");
-    assert.strictEqual(addEdits[0].range.start.line, 5);
-    assert.strictEqual(addEdits[0].range.start.character, 22);
+    assert.strictEqual(addEdits[0].range.start.line, 1);
+    assert.ok(applyEditsToText(code, addEdits).includes("Resistor r1(R=100, use_HeatPort = true);"));
   });
 });

@@ -9,6 +9,7 @@
  */
 
 import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
+import { escapeXml } from "@modelscript/runtime";
 import type { P3743Bus, P3743Corridor, P3743Package, P3743VendorModelEncapsulation } from "./types.js";
 
 function localTag(name: string): string {
@@ -38,10 +39,6 @@ function childResource(el: XmlElement, propSuffix: string): string | undefined {
   if (!child) return undefined;
   const res = child.attributes.find((a) => localTag(a.name).toLowerCase() === "resource")?.value;
   return res?.startsWith("#") ? res.slice(1) : res;
-}
-
-function escapeXml(val: string): string {
-  return val.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
 /**

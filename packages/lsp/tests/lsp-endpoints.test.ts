@@ -5,7 +5,8 @@ import * as childProcess from "child_process";
 import crypto from "crypto";
 import expect from "expect";
 import * as fs from "fs";
-import { before as beforeAll, beforeEach, describe, it } from "node:test";
+import { after as afterAll, before as beforeAll, beforeEach, describe, it } from "node:test";
+import * as os from "os";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -37,8 +38,7 @@ describe("LSP Endpoints Integration Tests", () => {
   beforeAll(
     async () => {
       const result = buildParser(dsl as any);
-      tmpDir = path.join(__dirname, "scratch_lsp_test");
-      fs.mkdirSync(tmpDir, { recursive: true });
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-lsp-endpoints-"));
 
       for (const file of result.assemblyScriptFiles) {
         const filePath = path.join(tmpDir, file.filename);
@@ -127,6 +127,12 @@ describe("LSP Endpoints Integration Tests", () => {
     },
     { timeout: 120000 },
   );
+
+  afterAll(() => {
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 
   beforeEach(() => {
     if (typeof exports.lsp_clearDocuments === "function") {

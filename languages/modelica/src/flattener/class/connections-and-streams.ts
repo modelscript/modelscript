@@ -44,7 +44,7 @@ export function runConnectionsAndFinalize(
   connState.currentRootClassId = rootClassId;
   ModelicaPortBalancer.expandConnections(dae, {
     omcCompatibility: ctx.options.omcCompatibility,
-    useWasmKernel: ctx.options.useWasmKernel,
+    backend: ctx.options.backend,
     isOldFrontend,
     flowThreshold,
   });
@@ -128,7 +128,6 @@ export function runConnectionsAndFinalize(
     }
   }
   extractStateMachines(dae, ctx.options);
-  dae.groupEquationsForParity();
   ctx.checkBalance(dae, rootClassId);
   if (classCst?.text?.includes("showAnnotations") || classCst?.tree?.rootNode?.text?.includes("showAnnotations")) {
     populateShowAnnotations(ctx.db, dae, rootClassId);
@@ -175,7 +174,7 @@ export function flattenFromTopology(ctx: ClassFlattenerContext, graph: TopologyG
   topoState.flattener = ctx;
   ModelicaPortBalancer.expandConnections(dae, {
     omcCompatibility: ctx.options.omcCompatibility,
-    useWasmKernel: ctx.options.useWasmKernel,
+    backend: ctx.options.backend,
   });
 
   if (ctx.options.eliminateAliases) {

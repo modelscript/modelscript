@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { extractLanguageAST } from "@modelscript/dsl/codegen/ast-loader.js";
+import { extractLanguageAST } from "@modelscript/dsl/codegen/transpiler/ast-loader.js";
 import * as path from "path";
 import { fileURLToPath } from "url";
 

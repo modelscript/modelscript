@@ -254,7 +254,7 @@ export const INDUSTRIES: Industry[] = [
       ciFormats: ["SARIF", "JUnit XML", "CTRF", "DHF"],
       enterpriseFeatures: [
         "ITAR / EAR Export Control & OFAC Screening",
-        "Ed25519 Offline Air-Gapped License & Desktop Studio",
+        "Ed25519 Offline Air-Gapped License & Offline VS Code",
         "IC3/PDR Barrier Proofs & MC/DC Independence Vectors",
       ],
       docsLinks: [
@@ -824,7 +824,7 @@ export const INDUSTRIES: Industry[] = [
     compliance: {
       ciFormats: ["SARIF", "DHF", "CTRF", "JUnit XML"],
       enterpriseFeatures: [
-        "ITAR / EAR Export Control & Air-Gapped Desktop Studio",
+        "ITAR / EAR Export Control & Air-Gapped Appliance",
         "ReqIF ↔ SysML v2 ↔ RELAP5 Suspect-Link Impact Auditing",
         "NIST SP 800-82 / OSCAL OT Security Control Verification",
       ],
