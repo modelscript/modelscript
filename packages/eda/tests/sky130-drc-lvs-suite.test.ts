@@ -5,12 +5,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
-import { fileURLToPath } from "node:url";
-import { createBundledSky130PdkProvider } from "../../pdk-sky130/src/index.js";
-import { runRtlToGdsiiTapeoutWithPdk, type StdCellKind } from "../src/pdk/index.js";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runRtlToGdsiiTapeoutWithPdk, type MemoryPdkProvider, type StdCellKind } from "../src/pdk/index.js";
 import { SKY130A_ROUTING_GDS_LAYER_MAP, assembleTapeoutFromPlacement, type PlacementResult } from "../src/pnr/index.js";
 import { verifyGdsiiLvs } from "../src/signoff/lvs-drc.js";
 import type { MappedGateNetlist } from "../src/synth/synthesize.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+async function createBundledSky130PdkProvider(): Promise<MemoryPdkProvider> {
+  const entry = resolve(HERE, "../../pdk-sky130/dist/src/index.js");
+  const mod = (await import(pathToFileURL(entry).href)) as {
+    createBundledSky130PdkProvider: () => MemoryPdkProvider;
+  };
+  return mod.createBundledSky130PdkProvider();
+}
 
 const COUNTER8_VERILOG = `
 module counter8(
@@ -195,7 +204,7 @@ describe("Sky130 5-Design Physical Closure, Filler/Diode Assembly & LVS Suite", 
 
   for (const d of smallDesigns) {
     it(`routes ${d.name} on Sky130 with 0 fallback nets, clean LVS, and valid GDSII`, async () => {
-      const provider = createBundledSky130PdkProvider();
+      const provider = await createBundledSky130PdkProvider();
       const manifest = await provider.getManifest();
       const track = manifest.tracks[0]!;
 
@@ -234,7 +243,7 @@ describe("Sky130 5-Design Physical Closure, Filler/Diode Assembly & LVS Suite", 
   }
 
   it("inserts sky130_fd_sc_hd__fill_8/4/2/1, optional diode_2 hooks, and hole/min-area repairs", async () => {
-    const provider = createBundledSky130PdkProvider();
+    const provider = await createBundledSky130PdkProvider();
     const manifest = await provider.getManifest();
     const track = manifest.tracks[0]!;
     const footprints = await provider.getFootprints(track.id);
@@ -318,7 +327,7 @@ describe("Sky130 5-Design Physical Closure, Filler/Diode Assembly & LVS Suite", 
     const cpuSrc = readFileSync(resolve(fixturesDir, "cpu.v"), "utf8");
     const aluSrc = readFileSync(resolve(fixturesDir, "ALU.v"), "utf8");
 
-    const provider = createBundledSky130PdkProvider();
+    const provider = await createBundledSky130PdkProvider();
     const manifest = await provider.getManifest();
     const track = manifest.tracks[0]!;
 
