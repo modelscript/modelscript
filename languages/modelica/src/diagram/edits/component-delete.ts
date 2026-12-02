@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CstUnparser } from "@modelscript/dsl";
-import { Range, TextEdit } from "vscode-languageserver";
+import { Range, TextEdit } from "vscode-languageserver-types";
 import { Cst, type SyntaxNode } from "../../../src-gen/bindings.js";
 import {
   computeLineStarts,

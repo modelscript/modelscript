@@ -21,6 +21,7 @@
     "audit:export-compliance": "npx tsx scripts/lint/audit-export-compliance.ts",
     "audit:inspectors": "node scripts/ci/audit-inspectors.mjs --strict",
     "audit:languages": "npx tsx scripts/lint/audit-language-maturity.ts",
+    "automate": "node scripts/automations/run.mjs",
     "bench:browser-webgl": "npx tsx scripts/bench/verify-browser-webgl.ts",
     "bench:commercial": "npx tsx scripts/bench/verify-commercial-languages.ts",
     "bench:dae-scale": "npx tsx scripts/bench/benchmark-dae-scale.ts",

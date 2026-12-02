@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInJedecLibrarySync } from "./catalog/library-package-adapter.js";
 import { JedecErrorCode } from "./errors.js";
 import { jedecIndexing } from "./indexing.js";
@@ -68,19 +68,19 @@ export const jedecLanguage = language({
     FuseChecksumField: ($) => field("checksum", $["FuseChecksumToken"]!),
 
     // eslint-disable-next-line no-control-regex
-    StxToken: () => /\x02/,
+    StxToken: () => semanticToken("macro", /\x02/),
     // eslint-disable-next-line no-control-regex
-    EtxChecksumToken: () => /\x03[0-9A-Fa-f]{0,4}/,
-    PinCountToken: () => /QP\d+\*/,
-    FuseCountToken: () => /QF\d+\*/,
-    MaxVectorsToken: () => /QV\d+\*/,
-    DefaultFuseToken: () => /F[01]\*/,
-    SecurityFuseToken: () => /G[01]\*/,
-    DefaultTestToken: () => /X[01]\*/,
-    FuseChecksumToken: () => /C[0-9A-Fa-f]{1,4}\*/,
-    NoteToken: () => /N[^*]*\*/,
-    FuseListToken: () => /L\d+[ \t\r\n]+[01 \t\r\n]*\*/,
-    TestVectorToken: () => /V\d+[ \t]+[01CKHLXZNFPBckhlxznfpb]+\*/,
+    EtxChecksumToken: () => semanticToken("macro", /\x03[0-9A-Fa-f]{0,4}/),
+    PinCountToken: () => semanticToken("keyword", /QP\d+\*/),
+    FuseCountToken: () => semanticToken("keyword", /QF\d+\*/),
+    MaxVectorsToken: () => semanticToken("keyword", /QV\d+\*/),
+    DefaultFuseToken: () => semanticToken("property", /F[01]\*/),
+    SecurityFuseToken: () => semanticToken("property", /G[01]\*/),
+    DefaultTestToken: () => semanticToken("property", /X[01]\*/),
+    FuseChecksumToken: () => semanticToken("number", /C[0-9A-Fa-f]{1,4}\*/),
+    NoteToken: () => semanticToken("comment", /N[^*]*\*/),
+    FuseListToken: () => semanticToken("number", /L\d+[ \t\r\n]+[01 \t\r\n]*\*/),
+    TestVectorToken: () => semanticToken("string", /V\d+[ \t]+[01CKHLXZNFPBckhlxznfpb]+\*/),
   },
 });
 

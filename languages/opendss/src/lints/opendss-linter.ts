@@ -15,8 +15,35 @@ export interface OpenDssDiagnostic {
   range: DssRange;
 }
 
+const DEFAULT_DSS_RANGE: DssRange = { startLine: 1, startCol: 1, endLine: 1, endCol: 2 };
+
+function ensureNonEmptyDssRange(range?: DssRange): DssRange {
+  if (!range) return DEFAULT_DSS_RANGE;
+  const startLine = Math.max(1, range.startLine);
+  const startCol = Math.max(1, range.startCol);
+  const endLine = Math.max(startLine, range.endLine);
+  const endCol = endLine === startLine ? Math.max(startCol + 1, range.endCol) : Math.max(1, range.endCol);
+  return { startLine, startCol, endLine, endCol };
+}
+
+function resolveDeckFallbackRange(deck: DssDeck): DssRange {
+  const candidate =
+    deck.circuit?.range ??
+    deck.lines.values().next().value?.range ??
+    deck.transformers.values().next().value?.range ??
+    deck.loads.values().next().value?.range ??
+    deck.pvSystems.values().next().value?.range ??
+    deck.storages.values().next().value?.range ??
+    deck.capacitors.values().next().value?.range;
+  return ensureNonEmptyDssRange(candidate);
+}
+
 export function lintOpenDss(deck: DssDeck): OpenDssDiagnostic[] {
-  const diags: OpenDssDiagnostic[] = [];
+  const rawDiags: OpenDssDiagnostic[] = [];
+  const pushDiag = (diag: OpenDssDiagnostic) => {
+    rawDiags.push({ ...diag, range: ensureNonEmptyDssRange(diag.range) });
+  };
+  const diags = { push: pushDiag };
 
   // 1. M8405: Missing Circuit definition
   if (!deck.circuit) {
@@ -25,7 +52,7 @@ export function lintOpenDss(deck: DssDeck): OpenDssDiagnostic[] {
       rule: OpenDssErrorCode.MISSING_CIRCUIT_DEFINITION.rule,
       severity: OpenDssErrorCode.MISSING_CIRCUIT_DEFINITION.severity,
       message: OpenDssErrorCode.MISSING_CIRCUIT_DEFINITION.message(),
-      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      range: resolveDeckFallbackRange(deck),
     });
   }
 
@@ -262,11 +289,19 @@ export function lintOpenDss(deck: DssDeck): OpenDssDiagnostic[] {
       }
     }
     if (visited.size < knownBuses.size) {
-      let islandRange: DssRange = { startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+      let islandRange: DssRange | undefined;
       for (const [, line] of deck.lines) {
         if (!visited.has(line.bus1) || !visited.has(line.bus2)) {
           islandRange = line.range;
           break;
+        }
+      }
+      if (!islandRange) {
+        for (const [, xfmr] of deck.transformers) {
+          if (xfmr.buses.some((b) => !visited.has(b))) {
+            islandRange = xfmr.range;
+            break;
+          }
         }
       }
       diags.push({
@@ -274,7 +309,7 @@ export function lintOpenDss(deck: DssDeck): OpenDssDiagnostic[] {
         rule: OpenDssErrorCode.ISOLATED_ISLAND_NO_SLACK.rule,
         severity: OpenDssErrorCode.ISOLATED_ISLAND_NO_SLACK.severity,
         message: OpenDssErrorCode.ISOLATED_ISLAND_NO_SLACK.message(),
-        range: islandRange,
+        range: islandRange ?? resolveDeckFallbackRange(deck),
       });
     }
   }
@@ -296,5 +331,5 @@ export function lintOpenDss(deck: DssDeck): OpenDssDiagnostic[] {
     }
   }
 
-  return diags;
+  return rawDiags;
 }

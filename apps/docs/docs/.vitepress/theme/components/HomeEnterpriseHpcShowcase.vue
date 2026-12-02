@@ -17,7 +17,7 @@ interface ShowcaseTab {
 const tabs: ShowcaseTab[] = [
   {
     id: "ci-cd",
-    label: "Headless CI/CD Gate",
+    label: "Headless CI/CD gate",
     badge: "6 Presets · SARIF",
     icon: "terminal",
     summary:
@@ -25,7 +25,7 @@ const tabs: ShowcaseTab[] = [
   },
   {
     id: "hpc-sweeps",
-    label: "Sharded HPC Sweeps (100k+)",
+    label: "Sharded HPC sweeps (100k+)",
     badge: "Slurm · K8s Indexed",
     icon: "grid",
     summary:
@@ -33,7 +33,7 @@ const tabs: ShowcaseTab[] = [
   },
   {
     id: "zero-egress",
-    label: "Zero-Egress Appliance",
+    label: "Zero-egress appliance",
     badge: "13/13 Air-Gap Checks",
     icon: "shield",
     summary:
@@ -139,13 +139,11 @@ async function copyText(key: string, value: string): Promise<void> {
   <section class="ms-section home-enterprise-hpc" aria-label="Enterprise CI/CD, HPC sweeps, and zero-egress compliance">
     <div class="ms-container">
       <header class="ehpc-head">
-        <span class="ms-eyebrow">Enterprise &amp; Regulated Engineering</span>
-        <h2 class="ms-h2 ehpc-title">
-          Keep Your Incumbent Tools. Add Air-Gapped CI/CD, 100k-Case HPC Sweeps &amp; Signed Compliance.
-        </h2>
+        <span class="ms-eyebrow">Works with your existing tools</span>
+        <h2 class="ms-h2 ehpc-title">Wrap your toolchain in CI gates, HPC sweeps, and signed evidence</h2>
         <p class="ms-lead">
-          Drop deterministic verification, sharded batch simulation, and verifiable audit trails directly around your
-          existing Modelica, SysML v2, PSS/E, PSCAD, SPICE, KiCad, AMPL, and OLGA workflows.
+          Add deterministic verification, sharded batch simulation, and verifiable audit trails around your existing
+          Modelica, SysML v2, PSS/E, PSCAD, SPICE, KiCad, AMPL, and OLGA workflows.
         </p>
       </header>
 
@@ -190,7 +188,7 @@ async function copyText(key: string, value: string): Promise<void> {
         >
           <div class="ehpc-panel-top">
             <div>
-              <h3>Headless CI/CD Gate</h3>
+              <h3>Headless CI/CD gate</h3>
               <p>{{ tabs[0].summary }}</p>
             </div>
             <a class="ehpc-guide-link" href="/guide/ci-cd">
@@ -254,7 +252,7 @@ async function copyText(key: string, value: string): Promise<void> {
         >
           <div class="ehpc-panel-top">
             <div>
-              <h3>Sharded HPC Sweeps (100k+)</h3>
+              <h3>Sharded HPC sweeps (100k+)</h3>
               <p>{{ tabs[1].summary }}</p>
             </div>
             <a class="ehpc-guide-link" href="/guide/hpc-batch-sweeps">
@@ -369,7 +367,7 @@ async function copyText(key: string, value: string): Promise<void> {
         >
           <div class="ehpc-panel-top">
             <div>
-              <h3>Zero-Egress Appliance</h3>
+              <h3>Zero-egress appliance</h3>
               <p>{{ tabs[2].summary }}</p>
             </div>
             <a class="ehpc-guide-link" href="/guide/air-gapped-appliance">
@@ -1356,6 +1354,17 @@ async function copyText(key: string, value: string): Promise<void> {
 
   .ehpc-two-col {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .ehpc-copy-btn,
+  .ehpc-preset-pill,
+  .ehpc-anchor-chip,
+  .ehpc-guide-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 

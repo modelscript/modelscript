@@ -82,6 +82,7 @@ export interface SemanticPipelineContext {
   verificationDiagnosticsByUri: Map<string, Diagnostic[]>;
   reasonerDiagnosticsByUri: Map<string, Diagnostic[]>;
   digitalThreadDiagnosticsByUri: Map<string, Diagnostic[]>;
+  verifierDiagnosticsByUri?: Map<string, { text: string; diagnostics: Diagnostic[] }>;
   isCascadeRevalidationActive(): boolean;
   clearRevalidationTimer(): void;
   indexNativeDslDocument(uri: string, text: string, langId: string, languageDef?: unknown): boolean;
@@ -732,6 +733,16 @@ export async function runUnifiedSemanticPipelineImpl(
     const dtDiags = ctx.digitalThreadDiagnosticsByUri.get(uri) ?? ctx.digitalThreadDiagnosticsByUri.get(effectiveUri);
     if (dtDiags && dtDiags.length > 0) {
       newSemanticDiagnostics.push(...dtDiags);
+    }
+
+    const verEntry = ctx.verifierDiagnosticsByUri?.get(uri) ?? ctx.verifierDiagnosticsByUri?.get(effectiveUri);
+    if (verEntry) {
+      if (verEntry.text === text && verEntry.diagnostics.length > 0) {
+        newSemanticDiagnostics.push(...verEntry.diagnostics);
+      } else if (verEntry.text !== text) {
+        ctx.verifierDiagnosticsByUri?.delete(uri);
+        ctx.verifierDiagnosticsByUri?.delete(effectiveUri);
+      }
     }
 
     // ── Step 7: Populate Class / Symbol Wrappers for Trees ───────────────

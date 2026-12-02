@@ -18,6 +18,12 @@ declare const __FEATURE_FLAG_HOME_SEMANTIC_COORDINATOR__: boolean;
 declare const __FEATURE_FLAG_HOME_AI_AGENT__: boolean;
 declare const __FEATURE_FLAG_HOME_POLYGLOT_SANDBOX__: boolean;
 declare const __FEATURE_FLAG_HOME_TURBINE_SHOWCASE__: boolean;
+declare const __FEATURE_FLAG_HOME_THREAD__: boolean;
+declare const __FEATURE_FLAG_HOME_EDITOR_INSTALL__: boolean;
+declare const __FEATURE_FLAG_SANDBOX_RLVR_SLM__: boolean;
+declare const __FEATURE_FLAG_SANDBOX_AGENT_CHAT__: boolean;
+declare const __FEATURE_FLAG_SANDBOX_AGENT_JSON__: boolean;
+declare const __FEATURE_FLAG_CAD_VARIABLE_BINDINGS__: boolean;
 declare const __FEATURE_FLAG_PRICING__: boolean;
 declare const __FEATURE_FLAG_BENCHMARKS__: boolean;
 

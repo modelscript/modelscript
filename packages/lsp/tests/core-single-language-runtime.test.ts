@@ -58,11 +58,15 @@ describe("@modelscript/lsp/core single-language runtime", () => {
     assert.ok(Array.isArray(actionRes.result));
   });
 
-  it("extracts CST syntax errors and semantic tokens when a parser is attached", async () => {
+  it("extracts CST syntax errors and WASM semantic tokens when a parser is attached", async () => {
     const fakeParser = {
       parse: (input: string) => ({
+        facade: {
+          getSemanticTokens: () => new Uint32Array([0, 5, 0, 0]),
+        },
         rootNode: {
           type: "source_file",
+          ptr: 1,
           isNamed: true,
           startIndex: 0,
           endIndex: input.length,
@@ -119,6 +123,16 @@ describe("@modelscript/lsp/core single-language runtime", () => {
     assert.strictEqual(semRes.handled, true);
     const semData = (semRes.result as { data: number[] }).data;
     assert.ok(Array.isArray(semData) && semData.length >= 5);
+
+    const semRangeRes = await runtime.handleRequest({
+      method: "textDocument/semanticTokens/range",
+      code: "model ???",
+      documentUri: "file:///test.demo",
+      params: { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 5 } } },
+    });
+    assert.strictEqual(semRangeRes.handled, true);
+    const semRangeData = (semRangeRes.result as { data: number[] }).data;
+    assert.deepStrictEqual(semRangeData, semData.slice(0, 5));
   });
 
   it("extracts and formats compiled WASM CST lints from facade.getDiagnostics", async () => {

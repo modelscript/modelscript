@@ -531,7 +531,7 @@ export function solveOpenDssQsts(
       npts: 1,
       interval: 1.0,
       mult: [1.0],
-      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      range: deck.circuit?.range ?? { startLine: 1, startCol: 1, endLine: 1, endCol: 2 },
     };
   }
 

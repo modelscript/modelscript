@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 
-import { choice, field, language, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInAdamsLibrarySync } from "./catalog/library-package-adapter.js";
 import { indexAdamsDocument } from "./indexing.js";
 import { adamsPolyglotConfig } from "./tgg/index.js";
@@ -15,7 +15,7 @@ export const adamsLanguage = language({
   fileExtensions: [".adm", ".cmd", ".acf"],
   maturity: "beta",
   word: ($) => $["Identifier"]!,
-  extras: ($) => [/[ \t\r\n]+/, "&", $["Comment"]!],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("macro", "&"), $["Comment"]!],
   indexing: {
     indexFile: indexAdamsDocument,
   },
@@ -82,36 +82,52 @@ export const adamsLanguage = language({
       ),
 
     PartCard: ($) =>
-      seq($["PartHeader"]!, field("id", choice($["NumberLiteral"]!, $["Identifier"]!)), repeat($["CardArg"]!)),
+      seq(
+        $["PartHeader"]!,
+        field("id", choice($["NumberLiteral"]!, semanticToken("class", $["Identifier"]!, ["declaration"]))),
+        repeat($["CardArg"]!),
+      ),
 
     MarkerCard: ($) =>
-      seq($["MarkerHeader"]!, field("id", choice($["NumberLiteral"]!, $["Identifier"]!)), repeat($["CardArg"]!)),
+      seq(
+        $["MarkerHeader"]!,
+        field("id", choice($["NumberLiteral"]!, semanticToken("property", $["Identifier"]!, ["declaration"]))),
+        repeat($["CardArg"]!),
+      ),
 
     JointCard: ($) =>
-      seq($["JointHeader"]!, field("id", choice($["NumberLiteral"]!, $["Identifier"]!)), repeat($["CardArg"]!)),
+      seq(
+        $["JointHeader"]!,
+        field("id", choice($["NumberLiteral"]!, semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        repeat($["CardArg"]!),
+      ),
 
     ForceCard: ($) =>
-      seq($["ForceHeader"]!, field("id", choice($["NumberLiteral"]!, $["Identifier"]!)), repeat($["CardArg"]!)),
+      seq(
+        $["ForceHeader"]!,
+        field("id", choice($["NumberLiteral"]!, semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        repeat($["CardArg"]!),
+      ),
 
     MotionCard: ($) =>
-      seq($["MotionHeader"]!, field("id", choice($["NumberLiteral"]!, $["Identifier"]!)), repeat($["CardArg"]!)),
+      seq(
+        $["MotionHeader"]!,
+        field("id", choice($["NumberLiteral"]!, semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        repeat($["CardArg"]!),
+      ),
 
-    SimulateCard: ($) => seq($["SimulateHeader"]!, field("type", $["Identifier"]!), repeat($["CardArg"]!)),
+    SimulateCard: ($) =>
+      seq($["SimulateHeader"]!, field("type", semanticToken("keyword", $["Identifier"]!)), repeat($["CardArg"]!)),
 
     GenericCard: ($) => seq($["GenericHeader"]!, repeat($["CardArg"]!)),
 
-    EndCard: () => choice("END", "end"),
+    EndCard: () => semanticToken("keyword", choice("END", "end")),
 
     CardArg: ($) =>
       choice(
         ",",
-        "=",
-        "+",
-        "-",
-        "*",
-        "/",
-        "^",
-        seq(choice("END", "end"), "="),
+        semanticToken("operator", choice("=", "+", "-", "*", "/", "^")),
+        seq(semanticToken("keyword", choice("END", "end")), semanticToken("operator", "=")),
         $["ParenExpr"]!,
         $["Identifier"]!,
         $["NumberLiteral"]!,
@@ -120,18 +136,22 @@ export const adamsLanguage = language({
 
     ParenExpr: ($) => seq("(", repeat($["CardArg"]!), ")"),
 
-    PartHeader: () => /(?:PART|part)\//,
-    MarkerHeader: () => /(?:MARKER|marker)\//,
-    JointHeader: () => /(?:JOINT|joint)\//,
-    ForceHeader: () => /(?:SPRINGDAMPER|springdamper|SFORCE|sforce|VFORCE|vforce|GFORCE|gforce|BUSHING|bushing)\//,
-    MotionHeader: () => /(?:MOTION|motion)\//,
-    SimulateHeader: () => /(?:SIMULATE|simulate)\//,
-    GenericHeader: () => /[A-Za-z_][A-Za-z0-9_.:]*\//,
+    PartHeader: () => semanticToken("keyword", /(?:PART|part)\//),
+    MarkerHeader: () => semanticToken("keyword", /(?:MARKER|marker)\//),
+    JointHeader: () => semanticToken("keyword", /(?:JOINT|joint)\//),
+    ForceHeader: () =>
+      semanticToken(
+        "keyword",
+        /(?:SPRINGDAMPER|springdamper|SFORCE|sforce|VFORCE|vforce|GFORCE|gforce|BUSHING|bushing)\//,
+      ),
+    MotionHeader: () => semanticToken("keyword", /(?:MOTION|motion)\//),
+    SimulateHeader: () => semanticToken("keyword", /(?:SIMULATE|simulate)\//),
+    GenericHeader: () => semanticToken("keyword", /[A-Za-z_][A-Za-z0-9_.:]*\//),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.:]*/,
-    NumberLiteral: () => /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[dD]?/,
-    StringLiteral: () => /"[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"|'[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*'/,
-    Comment: () => /(?:!|\$|\/\/)[^\r\n]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.:]*/),
+    NumberLiteral: () => semanticToken("number", /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[dD]?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"|'[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*'/),
+    Comment: () => semanticToken("comment", /(?:!|\$|\/\/)[^\r\n]*/),
   },
 });
 

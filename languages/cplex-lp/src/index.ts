@@ -9,6 +9,7 @@ export {
   LspSymbolKind,
   getCplexLpDocumentSymbols,
   getCplexLpHover,
+  getCplexLpSemanticTokens,
   validateCplexLp,
   type LspDiagnostic,
   type LspDocumentSymbol,

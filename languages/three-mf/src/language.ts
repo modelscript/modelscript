@@ -8,7 +8,7 @@
  * topology verification, DAE lowering, and STEP AP242 / OpenSCAD projections.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { indexThreeMfFile } from "./indexing.js";
 import { lintThreeMfDocument } from "./lints/rules.js";
 import { parseThreeMf } from "./parser/index.js";
@@ -30,7 +30,9 @@ export const threeMfLanguage = language({
   extras: ($) => {
     const comment = $["COMMENT"];
     const pi = $["PROCESSING_INSTRUCTION"];
-    return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
   rules: xmlRules,
 

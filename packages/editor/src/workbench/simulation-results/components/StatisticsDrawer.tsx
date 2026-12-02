@@ -32,7 +32,7 @@ export const StatisticsDrawer: React.FC<StatisticsDrawerProps> = ({
         padding: "8px 12px",
         background: "var(--bgColor-muted, var(--ms-bg-elv))",
         fontSize: "11px",
-        fontFamily: "var(--font-mono, monospace)",
+        fontFamily: "var(--ms-font-mono, monospace)",
       }}
     >
       <div style={{ minWidth: 440 }}>

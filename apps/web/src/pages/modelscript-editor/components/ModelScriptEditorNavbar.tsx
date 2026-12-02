@@ -296,10 +296,11 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
       {/* Left: Sidebar toggle, brand, document title & language metadata */}
       <NavLeft>
         {onToggleSidebar && (
-          <IconButton
-            icon={isSidebarOpen === false ? SidebarExpandIcon : SidebarCollapseIcon}
-            size="small"
-            variant="invisible"
+          <button
+            type="button"
+            className="nav-sidebar-toggle"
+            data-active={isSidebarOpen !== false ? "true" : "false"}
+            aria-pressed={isSidebarOpen !== false}
             aria-label={isSidebarOpen === false ? "Show Libraries sidebar" : "Hide Libraries sidebar"}
             title={
               isSidebarOpen === false
@@ -307,8 +308,10 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                 : `Hide Libraries sidebar (${isMac ? "⌘B" : "Ctrl+B"})`
             }
             onClick={onToggleSidebar}
-            style={{ height: 28, width: 28, borderRadius: 6, flexShrink: 0 }}
-          />
+          >
+            {isSidebarOpen === false ? <SidebarExpandIcon size={15} /> : <SidebarCollapseIcon size={15} />}
+            <span className="nav-sidebar-toggle-label">Library</span>
+          </button>
         )}
         <BrandLink
           href={homeUrl}
@@ -321,7 +324,16 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             src={customLogoSrc || (theme === "dark" ? "/ms-logo-light.png" : "/ms-logo.png")}
             alt="ModelScript"
             height={22}
-            style={{ height: "22px", width: "auto", flexShrink: 0, display: "block", borderRadius: "4px" }}
+            style={{
+              height: "22px",
+              width: customLogoSrc ? "auto" : "22px",
+              minWidth: "22px",
+              maxWidth: "120px",
+              objectFit: "contain",
+              flexShrink: 0,
+              display: "block",
+              borderRadius: "4px",
+            }}
             data-testid="modelscript-brand-icon"
           />
           {Boolean(customLogoSrc) && (
@@ -338,6 +350,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             variant="default"
             leadingVisual={PlusIcon}
             onClick={handleNewModel}
+            className="nav-icon-only-sm"
             data-testid="modelscript-new-model-btn"
             aria-label="New model"
             title="New workspace & New Model"
@@ -558,8 +571,11 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             }}
           >
             <AlertIcon size={12} />
-            <span>
+            <span className="nav-hide-xs">
               {runStatus?.errors ?? 1} {(runStatus?.errors ?? 1) === 1 ? "error" : "errors"}
+            </span>
+            <span className="nav-show-xs" style={{ display: "none" }}>
+              {runStatus?.errors ?? 1}
             </span>
           </button>
         )}
@@ -601,6 +617,8 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
             size="small"
             variant="invisible"
             leadingVisual={ShareIcon}
+            aria-label="Share and export"
+            title="Share & Export"
             className="nav-icon-only-xl"
             style={{ height: 28, borderRadius: 8 }}
           >
@@ -689,6 +707,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
           <Button
             size="small"
             variant="primary"
+            className="nav-hide-mobile-run"
             leadingVisual={isSimulating ? undefined : PlayIcon}
             onClick={onSimulate}
             disabled={isSimulating}
@@ -717,8 +736,12 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   style={{
                     width: 12,
                     height: 12,
-                    border: "2px solid #ffffff",
+                    borderWidth: 2,
+                    borderStyle: "solid",
                     borderTopColor: "transparent",
+                    borderRightColor: "#ffffff",
+                    borderBottomColor: "#ffffff",
+                    borderLeftColor: "#ffffff",
                     borderRadius: "50%",
                     animation: "spin 0.8s linear infinite",
                     display: "inline-block",
@@ -758,6 +781,8 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                 variant="default"
                 leadingVisual={ZapIcon}
                 onClick={onPublishToFeed}
+                aria-label={effectivePublishLabel}
+                title={effectivePublishLabel}
                 className="nav-icon-only-xl"
                 style={{ height: 28, borderRadius: 8, fontWeight: 600 }}
               >
@@ -830,7 +855,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   Sign In
                 </Button>
               </Link>
-              <Link to="/signup" style={{ textDecoration: "none" }}>
+              <Link to="/signup" style={{ textDecoration: "none" }} className="nav-hide-sm">
                 <Button
                   size="small"
                   variant="default"

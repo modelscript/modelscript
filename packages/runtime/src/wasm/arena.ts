@@ -126,6 +126,7 @@ export {
   clearAstMarks,
   dropRoot,
   evictDocumentArena,
+  getDocumentChunkCount,
   initArena,
   registerRoot,
   resetGeneration,

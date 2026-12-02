@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInGpssLibrarySync } from "./catalog/library-package-adapter.js";
 import { GpssErrorCode } from "./errors.js";
 import { gpssIndexing } from "./indexing.js";
@@ -29,43 +29,47 @@ export const gpssLanguage = language({
 
     Statement: ($) =>
       seq(
-        optional(field("label", $["Identifier"]!)),
+        optional(field("label", semanticToken("class", $["Identifier"]!, ["declaration"]))),
         field("opcode", $["Opcode"]!),
         optional(field("aux", $["AuxOperator"]!)),
         optional(field("operands", $["OperandList"]!)),
       ),
 
     Opcode: () =>
-      choice(
-        "GENERATE",
-        "SEIZE",
-        "RELEASE",
-        "ADVANCE",
-        "QUEUE",
-        "DEPART",
-        "ENTER",
-        "LEAVE",
-        "TRANSFER",
-        "SPLIT",
-        "ASSEMBLE",
-        "ASSIGN",
-        "TEST",
-        "GATE",
-        "TABULATE",
-        "TERMINATE",
-        "STORAGE",
-        "TABLE",
-        "FUNCTION",
-        "EQU",
-        "START",
-        "RESET",
-        "CLEAR",
-        "END",
-        "SIMULATE",
-        "RMULT",
+      semanticToken(
+        "keyword",
+        choice(
+          "GENERATE",
+          "SEIZE",
+          "RELEASE",
+          "ADVANCE",
+          "QUEUE",
+          "DEPART",
+          "ENTER",
+          "LEAVE",
+          "TRANSFER",
+          "SPLIT",
+          "ASSEMBLE",
+          "ASSIGN",
+          "TEST",
+          "GATE",
+          "TABULATE",
+          "TERMINATE",
+          "STORAGE",
+          "TABLE",
+          "FUNCTION",
+          "EQU",
+          "START",
+          "RESET",
+          "CLEAR",
+          "END",
+          "SIMULATE",
+          "RMULT",
+        ),
       ),
 
-    AuxOperator: () => choice("E", "NE", "G", "GE", "L", "LE", "NU", "U", "SNF", "SF", "SE", "SNE"),
+    AuxOperator: () =>
+      semanticToken("enumMember", choice("E", "NE", "G", "GE", "L", "LE", "NU", "U", "SNF", "SF", "SE", "SNE")),
 
     OperandList: ($) =>
       seq(choice($["Operand"]!, seq(",", $["Operand"]!)), repeat(seq(choice(",", "/"), optional($["Operand"]!)))),
@@ -80,11 +84,11 @@ export const gpssLanguage = language({
         repeat(seq("/", $["NumberLiteral"]!, ",", $["NumberLiteral"]!)),
       ),
 
-    SnaRef: () => /(?:FR|SR|FN|Q|F|S|R|P)\$[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    SnaRef: () => semanticToken("property", /(?:FR|SR|FN|Q|F|S|R|P)\$[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
     Newline: () => /\r?\n/,
-    Comment: () => /(?:;[^\r\n]*|\*[^\r\n]*)/,
+    Comment: () => semanticToken("comment", /(?:;[^\r\n]*|\*[^\r\n]*)/),
   },
 });
 

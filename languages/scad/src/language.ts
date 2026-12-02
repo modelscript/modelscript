@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Solid } from "@modelscript/cad";
-import { choice, def, field, language, optional, prec, ref, repeat, seq } from "@modelscript/dsl";
+import { choice, def, field, language, optional, prec, ref, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { indexScadDocument } from "./indexing.js";
 import type { ScadCstNode } from "./patcher.js";
 import { scadPolyglotConfig } from "./tgg/index.js";
@@ -483,7 +483,11 @@ export const scadLanguage = language({
     lineComment: "//",
   },
 
-  extras: () => [/\s+/],
+  extras: () => [
+    /\s+/,
+    semanticToken("comment", /\/\/[^\r\n]*/),
+    semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
+  ],
 
   rules: {
     SourceFile: ($) => repeat($["Statement"]!),
@@ -503,9 +507,9 @@ export const scadLanguage = language({
         $["_EmptyStatement"]!,
       ),
 
-    IncludeStatement: ($) => $["INCLUDE_DIRECTIVE"]!,
+    IncludeStatement: ($) => semanticToken("macro", $["INCLUDE_DIRECTIVE"]!),
 
-    UseStatement: ($) => $["USE_DIRECTIVE"]!,
+    UseStatement: ($) => semanticToken("macro", $["USE_DIRECTIVE"]!),
 
     _EmptyStatement: () => ";",
 
@@ -514,7 +518,12 @@ export const scadLanguage = language({
     // Variable assignment statement (`name = expr;`) with duplicate-assignment lint query
     VariableDeclaration: ($) =>
       def({
-        syntax: seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["Expression"]!), ";"),
+        syntax: seq(
+          field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+          semanticToken("operator", "="),
+          field("value", $["Expression"]!),
+          ";",
+        ),
         symbol: (self: Record<string, string>) => ({
           kind: "Variable",
           name: self["name"] ?? "",
@@ -554,8 +563,8 @@ export const scadLanguage = language({
     ModuleDeclaration: ($) =>
       def({
         syntax: seq(
-          "module",
-          field("name", $["IDENTIFIER"]!),
+          semanticToken("keyword", "module"),
+          field("name", semanticToken("class", $["IDENTIFIER"]!, ["declaration"])),
           "(",
           optional(field("parameters", $["ParameterList"]!)),
           ")",
@@ -601,12 +610,12 @@ export const scadLanguage = language({
     FunctionDeclaration: ($) =>
       def({
         syntax: seq(
-          "function",
-          field("name", $["IDENTIFIER"]!),
+          semanticToken("keyword", "function"),
+          field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
           "(",
           optional(field("parameters", $["ParameterList"]!)),
           ")",
-          "=",
+          semanticToken("operator", "="),
           field("body", $["Expression"]!),
           ";",
         ),
@@ -650,24 +659,33 @@ export const scadLanguage = language({
         prec.right(
           1,
           seq(
-            "if",
+            semanticToken("keyword", "if"),
             "(",
             field("condition", $["Expression"]!),
             ")",
             field("consequence", $["Statement"]!),
-            "else",
+            semanticToken("keyword", "else"),
             field("alternative", $["Statement"]!),
           ),
         ),
-        prec.right(0, seq("if", "(", field("condition", $["Expression"]!), ")", field("consequence", $["Statement"]!))),
+        prec.right(
+          0,
+          seq(
+            semanticToken("keyword", "if"),
+            "(",
+            field("condition", $["Expression"]!),
+            ")",
+            field("consequence", $["Statement"]!),
+          ),
+        ),
       ),
 
     ForStatement: ($) =>
       seq(
-        "for",
+        semanticToken("keyword", "for"),
         "(",
-        field("var", $["IDENTIFIER"]!),
-        "=",
+        field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("range", $["Expression"]!),
         ")",
         field("body", $["Statement"]!),
@@ -675,13 +693,21 @@ export const scadLanguage = language({
 
     ParameterList: ($) => seq($["Parameter"]!, repeat(seq(",", $["Parameter"]!))),
 
-    Parameter: ($) => seq(field("name", $["IDENTIFIER"]!), optional(seq("=", field("default", $["Expression"]!)))),
+    Parameter: ($) =>
+      seq(
+        field("name", semanticToken("parameter", $["IDENTIFIER"]!, ["declaration"])),
+        optional(seq(semanticToken("operator", "="), field("default", $["Expression"]!))),
+      ),
 
     ArgumentList: ($) => seq($["Argument"]!, repeat(seq(",", $["Argument"]!))),
 
     Argument: ($) =>
       choice(
-        seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["Expression"]!)),
+        seq(
+          field("name", semanticToken("parameter", $["IDENTIFIER"]!)),
+          semanticToken("operator", "="),
+          field("value", $["Expression"]!),
+        ),
         field("value", $["Expression"]!),
       ),
 
@@ -708,34 +734,34 @@ export const scadLanguage = language({
 
     TransformOp: ($) =>
       choice(
-        seq("translate", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("rotate", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("scale", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("mirror", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("multmatrix", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("color", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("offset", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "translate"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "rotate"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "scale"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "mirror"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "multmatrix"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "color"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "offset"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
       ),
 
     LinearExtrudeOp: ($) =>
       choice(
-        seq("linear_extrude", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("rotate_extrude", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "linear_extrude"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "rotate_extrude"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
       ),
 
     BooleanOp: ($) =>
       choice(
-        seq("union", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("difference", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("intersection", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("hull", "(", optional(field("args", $["ArgumentList"]!)), ")"),
-        seq("minkowski", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "union"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "difference"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "intersection"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "hull"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        seq(semanticToken("function", "minkowski"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
       ),
 
     // ModelScript extension for tagging boundary patches/ports on 3D solids
     TagPortOp: ($) =>
       def({
-        syntax: seq("tag_port", "(", field("args", $["ArgumentList"]!), ")"),
+        syntax: seq(semanticToken("function", "tag_port"), "(", field("args", $["ArgumentList"]!), ")"),
         symbol: (self: Record<string, string>) => ({
           kind: "TaggedPort",
           name: self["args"] ?? "",
@@ -750,17 +776,20 @@ export const scadLanguage = language({
     MethodCall: ($) => seq(".", field("name", $["MethodName"]!), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
     MethodName: ($) =>
-      choice(
-        $["IDENTIFIER"]!,
-        "translate",
-        "rotate",
-        "scale",
-        "mirror",
-        "multmatrix",
-        "color",
-        "offset",
-        "fillet",
-        "chamfer",
+      semanticToken(
+        "function",
+        choice(
+          $["IDENTIFIER"]!,
+          "translate",
+          "rotate",
+          "scale",
+          "mirror",
+          "multmatrix",
+          "color",
+          "offset",
+          "fillet",
+          "chamfer",
+        ),
       ),
 
     PrimarySolid: ($) =>
@@ -775,23 +804,34 @@ export const scadLanguage = language({
         $["ModuleInstantiation"]!,
       ),
 
-    CubePrimitive: ($) => seq("cube", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    CubePrimitive: ($) => seq(semanticToken("function", "cube"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    CylinderPrimitive: ($) => seq("cylinder", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    CylinderPrimitive: ($) =>
+      seq(semanticToken("function", "cylinder"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    SpherePrimitive: ($) => seq("sphere", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    SpherePrimitive: ($) =>
+      seq(semanticToken("function", "sphere"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    PolyhedronPrimitive: ($) => seq("polyhedron", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    PolyhedronPrimitive: ($) =>
+      seq(semanticToken("function", "polyhedron"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    PolygonPrimitive: ($) => seq("polygon", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    PolygonPrimitive: ($) =>
+      seq(semanticToken("function", "polygon"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    CirclePrimitive: ($) => seq("circle", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    CirclePrimitive: ($) =>
+      seq(semanticToken("function", "circle"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
-    SquarePrimitive: ($) => seq("square", "(", optional(field("args", $["ArgumentList"]!)), ")"),
+    SquarePrimitive: ($) =>
+      seq(semanticToken("function", "square"), "(", optional(field("args", $["ArgumentList"]!)), ")"),
 
     ModuleInstantiation: ($) =>
       ref({
-        syntax: seq(field("name", $["IDENTIFIER"]!), "(", optional(field("args", $["ArgumentList"]!)), ")"),
+        syntax: seq(
+          field("name", semanticToken("function", $["IDENTIFIER"]!)),
+          "(",
+          optional(field("args", $["ArgumentList"]!)),
+          ")",
+        ),
         name: (self: Record<string, string>) => self["name"] ?? "",
         targetKinds: ["Module", "Class", "Definition", "Function"],
         resolve: "lexical",
@@ -812,18 +852,24 @@ export const scadLanguage = language({
     LetExpression: ($) =>
       prec.right(
         PREC.CONDITIONAL,
-        seq("let", "(", optional(field("bindings", $["ArgumentList"]!)), ")", field("body", $["Expression"]!)),
+        seq(
+          semanticToken("keyword", "let"),
+          "(",
+          optional(field("bindings", $["ArgumentList"]!)),
+          ")",
+          field("body", $["Expression"]!),
+        ),
       ),
 
     ListComprehension: ($) =>
       seq(
-        "for",
+        semanticToken("keyword", "for"),
         "(",
-        field("var", $["IDENTIFIER"]!),
-        "=",
+        field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("range", $["Expression"]!),
         ")",
-        optional(seq("if", "(", field("condition", $["Expression"]!), ")")),
+        optional(seq(semanticToken("keyword", "if"), "(", field("condition", $["Expression"]!), ")")),
         field("body", $["Expression"]!),
       ),
 
@@ -832,9 +878,9 @@ export const scadLanguage = language({
         PREC.CONDITIONAL,
         seq(
           field("condition", $["Expression"]!),
-          "?",
+          semanticToken("operator", "?"),
           field("consequence", $["Expression"]!),
-          ":",
+          semanticToken("operator", ":"),
           field("alternative", $["Expression"]!),
         ),
       ),
@@ -843,44 +889,67 @@ export const scadLanguage = language({
       choice(
         prec.left(
           PREC.OR,
-          seq(field("left", $["Expression"]!), field("operator", "||"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "||")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           PREC.AND,
-          seq(field("left", $["Expression"]!), field("operator", "&&"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "&&")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           PREC.EQUALITY,
-          seq(field("left", $["Expression"]!), field("operator", choice("==", "!=")), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", choice("==", "!="))),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           PREC.RELATIONAL,
           seq(
             field("left", $["Expression"]!),
-            field("operator", choice("<", "<=", ">", ">=")),
+            field("operator", semanticToken("operator", choice("<", "<=", ">", ">="))),
             field("right", $["Expression"]!),
           ),
         ),
         prec.left(
           PREC.ADDITIVE,
-          seq(field("left", $["Expression"]!), field("operator", choice("+", "-")), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", choice("+", "-"))),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           PREC.MULTIPLICATIVE,
           seq(
             field("left", $["Expression"]!),
-            field("operator", choice("*", "/", "%")),
+            field("operator", semanticToken("operator", choice("*", "/", "%"))),
             field("right", $["Expression"]!),
           ),
         ),
         prec.right(
           PREC.POWER,
-          seq(field("left", $["Expression"]!), field("operator", "^"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            field("operator", semanticToken("operator", "^")),
+            field("right", $["Expression"]!),
+          ),
         ),
       ),
 
     UnaryExpression: ($) =>
-      prec(PREC.UNARY, seq(field("operator", choice("!", "-", "+")), field("operand", $["Expression"]!))),
+      prec(
+        PREC.UNARY,
+        seq(field("operator", semanticToken("operator", choice("!", "-", "+"))), field("operand", $["Expression"]!)),
+      ),
 
     PostfixExpression: ($) =>
       choice(
@@ -921,9 +990,9 @@ export const scadLanguage = language({
       seq(
         "[",
         field("start", $["Expression"]!),
-        ":",
+        semanticToken("operator", ":"),
         choice(
-          seq(field("step", $["Expression"]!), ":", field("end", $["Expression"]!)),
+          seq(field("step", $["Expression"]!), semanticToken("operator", ":"), field("end", $["Expression"]!)),
           field("end", $["Expression"]!),
         ),
         "]",
@@ -931,19 +1000,19 @@ export const scadLanguage = language({
 
     // ── Terminals ──────────────────────────────────────────────────────────
 
-    INCLUDE_DIRECTIVE: () => /include[ \t]*<[^>\r\n]+>/,
+    INCLUDE_DIRECTIVE: () => semanticToken("macro", /include[ \t]*<[^>\r\n]+>/),
 
-    USE_DIRECTIVE: () => /use[ \t]*<[^>\r\n]+>/,
+    USE_DIRECTIVE: () => semanticToken("macro", /use[ \t]*<[^>\r\n]+>/),
 
-    IDENTIFIER: () => /\$?[a-zA-Z_][a-zA-Z0-9_]*/,
+    IDENTIFIER: () => semanticToken("variable", /\$?[a-zA-Z_][a-zA-Z0-9_]*/),
 
-    NUMBER: () => /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
+    NUMBER: () => semanticToken("number", /[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
 
-    STRING: () => /"([^"\\]|\\.)*"/,
+    STRING: () => semanticToken("string", /"([^"\\]|\\.)*"/),
 
-    BOOLEAN: () => choice("true", "false"),
+    BOOLEAN: () => semanticToken("keyword", choice("true", "false")),
 
-    UNDEF: () => "undef",
+    UNDEF: () => semanticToken("keyword", "undef"),
   },
 });
 

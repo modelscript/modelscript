@@ -9,7 +9,17 @@
  * 3. Exact error codes M7701–M7720.
  */
 
-import type { PlcDiagnostic, PlcExpr, PlcPou, PlcProject, PlcRange, PlcStatement, PlcVariable } from "../types.js";
+import type {
+  PlcConfiguration,
+  PlcDiagnostic,
+  PlcExpr,
+  PlcPou,
+  PlcProject,
+  PlcRange,
+  PlcResource,
+  PlcStatement,
+  PlcVariable,
+} from "../types.js";
 
 export const PlcErrorCode = {
   UNASSIGNED_VARIABLE_READ: {
@@ -124,12 +134,13 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
         if (addrUpper.startsWith("%Q")) {
           const existing = outputAddressMap.get(addrUpper);
           if (existing) {
-            diagnostics.push({
-              code: PlcErrorCode.IO_MAPPING_COLLISION.code,
-              severity: PlcErrorCode.IO_MAPPING_COLLISION.severity,
-              message: PlcErrorCode.IO_MAPPING_COLLISION.message(v.address, existing.varName, v.name),
-              range: v.range,
-            });
+            pushPlcDiag(
+              diagnostics,
+              PlcErrorCode.IO_MAPPING_COLLISION,
+              PlcErrorCode.IO_MAPPING_COLLISION.message(v.address, existing.varName, v.name),
+              v.range,
+              v.name.length,
+            );
           } else {
             outputAddressMap.set(addrUpper, { varName: v.name, range: v.range });
           }
@@ -144,12 +155,13 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
       for (const task of res.tasks) {
         if (task.interval) {
           if (task.intervalMs !== undefined && task.intervalMs <= 0) {
-            diagnostics.push({
-              code: PlcErrorCode.INVALID_TASK_INTERVAL.code,
-              severity: PlcErrorCode.INVALID_TASK_INTERVAL.severity,
-              message: PlcErrorCode.INVALID_TASK_INTERVAL.message(task.name, task.interval),
-              range: task.range ?? config.range ?? fallbackRange(),
-            });
+            pushPlcDiag(
+              diagnostics,
+              PlcErrorCode.INVALID_TASK_INTERVAL,
+              PlcErrorCode.INVALID_TASK_INTERVAL.message(task.name, task.interval),
+              resolveConfigRange(project, config, res, task.range, undefined, task.name.length),
+              task.name.length,
+            );
           }
         }
 
@@ -159,28 +171,33 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
           const typeLower = inst.typeName.toLowerCase();
           const targetPou = pouMap.get(typeLower);
           if (!targetPou && !STANDARD_FUNCTION_BLOCKS.has(typeLower)) {
-            diagnostics.push({
-              code: PlcErrorCode.UNKNOWN_POU_TYPE.code,
-              severity: PlcErrorCode.UNKNOWN_POU_TYPE.severity,
-              message: PlcErrorCode.UNKNOWN_POU_TYPE.message(inst.typeName, inst.name),
-              range: inst.range ?? config.range ?? fallbackRange(),
-            });
+            pushPlcDiag(
+              diagnostics,
+              PlcErrorCode.UNKNOWN_POU_TYPE,
+              PlcErrorCode.UNKNOWN_POU_TYPE.message(inst.typeName, inst.name),
+              resolveConfigRange(
+                project,
+                config,
+                res,
+                inst.range,
+                task.range,
+                inst.name.length || inst.typeName.length,
+              ),
+              inst.name.length || inst.typeName.length,
+            );
           } else if (targetPou?.body.st) {
             taskStmtCount += countStatements(targetPou.body.st.statements);
           }
         }
 
         if (task.intervalMs !== undefined && task.intervalMs <= 10 && taskStmtCount > 100) {
-          diagnostics.push({
-            code: PlcErrorCode.CYCLIC_TASK_OVERRUN.code,
-            severity: PlcErrorCode.CYCLIC_TASK_OVERRUN.severity,
-            message: PlcErrorCode.CYCLIC_TASK_OVERRUN.message(
-              task.name,
-              taskStmtCount,
-              task.interval ?? `${task.intervalMs}ms`,
-            ),
-            range: task.range ?? config.range ?? fallbackRange(),
-          });
+          pushPlcDiag(
+            diagnostics,
+            PlcErrorCode.CYCLIC_TASK_OVERRUN,
+            PlcErrorCode.CYCLIC_TASK_OVERRUN.message(task.name, taskStmtCount, task.interval ?? `${task.intervalMs}ms`),
+            resolveConfigRange(project, config, res, task.range, undefined, task.name.length),
+            task.name.length,
+          );
         }
       }
 
@@ -188,12 +205,13 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
       for (const inst of res.instances.filter((i) => !i.taskName)) {
         const typeLower = inst.typeName.toLowerCase();
         if (!pouMap.has(typeLower) && !STANDARD_FUNCTION_BLOCKS.has(typeLower)) {
-          diagnostics.push({
-            code: PlcErrorCode.UNKNOWN_POU_TYPE.code,
-            severity: PlcErrorCode.UNKNOWN_POU_TYPE.severity,
-            message: PlcErrorCode.UNKNOWN_POU_TYPE.message(inst.typeName, inst.name),
-            range: inst.range ?? config.range ?? fallbackRange(),
-          });
+          pushPlcDiag(
+            diagnostics,
+            PlcErrorCode.UNKNOWN_POU_TYPE,
+            PlcErrorCode.UNKNOWN_POU_TYPE.message(inst.typeName, inst.name),
+            resolveConfigRange(project, config, res, inst.range, undefined, inst.name.length || inst.typeName.length),
+            inst.name.length || inst.typeName.length,
+          );
         }
       }
     }
@@ -204,12 +222,13 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
     if (project.configurations.length === 0) {
       for (const v of pou.variables) {
         if (v.isRetain) {
-          diagnostics.push({
-            code: PlcErrorCode.RETAIN_WITHOUT_NON_VOLATILE_STORAGE.code,
-            severity: PlcErrorCode.RETAIN_WITHOUT_NON_VOLATILE_STORAGE.severity,
-            message: PlcErrorCode.RETAIN_WITHOUT_NON_VOLATILE_STORAGE.message(v.name, pou.name),
-            range: v.range,
-          });
+          pushPlcDiag(
+            diagnostics,
+            PlcErrorCode.RETAIN_WITHOUT_NON_VOLATILE_STORAGE,
+            PlcErrorCode.RETAIN_WITHOUT_NON_VOLATILE_STORAGE.message(v.name, pou.name),
+            v.range,
+            v.name.length,
+          );
         }
       }
     }
@@ -264,12 +283,12 @@ function checkStatementSequence(
     if (!stmt) continue;
 
     if (terminated && stmt.kind !== "empty") {
-      diagnostics.push({
-        code: PlcErrorCode.UNREACHABLE_CODE.code,
-        severity: PlcErrorCode.UNREACHABLE_CODE.severity,
-        message: PlcErrorCode.UNREACHABLE_CODE.message(statements[i - 1]?.kind ?? "termination", pou.name),
-        range: stmt.range,
-      });
+      pushPlcDiag(
+        diagnostics,
+        PlcErrorCode.UNREACHABLE_CODE,
+        PlcErrorCode.UNREACHABLE_CODE.message(statements[i - 1]?.kind ?? "termination", pou.name),
+        stmt.range,
+      );
       break; // Only report once per block
     }
 
@@ -336,12 +355,12 @@ function checkStatementSequence(
       if (stmt.condition.kind === "literal" && stmt.condition.value === true) {
         const hasExit = hasExitOrReturn(stmt.statements);
         if (!hasExit) {
-          diagnostics.push({
-            code: PlcErrorCode.UNBOUNDED_LOOP_DETECTED.code,
-            severity: PlcErrorCode.UNBOUNDED_LOOP_DETECTED.severity,
-            message: PlcErrorCode.UNBOUNDED_LOOP_DETECTED.message(pou.name),
-            range: stmt.range,
-          });
+          pushPlcDiag(
+            diagnostics,
+            PlcErrorCode.UNBOUNDED_LOOP_DETECTED,
+            PlcErrorCode.UNBOUNDED_LOOP_DETECTED.message(pou.name),
+            stmt.range,
+          );
         }
       }
       const whileAssigned = new Set(assignedVars);
@@ -353,12 +372,13 @@ function checkStatementSequence(
     } else if (stmt.kind === "call") {
       // 1. Recursive call check (M7703)
       if (stmt.callee.toLowerCase() === pou.name.toLowerCase()) {
-        diagnostics.push({
-          code: PlcErrorCode.RECURSIVE_POU_CALL.code,
-          severity: PlcErrorCode.RECURSIVE_POU_CALL.severity,
-          message: PlcErrorCode.RECURSIVE_POU_CALL.message(stmt.callee, pou.name),
-          range: stmt.range,
-        });
+        pushPlcDiag(
+          diagnostics,
+          PlcErrorCode.RECURSIVE_POU_CALL,
+          PlcErrorCode.RECURSIVE_POU_CALL.message(stmt.callee, pou.name),
+          stmt.range,
+          stmt.callee.length,
+        );
       }
 
       // 2. Timer preset check (M7706) & Unresolved FunctionBlock check (M7713)
@@ -369,12 +389,13 @@ function checkStatementSequence(
         !STANDARD_FUNCTION_BLOCKS.has(resolvedType) &&
         !pouMap.has(resolvedType)
       ) {
-        diagnostics.push({
-          code: PlcErrorCode.UNRESOLVED_FUNCTION_BLOCK.code,
-          severity: PlcErrorCode.UNRESOLVED_FUNCTION_BLOCK.severity,
-          message: PlcErrorCode.UNRESOLVED_FUNCTION_BLOCK.message(stmt.callee, pou.name),
-          range: stmt.range,
-        });
+        pushPlcDiag(
+          diagnostics,
+          PlcErrorCode.UNRESOLVED_FUNCTION_BLOCK,
+          PlcErrorCode.UNRESOLVED_FUNCTION_BLOCK.message(stmt.callee, pou.name),
+          stmt.range,
+          stmt.callee.length,
+        );
       }
       if (
         resolvedType === "ton" ||
@@ -390,12 +411,13 @@ function checkStatementSequence(
               const valStr = String(arg.expr.value);
               const rawStr = arg.expr.raw;
               if (valStr.startsWith("-") || rawStr.startsWith("T#-") || rawStr.startsWith("t#-")) {
-                diagnostics.push({
-                  code: PlcErrorCode.TIMER_PRESET_NEGATIVE.code,
-                  severity: PlcErrorCode.TIMER_PRESET_NEGATIVE.severity,
-                  message: PlcErrorCode.TIMER_PRESET_NEGATIVE.message(rawStr, stmt.callee),
-                  range: arg.expr.range,
-                });
+                pushPlcDiag(
+                  diagnostics,
+                  PlcErrorCode.TIMER_PRESET_NEGATIVE,
+                  PlcErrorCode.TIMER_PRESET_NEGATIVE.message(rawStr, stmt.callee),
+                  arg.expr.range,
+                  rawStr.length,
+                );
               }
             }
           }
@@ -427,12 +449,13 @@ function checkExpressionReads(
     const declaredVar = localVars.get(nameLower);
     if (declaredVar && declaredVar.scope === "local") {
       if (!assignedVars.has(nameLower)) {
-        diagnostics.push({
-          code: PlcErrorCode.UNASSIGNED_VARIABLE_READ.code,
-          severity: PlcErrorCode.UNASSIGNED_VARIABLE_READ.severity,
-          message: PlcErrorCode.UNASSIGNED_VARIABLE_READ.message(expr.name, pouName),
-          range: expr.range,
-        });
+        pushPlcDiag(
+          diagnostics,
+          PlcErrorCode.UNASSIGNED_VARIABLE_READ,
+          PlcErrorCode.UNASSIGNED_VARIABLE_READ.message(expr.name, pouName),
+          expr.range,
+          expr.name.length,
+        );
       }
     }
   } else if (expr.kind === "binary") {
@@ -444,12 +467,12 @@ function checkExpressionReads(
           expr.right.argument.kind === "literal" &&
           Number(expr.right.argument.value) === 0))
     ) {
-      diagnostics.push({
-        code: PlcErrorCode.DIVISION_BY_ZERO_IN_EXPRESSION.code,
-        severity: PlcErrorCode.DIVISION_BY_ZERO_IN_EXPRESSION.severity,
-        message: PlcErrorCode.DIVISION_BY_ZERO_IN_EXPRESSION.message(pouName),
-        range: expr.range,
-      });
+      pushPlcDiag(
+        diagnostics,
+        PlcErrorCode.DIVISION_BY_ZERO_IN_EXPRESSION,
+        PlcErrorCode.DIVISION_BY_ZERO_IN_EXPRESSION.message(pouName),
+        expr.range,
+      );
     }
     checkExpressionReads(expr.left, assignedVars, localVars, pouName, diagnostics);
     checkExpressionReads(expr.right, assignedVars, localVars, pouName, diagnostics);
@@ -478,12 +501,13 @@ function checkAssignmentTypes(targetVar: PlcVariable, value: PlcExpr, diagnostic
         value.literalType === "string") ||
       (targetType === "STRING" && value.literalType !== "string")
     ) {
-      diagnostics.push({
-        code: PlcErrorCode.TYPE_MISMATCH_ASSIGNMENT.code,
-        severity: PlcErrorCode.TYPE_MISMATCH_ASSIGNMENT.severity,
-        message: PlcErrorCode.TYPE_MISMATCH_ASSIGNMENT.message(targetVar.name, targetType, value.literalType),
-        range: value.range,
-      });
+      pushPlcDiag(
+        diagnostics,
+        PlcErrorCode.TYPE_MISMATCH_ASSIGNMENT,
+        PlcErrorCode.TYPE_MISMATCH_ASSIGNMENT.message(targetVar.name, targetType, value.literalType),
+        value.range,
+        value.raw.length,
+      );
     }
   }
 }
@@ -518,13 +542,63 @@ function countStatements(statements: PlcStatement[]): number {
   return count;
 }
 
-function fallbackRange(): PlcRange {
+function ensureNonEmptyRange(range: PlcRange, minWidth = 1): PlcRange {
+  const width = Math.max(1, minWidth);
+  const startLine = Math.max(1, range.startLine);
+  const startColumn = Math.max(1, range.startColumn);
+  const endLine = Math.max(startLine, range.endLine);
+  const endColumn =
+    endLine === startLine
+      ? range.endColumn > startColumn
+        ? range.endColumn
+        : startColumn + width
+      : Math.max(1, range.endColumn);
+  const startOffset = Math.max(0, range.startOffset);
+  const endOffset = range.endOffset > startOffset ? range.endOffset : startOffset + width;
+  return { startLine, startColumn, endLine, endColumn, startOffset, endOffset };
+}
+
+function resolveConfigRange(
+  project: PlcProject,
+  config: PlcConfiguration,
+  res: PlcResource,
+  primary?: PlcRange,
+  secondary?: PlcRange,
+  minWidth = 1,
+): PlcRange {
+  const candidate =
+    primary ??
+    secondary ??
+    res.range ??
+    config.range ??
+    project.configurations[0]?.range ??
+    project.pous[0]?.range ??
+    project.dataTypes[0]?.range;
+  if (candidate) {
+    return ensureNonEmptyRange(candidate, minWidth);
+  }
+  const width = Math.max(1, minWidth);
   return {
     startLine: 1,
     startColumn: 1,
     endLine: 1,
-    endColumn: 1,
+    endColumn: 1 + width,
     startOffset: 0,
-    endOffset: 0,
+    endOffset: width,
   };
+}
+
+function pushPlcDiag(
+  diagnostics: PlcDiagnostic[],
+  spec: { code: string; severity: "error" | "warning" | "info" },
+  message: string,
+  range: PlcRange,
+  minWidth = 1,
+): void {
+  diagnostics.push({
+    code: spec.code,
+    severity: spec.severity,
+    message,
+    range: ensureNonEmptyRange(range, minWidth),
+  });
 }

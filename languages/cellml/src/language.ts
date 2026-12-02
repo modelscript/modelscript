@@ -7,7 +7,7 @@
  * RK4 / Rush-Larsen electrophysiology ODE simulation, DAEBuilder lowering, and Modelica / SBML projections.
  */
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { field, language, repeat, semanticToken, seq, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerCellmlToDae } from "./dae/index.js";
 import { canIndexCellml, indexCellmlDocument } from "./indexing.js";
 import { lintCellmlDocument } from "./lints/index.js";
@@ -28,8 +28,19 @@ export const cellmlLanguage = language({
   lsp: {
     fileExtensions: [".cellml", ".xml"],
   },
-  extras: () => [/[ \t\r\n]+/],
-  rules: xmlRules,
+  extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
+  rules: {
+    ...xmlRules,
+    TagHead: ($) =>
+      seq("<", semanticToken("keyword", field("name", $["XmlName"]!)), repeat(field("attr", $["Attribute"]!))),
+    CloseTag: ($) => seq("</", semanticToken("keyword", field("name", $["XmlName"]!)), ">"),
+    Attribute: ($) =>
+      seq(semanticToken("parameter", field("name", $["XmlName"]!)), "=", field("value", $["AttrValue"]!)),
+    AttrValue: () => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
+    CData: () => semanticToken("string", /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/),
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
+  },
 
   writeback: {
     operators: ["="],

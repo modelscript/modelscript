@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInEslLibrarySync } from "./catalog/library-package-adapter.js";
 import { EslErrorCode } from "./errors.js";
 import { eslIndexing } from "./indexing.js";
@@ -32,8 +32,8 @@ export const eslLanguage = language({
 
     StudyBlock: ($) =>
       seq(
-        "STUDY",
-        optional(field("name", $["Identifier"]!)),
+        semanticToken("keyword", "STUDY"),
+        optional(field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"]))),
         optional(";"),
         repeat(choice($["TopBlock"]!, $["Declaration"]!, $["Section"]!, $["Statement"]!, $["Comment"]!)),
         $["BlockEnd"]!,
@@ -41,8 +41,8 @@ export const eslLanguage = language({
 
     ModelBlock: ($) =>
       seq(
-        "MODEL",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "MODEL"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         optional($["ParamList"]!),
         optional(";"),
         repeat(choice($["SubmodelBlock"]!, $["Declaration"]!, $["Section"]!, $["Statement"]!, $["Comment"]!)),
@@ -51,8 +51,8 @@ export const eslLanguage = language({
 
     SubmodelBlock: ($) =>
       seq(
-        "SUBMODEL",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "SUBMODEL"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         optional($["ParamList"]!),
         optional(";"),
         repeat(choice($["Declaration"]!, $["Section"]!, $["Statement"]!, $["Comment"]!)),
@@ -61,8 +61,8 @@ export const eslLanguage = language({
 
     SegmentBlock: ($) =>
       seq(
-        "SEGMENT",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "SEGMENT"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         optional($["ParamList"]!),
         optional(";"),
         repeat(choice($["Declaration"]!, $["Section"]!, $["Statement"]!, $["Comment"]!)),
@@ -71,8 +71,8 @@ export const eslLanguage = language({
 
     PackageBlock: ($) =>
       seq(
-        "PACKAGE",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "PACKAGE"),
+        field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
         optional(";"),
         repeat(choice($["SubmodelBlock"]!, $["Declaration"]!, $["Comment"]!)),
         $["BlockEnd"]!,
@@ -80,13 +80,16 @@ export const eslLanguage = language({
 
     BlockEnd: ($) =>
       seq(
-        choice(
-          seq("END", optional(choice("STUDY", "MODEL", "SUBMODEL", "SEGMENT", "PACKAGE"))),
-          "END_STUDY",
-          "END_MODEL",
-          "END_SUBMODEL",
-          "END_SEGMENT",
-          "END_PACKAGE",
+        semanticToken(
+          "keyword",
+          choice(
+            seq("END", optional(choice("STUDY", "MODEL", "SUBMODEL", "SEGMENT", "PACKAGE"))),
+            "END_STUDY",
+            "END_MODEL",
+            "END_SUBMODEL",
+            "END_SEGMENT",
+            "END_PACKAGE",
+          ),
         ),
         optional(field("endName", $["Identifier"]!)),
         optional(";"),
@@ -96,13 +99,13 @@ export const eslLanguage = language({
 
     ParamDecl: ($) =>
       seq(
-        optional(choice("IN", "OUT", "INOUT")),
+        optional(semanticToken("keyword", choice("IN", "OUT", "INOUT"))),
         optional($["TypeKeyword"]!),
         optional(":"),
-        field("name", $["Identifier"]!),
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
       ),
 
-    TypeKeyword: () => choice("REAL", "INTEGER", "LOGICAL", "CONSTANT"),
+    TypeKeyword: () => semanticToken("type", choice("REAL", "INTEGER", "LOGICAL", "CONSTANT")),
 
     Declaration: ($) =>
       seq(
@@ -114,9 +117,14 @@ export const eslLanguage = language({
         optional(";"),
       ),
 
-    DeclItem: ($) => seq(field("name", $["Identifier"]!), optional(seq(choice("=", ":="), field("init", $["Expr"]!)))),
+    DeclItem: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(seq(semanticToken("operator", choice("=", ":=")), field("init", $["Expr"]!))),
+      ),
 
-    Section: () => seq(field("kind", choice("INITIAL", "DYNAMIC", "STEP", "TERMINAL")), optional(":")),
+    Section: () =>
+      seq(field("kind", semanticToken("keyword", choice("INITIAL", "DYNAMIC", "STEP", "TERMINAL"))), optional(":")),
 
     Statement: ($) =>
       choice(
@@ -129,74 +137,94 @@ export const eslLanguage = language({
       ),
 
     DerivativeEquation: ($) =>
-      seq(field("target", $["Identifier"]!), $["Prime"]!, choice("=", ":="), field("rhs", $["Expr"]!), optional(";")),
+      seq(
+        field("target", $["Identifier"]!),
+        $["Prime"]!,
+        semanticToken("operator", choice("=", ":=")),
+        field("rhs", $["Expr"]!),
+        optional(";"),
+      ),
 
     AssignmentStmt: ($) =>
-      seq(field("target", $["Identifier"]!), choice("=", ":="), field("rhs", $["Expr"]!), optional(";")),
+      seq(
+        field("target", $["Identifier"]!),
+        semanticToken("operator", choice("=", ":=")),
+        field("rhs", $["Expr"]!),
+        optional(";"),
+      ),
 
     WhenStmt: ($) =>
       seq(
-        "WHEN",
+        semanticToken("keyword", "WHEN"),
         field("condition", $["Expr"]!),
-        "THEN",
+        semanticToken("keyword", "THEN"),
         repeat(choice($["Statement"]!, $["Comment"]!)),
-        optional(seq("ELSE", repeat(choice($["Statement"]!, $["Comment"]!)))),
-        choice("END_WHEN", seq("END", "WHEN")),
+        optional(seq(semanticToken("keyword", "ELSE"), repeat(choice($["Statement"]!, $["Comment"]!)))),
+        semanticToken("keyword", choice("END_WHEN", seq("END", "WHEN"))),
         optional(";"),
       ),
 
     IfStmt: ($) =>
       seq(
-        "IF",
+        semanticToken("keyword", "IF"),
         field("condition", $["Expr"]!),
-        "THEN",
+        semanticToken("keyword", "THEN"),
         repeat(choice($["Statement"]!, $["Comment"]!)),
-        optional(seq("ELSE", repeat(choice($["Statement"]!, $["Comment"]!)))),
-        choice("END_IF", seq("END", "IF")),
+        optional(seq(semanticToken("keyword", "ELSE"), repeat(choice($["Statement"]!, $["Comment"]!)))),
+        semanticToken("keyword", choice("END_IF", seq("END", "IF"))),
         optional(";"),
       ),
 
     SubmodelCallStmt: ($) =>
       seq(
-        field("callee", $["Identifier"]!),
+        field("callee", semanticToken("function", $["Identifier"]!)),
         "(",
         optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))),
         ")",
         optional(";"),
       ),
 
-    TerminateStmt: ($) => seq("TERMINATE", field("condition", $["Expr"]!), optional(";")),
+    TerminateStmt: ($) => seq(semanticToken("keyword", "TERMINATE"), field("condition", $["Expr"]!), optional(";")),
 
     Expr: ($) =>
       seq(
         $["UnaryExpr"]!,
         repeat(
           seq(
-            choice("+", "-", "*", "/", "**", "^", "=", "==", "/=", "<>", "!=", "<", "<=", ">", ">=", "AND", "OR"),
+            semanticToken(
+              "operator",
+              choice("+", "-", "*", "/", "**", "^", "=", "==", "/=", "<>", "!=", "<", "<=", ">", ">=", "AND", "OR"),
+            ),
             $["UnaryExpr"]!,
           ),
         ),
       ),
 
-    UnaryExpr: ($) => choice(seq(choice("-", "+", "NOT"), $["PrimaryExpr"]!), $["PrimaryExpr"]!),
+    UnaryExpr: ($) =>
+      choice(seq(semanticToken("operator", choice("-", "+", "NOT")), $["PrimaryExpr"]!), $["PrimaryExpr"]!),
 
     PrimaryExpr: ($) =>
       choice(
         $["NumberLiteral"]!,
         $["StringLiteral"]!,
-        "TRUE",
-        "FALSE",
+        semanticToken("keyword", "TRUE"),
+        semanticToken("keyword", "FALSE"),
         seq("(", $["Expr"]!, ")"),
-        seq(field("callee", $["Identifier"]!), "(", optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))), ")"),
+        seq(
+          field("callee", semanticToken("function", $["Identifier"]!)),
+          "(",
+          optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))),
+          ")",
+        ),
         seq(field("target", $["Identifier"]!), $["Prime"]!),
         $["Identifier"]!,
       ),
 
-    Prime: () => /'+/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
-    Comment: () => /--[^\n]*/,
+    Prime: () => semanticToken("operator", /'+/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
+    Comment: () => semanticToken("comment", /--[^\n]*/),
   },
 });
 

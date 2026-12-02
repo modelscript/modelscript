@@ -10,7 +10,7 @@ import { ValidationService } from "../src/services/validation-service.js";
 import { WorkspaceManager } from "../src/services/workspace-manager.js";
 
 describe("AMPL LSP Integration Suite", () => {
-  it("registers AMPL plugin with semanticTokens, validate, symbols, hover, and actionHandlers", () => {
+  it("registers AMPL plugin without custom semanticTokens override (strictly uses WASM getSemanticTokens)", () => {
     const workspaceManager = new WorkspaceManager();
     registerBuiltinLanguagePlugins({ workspaceManager });
 
@@ -19,7 +19,7 @@ describe("AMPL LSP Integration Suite", () => {
     assert.ok(plugin.customHandlers?.validate, "AMPL validate handler should be registered");
     assert.ok(plugin.customHandlers?.symbols, "AMPL symbols handler should be registered");
     assert.ok(plugin.customHandlers?.hover, "AMPL hover handler should be registered");
-    assert.ok(plugin.customHandlers?.semanticTokens, "AMPL semanticTokens handler should be registered");
+    assert.strictEqual(plugin.customHandlers?.semanticTokens, undefined, "AMPL should use WASM semantic tokens");
     assert.ok(plugin.actionHandlers?.["ampl_solve"], "AMPL ampl_solve actionHandler should be registered");
   });
 

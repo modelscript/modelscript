@@ -60,14 +60,17 @@ export const nmodlGrammar = language({
 
     NeuronStatement: ($) =>
       choice(
-        seq(semanticToken("keyword", choice("SUFFIX", "suffix")), field("suffix", $.Identifier)),
+        seq(
+          semanticToken("keyword", choice("SUFFIX", "suffix")),
+          semanticToken("namespace", field("suffix", $.Identifier)),
+        ),
         seq(
           semanticToken("keyword", choice("NONSPECIFIC_CURRENT", "nonspecific_current")),
           repeat(choice($.Identifier, ",")),
         ),
         seq(
           semanticToken("keyword", choice("USEION", "useion")),
-          field("ion", $.Identifier),
+          semanticToken("type", field("ion", $.Identifier)),
           repeat(
             choice(
               seq(semanticToken("keyword", choice("READ", "read")), repeat(choice($.Identifier, ","))),
@@ -84,7 +87,15 @@ export const nmodlGrammar = language({
       seq(semanticToken("keyword", choice("UNITS", "units")), "{", repeat(choice($.UnitsDef, $.CommentLine)), "}"),
 
     UnitsDef: ($) =>
-      seq("(", field("unit", $.Identifier), ")", "=", "(", field("target", choice($.NumberLiteral, $.Identifier)), ")"),
+      seq(
+        "(",
+        semanticToken("type", field("unit", $.Identifier)),
+        ")",
+        semanticToken("operator", "="),
+        "(",
+        field("target", choice($.NumberLiteral, $.Identifier)),
+        ")",
+      ),
 
     ParameterBlock: ($) =>
       seq(
@@ -96,16 +107,34 @@ export const nmodlGrammar = language({
 
     ParameterDecl: ($) =>
       seq(
-        field("name", $.Identifier),
-        optional(seq("=", field("value", choice($.NumberLiteral, $.Identifier)))),
-        optional(seq("(", field("unit", seq($.Identifier, repeat(seq(choice("/", "*"), $.Identifier)))), ")")),
-        optional(seq("<", choice($.NumberLiteral, $.Identifier), ",", choice($.NumberLiteral, $.Identifier), ">")),
+        semanticToken("parameter", field("name", $.Identifier), ["declaration"]),
+        optional(seq(semanticToken("operator", "="), field("value", choice($.NumberLiteral, $.Identifier)))),
+        optional(
+          seq(
+            "(",
+            semanticToken("type", field("unit", seq($.Identifier, repeat(seq(choice("/", "*"), $.Identifier))))),
+            ")",
+          ),
+        ),
+        optional(
+          seq(
+            semanticToken("operator", "<"),
+            choice($.NumberLiteral, $.Identifier),
+            ",",
+            choice($.NumberLiteral, $.Identifier),
+            semanticToken("operator", ">"),
+          ),
+        ),
       ),
 
     StateBlock: ($) =>
       seq(semanticToken("keyword", choice("STATE", "state")), "{", repeat(choice($.StateDecl, $.CommentLine)), "}"),
 
-    StateDecl: ($) => seq(field("name", $.Identifier), optional(seq("(", field("unit", $.Identifier), ")"))),
+    StateDecl: ($) =>
+      seq(
+        semanticToken("property", field("name", $.Identifier), ["declaration"]),
+        optional(seq("(", semanticToken("type", field("unit", $.Identifier)), ")")),
+      ),
 
     AssignedBlock: ($) =>
       seq(
@@ -126,7 +155,7 @@ export const nmodlGrammar = language({
     DerivativeBlock: ($) =>
       seq(
         semanticToken("keyword", choice("DERIVATIVE", "derivative")),
-        field("blockName", $.Identifier),
+        semanticToken("function", field("blockName", $.Identifier), ["declaration"]),
         "{",
         repeat(choice($.Statement, $.CommentLine)),
         "}",
@@ -138,7 +167,7 @@ export const nmodlGrammar = language({
     ProcedureBlock: ($) =>
       seq(
         semanticToken("keyword", choice("PROCEDURE", "procedure")),
-        field("name", $.Identifier),
+        semanticToken("function", field("name", $.Identifier), ["declaration"]),
         "(",
         optional(seq($.ProcedureArg, repeat(seq(",", $.ProcedureArg)))),
         ")",
@@ -147,16 +176,20 @@ export const nmodlGrammar = language({
         "}",
       ),
 
-    ProcedureArg: ($) => seq(field("name", $.Identifier), optional(seq("(", field("unit", $.Identifier), ")"))),
+    ProcedureArg: ($) =>
+      seq(
+        semanticToken("parameter", field("name", $.Identifier), ["declaration"]),
+        optional(seq("(", semanticToken("type", field("unit", $.Identifier)), ")")),
+      ),
 
     FunctionBlock: ($) =>
       seq(
         semanticToken("keyword", choice("FUNCTION", "function")),
-        field("name", $.Identifier),
+        semanticToken("function", field("name", $.Identifier), ["declaration"]),
         "(",
         optional(seq($.ProcedureArg, repeat(seq(",", $.ProcedureArg)))),
         ")",
-        optional(seq("(", field("unit", $.Identifier), ")")),
+        optional(seq("(", semanticToken("type", field("unit", $.Identifier)), ")")),
         "{",
         repeat(choice($.Statement, $.CommentLine)),
         "}",
@@ -172,12 +205,23 @@ export const nmodlGrammar = language({
         optional(seq(semanticToken("keyword", choice("METHOD", "method")), field("method", $.Identifier))),
       ),
 
-    DerivativeEquation: ($) => seq(field("lhs", seq($.Identifier, "'")), "=", field("rhs", $.Expression)),
+    DerivativeEquation: ($) =>
+      seq(
+        field("lhs", seq($.Identifier, semanticToken("operator", "'"))),
+        semanticToken("operator", "="),
+        field("rhs", $.Expression),
+      ),
 
-    AssignmentEquation: ($) => seq(field("lhs", $.Identifier), "=", field("rhs", $.Expression)),
+    AssignmentEquation: ($) =>
+      seq(field("lhs", $.Identifier), semanticToken("operator", "="), field("rhs", $.Expression)),
 
     CallStatement: ($) =>
-      seq(field("func", $.Identifier), "(", optional(seq($.Expression, repeat(seq(",", $.Expression)))), ")"),
+      seq(
+        semanticToken("function", field("func", $.Identifier)),
+        "(",
+        optional(seq($.Expression, repeat(seq(",", $.Expression)))),
+        ")",
+      ),
 
     IfStatement: ($) =>
       seq(
@@ -196,19 +240,24 @@ export const nmodlGrammar = language({
     BinaryExpr: ($) =>
       seq(
         $.PrimaryExpr,
-        choice("+", "-", "*", "/", "^", "<", ">", "<=", ">=", "=="),
+        semanticToken("operator", choice("+", "-", "*", "/", "^", "<", ">", "<=", ">=", "==")),
         choice($.BinaryExpr, $.PrimaryExpr),
       ),
 
-    UnaryExpr: ($) => seq(choice("-", "+"), $.PrimaryExpr),
+    UnaryExpr: ($) => seq(semanticToken("operator", choice("-", "+")), $.PrimaryExpr),
 
     CallExpr: ($) =>
-      seq(field("func", $.Identifier), "(", optional(seq($.Expression, repeat(seq(",", $.Expression)))), ")"),
+      seq(
+        semanticToken("function", field("func", $.Identifier)),
+        "(",
+        optional(seq($.Expression, repeat(seq(",", $.Expression)))),
+        ")",
+      ),
 
     PrimaryExpr: ($) => choice($.NumberLiteral, $.Identifier, seq("(", $.Expression, ")")),
 
-    CommentLine: () => /:[^\n]*|\?[^\n]*/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_]*/,
-    NumberLiteral: () => /[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?/,
+    CommentLine: () => semanticToken("comment", /:[^\n]*|\?[^\n]*/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?/),
   },
 });

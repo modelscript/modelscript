@@ -94,7 +94,7 @@ export function VariablesTree({ variables, selectedVariables, onToggleVariable }
             </div>
           ) : null}
         </TreeView.LeadingVisual>
-        {node.name}
+        <span style={{ fontFamily: "var(--ms-font-mono, monospace)", fontSize: 11.5 }}>{node.name}</span>
         {hasChildren && <TreeView.SubTree>{items.map(renderNode)}</TreeView.SubTree>}
       </TreeView.Item>
     );

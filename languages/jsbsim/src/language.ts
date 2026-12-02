@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { lowerJsbsimToDae } from "./dae/jsbsim-to-dae.js";
 import { lintJsbsim } from "./lints/index.js";
 import { parseJsbsim } from "./parser/jsbsim-parser.js";
@@ -284,7 +284,13 @@ export const jsbsimLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
+  },
   rules: xmlRules,
 });
 

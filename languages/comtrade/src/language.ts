@@ -4,7 +4,7 @@
  * ModelScript COMTRADE Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { extractPhasorAtTimestamp } from "./analysis/phasor-extractor.js";
 import { lowerComtradeToDae } from "./dae/comtrade-to-dae.js";
 import { canIndexComtrade, indexComtradeDocument } from "./indexing.js";
@@ -276,7 +276,13 @@ export const comtradeLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default comtradeLanguage;

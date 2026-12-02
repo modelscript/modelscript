@@ -331,6 +331,7 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
     semanticTokensProvider: {
       legend,
       full: true,
+      range: true,
     },
     documentFormattingProvider: true,
     documentRangeFormattingProvider: true,

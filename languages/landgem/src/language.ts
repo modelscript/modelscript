@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { iniSectionRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { iniSectionRules, language, semanticToken, token, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerLandgemToDae } from "./dae/index.js";
 import { lintLandgem } from "./lints/index.js";
 import { parseLandgem } from "./parser/index.js";
@@ -156,7 +156,10 @@ export const landgemLanguage = language({
     },
   ],
   extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
-  rules: iniSectionRules,
+  rules: {
+    ...iniSectionRules,
+    IniComment: () => semanticToken("comment", token(/[;#][^\r\n]*/)),
+  },
 });
 
 export default landgemLanguage;

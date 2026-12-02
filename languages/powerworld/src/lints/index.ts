@@ -6,16 +6,22 @@
 
 import type { AuxDiagnostic, AuxSourceSpan, PowerWorldAuxModel } from "../types.js";
 
+const DEFAULT_SPAN: AuxSourceSpan = { line: 1, column: 1, endLine: 1, endColumn: 2, startOffset: 0, endOffset: 1 };
+
 function diag(code: string, severity: AuxDiagnostic["severity"], message: string, span?: AuxSourceSpan): AuxDiagnostic {
-  const s = span ?? { line: 1, column: 1, endLine: 1, endColumn: 1, startOffset: 0, endOffset: 0 };
+  const s = span ?? DEFAULT_SPAN;
+  const line = Math.max(1, s.line);
+  const column = Math.max(1, s.column);
+  const endLine = Math.max(line, s.endLine);
+  const endColumn = endLine > line ? Math.max(1, s.endColumn) : Math.max(column + 1, s.endColumn);
   return {
     code,
     severity,
     message,
-    line: s.line,
-    column: s.column,
-    endLine: s.endLine,
-    endColumn: s.endColumn,
+    line,
+    column,
+    endLine,
+    endColumn,
   };
 }
 
@@ -58,7 +64,9 @@ export function lintPowerWorldAux(model: PowerWorldAuxModel): AuxDiagnostic[] {
   }
 
   if (model.buses.length > 0 && slackCount === 0) {
-    diagnostics.push(diag("PW4001", "warning", "No slack bus (BusSlack = YES) declared in Bus data."));
+    const busSectionSpan =
+      model.dataSections.find((s) => s.objectType.toUpperCase() === "BUS")?.span ?? model.buses[0]?.span;
+    diagnostics.push(diag("PW4001", "warning", "No slack bus (BusSlack = YES) declared in Bus data.", busSectionSpan));
   }
 
   for (const gen of model.generators) {

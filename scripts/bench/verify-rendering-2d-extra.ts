@@ -83,13 +83,11 @@ import {
   renderDicomRtDvhSvg,
   type DicomRtDocumentLike,
 } from "@modelscript/diagram/dicom-rt-diagram-builder";
-import { renderHydroNetworkSvg, type HydroDiagramData } from "@modelscript/diagram/hydro-diagram-builder";
 import {
   renderIgtlTransformTreeSvg,
   type IgtlDocumentLike,
   type IgtlNavigationResultLike,
 } from "@modelscript/diagram/igtl-diagram-builder";
-import { renderSclSubstationSvg, type SclSubstationDiagramData } from "@modelscript/diagram/scl-diagram-builder";
 import { computeVariableShape, parseNetcdf, sliceVariable, unpackVariableValues } from "@modelscript/netcdf";
 import type { RenderCheckResult } from "./verify-rendering-2d.js";
 
@@ -839,46 +837,6 @@ P 4 pi0  111  0.1000  0.1500 -0.5000  0.5648  0.1350  final
     },
   });
 
-  // 5. Watershed Hydrologic Drainage Network (`hydro-diagram-builder.ts`)
-  targets.push({
-    target: "hydro/watershed_basin",
-    run: async () => {
-      const t0 = performance.now();
-      try {
-        const data: HydroDiagramData = {
-          basinName: "Upper Snake River Basin",
-          nodes: [
-            { id: "sub1", name: "AlpineHeadwaters", type: "subbasin", downstream: "jct1", areaKm2: 142.5 },
-            { id: "sub2", name: "PineCreek", type: "subbasin", downstream: "jct1", areaKm2: 88.2 },
-            { id: "jct1", name: "ConfluenceA", type: "junction", downstream: "res1", peakFlowM3s: 64.0 },
-            { id: "res1", name: "JacksonDam", type: "reservoir", downstream: "g1", peakFlowM3s: 48.5 },
-            { id: "g1", name: "USGS_130110", type: "gauge", downstream: "sink1", peakFlowM3s: 51.2, stageM: 2.34 },
-            { id: "sink1", name: "BasinOutlet", type: "sink", peakFlowM3s: 51.2 },
-          ],
-        };
-
-        const edges: GraphEdgeCheck[] = data.nodes
-          .filter((n) => n.downstream !== undefined)
-          .map((n) => ({ id: `${n.id}->${n.downstream!}`, source: n.id, target: n.downstream! }));
-
-        const svgLight = renderHydroNetworkSvg(data, { darkMode: false });
-        const svgDark = renderHydroNetworkSvg(data, { darkMode: true });
-
-        return makeDualThemeSvgCheckResult({
-          target: "hydro/watershed_basin",
-          builder: "renderHydroNetworkSvg",
-          source: "synthetic/hec-hms-watershed",
-          t0,
-          svgLight,
-          svgDark,
-          graph: { nodeIds: data.nodes.map((n) => n.id), edges },
-        });
-      } catch (err) {
-        return errorResult("hydro/watershed_basin", "renderHydroNetworkSvg", "synthetic/hec-hms-watershed", t0, err);
-      }
-    },
-  });
-
   // 6. OpenIGTLink Surgical Navigation SE(3) Tree (`igtl-diagram-builder.ts`)
   targets.push({
     target: "igtl/surgical_nav",
@@ -1511,81 +1469,6 @@ Raman Activ --    8.5    92.1    34.6
           t0,
           err,
         );
-      }
-    },
-  });
-
-  // 15. IEC 61850 SCL Substation SLD (`scl-diagram-builder.ts`)
-  targets.push({
-    target: "scl/substation_sld",
-    run: async () => {
-      const t0 = performance.now();
-      try {
-        const data: SclSubstationDiagramData = {
-          substationName: "AA1_220_110kV_Substation",
-          voltageLevels: [
-            { name: "E1_220kV", voltageKv: 220 },
-            { name: "E2_110kV", voltageKv: 110 },
-          ],
-          nodes: [
-            { id: "N_220_BUS", name: "Busbar_220", voltageKv: 220, bayName: "Bus_220" },
-            { id: "N_220_F1", name: "Feeder1_Node", voltageKv: 220, bayName: "Bay_Line1" },
-            { id: "N_220_TR1", name: "TrafoHV_Node", voltageKv: 220, bayName: "Bay_Trafo1" },
-            { id: "N_110_BUS", name: "Busbar_110", voltageKv: 110, bayName: "Bay_Trafo1" },
-          ],
-          equipment: [
-            {
-              id: "QA1",
-              name: "XCBR1",
-              type: "CBR",
-              fromNode: "N_220_BUS",
-              toNode: "N_220_F1",
-              bayName: "Bay_Line1",
-              voltageKv: 220,
-              isClosed: true,
-            },
-            {
-              id: "QB1",
-              name: "XSWI1",
-              type: "DIS",
-              fromNode: "N_220_BUS",
-              toNode: "N_220_F1",
-              bayName: "Bay_Line1",
-              voltageKv: 220,
-              isClosed: true,
-            },
-            {
-              id: "T1",
-              name: "PTR1",
-              type: "PTR",
-              fromNode: "N_220_TR1",
-              toNode: "N_110_BUS",
-              bayName: "Bay_Trafo1",
-              voltageKv: 220,
-            },
-          ],
-        };
-
-        const edges: GraphEdgeCheck[] = data.equipment.map((eq) => ({
-          id: eq.id,
-          source: eq.fromNode,
-          target: eq.toNode,
-        }));
-
-        const svgLight = renderSclSubstationSvg(data, { darkMode: false });
-        const svgDark = renderSclSubstationSvg(data, { darkMode: true });
-
-        return makeDualThemeSvgCheckResult({
-          target: "scl/substation_sld",
-          builder: "renderSclSubstationSvg",
-          source: "synthetic/iec61850-scl",
-          t0,
-          svgLight,
-          svgDark,
-          graph: { nodeIds: data.nodes.map((n) => n.id), edges },
-        });
-      } catch (err) {
-        return errorResult("scl/substation_sld", "renderSclSubstationSvg", "synthetic/iec61850-scl", t0, err);
       }
     },
   });

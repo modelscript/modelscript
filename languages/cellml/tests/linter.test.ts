@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CellmlErrorCode, lintCellmlDocument } from "../src/lints/index.js";
+import { lintCellmlDocument as lintCellmlDocumentRules } from "../src/lints/rules.js";
 import { parseCellml } from "../src/parser/index.js";
+import type { CellmlDocument } from "../src/types.js";
 
 describe("CellML Static Verification & Biophysical Linter (M9301–M9310)", () => {
   it("produces zero diagnostics on a valid multi-component CellML model", () => {
@@ -43,12 +45,20 @@ describe("CellML Static Verification & Biophysical Linter (M9301–M9310)", () =
 </model>`;
 
     const diags = lintCellmlDocument(parseCellml(xml));
-    assert.ok(
-      diags.some((d) => d.code === CellmlErrorCode.MISSING_MODEL_NAME.code && d.rule === "cellml-missing-model-name"),
-    );
-    assert.ok(
-      diags.some((d) => d.code === CellmlErrorCode.UNRESOLVED_UNITS.code && d.rule === "cellml-unresolved-units"),
-    );
+    for (const d of diags) {
+      assert.ok(d.range.endOffset > d.range.startOffset, `Expected non-empty offset range for ${d.code}`);
+      assert.ok(
+        d.range.endLine > d.range.startLine || d.range.endColumn > d.range.startColumn,
+        `Expected non-empty line/col range for ${d.code}`,
+      );
+    }
+    const m9301 = diags.find((d) => d.code === CellmlErrorCode.MISSING_MODEL_NAME.code);
+    assert.ok(m9301 && m9301.rule === "cellml-missing-model-name");
+    assert.equal(m9301.range.startLine, 2);
+
+    const m9302 = diags.find((d) => d.code === CellmlErrorCode.UNRESOLVED_UNITS.code);
+    assert.ok(m9302 && m9302.rule === "cellml-unresolved-units");
+    assert.equal(m9302.range.startLine, 4);
   });
 
   it("detects M9303 (cellml-interface-direction-conflict) and M9304 (cellml-unit-dimensional-mismatch)", () => {
@@ -70,19 +80,19 @@ describe("CellML Static Verification & Biophysical Linter (M9301–M9310)", () =
 </model>`;
 
     const diags = lintCellmlDocument(parseCellml(xml));
-    assert.ok(
-      diags.some(
-        (d) =>
-          d.code === CellmlErrorCode.INTERFACE_DIRECTION_CONFLICT.code &&
-          d.rule === "cellml-interface-direction-conflict",
-      ),
+    const m9303 = diags.find(
+      (d) =>
+        d.code === CellmlErrorCode.INTERFACE_DIRECTION_CONFLICT.code &&
+        d.rule === "cellml-interface-direction-conflict",
     );
-    assert.ok(
-      diags.some(
-        (d) =>
-          d.code === CellmlErrorCode.UNIT_DIMENSIONAL_MISMATCH.code && d.rule === "cellml-unit-dimensional-mismatch",
-      ),
+    assert.ok(m9303);
+    assert.equal(m9303.range.startLine, 13);
+
+    const m9304 = diags.find(
+      (d) => d.code === CellmlErrorCode.UNIT_DIMENSIONAL_MISMATCH.code && d.rule === "cellml-unit-dimensional-mismatch",
     );
+    assert.ok(m9304);
+    assert.equal(m9304.range.startLine, 14);
   });
 
   it("detects M9305 (cellml-uninitialized-state-variable) and M9306 (cellml-encapsulation-hierarchy-cycle)", () => {
@@ -175,5 +185,46 @@ describe("CellML Static Verification & Biophysical Linter (M9301–M9310)", () =
           d.rule === "cellml-duplicate-variable-or-component",
       ),
     );
+  });
+
+  it("ensures non-empty fallback spans in both lintCellmlDocument implementations when doc.range is missing", () => {
+    const compRange = { startOffset: 20, endOffset: 55, startLine: 3, startColumn: 3, endLine: 3, endColumn: 38 };
+    const synthetic: CellmlDocument = {
+      name: "",
+      version: "1.0",
+      units: new Map(),
+      components: new Map([
+        [
+          "c1",
+          {
+            name: "c1",
+            variables: new Map(),
+            equations: [],
+            range: compRange,
+          },
+        ],
+      ]),
+      connections: [],
+      encapsulation: [],
+    };
+
+    for (const runLinter of [lintCellmlDocument, lintCellmlDocumentRules]) {
+      const diags = runLinter(synthetic);
+      assert.equal(diags.length, 1);
+      assert.deepEqual(diags[0]!.range, compRange);
+
+      const emptyDoc: CellmlDocument = {
+        name: "",
+        version: "1.0",
+        units: new Map(),
+        components: new Map(),
+        connections: [],
+        encapsulation: [],
+      };
+      const emptyDiags = runLinter(emptyDoc);
+      assert.equal(emptyDiags.length, 1);
+      assert.ok(emptyDiags[0]!.range.endOffset > emptyDiags[0]!.range.startOffset);
+      assert.ok(emptyDiags[0]!.range.endColumn > emptyDiags[0]!.range.startColumn);
+    }
   });
 });

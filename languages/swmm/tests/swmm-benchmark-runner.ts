@@ -120,11 +120,13 @@ export function runSwmmBenchmark(deckContent = SWMM_URBAN_WATERSHED_BENCHMARK): 
   assert.ok(hyd.totalOutflow > 0, "Outfall discharge must be positive");
   assert.ok(hyd.totalInflow >= hyd.totalOutflow, "Total conduit flow volume must exceed outfall discharge");
 
-  // Verify internal conduit flow forwarding
+  // Verify internal conduit flow forwarding across both main trunk (C4) and bypass (C5) outfalls
   const flowC1 = hyd.conduits.get("C1")?.flowRate ?? 0;
   const flowC4 = hyd.conduits.get("C4")?.flowRate ?? 0;
+  const flowC5 = hyd.conduits.get("C5")?.flowRate ?? 0;
   assert.ok(flowC1 > 0, "Conduit C1 must carry forward flow");
-  assert.ok(flowC4 >= flowC1 * 0.5, "Outfall conduit C4 must receive upstream discharge");
+  assert.ok(flowC4 > 0, "Outfall conduit C4 must receive upstream discharge");
+  assert.ok(flowC4 + flowC5 >= flowC1 * 0.5, "Combined outfall conduits C4 and C5 must receive upstream discharge");
 
   // 4. Lower to DAEBuilder arena
   const dae = lowerSwmmToDae(project);

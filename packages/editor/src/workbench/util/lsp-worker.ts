@@ -126,6 +126,7 @@ let connection: LspConnectionLike | null = null;
 let worker: Worker | null = null;
 let initPromise: Promise<LspConnectionLike> | null = null;
 let hasEverConnected = false;
+let lifecycleGeneration = 0;
 const reconnectListeners = new Set<(conn: LspConnectionLike) => void>();
 
 /**
@@ -137,6 +138,38 @@ export function onLspReconnect(listener: (conn: LspConnectionLike) => void): () 
   return () => {
     reconnectListeners.delete(listener);
   };
+}
+
+function dispatchLspWorkerClientError(message: string, stack?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent("modelscript:client-error", {
+        detail: {
+          source: "lsp-worker",
+          message,
+          stack,
+        },
+      }),
+    );
+  } catch {
+    // Ignore CustomEvent dispatch errors in restricted environments
+  }
+}
+
+function normalizeLspBasePath(rawBasePath?: string, rawVersion?: string): string {
+  const trimmedBase = rawBasePath?.trim();
+  let base = trimmedBase
+    ? /^https?:\/\//i.test(trimmedBase)
+      ? trimmedBase.replace(/\/+$/, "")
+      : `/${trimmedBase.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "") || "/lsp"
+    : "/lsp";
+
+  const cleanVersion = rawVersion?.trim().replace(/^v/i, "");
+  if (cleanVersion && !/\/v[^/]+$/i.test(base)) {
+    base = `${base}/v${cleanVersion}`;
+  }
+  return base;
 }
 
 function isDebugLsp(): boolean {
@@ -233,9 +266,13 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
   if (connection) return connection;
   if (initPromise) return initPromise;
 
+  const myGeneration = lifecycleGeneration;
   initPromise = (async () => {
     const { BrowserMessageReader, BrowserMessageWriter, createProtocolConnection } =
       await import("vscode-languageserver-protocol/browser");
+    if (lifecycleGeneration !== myGeneration) {
+      throw new Error("LSP worker stopped");
+    }
 
     const origin =
       (typeof globalThis.location !== "undefined" &&
@@ -272,20 +309,46 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       worker = candidateWorker;
 
       let rejectStartup: ((reason: Error) => void) | null = null;
+      let rawConnRef: ProtocolConnection | null = null;
       const startupErrorPromise = new Promise<never>((_resolve, reject) => {
         rejectStartup = reject;
       });
 
       candidateWorker.onerror = (err) => {
+        const msg = err.message || `Failed to load LSP worker from ${basePath}`;
+        const stack =
+          err.error instanceof Error
+            ? err.error.stack
+            : err.filename
+              ? `${err.filename}:${err.lineno}:${err.colno}`
+              : undefined;
+        if (hasEverConnected || !rejectStartup) {
+          dispatchLspWorkerClientError(msg, stack);
+        }
         if (rejectStartup) {
-          const msg = err.message || `Failed to load LSP worker from ${basePath}`;
-          rejectStartup(new Error(msg));
+          const startupErr = new Error(msg);
+          if (stack) {
+            startupErr.stack = stack;
+          }
+          rejectStartup(startupErr);
           return;
         }
         console.error("[lsp-worker] Worker onerror:", err.message, err.filename, err.lineno, err);
-        connection = null;
-        initPromise = null;
-        worker = null;
+        if (worker === candidateWorker) {
+          connection = null;
+          initPromise = null;
+          worker = null;
+          try {
+            rawConnRef?.dispose();
+          } catch {
+            // Ignore disposal errors when tearing down a crashed worker connection
+          }
+          try {
+            candidateWorker.terminate();
+          } catch {
+            // Ignore termination errors on a crashed worker
+          }
+        }
       };
       candidateWorker.onmessageerror = (err) => {
         console.error("[lsp-worker] Worker onmessageerror:", err);
@@ -294,11 +357,14 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       const reader = new BrowserMessageReader(candidateWorker);
       const writer = new BrowserMessageWriter(candidateWorker);
       const rawConn: ProtocolConnection = createProtocolConnection(reader, writer);
+      rawConnRef = rawConn;
       rawConn.onClose(() => {
         console.warn("[lsp-worker] Connection closed. Resetting connection handle.");
-        connection = null;
-        initPromise = null;
-        worker = null;
+        if (worker === candidateWorker) {
+          connection = null;
+          initPromise = null;
+          worker = null;
+        }
       });
       rawConn.listen();
       const conn = createMultiplexedConnection(rawConn);
@@ -345,7 +411,11 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
         let initTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
         const initTimeoutPromise = new Promise<never>((_resolve, reject) => {
           initTimeoutHandle = setTimeout(() => {
-            reject(new Error(`LSP worker initialize timed out after 25s (${workerPath})`));
+            const timeoutErr = new Error(`LSP worker initialize timed out after 25s (${workerPath})`);
+            if (hasEverConnected) {
+              dispatchLspWorkerClientError(timeoutErr.message, timeoutErr.stack);
+            }
+            reject(timeoutErr);
           }, 25_000);
         });
         const initResponse = await Promise.race([
@@ -365,7 +435,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
                   contentFormat: ["markdown", "plaintext"],
                 },
                 semanticTokens: {
-                  requests: { full: true },
+                  requests: { full: true, range: true },
                   tokenTypes: [],
                   tokenModifiers: [],
                   formats: ["relative"],
@@ -412,7 +482,7 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
                     ? [{ name: "Modelica", version: "4.1.0" }]
                     : [];
               return {
-                extensionUri: origin.replace(/\/$/, "") + basePath,
+                extensionUri: /^https?:\/\//i.test(basePath) ? basePath : origin.replace(/\/$/, "") + basePath,
                 registryUrl: disableRemoteLookups ? "" : origin.replace(/\/$/, ""),
                 useLocalMsl: useLocalStdlibs,
                 lazyLoadParsers: true,
@@ -428,12 +498,20 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
           if (initTimeoutHandle !== null) clearTimeout(initTimeoutHandle);
         });
         rejectStartup = null;
+        if (lifecycleGeneration !== myGeneration) {
+          throw new Error("LSP worker stopped");
+        }
         if (isDebugLsp()) {
           console.debug("[lsp-worker] Initialize response received:", initResponse);
         }
 
         conn.sendNotification("initialized", {});
         connection = conn;
+        try {
+          globalThis.performance?.mark?.("editor:lsp-ready");
+        } catch {
+          // Ignore performance mark errors in restricted environments
+        }
         if (hasEverConnected) {
           for (const listener of reconnectListeners) {
             try {
@@ -464,29 +542,70 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
       }
     };
 
-    const rawBasePath = getActiveEditorLspHostConfig()?.lspBasePath?.trim();
-    const configuredBasePath = rawBasePath
-      ? rawBasePath.startsWith("http://") || rawBasePath.startsWith("https://")
-        ? rawBasePath.replace(/\/+$/, "")
-        : `/${rawBasePath.replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "") || "/lsp"
-      : "/lsp";
+    const hostCfg = getActiveEditorLspHostConfig() as
+      (ReturnType<typeof getActiveEditorLspHostConfig> & { lspVersion?: string | undefined }) | null;
+    const configuredBasePath = normalizeLspBasePath(hostCfg?.lspBasePath, hostCfg?.lspVersion);
 
-    try {
-      return await trySpawn(configuredBasePath, true);
-    } catch {
+    const spawnCandidates: Array<{ basePath: string; useEsm: boolean }> = [
+      { basePath: configuredBasePath, useEsm: true },
+      { basePath: configuredBasePath, useEsm: false },
+    ];
+    if (configuredBasePath !== "/lsp") {
+      spawnCandidates.push({ basePath: "/lsp", useEsm: true }, { basePath: "/lsp", useEsm: false });
+    }
+    spawnCandidates.push({ basePath: "/static/devextensions", useEsm: false });
+
+    let lastSpawnError: unknown;
+    for (const candidate of spawnCandidates) {
+      if (lifecycleGeneration !== myGeneration) {
+        throw new Error("LSP worker stopped");
+      }
       try {
-        return await trySpawn(configuredBasePath, false);
-      } catch {
-        return await trySpawn("/static/devextensions", false);
+        return await trySpawn(candidate.basePath, candidate.useEsm);
+      } catch (err) {
+        lastSpawnError = err;
       }
     }
+    const finalError =
+      lastSpawnError instanceof Error
+        ? lastSpawnError
+        : new Error(String(lastSpawnError ?? "Failed to initialize LSP worker"));
+    if (lifecycleGeneration === myGeneration && !hasEverConnected) {
+      dispatchLspWorkerClientError(finalError.message, finalError.stack);
+    }
+    throw finalError;
   })();
 
   try {
     return await initPromise;
   } catch (err) {
-    initPromise = null;
+    if (lifecycleGeneration === myGeneration) {
+      initPromise = null;
+    }
     throw err;
+  }
+}
+
+/**
+ * Terminates any active LSP WebWorker and resets the singleton connection/init handles.
+ */
+export function stopLsp(): void {
+  lifecycleGeneration += 1;
+  const activeConnection = connection;
+  const activeWorker = worker;
+  connection = null;
+  initPromise = null;
+  worker = null;
+  hasEverConnected = false;
+  try {
+    activeConnection?.dispose?.();
+  } catch {
+    // Ignore connection disposal errors
+  }
+  try {
+    activeWorker?.terminate();
+  } catch {
+    // Ignore worker termination errors
   }
 }
 

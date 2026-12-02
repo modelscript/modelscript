@@ -22,29 +22,48 @@ export interface IbisDiagnostic {
   range: IbisRange;
 }
 
+function makeLineRange(line: number, textLength: number): IbisRange {
+  const safeLine = Math.max(1, line);
+  return {
+    startLine: safeLine,
+    startCol: 1,
+    endLine: safeLine,
+    endCol: Math.max(2, 1 + textLength),
+  };
+}
+
 export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
   const diags: IbisDiagnostic[] = [];
 
   // 1. M8322: No models defined
   if (deck.models.size === 0) {
+    const firstComp = deck.components.values().next().value;
+    const firstSelector = deck.modelSelectors?.values().next().value;
+    const targetLine = firstComp?.line ?? firstSelector?.line ?? 1;
+    const headerText = firstComp
+      ? `[Component] ${firstComp.name}`
+      : firstSelector
+        ? `[Model Selector] ${firstSelector.name}`
+        : `[IBIS Ver] ${deck.ibisVer}`;
     diags.push({
       code: IbisErrorCode.NO_MODELS_DEFINED.code,
       rule: IbisErrorCode.NO_MODELS_DEFINED.rule,
       severity: IbisErrorCode.NO_MODELS_DEFINED.severity,
       message: IbisErrorCode.NO_MODELS_DEFINED.message(),
-      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      range: makeLineRange(targetLine, headerText.length),
     });
   }
 
   // 2. Component and Pin Checks
   for (const [, comp] of deck.components) {
+    const compRange = makeLineRange(comp.line, `[Component] ${comp.name}`.length);
     if (comp.pins.size === 0) {
       diags.push({
         code: IbisErrorCode.MISSING_COMPONENT_PINS.code,
         rule: IbisErrorCode.MISSING_COMPONENT_PINS.rule,
         severity: IbisErrorCode.MISSING_COMPONENT_PINS.severity,
         message: IbisErrorCode.MISSING_COMPONENT_PINS.message(comp.name),
-        range: { startLine: comp.line, startCol: 1, endLine: comp.line, endCol: 20 },
+        range: compRange,
       });
     }
 
@@ -55,7 +74,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
         rule: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.rule,
         severity: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.severity,
         message: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.message(comp.name, "R_pkg", String(comp.package.rPkg.typ)),
-        range: { startLine: comp.line, startCol: 1, endLine: comp.line, endCol: 20 },
+        range: compRange,
       });
     }
     if (comp.package.lPkg.typ < 0) {
@@ -64,7 +83,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
         rule: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.rule,
         severity: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.severity,
         message: IbisErrorCode.NEGATIVE_PACKAGE_PARASITIC.message(comp.name, "L_pkg", String(comp.package.lPkg.typ)),
-        range: { startLine: comp.line, startCol: 1, endLine: comp.line, endCol: 20 },
+        range: compRange,
       });
     }
 
@@ -73,6 +92,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
       const mName = pin.modelName;
       // Skip standard power/gnd pins
       if (mName.toUpperCase() !== "POWER" && mName.toUpperCase() !== "GND" && mName.toUpperCase() !== "NC") {
+        const pinRange = makeLineRange(pin.line, `${pin.pinName} ${pin.signalName} ${pin.modelName}`.length);
         const selector = deck.modelSelectors?.get(mName);
         if (selector) {
           const missingEntry = selector.entries.find((e) => !deck.models.has(e.modelName));
@@ -85,7 +105,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
                 pin.pinName,
                 missingEntry ? missingEntry.modelName : mName,
               ),
-              range: { startLine: pin.line, startCol: 1, endLine: pin.line, endCol: 20 },
+              range: pinRange,
             });
           }
         } else if (!deck.models.has(mName)) {
@@ -94,7 +114,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
             rule: IbisErrorCode.MISSING_PIN_MODEL_BINDING.rule,
             severity: IbisErrorCode.MISSING_PIN_MODEL_BINDING.severity,
             message: IbisErrorCode.MISSING_PIN_MODEL_BINDING.message(pin.pinName, mName),
-            range: { startLine: pin.line, startCol: 1, endLine: pin.line, endCol: 20 },
+            range: pinRange,
           });
         }
       }
@@ -103,6 +123,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
 
   // 3. Model Checks
   for (const [, mod] of deck.models) {
+    const modRange = makeLineRange(mod.line, `[Model] ${mod.name}`.length);
     // Voltage Range
     if (mod.voltageRange.min > mod.voltageRange.max) {
       diags.push({
@@ -110,7 +131,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
         rule: IbisErrorCode.INVALID_VOLTAGE_RANGE.rule,
         severity: IbisErrorCode.INVALID_VOLTAGE_RANGE.severity,
         message: IbisErrorCode.INVALID_VOLTAGE_RANGE.message(mod.name, mod.voltageRange.min, mod.voltageRange.max),
-        range: { startLine: mod.line, startCol: 1, endLine: mod.line, endCol: 20 },
+        range: modRange,
       });
     }
 
@@ -121,7 +142,7 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
         rule: IbisErrorCode.NEGATIVE_DIE_CAPACITANCE.rule,
         severity: IbisErrorCode.NEGATIVE_DIE_CAPACITANCE.severity,
         message: IbisErrorCode.NEGATIVE_DIE_CAPACITANCE.message(mod.name, String(mod.cComp.typ)),
-        range: { startLine: mod.line, startCol: 1, endLine: mod.line, endCol: 20 },
+        range: modRange,
       });
     }
 
@@ -135,20 +156,20 @@ export function lintIbis(deck: IbisDeck): IbisDiagnostic[] {
           rule: IbisErrorCode.MISSING_PULLUP_PULLDOWN.rule,
           severity: IbisErrorCode.MISSING_PULLUP_PULLDOWN.severity,
           message: IbisErrorCode.MISSING_PULLUP_PULLDOWN.message(mod.name, mod.modelType),
-          range: { startLine: mod.line, startCol: 1, endLine: mod.line, endCol: 20 },
+          range: modRange,
         });
       }
     }
 
     // Check monotonic slope on I/V tables
-    checkMonotonicTable(diags, mod.name, "Pulldown", mod.pulldown, mod.line, true);
-    checkMonotonicTable(diags, mod.name, "Pullup", mod.pullup, mod.line, false);
-    checkMonotonicTable(diags, mod.name, "GND Clamp", mod.gndClamp, mod.line, true);
-    checkMonotonicTable(diags, mod.name, "Power Clamp", mod.powerClamp, mod.line, false);
+    checkMonotonicTable(diags, mod.name, "Pulldown", mod.pulldown, modRange, true);
+    checkMonotonicTable(diags, mod.name, "Pullup", mod.pullup, modRange, false);
+    checkMonotonicTable(diags, mod.name, "GND Clamp", mod.gndClamp, modRange, true);
+    checkMonotonicTable(diags, mod.name, "Power Clamp", mod.powerClamp, modRange, false);
 
     // M8318: Clamping diode divergence (> 10A)
-    checkClampDivergence(diags, mod.name, "GND_Clamp", mod.gndClamp, mod.line);
-    checkClampDivergence(diags, mod.name, "POWER_Clamp", mod.powerClamp, mod.line);
+    checkClampDivergence(diags, mod.name, "GND_Clamp", mod.gndClamp, modRange);
+    checkClampDivergence(diags, mod.name, "POWER_Clamp", mod.powerClamp, modRange);
   }
 
   return diags;
@@ -159,7 +180,7 @@ function checkClampDivergence(
   modelName: string,
   clampType: string,
   table: TableRow[] | undefined,
-  line: number,
+  range: IbisRange,
 ): void {
   if (!table) return;
   for (const row of table) {
@@ -169,7 +190,7 @@ function checkClampDivergence(
         rule: IbisErrorCode.CLAMPING_DIODE_DIVERGENCE.rule,
         severity: IbisErrorCode.CLAMPING_DIODE_DIVERGENCE.severity,
         message: IbisErrorCode.CLAMPING_DIODE_DIVERGENCE.message(modelName, clampType, row.typ),
-        range: { startLine: line, startCol: 1, endLine: line, endCol: 20 },
+        range,
       });
       break;
     }
@@ -181,7 +202,7 @@ function checkMonotonicTable(
   modelName: string,
   tableName: string,
   table: TableRow[] | undefined,
-  line: number,
+  range: IbisRange,
   increasingWithTableV: boolean,
 ): void {
   if (!table || table.length < 2) return;
@@ -199,7 +220,7 @@ function checkMonotonicTable(
         rule: IbisErrorCode.NON_MONOTONIC_IV_CURVE.rule,
         severity: IbisErrorCode.NON_MONOTONIC_IV_CURVE.severity,
         message: IbisErrorCode.NON_MONOTONIC_IV_CURVE.message(modelName, tableName, p0.vOrT, p1.vOrT),
-        range: { startLine: line, startCol: 1, endLine: line, endCol: 20 },
+        range,
       });
       break; // Only report once per table
     }

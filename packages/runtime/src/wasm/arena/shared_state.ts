@@ -185,6 +185,7 @@ export function allocAlignedAstChunk(): u32 {
     s.freeChunkHead = extra;
     s.freeChunkCount++;
   }
+  memory.fill(aligned as usize, 0, AST_CHUNK_SIZE);
   return aligned;
 }
 

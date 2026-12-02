@@ -71,7 +71,7 @@ export const automationMLDslGrammar = language({
     RoleClassLibDecl: ($) =>
       seq(
         semanticToken("keyword", "roleClassLib"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("namespace", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             semanticToken("keyword", "version"),
@@ -86,11 +86,11 @@ export const automationMLDslGrammar = language({
     RoleClassDecl: ($) =>
       seq(
         semanticToken("keyword", "roleClass"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("class", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             choice(semanticToken("keyword", "extends"), ":"),
-            field("base", choice($["StringLiteral"]!, $["Identifier"]!)),
+            semanticToken("type", field("base", choice($["StringLiteral"]!, $["Identifier"]!))),
           ),
         ),
         optional($["ClassBody"]!),
@@ -99,7 +99,7 @@ export const automationMLDslGrammar = language({
     InterfaceClassLibDecl: ($) =>
       seq(
         semanticToken("keyword", "interfaceClassLib"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("namespace", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             semanticToken("keyword", "version"),
@@ -114,11 +114,11 @@ export const automationMLDslGrammar = language({
     InterfaceClassDecl: ($) =>
       seq(
         semanticToken("keyword", "interfaceClass"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("class", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             choice(semanticToken("keyword", "extends"), ":"),
-            field("base", choice($["StringLiteral"]!, $["Identifier"]!)),
+            semanticToken("type", field("base", choice($["StringLiteral"]!, $["Identifier"]!))),
           ),
         ),
         optional($["ClassBody"]!),
@@ -127,7 +127,7 @@ export const automationMLDslGrammar = language({
     SystemUnitClassLibDecl: ($) =>
       seq(
         semanticToken("keyword", "systemUnitClassLib"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("namespace", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             semanticToken("keyword", "version"),
@@ -142,11 +142,11 @@ export const automationMLDslGrammar = language({
     SystemUnitClassDecl: ($) =>
       seq(
         semanticToken("keyword", "systemUnitClass"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("class", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             choice(semanticToken("keyword", "extends"), ":"),
-            field("base", choice($["StringLiteral"]!, $["Identifier"]!)),
+            semanticToken("type", field("base", choice($["StringLiteral"]!, $["Identifier"]!))),
           ),
         ),
         optional($["ClassBody"]!),
@@ -155,7 +155,7 @@ export const automationMLDslGrammar = language({
     AttributeTypeLibDecl: ($) =>
       seq(
         semanticToken("keyword", "attributeTypeLib"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("namespace", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             semanticToken("keyword", "version"),
@@ -190,7 +190,7 @@ export const automationMLDslGrammar = language({
     InstanceHierarchyDecl: ($) =>
       seq(
         semanticToken("keyword", "instanceHierarchy"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("namespace", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             semanticToken("keyword", "version"),
@@ -205,11 +205,11 @@ export const automationMLDslGrammar = language({
     ElementDecl: ($) =>
       seq(
         choice(semanticToken("keyword", "internalElement"), semanticToken("keyword", "element")),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("class", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             choice(":", semanticToken("keyword", "extends")),
-            field("sysUnit", choice($["StringLiteral"]!, $["Identifier"]!)),
+            semanticToken("type", field("sysUnit", choice($["StringLiteral"]!, $["Identifier"]!))),
           ),
         ),
         optional($["ElementMeta"]!),
@@ -236,15 +236,15 @@ export const automationMLDslGrammar = language({
 
     MetaEntry: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        choice("=", ":"),
+        semanticToken("property", field("key", $["Identifier"]!)),
+        choice(semanticToken("operator", "="), ":"),
         field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)),
       ),
 
     RoleReqStmt: ($) =>
       seq(
         choice(semanticToken("keyword", "roleRequirement"), semanticToken("keyword", "roleRequirements")),
-        field("rolePath", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("type", field("rolePath", choice($["StringLiteral"]!, $["Identifier"]!))),
         repeat(choice($["RequiresInterfacesClause"]!, $["RequiresAttributesClause"]!)),
         optional(";"),
       ),
@@ -252,34 +252,57 @@ export const automationMLDslGrammar = language({
     SupportedRoleStmt: ($) =>
       seq(
         semanticToken("keyword", "supportedRole"),
-        field("rolePath", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("type", field("rolePath", choice($["StringLiteral"]!, $["Identifier"]!))),
         repeat(choice($["RequiresInterfacesClause"]!, $["RequiresAttributesClause"]!)),
         optional(";"),
       ),
 
-    RequiresInterfacesClause: ($) => seq(semanticToken("keyword", "requiresInterfaces"), "=", $["IdentList"]!),
+    RequiresInterfacesClause: ($) =>
+      seq(semanticToken("keyword", "requiresInterfaces"), semanticToken("operator", "="), $["IdentList"]!),
 
-    RequiresAttributesClause: ($) => seq(semanticToken("keyword", "requiresAttributes"), "=", $["IdentList"]!),
+    RequiresAttributesClause: ($) =>
+      seq(semanticToken("keyword", "requiresAttributes"), semanticToken("operator", "="), $["IdentList"]!),
 
     IdentList: ($) => seq("[", repeat(choice($["StringLiteral"]!, $["Identifier"]!, ",")), "]"),
 
     FrameStmt: ($) =>
       seq(semanticToken("keyword", "frame"), "(", repeat(seq($["FrameField"]!, optional(","))), ")", optional(";")),
 
-    FrameField: ($) => seq(field("axis", $["Identifier"]!), choice("=", ":"), field("value", $["NumberLiteral"]!)),
+    FrameField: ($) =>
+      seq(
+        semanticToken("property", field("axis", $["Identifier"]!)),
+        choice(semanticToken("operator", "="), ":"),
+        field("value", $["NumberLiteral"]!),
+      ),
 
     AttributeStmt: ($) =>
       seq(
         semanticToken("keyword", "attribute"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
-        optional(seq(":", field("dataType", choice($["StringLiteral"]!, $["Identifier"]!)))),
-        optional(seq("=", field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)))),
+        semanticToken("property", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
+        optional(seq(":", semanticToken("type", field("dataType", choice($["StringLiteral"]!, $["Identifier"]!))))),
+        optional(
+          seq(
+            semanticToken("operator", "="),
+            field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)),
+          ),
+        ),
         optional($["UnitSpec"]!),
         optional(";"),
       ),
 
     UnitSpec: ($) =>
-      seq("[", repeat1(choice($["Identifier"]!, $["NumberLiteral"]!, "/", "*", "^", "-", "%", ".")), "]"),
+      seq(
+        "[",
+        repeat1(
+          choice(
+            semanticToken("type", $["Identifier"]!),
+            $["NumberLiteral"]!,
+            semanticToken("operator", choice("/", "*", "^", "-", "%")),
+            ".",
+          ),
+        ),
+        "]",
+      ),
 
     InterfaceStmt: ($) =>
       seq(
@@ -288,7 +311,7 @@ export const automationMLDslGrammar = language({
           semanticToken("keyword", "interface"),
           semanticToken("keyword", "port"),
         ),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        semanticToken("property", field("name", choice($["StringLiteral"]!, $["Identifier"]!)), ["declaration"]),
         optional(
           seq(
             ":",
@@ -301,7 +324,7 @@ export const automationMLDslGrammar = language({
                 semanticToken("keyword", "in"),
                 semanticToken("keyword", "out"),
                 semanticToken("keyword", "inout"),
-                $["Identifier"]!,
+                semanticToken("type", $["Identifier"]!),
               ),
             ),
           ),
@@ -311,19 +334,22 @@ export const automationMLDslGrammar = language({
       ),
 
     ExtendsClause: ($) =>
-      seq(semanticToken("keyword", "extends"), field("base", choice($["StringLiteral"]!, $["Identifier"]!))),
+      seq(
+        semanticToken("keyword", "extends"),
+        semanticToken("type", field("base", choice($["StringLiteral"]!, $["Identifier"]!))),
+      ),
 
     InterfaceAttrClause: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        semanticToken("property", field("key", $["Identifier"]!)),
+        semanticToken("operator", "="),
         field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)),
       ),
 
     CategoryStmt: ($) =>
       seq(
         semanticToken("keyword", "category"),
-        optional(choice(":", "=")),
+        optional(choice(":", semanticToken("operator", "="))),
         field("value", choice($["StringLiteral"]!, $["Identifier"]!)),
         optional(";"),
       ),
@@ -331,7 +357,7 @@ export const automationMLDslGrammar = language({
     DirectionStmt: ($) =>
       seq(
         semanticToken("keyword", "direction"),
-        optional(choice(":", "=")),
+        optional(choice(":", semanticToken("operator", "="))),
         field("value", choice($["StringLiteral"]!, $["Identifier"]!)),
         optional(";"),
       ),
@@ -341,7 +367,7 @@ export const automationMLDslGrammar = language({
         choice(semanticToken("keyword", "internalLink"), semanticToken("keyword", "link")),
         optional(field("name", choice($["StringLiteral"]!))),
         field("sideA", $["EndpointRef"]!),
-        field("connector", choice("->", "<->", "--")),
+        semanticToken("operator", field("connector", choice("->", "<->", "--"))),
         field("sideB", $["EndpointRef"]!),
         optional(";"),
       ),

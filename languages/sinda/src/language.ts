@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSindaLibrarySync } from "./catalog/library-package-adapter.js";
 import { SindaErrorCode } from "./errors.js";
 import { sindaIndexing } from "./indexing.js";
@@ -19,7 +19,7 @@ export const sindaLanguage = language({
   },
   errorCodes: SindaErrorCode,
 
-  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["Comment"]!)],
 
   rules: {
     SindaDeck: ($) =>
@@ -41,20 +41,36 @@ export const sindaLanguage = language({
         optional($["EndOfData"]!),
       ),
 
-    OptionsBlock: ($) => seq("HEADER", "OPTIONS", "DATA", repeat($["OptionEntry"]!)),
+    OptionsBlock: ($) =>
+      seq(
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "OPTIONS"),
+        semanticToken("keyword", "DATA"),
+        repeat($["OptionEntry"]!),
+      ),
 
     OptionEntry: ($) =>
       choice(
-        seq("TITLE", optional("="), field("value", choice($["StringLiteral"]!, $["Identifier"]!))),
         seq(
-          field("key", $["Identifier"]!),
-          "=",
+          semanticToken("keyword", "TITLE"),
+          optional(semanticToken("operator", "=")),
+          field("value", choice($["StringLiteral"]!, $["Identifier"]!)),
+        ),
+        seq(
+          field("key", semanticToken("property", $["Identifier"]!)),
+          semanticToken("operator", "="),
           field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
         ),
       ),
 
     NodeDataBlock: ($) =>
-      seq("HEADER", "NODE", "DATA", optional(seq(",", field("submodel", $["Identifier"]!))), repeat($["NodeRecord"]!)),
+      seq(
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "NODE"),
+        semanticToken("keyword", "DATA"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
+        repeat($["NodeRecord"]!),
+      ),
 
     NodeRecord: ($) =>
       seq(
@@ -66,10 +82,10 @@ export const sindaLanguage = language({
 
     ConductorDataBlock: ($) =>
       seq(
-        "HEADER",
-        "CONDUCTOR",
-        "DATA",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "CONDUCTOR"),
+        semanticToken("keyword", "DATA"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["ConductorRecord"]!),
       ),
 
@@ -86,22 +102,27 @@ export const sindaLanguage = language({
 
     ConstantsDataBlock: ($) =>
       seq(
-        "HEADER",
-        "CONSTANTS",
-        "DATA",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "CONSTANTS"),
+        semanticToken("keyword", "DATA"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["ConstantAssignment"]!),
       ),
 
     ConstantAssignment: ($) =>
-      seq(field("name", $["Identifier"]!), "=", field("value", $["NumberLiteral"]!), optional(",")),
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("value", $["NumberLiteral"]!),
+        optional(","),
+      ),
 
     ArrayDataBlock: ($) =>
       seq(
-        "HEADER",
-        "ARRAY",
-        "DATA",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "ARRAY"),
+        semanticToken("keyword", "DATA"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["ArrayRecord"]!),
       ),
 
@@ -109,20 +130,25 @@ export const sindaLanguage = language({
 
     SourceDataBlock: ($) =>
       seq(
-        "HEADER",
-        "SOURCE",
-        "DATA",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "SOURCE"),
+        semanticToken("keyword", "DATA"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["SourceRecord"]!),
       ),
 
     SourceRecord: ($) =>
       seq(field("nodeId", $["SignedInteger"]!), optional(","), field("heatLoad", $["NumberLiteral"]!)),
 
-    ExecutionBlock: ($) => seq("HEADER", "EXECUTION", repeat($["ExecutionCall"]!)),
+    ExecutionBlock: ($) =>
+      seq(semanticToken("keyword", "HEADER"), semanticToken("keyword", "EXECUTION"), repeat($["ExecutionCall"]!)),
 
     ExecutionCall: ($) =>
-      seq(optional("CALL"), field("routine", $["Identifier"]!), optional(seq("(", optional($["ArgList"]!), ")"))),
+      seq(
+        optional(semanticToken("keyword", "CALL")),
+        field("routine", semanticToken("function", $["Identifier"]!)),
+        optional(seq("(", optional($["ArgList"]!), ")")),
+      ),
 
     ArgList: ($) =>
       seq(
@@ -132,41 +158,46 @@ export const sindaLanguage = language({
 
     Variables1Block: ($) =>
       seq(
-        "HEADER",
-        "VARIABLES",
-        "1",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "VARIABLES"),
+        semanticToken("number", "1"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["VariableStatement"]!),
       ),
 
     Variables2Block: ($) =>
       seq(
-        "HEADER",
-        "VARIABLES",
-        "2",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "VARIABLES"),
+        semanticToken("number", "2"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["VariableStatement"]!),
       ),
 
     VariableStatement: ($) =>
-      seq(field("lhs", $["Identifier"]!), "=", field("rhs", choice($["NumberLiteral"]!, $["Identifier"]!))),
+      seq(
+        field("lhs", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("rhs", choice($["NumberLiteral"]!, $["Identifier"]!)),
+      ),
 
     OutputCallsBlock: ($) =>
       seq(
-        "HEADER",
-        "OUTPUT",
-        "CALLS",
-        optional(seq(",", field("submodel", $["Identifier"]!))),
+        semanticToken("keyword", "HEADER"),
+        semanticToken("keyword", "OUTPUT"),
+        semanticToken("keyword", "CALLS"),
+        optional(seq(",", field("submodel", semanticToken("namespace", $["Identifier"]!, ["declaration"])))),
         repeat($["ExecutionCall"]!),
       ),
 
-    EndOfData: () => seq("END", "OF", "DATA"),
+    EndOfData: () =>
+      seq(semanticToken("keyword", "END"), semanticToken("keyword", "OF"), semanticToken("keyword", "DATA")),
 
-    SignedInteger: () => /[+-]?\d+/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:\$[^\r\n]*|C[ \t][^\r\n]*)/,
+    SignedInteger: () => semanticToken("number", /[+-]?\d+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:\$[^\r\n]*|C[ \t][^\r\n]*)/),
   },
 });
 

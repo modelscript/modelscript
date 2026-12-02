@@ -4,7 +4,7 @@
  * ModelScript Optical DWDM / OpenROADM & OTDR (Telcordia SR-4731 .sor) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, choice, language, semanticToken } from "@modelscript/dsl";
 import { lowerOpticalEdfaToDae } from "./dae/optical-to-dae.js";
 import { indexOpticalFile } from "./indexing.js";
 import { lintOpticalTopology } from "./lints/optical-linter.js";
@@ -107,7 +107,16 @@ export const opticalLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckToken: ($) =>
+      choice($["DeckNumber"]!, $["DeckString"]!, $["DeckKeyword"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
+    DeckKeyword: () => semanticToken("keyword", choice("true", "false", "null")),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default opticalLanguage;

@@ -158,7 +158,7 @@
     "group": "core",
     "pkgName": "@modelscript/magicdraw",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx magicdraw",
     "actions": [
       "inspect",
@@ -237,7 +237,7 @@
     "group": "core",
     "pkgName": "@modelscript/ssp",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx fmu",
     "actions": [],
     "capabilities": {
@@ -538,7 +538,7 @@
     "group": "integration",
     "pkgName": "@modelscript/csv",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -606,7 +606,7 @@
     "group": "integration",
     "pkgName": "@modelscript/fortran",
     "version": "0.1.0",
-    "tier": "pre-alpha",
+    "tier": "alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -634,7 +634,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/jsbsim",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx jsbsim",
     "actions": [
       "inspect",
@@ -671,7 +671,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/rocets",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx rocets",
     "actions": [
       "lint",
@@ -712,7 +712,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/ccsds",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx ccsds",
     "actions": [
       "inspect",
@@ -752,7 +752,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/easy5",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx easy5",
     "actions": [
       "lint",
@@ -795,7 +795,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/twentysim",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx twentysim",
     "actions": [
       "inspect",
@@ -870,7 +870,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/simulink",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx simulink",
     "actions": [
       "lint",
@@ -907,7 +907,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/gtsuite",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx gtsuite",
     "actions": [
       "lint",
@@ -950,7 +950,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/opendrive",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx opendrive",
     "actions": [
       "inspect",
@@ -987,7 +987,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/openscenario",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx openscenario",
     "actions": [
       "inspect",
@@ -1026,7 +1026,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/asam-osi",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -1054,7 +1054,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/can-dbc",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -1082,7 +1082,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/mcap",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx mcap",
     "actions": [
       "inspect",
@@ -1117,7 +1117,7 @@
     "group": "automotive",
     "pkgName": "@modelscript/mdf4",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx mdf4",
     "actions": [
       "inspect",
@@ -1191,7 +1191,7 @@
     "group": "rail",
     "pkgName": "@modelscript/gensys",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx gensys",
     "actions": [
       "inspect",
@@ -1232,7 +1232,7 @@
     "group": "rail",
     "pkgName": "@modelscript/simpack",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx simpack",
     "actions": [
       "inspect",
@@ -1388,7 +1388,7 @@
     "group": "power",
     "pkgName": "@modelscript/powerfactory",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx powerfactory",
     "actions": [
       "inspect",
@@ -1436,7 +1436,7 @@
     "group": "power",
     "pkgName": "@modelscript/pslf",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx pslf",
     "actions": [
       "inspect",
@@ -1475,7 +1475,7 @@
     "group": "power",
     "pkgName": "@modelscript/cgmes",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx cgmes",
     "actions": [
       "inspect",
@@ -1636,7 +1636,7 @@
     "group": "power",
     "pkgName": "@modelscript/tough",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx tough",
     "actions": [
       "inspect",
@@ -1710,7 +1710,7 @@
     "group": "power",
     "pkgName": "@modelscript/comtrade",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx comtrade",
     "actions": [
       "lint",
@@ -1745,7 +1745,7 @@
     "group": "power",
     "pkgName": "@modelscript/scl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx scl",
     "actions": [
       "lint",
@@ -1779,7 +1779,7 @@
     "group": "power",
     "pkgName": "@modelscript/atp",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx atp",
     "actions": [
       "lint",
@@ -1846,7 +1846,7 @@
     "group": "power",
     "pkgName": "@modelscript/oneliner",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx oneliner",
     "actions": [
       "lint",
@@ -1880,7 +1880,7 @@
     "group": "power",
     "pkgName": "@modelscript/sel",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx sel",
     "actions": [
       "lint",
@@ -2187,7 +2187,7 @@
     "group": "oil-gas",
     "pkgName": "@modelscript/lps",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lps",
     "actions": [
       "inspect",
@@ -2295,7 +2295,7 @@
     "group": "nuclear",
     "pkgName": "@modelscript/relap5",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx relap5",
     "actions": [
       "inspect",
@@ -2414,7 +2414,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/atopile",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx atopile",
     "actions": [
       "lint",
@@ -2544,7 +2544,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/ibis",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx ibis",
     "actions": [
       "inspect",
@@ -2581,7 +2581,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/touchstone",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx touchstone",
     "actions": [
       "inspect",
@@ -2696,7 +2696,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/fiber",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx fiber",
     "actions": [
       "locate",
@@ -2858,7 +2858,7 @@
     "group": "robotics",
     "pkgName": "@modelscript/adams",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx adams",
     "actions": [
       "inspect",
@@ -2898,7 +2898,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/energyplus",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx energyplus",
     "actions": [
       "inspect",
@@ -2936,7 +2936,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/epanet",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx epanet",
     "actions": [
       "inspect",
@@ -2982,7 +2982,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/swmm",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx swmm",
     "actions": [
       "inspect",
@@ -3140,7 +3140,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/hec-hms",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx hec-hms",
     "actions": [
       "lint",
@@ -3174,7 +3174,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/waterml",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx waterml",
     "actions": [
       "lint",
@@ -3209,7 +3209,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/asm",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx asm",
     "actions": [
       "lint",
@@ -3310,7 +3310,7 @@
     "group": "process",
     "pkgName": "@modelscript/cantera",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lint",
     "actions": [],
     "capabilities": {
@@ -3372,7 +3372,7 @@
     "group": "process",
     "pkgName": "@modelscript/smiles",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lint",
     "actions": [],
     "capabilities": {
@@ -3564,7 +3564,7 @@
     "group": "life-sciences",
     "pkgName": "@modelscript/nmtran",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lint",
     "actions": [],
     "capabilities": {
@@ -3595,7 +3595,7 @@
     "group": "life-sciences",
     "pkgName": "@modelscript/mlxtran",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lint",
     "actions": [],
     "capabilities": {
@@ -3726,7 +3726,7 @@
     "group": "life-sciences",
     "pkgName": "@modelscript/nmodl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": "msx lint",
     "actions": [],
     "capabilities": {
@@ -4027,7 +4027,7 @@
     "group": "core",
     "pkgName": "@modelscript/acsl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4055,7 +4055,7 @@
     "group": "core",
     "pkgName": "@modelscript/csmp",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4083,7 +4083,7 @@
     "group": "core",
     "pkgName": "@modelscript/dynamo",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4111,7 +4111,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/esl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4139,7 +4139,7 @@
     "group": "core",
     "pkgName": "@modelscript/gpss",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4167,7 +4167,7 @@
     "group": "core",
     "pkgName": "@modelscript/simscript",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4195,7 +4195,7 @@
     "group": "core",
     "pkgName": "@modelscript/slam",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4223,7 +4223,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/vhdl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4279,7 +4279,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/lustre",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4307,7 +4307,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/esterel",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4335,7 +4335,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/sdl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4363,7 +4363,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/edif",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4419,7 +4419,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/cif",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4447,7 +4447,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/gerber",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4475,7 +4475,7 @@
     "group": "nuclear",
     "pkgName": "@modelscript/mcnp",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4503,7 +4503,7 @@
     "group": "nuclear",
     "pkgName": "@modelscript/melcor",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4531,7 +4531,7 @@
     "group": "nuclear",
     "pkgName": "@modelscript/scale",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4559,7 +4559,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/sinda",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4587,7 +4587,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/trasys",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4615,7 +4615,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/nec2",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4643,7 +4643,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/datcom",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4671,7 +4671,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/cea",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4699,7 +4699,7 @@
     "group": "core",
     "pkgName": "@modelscript/gams",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4727,7 +4727,7 @@
     "group": "core",
     "pkgName": "@modelscript/mps",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4755,7 +4755,7 @@
     "group": "core",
     "pkgName": "@modelscript/cplex-lp",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4783,7 +4783,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/iges",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4811,7 +4811,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/dxf",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4839,7 +4839,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/gcode",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4867,7 +4867,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/apt",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4895,7 +4895,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/lsdyna",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4923,7 +4923,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/apdl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4951,7 +4951,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/plot3d",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -4979,7 +4979,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/trnsys",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5007,7 +5007,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/doe2",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5035,7 +5035,7 @@
     "group": "process",
     "pkgName": "@modelscript/chemkin",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5063,7 +5063,7 @@
     "group": "process",
     "pkgName": "@modelscript/molfile",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5091,7 +5091,7 @@
     "group": "process",
     "pkgName": "@modelscript/gaussian",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5119,7 +5119,7 @@
     "group": "power",
     "pkgName": "@modelscript/ieee-cdf",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5147,7 +5147,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/hec1",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5175,7 +5175,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/hec2",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5203,7 +5203,7 @@
     "group": "oil-gas",
     "pkgName": "@modelscript/segy",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5231,7 +5231,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/fits",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5259,7 +5259,7 @@
     "group": "core",
     "pkgName": "@modelscript/netcdf",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5287,7 +5287,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/nasa-cdf",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5315,7 +5315,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/grib",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5343,7 +5343,7 @@
     "group": "buildings",
     "pkgName": "@modelscript/bufr",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5371,7 +5371,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/usgs-dem",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5399,7 +5399,7 @@
     "group": "core",
     "pkgName": "@modelscript/hdf4",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5427,7 +5427,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/arinc429",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5455,7 +5455,7 @@
     "group": "marine",
     "pkgName": "@modelscript/nmea0183",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5483,7 +5483,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/rinex",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5511,7 +5511,7 @@
     "group": "aerospace",
     "pkgName": "@modelscript/irig106",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5539,7 +5539,7 @@
     "group": "nuclear",
     "pkgName": "@modelscript/endf6",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5567,7 +5567,7 @@
     "group": "process",
     "pkgName": "@modelscript/jcamp-dx",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5595,7 +5595,7 @@
     "group": "process",
     "pkgName": "@modelscript/iucr-cif",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5623,7 +5623,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/stl",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5651,7 +5651,7 @@
     "group": "geometry",
     "pkgName": "@modelscript/obj",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5679,7 +5679,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/ihex",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5707,7 +5707,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/srec",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5735,7 +5735,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/jedec",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {
@@ -5763,7 +5763,7 @@
     "group": "electronics",
     "pkgName": "@modelscript/asn1",
     "version": "0.1.0",
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "cliCommand": null,
     "actions": [],
     "capabilities": {

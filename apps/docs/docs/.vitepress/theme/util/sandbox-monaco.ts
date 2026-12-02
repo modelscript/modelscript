@@ -7,6 +7,7 @@ import {
   getDefinitionDocsLsp,
   getHoverDocsLsp,
   getSemanticTokensDocsLsp,
+  getSemanticTokensRangeDocsLsp,
   onDocsLspSemanticTokensRefresh,
   type LspDiagnostic,
 } from "./docs-lsp-client.js";
@@ -732,25 +733,41 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
   if (semanticLegend && semanticEmitter) {
     const legend = semanticLegend;
     const emitter = semanticEmitter;
+    const fetchTokens = async (
+      load: () => Promise<{ resultId?: string; data: number[] } | null>,
+    ): Promise<{ data: Uint32Array; resultId?: string } | null> => {
+      beginSemanticTokenRequest();
+      try {
+        const res = await load();
+        if (!res || !Array.isArray(res.data) || res.data.length === 0) return null;
+        return {
+          data: new Uint32Array(res.data),
+          resultId: res.resultId,
+        };
+      } catch {
+        return null;
+      } finally {
+        endSemanticTokenRequest();
+      }
+    };
     monaco.languages.registerDocumentSemanticTokensProvider(langId, {
       getLegend: () => legend,
       onDidChange: emitter.event,
-      async provideDocumentSemanticTokens(model) {
-        beginSemanticTokenRequest();
-        try {
-          const res = await getSemanticTokensDocsLsp(model.uri.toString());
-          if (!res || !Array.isArray(res.data) || res.data.length === 0) return null;
-          return {
-            data: new Uint32Array(res.data),
-            resultId: res.resultId,
-          };
-        } catch {
-          return null;
-        } finally {
-          endSemanticTokenRequest();
-        }
+      provideDocumentSemanticTokens(model) {
+        return fetchTokens(() => getSemanticTokensDocsLsp(model.uri.toString()));
       },
       releaseDocumentSemanticTokens() {},
+    });
+    monaco.languages.registerDocumentRangeSemanticTokensProvider(langId, {
+      getLegend: () => legend,
+      provideDocumentRangeSemanticTokens(model, range) {
+        return fetchTokens(() =>
+          getSemanticTokensRangeDocsLsp(model.uri.toString(), {
+            start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+            end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+          }),
+        );
+      },
     });
   }
 

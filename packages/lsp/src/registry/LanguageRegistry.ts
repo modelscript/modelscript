@@ -122,6 +122,12 @@ export interface WasmFacadeInstance {
     | undefined;
   getDocumentSymbols?(rootPtr: number): unknown[] | null | undefined;
   getSemanticTokens?(rootPtr: number, sourceCode?: string): Uint32Array | null | undefined;
+  getSemanticTokensRange?(
+    rootPtr: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array | null | undefined;
   getFoldingRanges?(rootPtr: number):
     | Array<{
         startLine?: number;

@@ -13,8 +13,8 @@
   "aggregate": {
     "totalLanguages": 174,
     "betaCount": 0,
-    "alphaCount": 125,
-    "preAlphaCount": 49,
+    "alphaCount": 19,
+    "preAlphaCount": 155,
     "languagesWithAdapters": 93,
     "totalCases": 289,
     "passedCases": 289,
@@ -1091,7 +1091,7 @@
       "slug": "magicdraw",
       "name": "MagicDraw / Cameo",
       "pkgName": "@modelscript/magicdraw",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=magicdraw",
       "catalogIds": [],
       "scorecard": {
@@ -1324,7 +1324,7 @@
       "slug": "ssp",
       "name": "SSP",
       "pkgName": "@modelscript/ssp",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=ssp",
       "catalogIds": [],
       "scorecard": {
@@ -2455,7 +2455,7 @@
       "slug": "csv",
       "name": "CSV",
       "pkgName": "@modelscript/csv",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=csv",
       "catalogIds": [],
       "scorecard": {
@@ -2703,7 +2703,7 @@
       "slug": "fortran",
       "name": "Fortran",
       "pkgName": "@modelscript/fortran",
-      "tier": "pre-alpha",
+      "tier": "alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=fortran",
       "catalogIds": ["fortran-orbital-dynamics"],
       "scorecard": {
@@ -2827,7 +2827,7 @@
       "slug": "jsbsim",
       "name": "JSBSim",
       "pkgName": "@modelscript/jsbsim",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=jsbsim",
       "catalogIds": ["jsbsim-flight-dynamics"],
       "scorecard": {
@@ -2952,7 +2952,7 @@
       "slug": "rocets",
       "name": "NASA ROCETS",
       "pkgName": "@modelscript/rocets",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=rocets",
       "catalogIds": ["rocets-liquid-propulsion"],
       "scorecard": {
@@ -3076,7 +3076,7 @@
       "slug": "ccsds",
       "name": "CCSDS",
       "pkgName": "@modelscript/ccsds",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=ccsds",
       "catalogIds": ["ccsds-orbit-mechanics"],
       "scorecard": {
@@ -3200,7 +3200,7 @@
       "slug": "easy5",
       "name": "EASY5",
       "pkgName": "@modelscript/easy5",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=easy5",
       "catalogIds": [],
       "scorecard": {
@@ -3336,7 +3336,7 @@
       "slug": "twentysim",
       "name": "20-sim",
       "pkgName": "@modelscript/twentysim",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=twentysim",
       "catalogIds": [],
       "scorecard": {
@@ -3575,7 +3575,7 @@
       "slug": "simulink",
       "name": "MATLAB Simulink",
       "pkgName": "@modelscript/simulink",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=simulink",
       "catalogIds": [],
       "scorecard": {
@@ -3699,7 +3699,7 @@
       "slug": "gtsuite",
       "name": "GT-SUITE",
       "pkgName": "@modelscript/gtsuite",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gtsuite",
       "catalogIds": [],
       "scorecard": {
@@ -3823,7 +3823,7 @@
       "slug": "opendrive",
       "name": "ASAM OpenDRIVE",
       "pkgName": "@modelscript/opendrive",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=opendrive",
       "catalogIds": [],
       "scorecard": {
@@ -3947,7 +3947,7 @@
       "slug": "openscenario",
       "name": "ASAM OpenSCENARIO",
       "pkgName": "@modelscript/openscenario",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=openscenario",
       "catalogIds": ["openscenario-highway-cutin"],
       "scorecard": {
@@ -4071,7 +4071,7 @@
       "slug": "asam-osi",
       "name": "ASAM OSI",
       "pkgName": "@modelscript/asam-osi",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=asam-osi",
       "catalogIds": [],
       "scorecard": {
@@ -4188,7 +4188,7 @@
       "slug": "can-dbc",
       "name": "CAN DBC",
       "pkgName": "@modelscript/can-dbc",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=can-dbc",
       "catalogIds": [],
       "scorecard": {
@@ -4305,7 +4305,7 @@
       "slug": "mcap",
       "name": "MCAP",
       "pkgName": "@modelscript/mcap",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=mcap",
       "catalogIds": [],
       "scorecard": {
@@ -4422,7 +4422,7 @@
       "slug": "mdf4",
       "name": "ASAM MDF4",
       "pkgName": "@modelscript/mdf4",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=mdf4",
       "catalogIds": [],
       "scorecard": {
@@ -4661,7 +4661,7 @@
       "slug": "gensys",
       "name": "GENSYS",
       "pkgName": "@modelscript/gensys",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gensys",
       "catalogIds": [],
       "scorecard": {
@@ -4797,7 +4797,7 @@
       "slug": "simpack",
       "name": "SIMPACK",
       "pkgName": "@modelscript/simpack",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=simpack",
       "catalogIds": [],
       "scorecard": {
@@ -5181,7 +5181,7 @@
       "slug": "powerfactory",
       "name": "DIgSILENT PowerFactory",
       "pkgName": "@modelscript/powerfactory",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=powerfactory",
       "catalogIds": [],
       "scorecard": {
@@ -5317,7 +5317,7 @@
       "slug": "pslf",
       "name": "GE Vernova PSLF",
       "pkgName": "@modelscript/pslf",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=pslf",
       "catalogIds": [],
       "scorecard": {
@@ -5441,7 +5441,7 @@
       "slug": "cgmes",
       "name": "CIM / CGMES",
       "pkgName": "@modelscript/cgmes",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=cgmes",
       "catalogIds": ["cgmes-conformity-grid", "cgmes-entsoe-corridor"],
       "scorecard": {
@@ -5944,7 +5944,7 @@
       "slug": "tough",
       "name": "LBNL TOUGH",
       "pkgName": "@modelscript/tough",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=tough",
       "catalogIds": ["tough-geothermal-reservoir"],
       "scorecard": {
@@ -6192,7 +6192,7 @@
       "slug": "comtrade",
       "name": "IEEE COMTRADE",
       "pkgName": "@modelscript/comtrade",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=comtrade",
       "catalogIds": [],
       "scorecard": {
@@ -6316,7 +6316,7 @@
       "slug": "scl",
       "name": "IEC 61850 SCL",
       "pkgName": "@modelscript/scl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=scl",
       "catalogIds": [],
       "scorecard": {
@@ -6440,7 +6440,7 @@
       "slug": "atp",
       "name": "ATP-EMTP",
       "pkgName": "@modelscript/atp",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=atp",
       "catalogIds": [],
       "scorecard": {
@@ -6688,7 +6688,7 @@
       "slug": "oneliner",
       "name": "ASPEN OneLiner / CAPE",
       "pkgName": "@modelscript/oneliner",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=oneliner",
       "catalogIds": [],
       "scorecard": {
@@ -6812,7 +6812,7 @@
       "slug": "sel",
       "name": "SEL Relay Settings",
       "pkgName": "@modelscript/sel",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=sel",
       "catalogIds": [],
       "scorecard": {
@@ -7955,7 +7955,7 @@
       "slug": "lps",
       "name": "PipelineStudio",
       "pkgName": "@modelscript/lps",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=lps",
       "catalogIds": [],
       "scorecard": {
@@ -8330,7 +8330,7 @@
       "slug": "relap5",
       "name": "RELAP5-3D",
       "pkgName": "@modelscript/relap5",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=relap5",
       "catalogIds": ["relap5-nuclear-transients"],
       "scorecard": {
@@ -8714,7 +8714,7 @@
       "slug": "atopile",
       "name": "atopile",
       "pkgName": "@modelscript/atopile",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=atopile",
       "catalogIds": [],
       "scorecard": {
@@ -9072,7 +9072,7 @@
       "slug": "ibis",
       "name": "IBIS",
       "pkgName": "@modelscript/ibis",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=ibis",
       "catalogIds": ["ibis-serdes-10g"],
       "scorecard": {
@@ -9196,7 +9196,7 @@
       "slug": "touchstone",
       "name": "Touchstone",
       "pkgName": "@modelscript/touchstone",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=touchstone",
       "catalogIds": ["touchstone-s-parameters"],
       "scorecard": {
@@ -9567,7 +9567,7 @@
       "slug": "fiber",
       "name": "TIA-598-D Outside Plant",
       "pkgName": "@modelscript/fiber",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=fiber",
       "catalogIds": ["fiber-metro-ring-catena"],
       "scorecard": {
@@ -10068,7 +10068,7 @@
       "slug": "adams",
       "name": "MSC Adams",
       "pkgName": "@modelscript/adams",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=adams",
       "catalogIds": [],
       "scorecard": {
@@ -10204,7 +10204,7 @@
       "slug": "energyplus",
       "name": "EnergyPlus",
       "pkgName": "@modelscript/energyplus",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=energyplus",
       "catalogIds": ["energyplus-reference-buildings"],
       "scorecard": {
@@ -10328,7 +10328,7 @@
       "slug": "epanet",
       "name": "EPANET",
       "pkgName": "@modelscript/epanet",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=epanet",
       "catalogIds": ["epanet-benchmark-networks"],
       "scorecard": {
@@ -10465,7 +10465,7 @@
       "slug": "swmm",
       "name": "EPA SWMM",
       "pkgName": "@modelscript/swmm",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=swmm",
       "catalogIds": ["swmm-qa-examples"],
       "scorecard": {
@@ -10966,7 +10966,7 @@
       "slug": "hec-hms",
       "name": "USACE HEC-HMS",
       "pkgName": "@modelscript/hec-hms",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=hec-hms",
       "catalogIds": [],
       "scorecard": {
@@ -11090,7 +11090,7 @@
       "slug": "waterml",
       "name": "OGC WaterML 2.0",
       "pkgName": "@modelscript/waterml",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=waterml",
       "catalogIds": [],
       "scorecard": {
@@ -11213,7 +11213,7 @@
       "slug": "asm",
       "name": "IWA Activated Sludge Models",
       "pkgName": "@modelscript/asm",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=asm",
       "catalogIds": [],
       "scorecard": {
@@ -11586,7 +11586,7 @@
       "slug": "cantera",
       "name": "Cantera",
       "pkgName": "@modelscript/cantera",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=cantera",
       "catalogIds": ["cantera-reaction-mechanisms"],
       "scorecard": {
@@ -11835,7 +11835,7 @@
       "slug": "smiles",
       "name": "SMILES / SDF",
       "pkgName": "@modelscript/smiles",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=smiles",
       "catalogIds": ["smiles-taxol-natural-product"],
       "scorecard": {
@@ -12594,7 +12594,7 @@
       "slug": "nmtran",
       "name": "NMTRAN (NONMEM)",
       "pkgName": "@modelscript/nmtran",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=nmtran",
       "catalogIds": ["nmtran-two-cmt-oral-pk"],
       "scorecard": {
@@ -12718,7 +12718,7 @@
       "slug": "mlxtran",
       "name": "MLXTRAN (Monolix)",
       "pkgName": "@modelscript/mlxtran",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=mlxtran",
       "catalogIds": [],
       "scorecard": {
@@ -13241,7 +13241,7 @@
       "slug": "nmodl",
       "name": "NMODL (NEURON)",
       "pkgName": "@modelscript/nmodl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=nmodl",
       "catalogIds": [],
       "scorecard": {
@@ -14248,7 +14248,7 @@
       "slug": "acsl",
       "name": "ACSL",
       "pkgName": "@modelscript/acsl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=acsl",
       "catalogIds": [],
       "scorecard": {
@@ -14357,7 +14357,7 @@
       "slug": "csmp",
       "name": "CSMP / CSSL-67",
       "pkgName": "@modelscript/csmp",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=csmp",
       "catalogIds": [],
       "scorecard": {
@@ -14466,7 +14466,7 @@
       "slug": "dynamo",
       "name": "DYNAMO",
       "pkgName": "@modelscript/dynamo",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=dynamo",
       "catalogIds": [],
       "scorecard": {
@@ -14575,7 +14575,7 @@
       "slug": "esl",
       "name": "ESL",
       "pkgName": "@modelscript/esl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=esl",
       "catalogIds": [],
       "scorecard": {
@@ -14684,7 +14684,7 @@
       "slug": "gpss",
       "name": "GPSS",
       "pkgName": "@modelscript/gpss",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gpss",
       "catalogIds": [],
       "scorecard": {
@@ -14793,7 +14793,7 @@
       "slug": "simscript",
       "name": "SIMSCRIPT II.5",
       "pkgName": "@modelscript/simscript",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=simscript",
       "catalogIds": [],
       "scorecard": {
@@ -14902,7 +14902,7 @@
       "slug": "slam",
       "name": "SLAM II",
       "pkgName": "@modelscript/slam",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=slam",
       "catalogIds": [],
       "scorecard": {
@@ -15011,7 +15011,7 @@
       "slug": "vhdl",
       "name": "VHDL (IEEE 1076)",
       "pkgName": "@modelscript/vhdl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=vhdl",
       "catalogIds": [],
       "scorecard": {
@@ -15229,7 +15229,7 @@
       "slug": "lustre",
       "name": "Lustre",
       "pkgName": "@modelscript/lustre",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=lustre",
       "catalogIds": [],
       "scorecard": {
@@ -15338,7 +15338,7 @@
       "slug": "esterel",
       "name": "Esterel",
       "pkgName": "@modelscript/esterel",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=esterel",
       "catalogIds": [],
       "scorecard": {
@@ -15447,7 +15447,7 @@
       "slug": "sdl",
       "name": "SDL-88",
       "pkgName": "@modelscript/sdl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=sdl",
       "catalogIds": [],
       "scorecard": {
@@ -15556,7 +15556,7 @@
       "slug": "edif",
       "name": "EDIF 2.0.0",
       "pkgName": "@modelscript/edif",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=edif",
       "catalogIds": [],
       "scorecard": {
@@ -15774,7 +15774,7 @@
       "slug": "cif",
       "name": "CIF 2.0",
       "pkgName": "@modelscript/cif",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=cif",
       "catalogIds": [],
       "scorecard": {
@@ -15883,7 +15883,7 @@
       "slug": "gerber",
       "name": "Gerber RS-274-D/X",
       "pkgName": "@modelscript/gerber",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gerber",
       "catalogIds": [],
       "scorecard": {
@@ -15992,7 +15992,7 @@
       "slug": "mcnp",
       "name": "MCNP",
       "pkgName": "@modelscript/mcnp",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=mcnp",
       "catalogIds": [],
       "scorecard": {
@@ -16101,7 +16101,7 @@
       "slug": "melcor",
       "name": "MELCOR",
       "pkgName": "@modelscript/melcor",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=melcor",
       "catalogIds": [],
       "scorecard": {
@@ -16210,7 +16210,7 @@
       "slug": "scale",
       "name": "SCALE / KENO / ORIGEN",
       "pkgName": "@modelscript/scale",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=scale",
       "catalogIds": [],
       "scorecard": {
@@ -16319,7 +16319,7 @@
       "slug": "sinda",
       "name": "SINDA / FLUINT",
       "pkgName": "@modelscript/sinda",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=sinda",
       "catalogIds": [],
       "scorecard": {
@@ -16428,7 +16428,7 @@
       "slug": "trasys",
       "name": "TRASYS",
       "pkgName": "@modelscript/trasys",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=trasys",
       "catalogIds": [],
       "scorecard": {
@@ -16537,7 +16537,7 @@
       "slug": "nec2",
       "name": "NEC-2",
       "pkgName": "@modelscript/nec2",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=nec2",
       "catalogIds": [],
       "scorecard": {
@@ -16646,7 +16646,7 @@
       "slug": "datcom",
       "name": "USAF Digital DATCOM",
       "pkgName": "@modelscript/datcom",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=datcom",
       "catalogIds": [],
       "scorecard": {
@@ -16755,7 +16755,7 @@
       "slug": "cea",
       "name": "NASA CEA",
       "pkgName": "@modelscript/cea",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=cea",
       "catalogIds": [],
       "scorecard": {
@@ -16864,7 +16864,7 @@
       "slug": "gams",
       "name": "GAMS",
       "pkgName": "@modelscript/gams",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gams",
       "catalogIds": [],
       "scorecard": {
@@ -16973,7 +16973,7 @@
       "slug": "mps",
       "name": "IBM MPS",
       "pkgName": "@modelscript/mps",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=mps",
       "catalogIds": [],
       "scorecard": {
@@ -17082,7 +17082,7 @@
       "slug": "cplex-lp",
       "name": "CPLEX LP / LINDO",
       "pkgName": "@modelscript/cplex-lp",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=cplex-lp",
       "catalogIds": [],
       "scorecard": {
@@ -17191,7 +17191,7 @@
       "slug": "iges",
       "name": "IGES 5.3",
       "pkgName": "@modelscript/iges",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=iges",
       "catalogIds": [],
       "scorecard": {
@@ -17300,7 +17300,7 @@
       "slug": "dxf",
       "name": "AutoCAD DXF",
       "pkgName": "@modelscript/dxf",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=dxf",
       "catalogIds": [],
       "scorecard": {
@@ -17409,7 +17409,7 @@
       "slug": "gcode",
       "name": "G-code / RS-274",
       "pkgName": "@modelscript/gcode",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gcode",
       "catalogIds": [],
       "scorecard": {
@@ -17518,7 +17518,7 @@
       "slug": "apt",
       "name": "APT (ISO 4342)",
       "pkgName": "@modelscript/apt",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=apt",
       "catalogIds": [],
       "scorecard": {
@@ -17627,7 +17627,7 @@
       "slug": "lsdyna",
       "name": "LS-DYNA / DYNA3D",
       "pkgName": "@modelscript/lsdyna",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=lsdyna",
       "catalogIds": [],
       "scorecard": {
@@ -17736,7 +17736,7 @@
       "slug": "apdl",
       "name": "ANSYS APDL",
       "pkgName": "@modelscript/apdl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=apdl",
       "catalogIds": [],
       "scorecard": {
@@ -17845,7 +17845,7 @@
       "slug": "plot3d",
       "name": "NASA PLOT3D",
       "pkgName": "@modelscript/plot3d",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=plot3d",
       "catalogIds": [],
       "scorecard": {
@@ -17954,7 +17954,7 @@
       "slug": "trnsys",
       "name": "TRNSYS",
       "pkgName": "@modelscript/trnsys",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=trnsys",
       "catalogIds": [],
       "scorecard": {
@@ -18063,7 +18063,7 @@
       "slug": "doe2",
       "name": "DOE-2 BDL",
       "pkgName": "@modelscript/doe2",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=doe2",
       "catalogIds": [],
       "scorecard": {
@@ -18172,7 +18172,7 @@
       "slug": "chemkin",
       "name": "CHEMKIN",
       "pkgName": "@modelscript/chemkin",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=chemkin",
       "catalogIds": [],
       "scorecard": {
@@ -18281,7 +18281,7 @@
       "slug": "molfile",
       "name": "MDL Molfile / SDF",
       "pkgName": "@modelscript/molfile",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=molfile",
       "catalogIds": [],
       "scorecard": {
@@ -18390,7 +18390,7 @@
       "slug": "gaussian",
       "name": "Gaussian Input",
       "pkgName": "@modelscript/gaussian",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=gaussian",
       "catalogIds": [],
       "scorecard": {
@@ -18499,7 +18499,7 @@
       "slug": "ieee-cdf",
       "name": "IEEE CDF & BPA IPF",
       "pkgName": "@modelscript/ieee-cdf",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=ieee-cdf",
       "catalogIds": [],
       "scorecard": {
@@ -18608,7 +18608,7 @@
       "slug": "hec1",
       "name": "USACE HEC-1",
       "pkgName": "@modelscript/hec1",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=hec1",
       "catalogIds": [],
       "scorecard": {
@@ -18717,7 +18717,7 @@
       "slug": "hec2",
       "name": "USACE HEC-2",
       "pkgName": "@modelscript/hec2",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=hec2",
       "catalogIds": [],
       "scorecard": {
@@ -18826,7 +18826,7 @@
       "slug": "segy",
       "name": "SEG-Y",
       "pkgName": "@modelscript/segy",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=segy",
       "catalogIds": [],
       "scorecard": {
@@ -18935,7 +18935,7 @@
       "slug": "fits",
       "name": "FITS 4.0",
       "pkgName": "@modelscript/fits",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=fits",
       "catalogIds": [],
       "scorecard": {
@@ -19044,7 +19044,7 @@
       "slug": "netcdf",
       "name": "NetCDF Classic / CDL",
       "pkgName": "@modelscript/netcdf",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=netcdf",
       "catalogIds": [],
       "scorecard": {
@@ -19153,7 +19153,7 @@
       "slug": "nasa-cdf",
       "name": "NASA CDF",
       "pkgName": "@modelscript/nasa-cdf",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=nasa-cdf",
       "catalogIds": [],
       "scorecard": {
@@ -19262,7 +19262,7 @@
       "slug": "grib",
       "name": "WMO GRIB Ed. 1",
       "pkgName": "@modelscript/grib",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=grib",
       "catalogIds": [],
       "scorecard": {
@@ -19371,7 +19371,7 @@
       "slug": "bufr",
       "name": "WMO BUFR",
       "pkgName": "@modelscript/bufr",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=bufr",
       "catalogIds": [],
       "scorecard": {
@@ -19480,7 +19480,7 @@
       "slug": "usgs-dem",
       "name": "USGS DEM",
       "pkgName": "@modelscript/usgs-dem",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=usgs-dem",
       "catalogIds": [],
       "scorecard": {
@@ -19589,7 +19589,7 @@
       "slug": "hdf4",
       "name": "NCSA HDF4",
       "pkgName": "@modelscript/hdf4",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=hdf4",
       "catalogIds": [],
       "scorecard": {
@@ -19698,7 +19698,7 @@
       "slug": "arinc429",
       "name": "ARINC 429",
       "pkgName": "@modelscript/arinc429",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=arinc429",
       "catalogIds": [],
       "scorecard": {
@@ -19807,7 +19807,7 @@
       "slug": "nmea0183",
       "name": "NMEA 0183",
       "pkgName": "@modelscript/nmea0183",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=nmea0183",
       "catalogIds": [],
       "scorecard": {
@@ -19916,7 +19916,7 @@
       "slug": "rinex",
       "name": "RINEX v2",
       "pkgName": "@modelscript/rinex",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=rinex",
       "catalogIds": [],
       "scorecard": {
@@ -20025,7 +20025,7 @@
       "slug": "irig106",
       "name": "IRIG 106 / TMATS",
       "pkgName": "@modelscript/irig106",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=irig106",
       "catalogIds": [],
       "scorecard": {
@@ -20134,7 +20134,7 @@
       "slug": "endf6",
       "name": "ENDF-6",
       "pkgName": "@modelscript/endf6",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=endf6",
       "catalogIds": [],
       "scorecard": {
@@ -20243,7 +20243,7 @@
       "slug": "jcamp-dx",
       "name": "JCAMP-DX",
       "pkgName": "@modelscript/jcamp-dx",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=jcamp-dx",
       "catalogIds": [],
       "scorecard": {
@@ -20352,7 +20352,7 @@
       "slug": "iucr-cif",
       "name": "IUCr Crystallographic CIF",
       "pkgName": "@modelscript/iucr-cif",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=iucr-cif",
       "catalogIds": [],
       "scorecard": {
@@ -20461,7 +20461,7 @@
       "slug": "stl",
       "name": "3D Systems STL",
       "pkgName": "@modelscript/stl",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=stl",
       "catalogIds": [],
       "scorecard": {
@@ -20570,7 +20570,7 @@
       "slug": "obj",
       "name": "Wavefront OBJ / MTL",
       "pkgName": "@modelscript/obj",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=obj",
       "catalogIds": [],
       "scorecard": {
@@ -20679,7 +20679,7 @@
       "slug": "ihex",
       "name": "Intel HEX",
       "pkgName": "@modelscript/ihex",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=ihex",
       "catalogIds": [],
       "scorecard": {
@@ -20788,7 +20788,7 @@
       "slug": "srec",
       "name": "Motorola S-Record",
       "pkgName": "@modelscript/srec",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=srec",
       "catalogIds": [],
       "scorecard": {
@@ -20897,7 +20897,7 @@
       "slug": "jedec",
       "name": "JEDEC JESD3",
       "pkgName": "@modelscript/jedec",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=jedec",
       "catalogIds": [],
       "scorecard": {
@@ -21006,7 +21006,7 @@
       "slug": "asn1",
       "name": "ASN.1 (X.208 / X.680)",
       "pkgName": "@modelscript/asn1",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=asn1",
       "catalogIds": [],
       "scorecard": {
@@ -21115,7 +21115,7 @@
       "slug": "modelscript",
       "name": "@modelscript/modelscript",
       "pkgName": "@modelscript/modelscript",
-      "tier": "alpha",
+      "tier": "pre-alpha",
       "reproduceCommand": "npm run bench:languages -- --lang=modelscript",
       "catalogIds": [],
       "scorecard": {

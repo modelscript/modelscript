@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { SearchIcon, XIcon } from "@primer/octicons-react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { getWorkspaceSymbols } from "../util/lsp-bridge";
 
 export interface WorkspaceSymbolModalProps {
@@ -117,9 +118,18 @@ export const WorkspaceSymbolModal: React.FC<WorkspaceSymbolModalProps> = ({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
+
+  useFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    onEscape: onClose,
+    initialFocusRef: inputRef,
+  });
 
   const isDark = colorMode === "dark";
 
@@ -234,9 +244,6 @@ export const WorkspaceSymbolModal: React.FC<WorkspaceSymbolModalProps> = ({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Go to Symbol in Workspace"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -254,6 +261,11 @@ export const WorkspaceSymbolModal: React.FC<WorkspaceSymbolModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         style={{
           width: "min(600px, calc(100vw - 32px))",
           maxHeight: "66vh",
@@ -265,8 +277,25 @@ export const WorkspaceSymbolModal: React.FC<WorkspaceSymbolModalProps> = ({
           borderRadius: 10,
           boxShadow: isDark ? "0 16px 48px rgba(0, 0, 0, 0.55)" : "0 16px 48px rgba(31, 35, 40, 0.22)",
           overflow: "hidden",
+          outline: "none",
         }}
       >
+        <h2
+          id={titleId}
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            padding: 0,
+            margin: -1,
+            overflow: "hidden",
+            clip: "rect(0, 0, 0, 0)",
+            whiteSpace: "nowrap",
+            border: 0,
+          }}
+        >
+          Go to Symbol in Workspace
+        </h2>
         {/* Search header */}
         <div
           style={{

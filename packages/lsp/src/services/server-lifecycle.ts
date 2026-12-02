@@ -2,7 +2,7 @@
 
 import { ArenaQueryFlattener } from "@modelscript/modelica";
 import { DAEBuilder, type WorkspaceCstTree } from "@modelscript/runtime";
-import type { Connection, TextDocumentChangeEvent, TextDocuments } from "vscode-languageserver";
+import type { Connection, Diagnostic, TextDocumentChangeEvent, TextDocuments } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { parseTreeWithXmlGuard } from "../utils/ast-utils.js";
@@ -77,6 +77,24 @@ export function isCrossDomainPeer(langA: string, langB: string): boolean {
     (langA === "psse" && langB === "pscad") ||
     (langA === "pscad" && langB === "psse")
   );
+}
+
+/**
+ * Returns true if `d` is a fast syntax, WASM CST lint, or verifier diagnostic
+ * that should be cleared/replaced by Tier 1 syntax checks on keystroke edits.
+ */
+export function isFastSyntaxOrCstDiagnostic(d: Diagnostic): boolean {
+  if (d.source === "sysml2-verifier" || d.source === "modelscript-verifier") return true;
+  if (d.code === undefined || d.code === null) return true;
+  if (typeof d.code === "number") return d.code >= 1000 && d.code < 6000;
+  const codeStr = String(d.code).trim().toUpperCase();
+  if (codeStr === "ERROR" || codeStr === "PARSE-ERROR" || codeStr === "MSC-SYNTAX-ERROR") return true;
+  const match = /^[A-Z]?(\d{4})$/.exec(codeStr);
+  if (match) {
+    const num = Number(match[1]);
+    return num >= 1000 && num < 6000;
+  }
+  return false;
 }
 
 /**
@@ -164,6 +182,7 @@ export function createOnDidChangeContentHandler(
     const tKeypressStart = performance.now();
     const uri = change.document.uri;
     validationService.verificationDiagnosticsByUri.delete(uri);
+    validationService.verifierDiagnosticsByUri?.delete(uri);
     validationService.verificationResultsByUri.delete(uri);
     validationService.lastAutoVerifiedText.delete(uri);
 
@@ -287,15 +306,14 @@ export function createOnDidChangeContentHandler(
             });
           const fastDiags = deduplicateAllDiagnostics([...syntaxDiags, ...wasmLspDiags]);
           const lastCount = lastSyntaxErrorsCount.get(uri) ?? 0;
+          const prevSemantic = validationService.lastSemanticDiagnostics.get(uri) || [];
+          const hadFastDiag = lastCount > 0 || prevSemantic.some(isFastSyntaxOrCstDiagnostic);
 
           // Surface fast syntax and WASM CST lint errors: clear immediately when 0, debounce by 40ms when editing
-          if (fastDiags.length === 0 && lastCount > 0) {
+          if (fastDiags.length === 0 && hadFastDiag) {
             lastSyntaxErrorsCount.set(uri, 0);
             const cachedSemantic = validationService.applyDiagnosticFilters(
-              (validationService.lastSemanticDiagnostics.get(uri) || []).filter(
-                (d) =>
-                  d.source !== "sysml2-verifier" && (typeof d.code !== "number" || d.code < 1000 || d.code >= 6000),
-              ),
+              prevSemantic.filter((d) => !isFastSyntaxOrCstDiagnostic(d)),
             );
             validationService.lastSemanticDiagnostics.set(uri, cachedSemantic);
             connection.sendDiagnostics({ uri, diagnostics: cachedSemantic });
@@ -307,8 +325,7 @@ export function createOnDidChangeContentHandler(
                 if ((validationService.documentRevisions.get(uri) ?? 0) !== currentRevision) return;
                 lastSyntaxErrorsCount.set(uri, fastDiags.length);
                 const cachedSemantic = (validationService.lastSemanticDiagnostics.get(uri) || []).filter(
-                  (d) =>
-                    d.source !== "sysml2-verifier" && (typeof d.code !== "number" || d.code < 1000 || d.code >= 6000),
+                  (d) => !isFastSyntaxOrCstDiagnostic(d),
                 );
                 const allDiags = validationService.applyDiagnosticFilters(
                   deduplicateAllDiagnostics([...fastDiags, ...cachedSemantic]),

@@ -9,7 +9,7 @@
  * `Ni`, `illum`).
  */
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInObjLibrarySync } from "./catalog/library-package-adapter.js";
 import { ObjErrorCode } from "./errors.js";
 import { objIndexing } from "./indexing.js";
@@ -66,7 +66,7 @@ export const objLanguage = language({
     // ── Wavefront OBJ Geometry Statements ────────────────────────────────
     VertexStatement: ($) =>
       seq(
-        "v",
+        semanticToken("keyword", "v"),
         field("x", $["NumberLiteral"]!),
         field("y", $["NumberLiteral"]!),
         field("z", $["NumberLiteral"]!),
@@ -75,60 +75,89 @@ export const objLanguage = language({
 
     TexCoordStatement: ($) =>
       seq(
-        "vt",
+        semanticToken("keyword", "vt"),
         field("u", $["NumberLiteral"]!),
         optional(seq(field("v", $["NumberLiteral"]!), optional(field("w", $["NumberLiteral"]!)))),
       ),
 
     NormalStatement: ($) =>
-      seq("vn", field("nx", $["NumberLiteral"]!), field("ny", $["NumberLiteral"]!), field("nz", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", "vn"),
+        field("nx", $["NumberLiteral"]!),
+        field("ny", $["NumberLiteral"]!),
+        field("nz", $["NumberLiteral"]!),
+      ),
 
     ParamVertexStatement: ($) =>
       seq(
-        "vp",
+        semanticToken("keyword", "vp"),
         field("u", $["NumberLiteral"]!),
         optional(seq(field("v", $["NumberLiteral"]!), optional(field("w", $["NumberLiteral"]!)))),
       ),
 
     FaceStatement: ($) =>
-      seq("f", $["FaceVertexRef"]!, $["FaceVertexRef"]!, $["FaceVertexRef"]!, repeat($["FaceVertexRef"]!)),
+      seq(
+        semanticToken("keyword", "f"),
+        $["FaceVertexRef"]!,
+        $["FaceVertexRef"]!,
+        $["FaceVertexRef"]!,
+        repeat($["FaceVertexRef"]!),
+      ),
 
     FaceVertexRef: ($) => choice($["FaceSlashRef"]!, $["IntegerLiteral"]!),
 
-    LineStatement: ($) => seq("l", $["FaceVertexRef"]!, $["FaceVertexRef"]!, repeat($["FaceVertexRef"]!)),
+    LineStatement: ($) =>
+      seq(semanticToken("keyword", "l"), $["FaceVertexRef"]!, $["FaceVertexRef"]!, repeat($["FaceVertexRef"]!)),
 
-    PointStatement: ($) => seq("p", $["IntegerLiteral"]!, repeat($["IntegerLiteral"]!)),
+    PointStatement: ($) => seq(semanticToken("keyword", "p"), $["IntegerLiteral"]!, repeat($["IntegerLiteral"]!)),
 
-    ObjectStatement: ($) => seq("o", field("name", $["Identifier"]!)),
+    ObjectStatement: ($) =>
+      seq(semanticToken("keyword", "o"), field("name", semanticToken("class", $["Identifier"]!, ["declaration"]))),
 
-    GroupStatement: ($) => seq("g", field("name", $["Identifier"]!), repeat($["Identifier"]!)),
+    GroupStatement: ($) =>
+      seq(
+        semanticToken("keyword", "g"),
+        field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
+        repeat(semanticToken("namespace", $["Identifier"]!)),
+      ),
 
-    SmoothingStatement: ($) => seq("s", field("group", choice("off", $["IntegerLiteral"]!))),
+    SmoothingStatement: ($) =>
+      seq(semanticToken("keyword", "s"), field("group", choice(semanticToken("keyword", "off"), $["IntegerLiteral"]!))),
 
-    MtlLibStatement: ($) => seq("mtllib", field("file", $["Identifier"]!), repeat($["Identifier"]!)),
+    MtlLibStatement: ($) =>
+      seq(
+        semanticToken("keyword", "mtllib"),
+        field("file", semanticToken("string", $["Identifier"]!)),
+        repeat(semanticToken("string", $["Identifier"]!)),
+      ),
 
-    UseMtlStatement: ($) => seq("usemtl", field("material", $["Identifier"]!)),
+    UseMtlStatement: ($) =>
+      seq(semanticToken("keyword", "usemtl"), field("material", semanticToken("type", $["Identifier"]!))),
 
     // ── Wavefront MTL Material Statements ────────────────────────────────
-    NewMtlStatement: ($) => seq("newmtl", field("name", $["Identifier"]!)),
+    NewMtlStatement: ($) =>
+      seq(semanticToken("keyword", "newmtl"), field("name", semanticToken("class", $["Identifier"]!, ["declaration"]))),
 
     MtlColorStatement: ($) =>
       seq(
-        field("property", choice("Ka", "Kd", "Ks", "Ke")),
+        field("property", semanticToken("property", choice("Ka", "Kd", "Ks", "Ke"))),
         field("r", $["NumberLiteral"]!),
         optional(seq(field("g", $["NumberLiteral"]!), field("b", $["NumberLiteral"]!))),
       ),
 
     MtlScalarStatement: ($) =>
-      seq(field("property", choice("Ns", "d", "Tr", "Ni", "illum")), field("value", $["NumberLiteral"]!)),
+      seq(
+        field("property", semanticToken("property", choice("Ns", "d", "Tr", "Ni", "illum"))),
+        field("value", $["NumberLiteral"]!),
+      ),
 
     // ── Lexical Primitives ───────────────────────────────────────────────
     NumberLiteral: ($) => choice($["FloatLiteral"]!, $["IntegerLiteral"]!),
-    FaceSlashRef: () => /[+-]?\d+\/(?:[+-]?\d+)?(?:\/[+-]?\d+)?/,
-    FloatLiteral: () => /[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+/,
-    IntegerLiteral: () => /[+-]?\d+/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_./-]*/,
-    Comment: () => /#[^\r\n]*/,
+    FaceSlashRef: () => semanticToken("number", /[+-]?\d+\/(?:[+-]?\d+)?(?:\/[+-]?\d+)?/),
+    FloatLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+/),
+    IntegerLiteral: () => semanticToken("number", /[+-]?\d+/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./-]*/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 });
 

@@ -8,7 +8,7 @@
  * auditing, and SysML v2 / OMG ReqIF projections.
  */
 
-import { language } from "@modelscript/dsl";
+import { choice, jsonRules, language, optional, repeat1, semanticToken, xmlRules } from "@modelscript/dsl";
 import { type CpsArchitectureComponent, auditCpsArchitectureCompliance } from "./cps-bridge/index.js";
 import { indexOscalFile } from "./indexing.js";
 import { lintOscalDocument } from "./lints/rules.js";
@@ -151,8 +151,22 @@ export const oscalLanguage = language({
       },
     ],
   },
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    return comment && pi
+      ? [
+          /[ \t\r\n]+/,
+          semanticToken("comment", comment),
+          semanticToken("macro", pi),
+          semanticToken("comment", /#[^\r\n]*/),
+        ]
+      : [/[ \t\r\n]+/, semanticToken("comment", /#[^\r\n]*/)];
+  },
   rules: {
-    Root: () => "oscal",
+    ...xmlRules,
+    ...jsonRules,
+    Document: ($) => optional(choice(repeat1($["Element"]!), $["JsonValue"]!)),
   },
 
   actions: [

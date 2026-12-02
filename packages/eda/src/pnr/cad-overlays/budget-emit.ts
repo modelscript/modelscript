@@ -2,8 +2,18 @@
 
 import type { GdsiiElement, GdsiiPoint, GdsiiStructure } from "@modelscript/gdsii";
 import { expandPathToPolygon } from "@modelscript/gdsii/cad";
+import type { RoutedVia, RoutedWireSegment } from "../cts-route.js";
 import type { TapeoutResult } from "../tapeout.js";
 import { tryExtractAxisAlignedRect, tryExtractOrthogonalPathBox } from "./geometry.js";
+
+function hashNetName(name: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
 
 export interface FairBudgetCallbacks {
   getTotalPolys: () => number;
@@ -303,9 +313,167 @@ export function emitFairlyBudgetedTopElements(
     return (h ^ (h >>> 16)) & 255;
   };
 
-  // Reserve ~42% of remaining budget for spatially stable sampled standard cells across all rows
   const remAfterBase = Math.max(0, maxPolygons - cb.getTotalPolys());
   const cellBudget = Math.floor(remAfterBase * 0.42);
+  const routeBudget = Math.max(0, remAfterBase - cellBudget);
+
+  const isCanonicalRouting =
+    tapeout.routing.wires.length > 0 &&
+    signalPaths.length > 0 &&
+    signalPaths.every((p) => p.layer <= 14) &&
+    boundaries.every((b) => b.layer <= 14);
+
+  if (isCanonicalRouting) {
+    interface NetRouteGroup {
+      net: string;
+      wires: RoutedWireSegment[];
+      vias: RoutedVia[];
+      polyEst: number;
+      hash: number;
+      isClock: boolean;
+    }
+
+    const netGroups = new Map<string, NetRouteGroup>();
+    const getOrCreateGroup = (net: string): NetRouteGroup => {
+      let g = netGroups.get(net);
+      if (!g) {
+        g = {
+          net,
+          wires: [],
+          vias: [],
+          polyEst: 0,
+          hash: hashNetName(net),
+          isClock: net === "clk" || net === "clock",
+        };
+        netGroups.set(net, g);
+      }
+      return g;
+    };
+
+    for (let i = 0; i < tapeout.routing.wires.length; i++) {
+      const w = tapeout.routing.wires[i]!;
+      if (w.points.length < 2) continue;
+      const g = getOrCreateGroup(w.net);
+      g.wires.push(w);
+      g.polyEst += Math.max(1, w.points.length - 1);
+      if (w.isClock) g.isClock = true;
+    }
+    for (let i = 0; i < tapeout.routing.vias.length; i++) {
+      const v = tapeout.routing.vias[i]!;
+      const g = getOrCreateGroup(v.net);
+      g.vias.push(v);
+      g.polyEst += 1;
+    }
+
+    const sortedGroups = [...netGroups.values()].sort((a, b) => {
+      if (a.isClock !== b.isClock) return a.isClock ? -1 : 1;
+      if (a.hash !== b.hash) return a.hash - b.hash;
+      return a.net < b.net ? -1 : a.net > b.net ? 1 : 0;
+    });
+
+    const selectedGroups: NetRouteGroup[] = [];
+    const selectedNets = new Set<string>();
+    let usedRoutePolys = 0;
+    for (let i = 0; i < sortedGroups.length; i++) {
+      const g = sortedGroups[i]!;
+      if (g.polyEst <= 0) continue;
+      if (usedRoutePolys + g.polyEst <= routeBudget) {
+        selectedGroups.push(g);
+        selectedNets.add(g.net);
+        usedRoutePolys += g.polyEst;
+      }
+    }
+
+    const selectedCellCoords = new Set<string>();
+    for (let i = 0; i < tapeout.placement.cells.length; i++) {
+      const c = tapeout.placement.cells[i]!;
+      let connected = false;
+      for (const net of Object.values(c.inputs)) {
+        if (selectedNets.has(net)) {
+          connected = true;
+          break;
+        }
+      }
+      if (!connected) {
+        for (const net of Object.values(c.outputs)) {
+          if (selectedNets.has(net)) {
+            connected = true;
+            break;
+          }
+        }
+      }
+      if (connected) {
+        selectedCellCoords.add(`${c.xDb},${c.yDb}`);
+      }
+    }
+
+    if (cellSrefs.length > 0 && cellBudget > 0) {
+      const cellStopAt = Math.min(maxPolygons, cb.getTotalPolys() + cellBudget);
+      const emitted = new Uint8Array(cellSrefs.length);
+      let emittedCount = 0;
+
+      // Pass 1: prioritize standard cells connected to selected nets so via stacks terminate on real cells
+      for (let i = 0; i < cellSrefs.length && cb.getTotalPolys() < cellStopAt; i++) {
+        const s = cellSrefs[i]!;
+        if (selectedCellCoords.has(`${s.x},${s.y}`)) {
+          cb.addSrefStamp(s.sname, s.x, s.y, s.reflectX);
+          emitted[i] = 1;
+          emittedCount += 1;
+        }
+      }
+
+      // Pass 2: fill any remaining cell budget uniformly across the die
+      const remainingBudget = Math.max(0, cellStopAt - cb.getTotalPolys());
+      const remainingCells = cellSrefs.length - emittedCount;
+      if (remainingBudget > 0 && remainingCells > 0) {
+        const avgCellPolys = Math.max(1, estCellPolys / cellSrefs.length);
+        const targetCells = Math.max(1, Math.floor(remainingBudget / avgCellPolys));
+        if (targetCells >= remainingCells) {
+          for (let i = 0; i < cellSrefs.length && cb.getTotalPolys() < cellStopAt; i++) {
+            if (emitted[i]) continue;
+            const s = cellSrefs[i]!;
+            cb.addSrefStamp(s.sname, s.x, s.y, s.reflectX);
+          }
+        } else {
+          const keep256 = Math.max(1, Math.min(255, Math.floor(((targetCells * 0.92) / remainingCells) * 256)));
+          for (let i = 0; i < cellSrefs.length && cb.getTotalPolys() < cellStopAt; i++) {
+            if (emitted[i]) continue;
+            const s = cellSrefs[i]!;
+            if (spatialHash256(s.x, s.y, 0x11) < keep256) {
+              cb.addSrefStamp(s.sname, s.x, s.y, s.reflectX);
+            }
+          }
+        }
+      }
+    }
+
+    // Emit all wires and vias for each selected net together to preserve complete vertical connectivity
+    for (let gi = 0; gi < selectedGroups.length && cb.getTotalPolys() < maxPolygons; gi++) {
+      const g = selectedGroups[gi]!;
+      for (let wi = 0; wi < g.wires.length && cb.getTotalPolys() < maxPolygons; wi++) {
+        const w = g.wires[wi]!;
+        emitPath({
+          kind: "path",
+          layer: w.layer,
+          datatype: 0,
+          pathtype: 2,
+          width: w.widthDb,
+          xy: w.points,
+        });
+      }
+      for (let vi = 0; vi < g.vias.length && cb.getTotalPolys() < maxPolygons; vi++) {
+        const v = g.vias[vi]!;
+        cb.pushTopBoxDb(v.viaLayer, v.xDb - 100, v.xDb + 100, v.yDb - 100, v.yDb + 100);
+      }
+    }
+    return;
+  }
+
+  // Fallback for Sky130 / custom GDSII: shared coarse spatial tile hash so cells, wires, and vias stay aligned
+  const SHARED_TILE_SALT = 0x55;
+  const TILE_SIZE_DB = 8000;
+
+  // Reserve ~42% of remaining budget for spatially coherent sampled standard cells across all rows
   if (cellSrefs.length > 0 && cellBudget > 0) {
     const avgCellPolys = Math.max(1, estCellPolys / cellSrefs.length);
     const targetCells = Math.max(1, Math.floor(cellBudget / avgCellPolys));
@@ -325,7 +493,9 @@ export function emitFairlyBudgetedTopElements(
       const keep256 = Math.max(1, Math.min(255, Math.floor(((targetCells * 0.92) / cellSrefs.length) * 256)));
       for (let i = 0; i < cellSrefs.length && cb.getTotalPolys() < cellStopAt; i++) {
         const s = cellSrefs[i]!;
-        if (spatialHash256(s.x, s.y, 0x11) < keep256) {
+        if (
+          spatialHash256(Math.floor(s.x / TILE_SIZE_DB), Math.floor(s.y / TILE_SIZE_DB), SHARED_TILE_SALT) < keep256
+        ) {
           cb.addSrefStamp(s.sname, s.x, s.y, s.reflectX);
         }
       }
@@ -348,7 +518,7 @@ export function emitFairlyBudgetedTopElements(
     }
     const totalSignals = Math.max(1, signalPaths.length);
     let wiresRemaining = wireBudget;
-    for (const [layer, arr] of wiresByLayer) {
+    for (const [, arr] of wiresByLayer) {
       const share = Math.max(1, Math.min(arr.length, Math.round((wireBudget * arr.length) / totalSignals)));
       if (share >= arr.length) {
         for (let i = 0; i < arr.length && wiresRemaining > 0 && cb.getTotalPolys() < maxPolygons; i++) {
@@ -367,12 +537,15 @@ export function emitFairlyBudgetedTopElements(
         }
       } else {
         const keep256 = Math.max(1, Math.min(255, Math.floor(((share * 0.92) / arr.length) * 256)));
-        const salt = layer * 37;
         for (let i = 0; i < arr.length && wiresRemaining > 0 && cb.getTotalPolys() < maxPolygons; i++) {
           const p = arr[i]!;
           const pFirst = p.xy[0]!;
           const pLast = p.xy[p.xy.length - 1]!;
-          if (spatialHash256(pFirst.x + pLast.x, pFirst.y + pLast.y, salt) < keep256) {
+          const midX = (pFirst.x + pLast.x) * 0.5;
+          const midY = (pFirst.y + pLast.y) * 0.5;
+          if (
+            spatialHash256(Math.floor(midX / TILE_SIZE_DB), Math.floor(midY / TILE_SIZE_DB), SHARED_TILE_SALT) < keep256
+          ) {
             emitPath(p);
             wiresRemaining -= 1;
           }
@@ -393,7 +566,7 @@ export function emitFairlyBudgetedTopElements(
       arr.push(b);
     }
     const layerCount = viasByLayer.size;
-    for (const [layer, arr] of viasByLayer) {
+    for (const [, arr] of viasByLayer) {
       const share = Math.max(1, Math.min(arr.length, Math.ceil(viaRem / layerCount)));
       if (share >= arr.length) {
         for (let i = 0; i < arr.length && cb.getTotalPolys() < maxPolygons; i++) {
@@ -406,11 +579,12 @@ export function emitFairlyBudgetedTopElements(
         }
       } else {
         const keep256 = Math.max(1, Math.min(255, Math.floor(((share * 0.9) / arr.length) * 256)));
-        const salt = layer * 73;
         for (let i = 0; i < arr.length && cb.getTotalPolys() < maxPolygons; i++) {
           const b = arr[i]!;
           const pt = b.xy[0]!;
-          if (spatialHash256(pt.x, pt.y, salt) < keep256) {
+          if (
+            spatialHash256(Math.floor(pt.x / TILE_SIZE_DB), Math.floor(pt.y / TILE_SIZE_DB), SHARED_TILE_SALT) < keep256
+          ) {
             emitBoundary(b);
           }
         }

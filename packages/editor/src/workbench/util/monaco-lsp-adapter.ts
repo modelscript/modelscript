@@ -298,914 +298,11 @@ function convertWorkspaceEdit(
   return { edits };
 }
 
-// ────────────────────────────────────────────────────────────────────
-// Monarch Tokenizers by Language Family
-// ────────────────────────────────────────────────────────────────────
-
-const MODELICA_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  controlKeywords: [
-    "break",
-    "else",
-    "elseif",
-    "elsewhen",
-    "for",
-    "if",
-    "in",
-    "loop",
-    "return",
-    "then",
-    "when",
-    "while",
-  ],
-  keywords: [
-    "algorithm",
-    "and",
-    "annotation",
-    "block",
-    "class",
-    "connect",
-    "connector",
-    "constant",
-    "constrainedby",
-    "der",
-    "discrete",
-    "each",
-    "encapsulated",
-    "end",
-    "enumeration",
-    "equation",
-    "expandable",
-    "extends",
-    "external",
-    "false",
-    "final",
-    "flow",
-    "function",
-    "import",
-    "impure",
-    "initial",
-    "inner",
-    "input",
-    "model",
-    "not",
-    "operator",
-    "or",
-    "outer",
-    "output",
-    "package",
-    "parameter",
-    "partial",
-    "protected",
-    "public",
-    "pure",
-    "record",
-    "redeclare",
-    "replaceable",
-    "stream",
-    "true",
-    "type",
-    "within",
-  ],
-  typeKeywords: ["Real", "Integer", "Boolean", "String", "StateSelect", "ExternalObject", "Clock"],
-  builtins: [
-    "abs",
-    "acos",
-    "actualStream",
-    "asin",
-    "atan",
-    "atan2",
-    "cardinality",
-    "ceil",
-    "change",
-    "connections",
-    "cos",
-    "cosh",
-    "delay",
-    "diagonal",
-    "div",
-    "edge",
-    "exp",
-    "fill",
-    "floor",
-    "homotopy",
-    "identity",
-    "initial",
-    "inStream",
-    "integer",
-    "isPresent",
-    "linspace",
-    "log",
-    "log10",
-    "matrix",
-    "max",
-    "min",
-    "mod",
-    "ndims",
-    "noEvent",
-    "ones",
-    "outerProduct",
-    "pre",
-    "product",
-    "reinit",
-    "rem",
-    "rooted",
-    "Sample",
-    "scalar",
-    "semiLinear",
-    "sign",
-    "sin",
-    "sinh",
-    "size",
-    "skew",
-    "smooth",
-    "spatialDistribution",
-    "sqrt",
-    "sum",
-    "symmetric",
-    "tan",
-    "tanh",
-    "terminal",
-    "time",
-    "transpose",
-    "vector",
-    "zeros",
-  ],
-  operators: ["=", ":=", "+", "-", "*", "/", "^", ".+", ".-", ".*", "./", ".^", "==", "<>", "<", ">", "<=", ">=", ":"],
-  symbols: /[=><!~?:&|+\-*/^%]+/,
-  escapes: /\\(?:[abfnrtv\\"']|x[0-9A-Fa-f]{1,4}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})/,
-  tokenizer: {
-    root: [
-      [
-        /[a-zA-Z_]\w*/,
-        {
-          cases: {
-            "@typeKeywords": "type.identifier",
-            "@controlKeywords": "keyword.control",
-            "@keywords": "keyword",
-            "@builtins": "predefined",
-            "@default": "identifier",
-          },
-        },
-      ],
-      [/'(?:[^'\\]|\\.)+'/, "identifier"],
-      { include: "@whitespace" },
-      [/[{}()[\]]/, "@brackets"],
-      [/@symbols/, { cases: { "@operators": "operator", "@default": "" } }],
-      [/\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/\d+([eE][-+]?\d+)/, "number.float"],
-      [/\d+/, "number"],
-      [/[;,.]/, "delimiter"],
-      [/"([^"\\]|\\.)*$/, "string.invalid"],
-      [/"/, { token: "string.quote", bracket: "@open", next: "@string" }],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      [/\/\*/, "comment", "@push"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-    string: [
-      [/[^\\"]+/, "string"],
-      [/@escapes/, "string.escape"],
-      [/\\./, "string.escape.invalid"],
-      [/"/, { token: "string.quote", bracket: "@close", next: "@pop" }],
-    ],
-    whitespace: [
-      [/[ \t\r\n]+/, "white"],
-      [/\/\*/, "comment", "@comment"],
-      [/\/\/.*$/, "comment"],
-    ],
-  },
-};
-
-const SYSML2_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "package",
-    "part",
-    "def",
-    "attribute",
-    "port",
-    "item",
-    "action",
-    "state",
-    "constraint",
-    "requirement",
-    "calc",
-    "connection",
-    "interface",
-    "allocation",
-    "flow",
-    "connect",
-    "to",
-    "in",
-    "out",
-    "inout",
-    "import",
-    "private",
-    "public",
-    "protected",
-    "abstract",
-    "variation",
-    "variant",
-    "enum",
-    "doc",
-    "satisfy",
-    "verify",
-    "assert",
-    "assume",
-    "require",
-    "subject",
-    "entry",
-    "do",
-    "exit",
-    "transition",
-    "first",
-    "then",
-    "accept",
-    "if",
-    "else",
-    "true",
-    "false",
-  ],
-  typeKeywords: ["Real", "Integer", "Boolean", "String", "ScalarValues", "ISQ"],
-  tokenizer: {
-    root: [
-      [
-        /[a-zA-Z_]\w*/,
-        {
-          cases: {
-            "@typeKeywords": "type.identifier",
-            "@keywords": "keyword",
-            "@default": "identifier",
-          },
-        },
-      ],
-      [/'(?:[^'\\]|\\.)+'/, "identifier"],
-      [/\/\/.*$/, "comment"],
-      [/\/\*/, "comment", "@comment"],
-      [/\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/\d+/, "number"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/[{}()[\];:,.]/, "delimiter"],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-  },
-};
-
-const STEP_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "ISO-10303-21",
-    "END-ISO-10303-21",
-    "HEADER",
-    "ENDSEC",
-    "DATA",
-    "FILE_DESCRIPTION",
-    "FILE_NAME",
-    "FILE_SCHEMA",
-  ],
-  tokenizer: {
-    root: [
-      [/#\d+/, "variable.name"],
-      [/[A-Z_][A-Z0-9_-]*/, { cases: { "@keywords": "keyword", "@default": "type.identifier" } }],
-      [/'([^']|'')*'/, "string"],
-      [/\/\*/, "comment", "@comment"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/\.[A-Z0-9_]+\./, "constant"],
-      [/[()=,;$*]/, "delimiter"],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-  },
-};
-
-const OWL2_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "Prefix",
-    "Ontology",
-    "Import",
-    "Declaration",
-    "Class",
-    "Datatype",
-    "ObjectProperty",
-    "DataProperty",
-    "AnnotationProperty",
-    "NamedIndividual",
-    "Annotation",
-    "SubClassOf",
-    "EquivalentClasses",
-    "DisjointClasses",
-    "DisjointUnion",
-    "SubObjectPropertyOf",
-    "ObjectPropertyChain",
-    "EquivalentObjectProperties",
-    "DisjointObjectProperties",
-    "InverseObjectProperties",
-    "ObjectPropertyDomain",
-    "ObjectPropertyRange",
-    "FunctionalObjectProperty",
-    "InverseFunctionalObjectProperty",
-    "ReflexiveObjectProperty",
-    "IrreflexiveObjectProperty",
-    "SymmetricObjectProperty",
-    "AsymmetricObjectProperty",
-    "TransitiveObjectProperty",
-    "SubDataPropertyOf",
-    "EquivalentDataProperties",
-    "DisjointDataProperties",
-    "DataPropertyDomain",
-    "DataPropertyRange",
-    "FunctionalDataProperty",
-    "DatatypeDefinition",
-    "HasKey",
-    "SameIndividual",
-    "DifferentIndividuals",
-    "ClassAssertion",
-    "ObjectPropertyAssertion",
-    "NegativeObjectPropertyAssertion",
-    "DataPropertyAssertion",
-    "NegativeDataPropertyAssertion",
-    "AnnotationAssertion",
-    "SubAnnotationPropertyOf",
-    "AnnotationPropertyDomain",
-    "AnnotationPropertyRange",
-    "ObjectIntersectionOf",
-    "ObjectUnionOf",
-    "ObjectComplementOf",
-    "ObjectOneOf",
-    "ObjectSomeValuesFrom",
-    "ObjectAllValuesFrom",
-    "ObjectHasValue",
-    "ObjectHasSelf",
-    "ObjectMinCardinality",
-    "ObjectMaxCardinality",
-    "ObjectExactCardinality",
-    "ObjectInverseOf",
-    "DataIntersectionOf",
-    "DataUnionOf",
-    "DataComplementOf",
-    "DataOneOf",
-    "DataSomeValuesFrom",
-    "DataAllValuesFrom",
-    "DataHasValue",
-    "DataMinCardinality",
-    "DataMaxCardinality",
-    "DataExactCardinality",
-    "DatatypeRestriction",
-  ],
-  tokenizer: {
-    root: [
-      [/#.*$/, "comment"],
-      [/\/\/.*$/, "comment"],
-      [/<[^>]*>/, "string.link"],
-      [/(?:xsd|rdfs|rdf|owl):[a-zA-Z_][\w.-]*/, "type"],
-      [/(?:[a-zA-Z_][\w.-]*)?:[A-Z][\w.-]*/, "type.identifier"],
-      [/(?:[a-zA-Z_][\w.-]*)?:[a-z_][\w.-]*/, "variable.predefined"],
-      [/[a-zA-Z_][\w.-]*:/, "namespace"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/\^\^/, "operator"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/-?\d+(\.\d+)?/, "number"],
-      [/[()=:]/, "delimiter"],
-    ],
-  },
-};
-
-const SCAD_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "module",
-    "function",
-    "if",
-    "else",
-    "for",
-    "let",
-    "each",
-    "true",
-    "false",
-    "undef",
-    "include",
-    "use",
-    "union",
-    "difference",
-    "intersection",
-    "translate",
-    "rotate",
-    "scale",
-    "mirror",
-    "color",
-    "hull",
-    "minkowski",
-    "linear_extrude",
-    "rotate_extrude",
-    "cube",
-    "sphere",
-    "cylinder",
-    "polyhedron",
-    "circle",
-    "square",
-    "polygon",
-  ],
-  tokenizer: {
-    root: [
-      [/\$[a-zA-Z_]\w*/, "variable.predefined"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/\/\/.*$/, "comment"],
-      [/\/\*/, "comment", "@comment"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/[{}()[\];:,.=+\-*/<>!]/, "delimiter"],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-  },
-};
-
-const C_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "auto",
-    "break",
-    "case",
-    "char",
-    "const",
-    "continue",
-    "default",
-    "do",
-    "double",
-    "else",
-    "enum",
-    "extern",
-    "float",
-    "for",
-    "goto",
-    "if",
-    "inline",
-    "int",
-    "long",
-    "register",
-    "restrict",
-    "return",
-    "short",
-    "signed",
-    "sizeof",
-    "static",
-    "struct",
-    "switch",
-    "typedef",
-    "union",
-    "unsigned",
-    "void",
-    "volatile",
-    "while",
-  ],
-  tokenizer: {
-    root: [
-      [/#\s*\w+/, "keyword.directive"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/\/\/.*$/, "comment"],
-      [/\/\*/, "comment", "@comment"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/'([^'\\]|\\.)*'/, "string"],
-      [/0[xX][0-9a-fA-F]+/, "number.hex"],
-      [/\d*\.\d+([eE][-+]?\d+)?[fFlL]?/, "number.float"],
-      [/\d+[uUlL]*/, "number"],
-      [/[{}()[\];:,.=+\-*/&|<>!~^%?]/, "delimiter"],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-  },
-};
-
-const FORTRAN_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  ignoreCase: true,
-  keywords: [
-    "program",
-    "end",
-    "subroutine",
-    "function",
-    "module",
-    "use",
-    "implicit",
-    "none",
-    "real",
-    "integer",
-    "logical",
-    "character",
-    "complex",
-    "parameter",
-    "dimension",
-    "allocatable",
-    "intent",
-    "in",
-    "out",
-    "inout",
-    "do",
-    "if",
-    "then",
-    "else",
-    "elseif",
-    "endif",
-    "enddo",
-    "call",
-    "return",
-    "contains",
-  ],
-  tokenizer: {
-    root: [
-      [/!.*$/, "comment"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/'([^'\\]|\\.)*'/, "string"],
-      [/\d*\.\d+([dDeE][-+]?\d+)?/, "number.float"],
-      [/\d+/, "number"],
-      [/[()[\],:;=\-+*/]/, "delimiter"],
-    ],
-  },
-};
-
-const SPICE_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  ignoreCase: true,
-  keywords: [
-    ".tran",
-    ".ac",
-    ".dc",
-    ".op",
-    ".model",
-    ".subckt",
-    ".ends",
-    ".param",
-    ".include",
-    ".lib",
-    ".end",
-    "new",
-    "clear",
-    "solve",
-    "sin",
-    "pulse",
-    "pwl",
-  ],
-  tokenizer: {
-    root: [
-      [/^\*.*$/, "comment"],
-      [/[!;/].*$/, "comment"],
-      [/\.[a-zA-Z_]\w*/, "keyword"],
-      [/^[RCLVIEXGFIQMDJ][\w.]*/, "type.identifier"],
-      [/[a-zA-Z_][\w.]*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/'[^']*'/, "string"],
-      [/"[^"]*"/, "string"],
-      [/-?\d+(\.\d+)?([eE][-+]?\d+)?[TGMKmilunpfa]?/, "number"],
-      [/[=(),]/, "delimiter"],
-    ],
-  },
-};
-
-const XML_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  tokenizer: {
-    root: [
-      [/<!--/, "comment", "@comment"],
-      [/<\?[\s\S]*?\?>/, "metatag"],
-      [/<\/?[a-zA-Z_][\w:.-]*/, "tag"],
-      [/\/?>/, "tag"],
-      [/[a-zA-Z_][\w:.-]*(?=\s*=)/, "attribute.name"],
-      [/"([^"]*)"/, "attribute.value"],
-      [/'([^']*)'/, "attribute.value"],
-      [/=/, "delimiter"],
-    ],
-    comment: [
-      [/[^-]+/, "comment"],
-      [/--!?>/, "comment", "@pop"],
-      [/-/, "comment"],
-    ],
-  },
-};
-
-const INI_DECK_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  ignoreCase: true,
-  keywords: [
-    "TITLE",
-    "COMPONENT",
-    "PARAMETER",
-    "CONNECT",
-    "MODULE",
-    "OBJECT",
-    "TASK",
-    "PART",
-    "MARKER",
-    "JOINT",
-    "FORCE",
-    "ACCGRAV",
-    "RUNSPEC",
-    "DIMENS",
-    "BRANCH",
-    "GEOMETRY",
-    "OPTIONS",
-    "CASE",
-    "BUILDING",
-    "ZONE",
-    "VERSION",
-    "SOLVER",
-    "END",
-  ],
-  tokenizer: {
-    root: [
-      [/^[!#%;$=].*$/, "comment"],
-      [/--.*$/, "comment"],
-      [/\/\/.*$/, "comment"],
-      [/\[[^\]]+\]/, "metatag"],
-      [/^\*[A-Z0-9_]+/, "keyword"],
-      [/[a-zA-Z_][\w.]*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/'([^'\\]|\\.)*'/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/[{}()[\]=,:;/]/, "delimiter"],
-    ],
-  },
-};
-
-const CSV_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  tokenizer: {
-    root: [
-      [/^[!#].*$/, "comment"],
-      [/"([^"]|"")*"/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/[,;\t]/, "delimiter"],
-      [/[^,;\t\r\n"]+/, "identifier"],
-    ],
-  },
-};
-
-const VERILOG_A_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "module",
-    "endmodule",
-    "inout",
-    "input",
-    "output",
-    "electrical",
-    "thermal",
-    "magnetic",
-    "rotational",
-    "translational",
-    "discipline",
-    "enddiscipline",
-    "nature",
-    "endnature",
-    "parameter",
-    "real",
-    "integer",
-    "analog",
-    "begin",
-    "end",
-    "if",
-    "else",
-    "from",
-    "exclude",
-    "inf",
-    "ddt",
-    "idt",
-    "white_noise",
-    "flicker_noise",
-    "laplace_nd",
-  ],
-  tokenizer: {
-    root: [
-      [/`\w+/, "keyword.directive"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/\/\/.*$/, "comment"],
-      [/\/\*/, "comment", "@comment"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/<\+/, "operator"],
-      [/[()[\]{};:,.=+\-*/<>]/, "delimiter"],
-    ],
-    comment: [
-      [/[^/*]+/, "comment"],
-      ["\\*/", "comment", "@pop"],
-      [/[/*]/, "comment"],
-    ],
-  },
-};
-
-const PLCOPEN_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  ignoreCase: true,
-  keywords: [
-    "PROGRAM",
-    "END_PROGRAM",
-    "FUNCTION",
-    "END_FUNCTION",
-    "FUNCTION_BLOCK",
-    "END_FUNCTION_BLOCK",
-    "CONFIGURATION",
-    "END_CONFIGURATION",
-    "RESOURCE",
-    "END_RESOURCE",
-    "TASK",
-    "VAR",
-    "VAR_INPUT",
-    "VAR_OUTPUT",
-    "VAR_IN_OUT",
-    "VAR_GLOBAL",
-    "VAR_TEMP",
-    "VAR_EXTERNAL",
-    "END_VAR",
-    "CONSTANT",
-    "RETAIN",
-    "IF",
-    "THEN",
-    "ELSIF",
-    "ELSE",
-    "END_IF",
-    "CASE",
-    "OF",
-    "END_CASE",
-    "FOR",
-    "TO",
-    "BY",
-    "DO",
-    "END_FOR",
-    "WHILE",
-    "END_WHILE",
-    "REPEAT",
-    "UNTIL",
-    "END_REPEAT",
-    "EXIT",
-    "RETURN",
-    "TRUE",
-    "FALSE",
-    "AND",
-    "OR",
-    "NOT",
-    "XOR",
-    "MOD",
-    "BOOL",
-    "BYTE",
-    "WORD",
-    "DWORD",
-    "LWORD",
-    "SINT",
-    "INT",
-    "DINT",
-    "LINT",
-    "USINT",
-    "UINT",
-    "UDINT",
-    "ULINT",
-    "REAL",
-    "LREAL",
-    "TIME",
-    "DATE",
-    "TOD",
-    "DT",
-    "STRING",
-    "WSTRING",
-    "TON",
-    "TOF",
-    "TP",
-    "CTU",
-    "CTD",
-    "CTUD",
-    "R_TRIG",
-    "F_TRIG",
-    "SR",
-    "RS",
-  ],
-  tokenizer: {
-    root: [
-      [/\(\*[\s\S]*?\*\)/, "comment"],
-      [/\/\/.*$/, "comment"],
-      [/<!--[\s\S]*?-->/, "comment"],
-      [/<\?[a-zA-Z_][\w:.-]*|\?>/, "metatag"],
-      [/<\/?[a-zA-Z_][\w:.-]*/, "tag"],
-      [/\/?>/, "tag"],
-      [/[a-zA-Z_][\w:.-]*(?=\s*=)/, "attribute.name"],
-      [/&(?:[a-zA-Z0-9]+|#\d+|#x[0-9a-fA-F]+);/, "constant"],
-      [/\b(?:T|TIME|D|DATE|TOD|DT|2|8|16)#[a-zA-Z0-9_.:+-]+\b/, "number"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/"([^"]*)"/, "string"],
-      [/'([^']*)'/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/:=|=>|<=|>=|<>/, "operator"],
-      [/[()[\];:,.=+\-*/<>]/, "delimiter"],
-    ],
-  },
-};
-
-const SIMULINK_MONARCH: Monaco.languages.IMonarchLanguage = {
-  defaultToken: "",
-  keywords: [
-    "Model",
-    "System",
-    "Block",
-    "Line",
-    "Branch",
-    "Annotation",
-    "BlockDefaults",
-    "Name",
-    "BlockType",
-    "SrcBlock",
-    "SrcPort",
-    "DstBlock",
-    "DstPort",
-    "Position",
-    "Numerator",
-    "Denominator",
-    "Gain",
-    "InitialCondition",
-  ],
-  tokenizer: {
-    root: [
-      [/#.*$/, "comment"],
-      [/<!--[\s\S]*?-->/, "comment"],
-      [/<\/?[a-zA-Z_][\w:.-]*\/?>/, "tag"],
-      [/[a-zA-Z_]\w*/, { cases: { "@keywords": "keyword", "@default": "identifier" } }],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/-?\d*\.\d+([eE][-+]?\d+)?/, "number.float"],
-      [/-?\d+/, "number"],
-      [/[{}[\]()]/, "delimiter"],
-    ],
-  },
-};
-
-const PLAINTEXT_MONARCH: Monaco.languages.IMonarchLanguage = {
-  tokenizer: {
-    root: [
-      [/\/\/.*$/, "comment"],
-      [/#.*$/, "comment"],
-      [/"([^"\\]|\\.)*"/, "string"],
-      [/-?\d+(\.\d+)?([eE][+-]?\d+)?/, "number"],
-    ],
-  },
-};
-
-function getMonarchForFamily(family: EditorSyntaxFamily | string): Monaco.languages.IMonarchLanguage {
-  switch (family) {
-    case "modelica":
-      return MODELICA_MONARCH;
-    case "sysml2":
-      return SYSML2_MONARCH;
-    case "step":
-      return STEP_MONARCH;
-    case "owl2":
-      return OWL2_MONARCH;
-    case "scad":
-      return SCAD_MONARCH;
-    case "c":
-      return C_MONARCH;
-    case "fortran":
-      return FORTRAN_MONARCH;
-    case "spice":
-      return SPICE_MONARCH;
-    case "xml":
-      return XML_MONARCH;
-    case "ini":
-      return INI_DECK_MONARCH;
-    case "csv":
-      return CSV_MONARCH;
-    case "verilog-a":
-      return VERILOG_A_MONARCH;
-    case "plcopen":
-      return PLCOPEN_MONARCH;
-    case "simulink":
-      return SIMULINK_MONARCH;
-    default:
-      return PLAINTEXT_MONARCH;
-  }
-}
-
 let allLanguagesRegistered = false;
 
 /**
- * Registers all 44 ModelScript languages and Monarch tokenizers with Monaco.
+ * Registers all ModelScript languages and language configurations with Monaco.
+ * Semantic highlighting is supplied exclusively by WASM LSP semantic tokens.
  */
 export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
   if (allLanguagesRegistered) return;
@@ -1255,7 +352,6 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
       });
       existingIds.add(lang.id);
     }
-    monaco.languages.setMonarchTokensProvider(lang.id, getMonarchForFamily(lang.family));
     monaco.languages.setLanguageConfiguration(lang.id, {
       comments:
         lang.family === "xml"
@@ -1365,6 +461,17 @@ export function setupMonacoLspAdapter(
   }
 
   // ── Diagnostics (push from server) ──
+  const latestMarkersByUri = new Map<string, Monaco.editor.IMarkerData[]>();
+  if (typeof monaco.editor.onDidCreateModel === "function") {
+    const createModelDisp = monaco.editor.onDidCreateModel((model) => {
+      const cached = latestMarkersByUri.get(model.uri.toString());
+      if (cached && cached.length > 0) {
+        monaco.editor.setModelMarkers(model, "modelscript", cached);
+      }
+    });
+    disposables.push(createModelDisp);
+  }
+
   const diagDisposable = connection.onNotification(
     "textDocument/publishDiagnostics",
     (params: {
@@ -1389,6 +496,11 @@ export function setupMonacoLspAdapter(
         }
         return marker;
       });
+      if (markers.length > 0) {
+        latestMarkersByUri.set(params.uri, markers);
+      } else {
+        latestMarkersByUri.delete(params.uri);
+      }
       callbacks?.onDiagnostics?.(params.uri, markers);
 
       const models = monaco.editor.getModels();
@@ -1503,6 +615,39 @@ export function setupMonacoLspAdapter(
       }),
     );
   }
+  const sanitizeSemanticTokens = (raw: number[], model: Monaco.editor.ITextModel): number[] => {
+    if (raw.length < 5) return raw;
+    const isModelica = model.getLanguageId() === "modelica";
+    const lineCount = model.getLineCount();
+    const sanitized: number[] = [];
+    let curLine = 0;
+    let curChar = 0;
+    let prevEmittedLine = 0;
+    let prevEmittedChar = 0;
+    for (let i = 0; i + 4 < raw.length; i += 5) {
+      const dl = raw[i]!;
+      const dc = raw[i + 1]!;
+      const len = raw[i + 2]!;
+      const typeIdx = raw[i + 3]!;
+      const mod = raw[i + 4]!;
+      curLine += dl;
+      curChar = dl === 0 ? curChar + dc : dc;
+      // Preserve Monarch's keyword.control (purple) vs keyword (blue) distinction for Modelica
+      if (isModelica && typeIdx === 0) continue;
+      if (curLine < 0 || curLine >= lineCount || curChar < 0 || len <= 0) continue;
+      const maxLineLen = model.getLineLength(curLine + 1);
+      if (curChar >= maxLineLen) continue;
+      const clampedLen = Math.min(len, maxLineLen - curChar);
+      if (clampedLen <= 0) continue;
+      const outDl = curLine - prevEmittedLine;
+      const outDc = outDl === 0 ? curChar - prevEmittedChar : curChar;
+      if (outDl < 0 || outDc < 0) continue;
+      sanitized.push(outDl, outDc, clampedLen, typeIdx, mod);
+      prevEmittedLine = curLine;
+      prevEmittedChar = curChar;
+    }
+    return sanitized;
+  };
   const lastSemanticTokensCache = new Map<string, Uint32Array>();
   disposables.push(
     monaco.languages.registerDocumentSemanticTokensProvider(languageSelector, {
@@ -1521,40 +666,7 @@ export function setupMonacoLspAdapter(
             const cached = lastSemanticTokensCache.get(uri);
             return cached ? { data: cached } : null;
           }
-          let raw: number[] = result.data;
-          if (raw.length >= 5) {
-            const isModelica = model.getLanguageId() === "modelica";
-            const lineCount = model.getLineCount();
-            const sanitized: number[] = [];
-            let curLine = 0;
-            let curChar = 0;
-            let prevEmittedLine = 0;
-            let prevEmittedChar = 0;
-            for (let i = 0; i + 4 < raw.length; i += 5) {
-              const dl = raw[i]!;
-              const dc = raw[i + 1]!;
-              const len = raw[i + 2]!;
-              const typeIdx = raw[i + 3]!;
-              const mod = raw[i + 4]!;
-              curLine += dl;
-              curChar = dl === 0 ? curChar + dc : dc;
-              // Preserve Monarch's keyword.control (purple) vs keyword (blue) distinction for Modelica
-              if (isModelica && typeIdx === 0) continue;
-              if (curLine < 0 || curLine >= lineCount || curChar < 0 || len <= 0) continue;
-              const maxLineLen = model.getLineLength(curLine + 1);
-              if (curChar >= maxLineLen) continue;
-              const clampedLen = Math.min(len, maxLineLen - curChar);
-              if (clampedLen <= 0) continue;
-              const outDl = curLine - prevEmittedLine;
-              const outDc = outDl === 0 ? curChar - prevEmittedChar : curChar;
-              if (outDl < 0 || outDc < 0) continue;
-              sanitized.push(outDl, outDc, clampedLen, typeIdx, mod);
-              prevEmittedLine = curLine;
-              prevEmittedChar = curChar;
-            }
-            raw = sanitized;
-          }
-          const data = new Uint32Array(raw);
+          const data = new Uint32Array(sanitizeSemanticTokens(result.data, model));
           lastSemanticTokensCache.set(uri, data);
           return { data };
         } catch {
@@ -1565,6 +677,29 @@ export function setupMonacoLspAdapter(
       releaseDocumentSemanticTokens: () => {},
     }),
   );
+  if (typeof monaco.languages.registerDocumentRangeSemanticTokensProvider === "function") {
+    disposables.push(
+      monaco.languages.registerDocumentRangeSemanticTokensProvider(languageSelector, {
+        getLegend: () => SEMANTIC_LEGEND,
+        provideDocumentRangeSemanticTokens: async (model, range) => {
+          const uri = model.uri.toString();
+          try {
+            const result = await connection.sendRequest<LspSemanticTokensResult | null>(
+              "textDocument/semanticTokens/range",
+              {
+                textDocument: { uri },
+                range: monacoRangeToLsp(range),
+              },
+            );
+            if (!result?.data) return null;
+            return { data: new Uint32Array(sanitizeSemanticTokens(result.data, model)) };
+          } catch {
+            return null;
+          }
+        },
+      }),
+    );
+  }
 
   // ── Document Formatting ──
   disposables.push(

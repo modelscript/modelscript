@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useFocusTrap } from "@modelscript/editor/workbench/hooks/useFocusTrap";
 import { AlertIcon, FileIcon, XIcon } from "@primer/octicons-react";
 import { Button, IconButton } from "@primer/react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export interface FileConflictModalProps {
@@ -48,6 +49,13 @@ export const FileConflictModal: React.FC<FileConflictModalProps> = ({
 }) => {
   const incomingEntries = useMemo(() => Object.entries(incomingFiles), [incomingFiles]);
   const [nameMap, setNameMap] = useState<Record<string, string>>({});
+  const dialogRef = useRef<HTMLFormElement | null>(null);
+
+  useFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    onEscape: onCancel,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,17 +65,6 @@ export const FileConflictModal: React.FC<FileConflictModalProps> = ({
     }
     setNameMap(initial);
   }, [isOpen, incomingEntries]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onCancel]);
 
   const validation = useMemo(() => {
     const normalizedByOrig: Record<string, string> = {};
@@ -135,9 +132,6 @@ export const FileConflictModal: React.FC<FileConflictModalProps> = ({
 
   return createPortal(
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="file-conflict-modal-title"
       data-testid="file-conflict-modal"
       style={{
         position: "fixed",
@@ -153,6 +147,11 @@ export const FileConflictModal: React.FC<FileConflictModalProps> = ({
       onClick={onCancel}
     >
       <form
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="file-conflict-modal-title"
+        tabIndex={-1}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -167,6 +166,7 @@ export const FileConflictModal: React.FC<FileConflictModalProps> = ({
           boxShadow: "0 16px 48px rgba(0, 0, 0, 0.4)",
           color: "var(--color-fg-default)",
           overflow: "hidden",
+          outline: "none",
         }}
       >
         {/* Header */}

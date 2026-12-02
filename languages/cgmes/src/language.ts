@@ -4,7 +4,7 @@
  * ModelScript ENTSO-E CGMES (IEC 61970 CIM) Language Definition.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { field, language, repeat, semanticToken, seq, xmlRules } from "@modelscript/dsl";
 import { formatPowerFlowReport, solvePowerFlow } from "@modelscript/psse";
 import { lintCgmesModel } from "./lints/index.js";
 import { parseCgmesRdf } from "./parser/cgmes-rdf-parser.js";
@@ -104,8 +104,19 @@ export const cgmesLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: xmlRules,
+  extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
+  rules: {
+    ...xmlRules,
+    TagHead: ($) =>
+      seq("<", semanticToken("keyword", field("name", $["XmlName"]!)), repeat(field("attr", $["Attribute"]!))),
+    CloseTag: ($) => seq("</", semanticToken("keyword", field("name", $["XmlName"]!)), ">"),
+    Attribute: ($) =>
+      seq(semanticToken("parameter", field("name", $["XmlName"]!)), "=", field("value", $["AttrValue"]!)),
+    AttrValue: () => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
+    CData: () => semanticToken("string", /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/),
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
+  },
 });
 
 export default cgmesLanguage;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInRocetsLibrarySync } from "./catalog/library-package-adapter.js";
 import { rocetsIndexing } from "./indexing.js";
 import { RocetsErrorCode } from "./lints/index.js";
@@ -51,7 +51,7 @@ export const rocetsLanguage = language({
 
   errorCodes: RocetsErrorCode,
 
-  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["Comment"]!)],
 
   conflicts: ($) => [[$["Attribute"]!, $["Identifier"]!], [$["_OptPortFluid"]!]],
 
@@ -64,78 +64,124 @@ export const rocetsLanguage = language({
 
     ModelHeader: ($) =>
       choice(
-        seq(choice("MODEL", "TITLE"), ":", field("name", $["Identifier"]!)),
-        seq("ENGINE", ":", field("name", $["Identifier"]!)),
+        seq(
+          semanticToken("keyword", choice("MODEL", "TITLE")),
+          semanticToken("operator", ":"),
+          field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
+        ),
+        seq(
+          semanticToken("keyword", "ENGINE"),
+          semanticToken("operator", ":"),
+          field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
+        ),
       ),
 
     ComponentsSection: ($) =>
-      seq(choice("COMPONENTS:", "COMPONENTS", "MODULES:", "MODULES"), repeat($["ComponentDeclaration"]!)),
+      seq(
+        semanticToken("keyword", choice("COMPONENTS:", "COMPONENTS", "MODULES:", "MODULES")),
+        repeat($["ComponentDeclaration"]!),
+      ),
 
     ComponentDeclaration: ($) =>
       seq(
-        field("id", $["Identifier"]!),
-        optional(seq(choice("TYPE", "MODULE"), "=")),
-        field("type", choice($["Identifier"]!, $["QualifiedType"]!)),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(seq(semanticToken("keyword", choice("TYPE", "MODULE")), semanticToken("operator", "="))),
+        field("type", semanticToken("type", choice($["Identifier"]!, $["QualifiedType"]!))),
         repeat($["Attribute"]!),
       ),
 
     Attribute: ($) =>
       choice(
-        seq("TITLE", "=", $["StringLiteral"]!),
-        seq("FLUID", "=", $["Identifier"]!),
-        seq("X", "=", $["NumberLiteral"]!),
-        seq("Y", "=", $["NumberLiteral"]!),
-        seq("PARAMS", ":", repeat($["ParameterAssignment"]!)),
-        seq("XP", ":", repeat($["ParameterAssignment"]!)),
-        seq("S0", ":", repeat($["StateAssignment"]!)),
-        seq("PORTS", ":", repeat($["PortDeclaration"]!)),
+        seq(semanticToken("property", "TITLE"), semanticToken("operator", "="), $["StringLiteral"]!),
+        seq(
+          semanticToken("property", "FLUID"),
+          semanticToken("operator", "="),
+          semanticToken("enumMember", $["Identifier"]!),
+        ),
+        seq(semanticToken("property", "X"), semanticToken("operator", "="), $["NumberLiteral"]!),
+        seq(semanticToken("property", "Y"), semanticToken("operator", "="), $["NumberLiteral"]!),
+        seq(semanticToken("keyword", "PARAMS"), semanticToken("operator", ":"), repeat($["ParameterAssignment"]!)),
+        seq(semanticToken("keyword", "XP"), semanticToken("operator", ":"), repeat($["ParameterAssignment"]!)),
+        seq(semanticToken("keyword", "S0"), semanticToken("operator", ":"), repeat($["StateAssignment"]!)),
+        seq(semanticToken("keyword", "PORTS"), semanticToken("operator", ":"), repeat($["PortDeclaration"]!)),
       ),
 
     ParameterAssignment: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["ArrayLiteral"]!)),
       ),
 
-    StateAssignment: ($) => seq(field("state", $["Identifier"]!), "=", field("value", $["NumberLiteral"]!)),
+    StateAssignment: ($) =>
+      seq(
+        field("state", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("value", $["NumberLiteral"]!),
+      ),
 
     PortDeclaration: ($) =>
-      seq(field("name", $["Identifier"]!), optional(seq("(", choice("IN", "OUT", "BI"), ")")), $["_OptPortFluid"]!),
+      seq(
+        field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        optional(seq("(", semanticToken("keyword", choice("IN", "OUT", "BI")), ")")),
+        $["_OptPortFluid"]!,
+      ),
 
-    _OptPortFluid: ($) => optional(seq("FLUID", "=", field("fluid", $["Identifier"]!))),
+    _OptPortFluid: ($) =>
+      optional(
+        seq(
+          semanticToken("property", "FLUID"),
+          semanticToken("operator", "="),
+          field("fluid", semanticToken("enumMember", $["Identifier"]!)),
+        ),
+      ),
 
     ConnectionsSection: ($) =>
-      seq(choice("CONNECTIONS:", "CONNECTIONS", "STREAMS:", "STREAMS"), repeat($["ConnectionStatement"]!)),
+      seq(
+        semanticToken("keyword", choice("CONNECTIONS:", "CONNECTIONS", "STREAMS:", "STREAMS")),
+        repeat($["ConnectionStatement"]!),
+      ),
 
     ConnectionStatement: ($) =>
       seq(
-        field("fromComponent", $["Identifier"]!),
+        field("fromComponent", semanticToken("variable", $["Identifier"]!)),
         ".",
-        field("fromPort", $["Identifier"]!),
-        choice("->", "TO", "=>"),
-        field("toComponent", $["Identifier"]!),
+        field("fromPort", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", choice("->", "TO", "=>")),
+        field("toComponent", semanticToken("variable", $["Identifier"]!)),
         ".",
-        field("toPort", $["Identifier"]!),
-        optional(seq("FLUID", "=", field("fluid", $["Identifier"]!))),
+        field("toPort", semanticToken("property", $["Identifier"]!)),
+        optional(
+          seq(
+            semanticToken("property", "FLUID"),
+            semanticToken("operator", "="),
+            field("fluid", semanticToken("enumMember", $["Identifier"]!)),
+          ),
+        ),
       ),
 
-    PropsSection: ($) => seq(choice("PROPELLANTS:", "PROPS:", "FLUIDS:"), repeat($["PropellantDeclaration"]!)),
+    PropsSection: ($) =>
+      seq(semanticToken("keyword", choice("PROPELLANTS:", "PROPS:", "FLUIDS:")), repeat($["PropellantDeclaration"]!)),
 
     PropellantDeclaration: ($) =>
       seq(
-        field("name", $["Identifier"]!),
-        choice("LOX", "LH2", "LCH4", "RP1", "GH2", "GOX", "COMBUSTION_GAS", "HELIUM", "NITROGEN"),
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken(
+          "enumMember",
+          choice("LOX", "LH2", "LCH4", "RP1", "GH2", "GOX", "COMBUSTION_GAS", "HELIUM", "NITROGEN"),
+        ),
       ),
 
-    BalanceSection: ($) => seq(choice("BALANCE:", "CONTROL:", "DESIGN:"), repeat($["ParameterAssignment"]!)),
+    BalanceSection: ($) =>
+      seq(semanticToken("keyword", choice("BALANCE:", "CONTROL:", "DESIGN:")), repeat($["ParameterAssignment"]!)),
 
-    QualifiedType: ($) => seq($["Identifier"]!, "/", $["Identifier"]!),
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
+    QualifiedType: ($) =>
+      seq(semanticToken("namespace", $["Identifier"]!), "/", semanticToken("type", $["Identifier"]!)),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
     ArrayLiteral: ($) => seq("[", repeat(seq($["NumberLiteral"]!, optional(","))), "]"),
-    Comment: () => /(?:\/\/.*|\/\*([^*]|\*+[^*/])*\*+\/|#.*|\*.*|\$.*)/,
+    Comment: () => semanticToken("comment", /(?:\/\/.*|\/\*([^*]|\*+[^*/])*\*+\/|#.*|\*.*|\$.*)/),
   },
 });
 

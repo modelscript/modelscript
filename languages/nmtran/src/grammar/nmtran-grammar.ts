@@ -107,7 +107,10 @@ export const nmtranGrammar = language({
 
     ThetaBoundElem: ($) =>
       choice(
-        seq(optional(choice("-", "+")), choice($.NumberLiteral, "INF", "INFINITY")),
+        seq(
+          optional(semanticToken("operator", choice("-", "+"))),
+          choice($.NumberLiteral, semanticToken("keyword", choice("INF", "INFINITY"))),
+        ),
         semanticToken("keyword", choice("FIXED", "FIX")),
         ",",
       ),
@@ -150,14 +153,14 @@ export const nmtranGrammar = language({
 
     GenericRecord: ($) =>
       seq(
-        field("recordName", /\$[A-Za-z][A-Za-z0-9_]*/),
+        semanticToken("keyword", field("recordName", /\$[A-Za-z][A-Za-z0-9_]*/)),
         repeat(choice($.RecordOption, $.Identifier, $.DottedIdent, $.SignedNumber, $.StringLiteral, $.ParenOptionList)),
       ),
 
     RecordOption: ($) =>
       seq(
-        field("key", $.Identifier),
-        "=",
+        semanticToken("property", field("key", $.Identifier)),
+        semanticToken("operator", "="),
         field(
           "value",
           choice($.SignedNumber, $.StringLiteral, $.Identifier, $.DottedIdent, "@", "#", ".", $.ParenOptionList),
@@ -184,17 +187,21 @@ export const nmtranGrammar = language({
         ")",
       ),
 
-    SignedNumber: ($) => seq(optional(choice("-", "+")), $.NumberLiteral),
+    SignedNumber: ($) => seq(optional(semanticToken("operator", choice("-", "+"))), $.NumberLiteral),
 
     Equation: ($) => choice($.DerivativeEquation, $.AssignmentEquation, $.IfEquation),
 
     DerivativeEquation: ($) =>
-      seq(field("lhs", seq("DADT", "(", $.NumberLiteral, ")")), "=", field("rhs", $.Expression)),
+      seq(
+        field("lhs", seq(semanticToken("function", "DADT"), "(", $.NumberLiteral, ")")),
+        semanticToken("operator", "="),
+        field("rhs", $.Expression),
+      ),
 
     AssignmentEquation: ($) =>
       seq(
         field("lhs", seq($.Identifier, optional(seq("(", choice($.NumberLiteral, $.Identifier), ")")))),
-        "=",
+        semanticToken("operator", "="),
         field("rhs", $.Expression),
       ),
 
@@ -225,20 +232,23 @@ export const nmtranGrammar = language({
           1,
           seq(
             $.Expression,
-            choice("==", "/=", "!=", "<=", ">=", "<", ">", /\.(?:EQ|NE|LT|LE|GT|GE|AND|OR)\./i),
+            semanticToken(
+              "operator",
+              choice("==", "/=", "!=", "<=", ">=", "<", ">", /\.(?:EQ|NE|LT|LE|GT|GE|AND|OR)\./i),
+            ),
             $.Expression,
           ),
         ),
-        prec.left(2, seq($.Expression, choice("+", "-"), $.Expression)),
-        prec.left(3, seq($.Expression, choice("*", "/"), $.Expression)),
-        prec.right(4, seq($.Expression, "**", $.Expression)),
+        prec.left(2, seq($.Expression, semanticToken("operator", choice("+", "-")), $.Expression)),
+        prec.left(3, seq($.Expression, semanticToken("operator", choice("*", "/")), $.Expression)),
+        prec.right(4, seq($.Expression, semanticToken("operator", "**"), $.Expression)),
       ),
 
-    UnaryExpr: ($) => prec.right(5, seq(choice("-", "+"), $.Expression)),
+    UnaryExpr: ($) => prec.right(5, seq(semanticToken("operator", choice("-", "+")), $.Expression)),
 
     CallExpr: ($) =>
       seq(
-        field("func", choice($.Identifier, "DADT")),
+        semanticToken("function", field("func", choice($.Identifier, "DADT"))),
         "(",
         optional(seq($.Expression, repeat(seq(",", $.Expression)))),
         ")",
@@ -246,10 +256,11 @@ export const nmtranGrammar = language({
 
     PrimaryExpr: ($) => choice($.NumberLiteral, $.CallExpr, $.Identifier, seq("(", $.Expression, ")")),
 
-    CommentLine: () => /;[^\r\n]*/,
-    DottedIdent: () => /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|\.[0-9]+(?:[eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
+    CommentLine: () => semanticToken("comment", /;[^\r\n]*/),
+    DottedIdent: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () =>
+      semanticToken("number", /[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|\.[0-9]+(?:[eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
   },
 });

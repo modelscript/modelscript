@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInGaussianLibrarySync } from "./catalog/library-package-adapter.js";
 import { GaussianErrorCode } from "./errors.js";
 import { gaussianIndexing } from "./indexing.js";
@@ -42,30 +42,47 @@ export const gaussianLanguage = language({
         ),
       ),
 
-    Link1Separator: () => /--[Ll][Ii][Nn][Kk]1--/,
+    Link1Separator: () => semanticToken("macro", /--[Ll][Ii][Nn][Kk]1--/),
 
     Link0Command: ($) =>
-      seq(field("directive", $["Link0Directive"]!), optional(seq("=", field("value", $["Link0Value"]!)))),
+      seq(
+        field("directive", $["Link0Directive"]!),
+        optional(seq(semanticToken("operator", "="), field("value", $["Link0Value"]!))),
+      ),
 
-    Link0Directive: () => /%[A-Za-z][A-Za-z0-9_]*/,
-    Link0Value: () => /[^\s!=]+/,
+    Link0Directive: () => semanticToken("macro", /%[A-Za-z][A-Za-z0-9_]*/),
+    Link0Value: () => semanticToken("string", /[^\s!=]+/),
 
     RouteSection: ($) => seq(field("prefix", $["RoutePrefix"]!), repeat(choice($["MethodBasis"]!, $["RouteKeyword"]!))),
 
-    RoutePrefix: () => /#[pPnNtT]?/,
+    RoutePrefix: () => semanticToken("macro", /#[pPnNtT]?/),
 
-    MethodBasis: ($) => seq(field("method", $["Identifier"]!), "/", field("basis", $["BasisToken"]!)),
+    MethodBasis: ($) =>
+      seq(
+        field("method", semanticToken("function", $["Identifier"]!)),
+        semanticToken("operator", "/"),
+        field("basis", $["BasisToken"]!),
+      ),
 
     RouteKeyword: ($) =>
       seq(
-        field("name", $["Identifier"]!),
-        optional(seq("=", field("options", choice($["OptionGroup"]!, $["Identifier"]!)))),
+        field("name", semanticToken("keyword", $["Identifier"]!)),
+        optional(seq(semanticToken("operator", "="), field("options", choice($["OptionGroup"]!, $["Identifier"]!)))),
         optional(field("parenOptions", $["OptionGroup"]!)),
       ),
 
     OptionGroup: ($) => seq("(", $["OptionItem"]!, repeat(seq(",", $["OptionItem"]!)), ")"),
 
-    OptionItem: ($) => seq($["Identifier"]!, optional(seq("=", choice($["Identifier"]!, $["NumberLiteral"]!)))),
+    OptionItem: ($) =>
+      seq(
+        semanticToken("parameter", $["Identifier"]!),
+        optional(
+          seq(
+            semanticToken("operator", "="),
+            choice(semanticToken("enumMember", $["Identifier"]!), $["NumberLiteral"]!),
+          ),
+        ),
+      ),
 
     ChargeMultiplicity: ($) => seq(field("charge", $["IntegerLiteral"]!), field("multiplicity", $["IntegerLiteral"]!)),
 
@@ -108,17 +125,22 @@ export const gaussianLanguage = language({
 
     CoordValue: ($) => choice($["NumberLiteral"]!, $["Identifier"]!),
 
-    VariablesHeader: () => /[Vv][Aa][Rr][Ii][Aa][Bb][Ll][Ee][Ss]\s*:/,
-    ConstantsHeader: () => /[Cc][Oo][Nn][Ss][Tt][Aa][Nn][Tt][Ss]\s*:/,
+    VariablesHeader: () => semanticToken("keyword", /[Vv][Aa][Rr][Ii][Aa][Bb][Ll][Ee][Ss]\s*:/),
+    ConstantsHeader: () => semanticToken("keyword", /[Cc][Oo][Nn][Ss][Tt][Aa][Nn][Tt][Ss]\s*:/),
 
-    VariableAssignment: ($) => seq(field("name", $["Identifier"]!), optional("="), field("value", $["NumberLiteral"]!)),
+    VariableAssignment: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(semanticToken("operator", "=")),
+        field("value", $["NumberLiteral"]!),
+      ),
 
-    ElementSymbol: () => /[A-Z][a-z]?/,
-    BasisToken: () => /[A-Za-z0-9][A-Za-z0-9\-+*,()]*/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_\-+]*/,
-    IntegerLiteral: () => /[+-]?\d+/,
-    NumberLiteral: () => /[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eEdD][+-]?\d+)?/,
-    Comment: () => /![^\r\n]*/,
+    ElementSymbol: () => semanticToken("type", /[A-Z][a-z]?/),
+    BasisToken: () => semanticToken("type", /[A-Za-z0-9][A-Za-z0-9\-+*,()]*/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_\-+]*/),
+    IntegerLiteral: () => semanticToken("number", /[+-]?\d+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eEdD][+-]?\d+)?/),
+    Comment: () => semanticToken("comment", /![^\r\n]*/),
   },
 });
 

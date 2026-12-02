@@ -1,6 +1,31 @@
 {
-  "toolCount": 145,
+  "toolCount": 191,
   "tools": [
+    {
+      "name": "cad_scad_evaluate",
+      "description": "Parses, lints, and evaluates OpenSCAD parametric CAD code into CSG geometry, returning CST parameters, feature tree, diagnostics, and watertightness/volume/AABB metrics.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "cad_scad_patch_params",
+      "description": "Non-destructively updates top-level OpenSCAD parameter assignments via CST patching and re-evaluates geometry metrics.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "cad_scad_render_views",
+      "description": "Evaluates OpenSCAD code and renders a multi-view orthographic/isometric SVG and/or PNG contact sheet with AABB dimension callouts and mesh quality metrics for visual self-critique.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "cad_scad_export",
+      "description": "Compiles validated OpenSCAD geometry into STEP AP214/AP242, ASCII STL, OpenUSD (.usda), or ISO 25422 3MF.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
+    {
+      "name": "cad_scad_verify_dfm",
+      "description": "Verifies manufacturability (DFM) of OpenSCAD geometry: watertightness, 2-manifoldness, build-volume envelope fit, volume budget, and minimum wall/feature span.",
+      "category": "Cross-Domain Certification, UQ & Digital Twin"
+    },
     {
       "name": "ecad_dfm_audit",
       "description": "Runs Design for Manufacturing, Assembly, and Test (DFM/DFA/DFT) design rule checks on PCB layout data.",
@@ -40,6 +65,96 @@
       "name": "eda_tapeout_session_reset",
       "description": "Dispose and reset a stateful incremental EDA tapeout session (or all sessions if sessionId is omitted).",
       "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_verify_formal",
+      "description": "Run Nelson-Oppen 8-corner formal ECAD verification on a KiCad .kicad_pcb board (Z0, IPC-2221 ampacity, NEXT crosstalk, diff-pair skew), returning corner certificates, synthesized repairs, and a tamper-evident proof manifest.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_eco_tgg",
+      "description": "Build cross-domain TGG digital thread correspondences (schematic, PCB, Modelica, MCAD) and compute or apply a schematic-to-board forward Engineering Change Order (ECO).",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_si_thermal_stl",
+      "description": "Run post-layout Touchstone S-parameter extraction (.s2p/.s4p), coupled 2D electro-thermal co-simulation, and/or SI/PI waveform STL robustness verification on a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_rlvr_dataset",
+      "description": "Compile a multi-domain KiCad training hypergraph or generate deterministic synthetic PCB fault-repair RLVR samples from a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_repair",
+      "description": "Run closed-loop CEGIS auto-repair on a KiCad .kicad_pcb board (zone pouring, trace width/ampacity sizing, diff-pair length matching, crosstalk spacing) until formal verification and DRC certify.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_autoroute",
+      "description": "Run multi-layer PathFinder negotiated-congestion autorouting on a KiCad .kicad_pcb board and return routing statistics and updated board S-expression.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_supply_chain",
+      "description": "Enrich a KiCad .kicad_pcb BOM with offline distributor pricing, quantity price-breaks, JLCPCB Basic/Extended feeder fees, risk flags, and JLCPCB/DigiKey BOM CSV exports.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_via_em",
+      "description": "Run 3D full-wave via/coaxial discontinuity and quarter-wave stub resonance EM audit on a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_panelize",
+      "description": "Tile a KiCad .kicad_pcb board into an N×M manufacturing panel with V-score or mouse-bites, corner tooling holes, fiducials, and merged Gerber/Excellon file inventory.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_fab_drawing",
+      "description": "Generate IPC-6012 Fabrication Drawing (with drill schedule, stackup cross-section, and outer dimensions) and IPC-A-610 Assembly Drawing SVGs from a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_constraints",
+      "description": "Audit high-speed net classes, impedance targets (2D BEM), differential-pair skew/Zdiff, length-matching groups, and XSignal propagation delays on a KiCad .kicad_pcb board.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_kicad_ibis_channel",
+      "description": "Parse a clean-room IBIS (.ibs) buffer model and simulate a high-speed PRBS-7 channel eye diagram across PVT corners, dispersive trace loss, and receiver C_comp load.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "embedded_probe_connect",
+      "description": "Connects an embedded debug probe session (probe-rs, OpenOCD, or GDB-RSP over TCP/injectable transport) and optionally halts the target.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "embedded_probe_flash",
+      "description": "Flashes a firmware image (workspace .hex/.elf/.bin path, inline Intel HEX, or raw hex) onto the connected debug probe target.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "embedded_probe_memory",
+      "description": "Reads or writes target memory, dumps CPU registers, or controls halt/resume/reset/breakpoints on an active debug probe session.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "embedded_probe_rtt",
+      "description": "Reads Real-Time Transfer (SEGGER RTT) log channel bytes and UTF-8 text from an active debug probe session.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "fpga_vivado_run",
+      "description": "Controls a persistent Vivado or Quartus Tcl session: opens .xpr/.qpf projects, runs synthesis, implementation, bitstream generation, or custom Tcl scripts.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "fpga_parse_timing_report",
+      "description": "Parses Vivado timing summary (WNS, TNS, WHS, THS, failing endpoints, clocks) and/or utilization report (LUT, FF, BRAM, DSP, IO) from inline text or workspace files.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "olga_simulate",
@@ -175,6 +290,36 @@
       "name": "asm_evaluate_biokinetics",
       "description": "Evaluate IWA Activated Sludge Model (ASM1) biological process rates and net substrate/biomass conversion rates.",
       "category": "Municipal Water, Stormwater, Hydrology & Wastewater"
+    },
+    {
+      "name": "mfg_slice_model",
+      "description": "Slices a 3D CAD mesh (.stl, .3mf, .step) via OrcaSlicer or PrusaSlicer CLI and parses estimated print time, filament usage, and layer count from G-code.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_printer_status",
+      "description": "Queries unified printer telemetry (state, progress, nozzle/bed/chamber temperatures, layer count) and optional Bambu AMS / Klipper MMU status.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_printer_control",
+      "description": "Controls a Bambu Lab or Klipper 3D printer (upload, start, pause, resume, cancel, set_temps). Defaults to `dryRun: true` for start, cancel, and set_temps commands.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_carbon_sync_bom",
+      "description": "Synchronizes a hierarchical Bill of Materials (parts, nested BoM rows, revision tracking) to Carbon ERP/MES (`crbnos/carbon`).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "mfg_carbon_create_job",
+      "description": "Creates a Carbon ERP/MES production work order linking a part revision, quantity, due date, routing steps, and optional slicer print estimates.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "usd_validate_simready",
+      "description": "Validates an OpenUSD (.usda) scene against SimReady USD physics, collider, mass, and stage metadata requirements.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "modelscript_compile_hypergraph",
@@ -372,6 +517,36 @@
       "category": "Digital Thread (TGG & RTM)"
     },
     {
+      "name": "ecad_easyeda_import",
+      "description": "Imports EasyEDA Pro board/schematic files (.epro ZIP, .epcb/.esch ASCII, or JSON) into ModelScript's canonical PCBLayout with LCSC part numbers and schematic netlists.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "ecad_jlcpcb_bom_export",
+      "description": "Generates JLCPCB-ready BOM CSV (Comment,Designator,Footprint,LCSC Part #) and Pick-and-Place CPL CSV (Designator,Val,Package,Mid X,Mid Y,Rotation,Layer) from a PCBLayout or EasyEDA Pro file.",
+      "category": "ECAD, PCB Signal Integrity, Digital EDA & Supply-Chain BOM"
+    },
+    {
+      "name": "bridge_freecad_exec",
+      "description": "Executes parametric CAD operations on a live FreeCAD JSON-RPC bridge (createDocument, addFeature, setParameter, exportStep, evalPython).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "bridge_blender_exec",
+      "description": "Executes 3D scene/mesh/rendering operations on a live Blender JSON-RPC bridge (getSceneInfo, createMeshObject, assignMaterial, renderViewport, evalPython).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "bridge_kicad_ipc_sync",
+      "description": "Synchronizes PCB state, footprints, DRC runs, and Gerber exports with a live KiCad IPC JSON-RPC bridge.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "bridge_matlab_eval",
+      "description": "Evaluates MATLAB scripts, runs matlab.unittest suites, inspects workspace variables, and runs checkcode diagnostics via MatlabBridge.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
       "name": "pscad_lint",
       "description": "Lint a PSCAD project (.pscx, .pslx) or workspace (.pswx) file. Performs pre-flight electrical topology, parameter bounds, floating terminal, and weak grid (SCR) checks.",
       "category": "Power Systems, EMT & Distribution (PSCAD / OpenDSS / Protection)"
@@ -485,6 +660,61 @@
       "name": "rlvr_delete_episode",
       "description": "Deletes an active RLVR episode from the in-memory session store to release resources.",
       "category": "RLVR Environments & Verification Rubrics"
+    },
+    {
+      "name": "ros2_connect",
+      "description": "Connects to a ROS 2 rosbridge v2 WebSocket endpoint and optionally loads a URDF model and speed/geofence safety policy into Ros2CommandGuard.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_disconnect",
+      "description": "Disconnects an active ROS 2 rosbridge session.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_introspect",
+      "description": "Queries active ROS 2 topics, message types, nodes, services, and action servers via /rosapi.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_topic_echo",
+      "description": "Subscribes briefly to a ROS 2 topic and captures up to `count` messages within `timeoutMs`.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_topic_publish",
+      "description": "Validates an outgoing ROS 2 command against Ros2CommandGuard (URDF joint limits, speed caps, geofence) and publishes it if allowed and `dryRun: false`.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_service_call",
+      "description": "Invokes a ROS 2 service via rosbridge with a bounded timeout.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "ros2_sim_to_real_diff",
+      "description": "Compares simulated ModelScript/URDF time-series against measured ROS 2 telemetry (JSON time-series or workspace .mcap file), reporting per-channel RMSE, bias, correlation, and calibration hints.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "scada_compile_electric",
+      "description": "Zero-Touch Auto-SCADA Compiler: compiles IEC 61850 SCL, DNP3, PSS/E .raw, CGMES, or structured topology into persistent ISA-95 Electric UNS tags, OPC UA NodeSet2, Ignition UDTs, and an ISA-101 SLD SVG.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "scada_verify_command",
+      "description": "Runs the 4-stage Formal Supervisory Safety Shield (FDI check, substation interlock prover, PowerGridTheoryOracle + AC/N-1 contingency + CBF safe projection, Ed25519 SBO token).",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "scada_draft_switching_card",
+      "description": "Runs sandboxed twin rollout pre-verification across a multi-step substation switching sequence and returns a PreVerifiedSwitchingCard with citations and per-step Ed25519 Safety Shield verdicts.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
+    },
+    {
+      "name": "scada_what_if_surrogate",
+      "description": "Evaluates a sub-millisecond what-if generator/BESS setpoint delta with bus voltage uncertainty envelopes and branch thermal loadings.",
+      "category": "OWL2 Ontology & Fault Diagnostics"
     },
     {
       "name": "optical_inspect_otdr",

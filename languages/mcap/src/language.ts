@@ -4,7 +4,7 @@
  * ModelScript MCAP / ROS 2 Bag (.mcap) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { printArenaDAE } from "@modelscript/runtime";
 import { lowerMcapToDae } from "./dae/mcap-to-dae.js";
 import { canIndexMcap, indexMcapDocument, stringToMcapBuffer } from "./indexing.js";
@@ -165,7 +165,13 @@ export const mcapLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default mcapLanguage;

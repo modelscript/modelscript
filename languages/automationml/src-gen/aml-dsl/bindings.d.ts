@@ -254,6 +254,10 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
+  private _lastInputBufferUri;
+  private _lastInputBufferLength;
   /**
    * Retrieves or assigns a stable numeric fileId for a given URI.
    */
@@ -302,15 +306,17 @@ export declare class LspFacade {
    * Schedules a generational sweep/compaction pass.
    * Trigger 1: Quiescence / Idle Timer (1500ms debounce).
    */
-  scheduleCompaction(_immediate?: boolean): void;
+  scheduleCompaction(immediate?: boolean): void;
   /**
-   * Trigger 2: Checks if allocated memory exceeds high-water mark quota.
+   * Trigger 2: Checks if live allocated arena memory exceeds high-water mark quota.
    */
   checkMemoryQuota(): void;
   /**
-   * Performs compaction protecting all live document roots if requested.
+   * Reclaims WASM slab arenas for closed/stale documents and resets parser
+   * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -388,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -421,6 +440,14 @@ export declare class LspFacade {
   getFoldingRanges(astRoot: number): {
     start: Position;
     end: Position;
+    kind?: "comment" | "imports" | "region";
+    defaultCollapsed?: boolean;
+  }[];
+  /** Retrieves 1-based Monaco FoldingRange entries from the parsed syntax tree. */
+  getMonacoFoldingRanges(astRoot: number): {
+    start: number;
+    end: number;
+    kind?: "comment" | "imports" | "region";
   }[];
   /** Extracts document symbols (e.g. classes, functions) for the document outline view. */
   getDocumentSymbols(astRoot: number): {
@@ -492,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1009,6 +1043,8 @@ export declare class SyntaxNode {
   /** Semantic grammar type name. */
   get grammarType(): string;
   /** Extracts the substring from the original source code corresponding to this node. */
+  get merkleLow(): number;
+  get merkleHigh(): number;
   get text(): string;
   /**
    * The encoding divisor to convert raw WASM byte offsets to character offsets.
@@ -1264,6 +1300,15 @@ export declare class TreeSitterParser {
     editNewEnd?: number,
     uri?: string,
   ): Tree | null;
+  /**
+   * Parses `source` using a specific multi-format entry point (e.g. `"raw"`, `"dyr"`, `"seq"`, `"con"`, `"idv"`).
+   * Prepends the Private-Use-Area format sentinel (`\uE000<format>\uE001`) for zero-conflict GLR dispatch.
+   */
+  parseFormat(
+    source: string | Uint8Array,
+    format: string,
+    uri?: string,
+  ): Tree | null;
   reset(): void;
 }
 export declare const WasmLanguageBinding: typeof LspFacade;
@@ -1358,6 +1403,58 @@ export declare function createWasmParserSync(
   facade: LspFacade;
   parser: TreeSitterParser;
 };
+/**
+ * Registers a pre-instantiated WebAssembly GLR parser in `globalThis.__msWasmParsers`
+ * so synchronous language parsers and workspace linters can use it inside browser WebWorkers
+ * without Node.js `fs` or `node:module`.
+ */
+export declare function registerPreloadedWasmParser(
+  langId: string,
+  parser: TreeSitterParser | null | undefined,
+  facade?: LspFacade | null,
+): void;
+/**
+ * Retrieves a pre-instantiated WebAssembly GLR parser from `globalThis` if registered
+ * by `ParserService` (browser WebWorker or Node LSP server).
+ */
+export declare function getPreloadedWasmParser(
+  langId: string,
+): TreeSitterParser | undefined;
+/**
+ * Resolves the filesystem path or URL to a language package's `parser.wasm` without `node:module`.
+ */
+export declare function resolveLanguageWasmPath(
+  importMetaUrl: string,
+  langId?: string,
+): string;
+/**
+ * Isomorphic helper that returns the pre-loaded WASM GLR parser in browser WebWorkers
+ * (`globalThis.__msWasmParsers`) and lazily loads `parser.wasm` synchronously in Node.js CLI/tests.
+ */
+export declare function getOrLoadLanguageWasmParser<TParser = TreeSitterParser>(
+  langId: string,
+  importMetaUrl: string,
+  syncFactory?: (wasmPath: string) => {
+    parser: TParser;
+  },
+): TParser;
+export interface WasmSyntaxErrorSpan {
+  message: string;
+  startLine: number;
+  startColumn: number;
+  endLine: number;
+  endColumn: number;
+  startOffset: number;
+  endOffset: number;
+}
+/**
+ * Walks a WASM GLR `SyntaxNode` root and extracts bounded `ERROR` / `isMissing` syntax error spans
+ * (1-indexed lines and columns).
+ */
+export declare function collectWasmSyntaxErrors(
+  rootNode: unknown,
+  maxErrors?: number,
+): WasmSyntaxErrorSpan[];
 
 export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: string[] };
 
@@ -1396,10 +1493,10 @@ export declare enum SyntaxKind {
   EndpointAtom = 88,
   START = 89,
   _START = 89,
-  StringLiteral = 151,
-  NumberLiteral = 152,
-  Identifier = 153,
-  Comment = 154,
+  StringLiteral = 152,
+  NumberLiteral = 153,
+  Identifier = 154,
+  Comment = 155,
   EOF = 1023,
 }
 

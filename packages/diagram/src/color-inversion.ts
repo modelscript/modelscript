@@ -556,10 +556,73 @@ export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOpt
     return `stroke="${adaptColorForDarkMode(val, opts, "stroke")}"`;
   });
 
-  // 5. Adapt stop-colors in gradients
-  out = out.replace(/\bstop-color=["']([^"']+)["']/gi, (_match, val: string) => {
-    return `stop-color="${adaptColorForDarkMode(val, opts, "general")}"`;
-  });
+  // 5. Adapt stop-colors in gradients (preserving metallic silver-bevel dark card look on vertical package gradients)
+  const adaptGradientBody = (body: string): string =>
+    body.replace(/\bstop-color=["']([^"']+)["']/gi, (_m, val: string) => {
+      return `stop-color="${adaptColorForDarkMode(val, opts, "general")}"`;
+    });
+
+  const parseGradCoord = (attrs: string, name: string, fallback: number): number => {
+    const m = attrs.match(new RegExp(`\\b${name}=["']([^"']+)["']`, "i"));
+    if (!m?.[1]) return fallback;
+    const v = parseFloat(m[1]);
+    return Number.isFinite(v) ? v : fallback;
+  };
+
+  out = out.replace(
+    /<(linearGradient|radialGradient)\b([^>]*)>([\s\S]*?)<\/\1>/gi,
+    (_match, tag: string, attrs: string, body: string) => {
+      if (tag.toLowerCase() === "lineargradient") {
+        // SVG defaults: x1=0, y1=0, x2=100%, y2=0 (horizontal unless y1 !== y2 and x1 === x2)
+        const x1 = parseGradCoord(attrs, "x1", 0);
+        const y1 = parseGradCoord(attrs, "y1", 0);
+        const x2 = parseGradCoord(attrs, "x2", 1);
+        const y2 = parseGradCoord(attrs, "y2", 0);
+        const isVertical = Math.abs(x2 - x1) < 1e-6 && Math.abs(y2 - y1) > 1e-6;
+
+        if (isVertical) {
+          const stopMatches = Array.from(body.matchAll(/<stop\b([^>]*)>/gi));
+          if (stopMatches.length === 3) {
+            const chromaThresh = opts.chromaThreshold ?? 0.04;
+            const stopLightness: number[] = [];
+            let allLightNeutral = true;
+            for (const sm of stopMatches) {
+              const stopAttrs = sm[1] ?? "";
+              const scMatch = stopAttrs.match(/\bstop-color=["']([^"']+)["']/i);
+              const parsed = scMatch?.[1] ? parseCssColor(scMatch[1]) : null;
+              if (!parsed) {
+                allLightNeutral = false;
+                break;
+              }
+              const [L, C] = srgbToOklch(parsed.r / 255, parsed.g / 255, parsed.b / 255);
+              if (C >= chromaThresh || L < 0.78) {
+                allLightNeutral = false;
+                break;
+              }
+              stopLightness.push(L);
+            }
+
+            if (
+              allLightNeutral &&
+              stopLightness.length === 3 &&
+              stopLightness[1]! > stopLightness[0]! &&
+              stopLightness[1]! > stopLightness[2]!
+            ) {
+              let stopIdx = 0;
+              const bevelBody = body.replace(/<stop\b([^>]*)>/gi, (_stopTag, stopAttrs: string) => {
+                const targetColor = stopIdx === 1 ? "rgb(42, 42, 42)" : "rgb(139, 139, 139)";
+                stopIdx++;
+                return `<stop${stopAttrs.replace(/\bstop-color=["'][^"']+["']/i, `stop-color="${targetColor}"`)}>`;
+              });
+              return `<${tag}${attrs}>${bevelBody}</${tag}>`;
+            }
+          }
+        }
+      }
+
+      return `<${tag}${attrs}>${adaptGradientBody(body)}</${tag}>`;
+    },
+  );
 
   // 6. Adapt style attributes
   out = out.replace(/\bstyle=["']([^"']+)["']/gi, (_match, styleBody: string) => {
@@ -577,6 +640,14 @@ export function adaptSvgColors(str: string, options?: boolean | DarkModeColorOpt
       out = out.replace(
         /<(path|line|polyline|polygon|rect|circle|ellipse)\b([^>]*?)(\/?)>/gi,
         (match, tag: string, attrs: string, selfClose: string) => {
+          // non-scaling-stroke is already evaluated in CSS screen pixels rather than viewBox units;
+          // inflating it to viewBox-scaled minStrokeUnits turns 1px lines into ~8px blobs.
+          if (
+            /\bvector-effect\s*=\s*["']non-scaling-stroke["']/i.test(attrs) ||
+            /\bvector-effect\s*:\s*non-scaling-stroke\b/i.test(attrs)
+          ) {
+            return match;
+          }
           const strokeM = attrs.match(/\bstroke=["']([^"']+)["']/i);
           const styleStrokeM = attrs.match(/\bstyle=["'][^"']*\bstroke:\s*([^;]+)[^"']*["']/i);
           const strokeVal = (strokeM?.[1] ?? styleStrokeM?.[1])?.trim().toLowerCase();

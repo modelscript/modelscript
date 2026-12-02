@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInIrig106LibrarySync } from "./catalog/library-package-adapter.js";
 import { Irig106ErrorCode } from "./errors.js";
 import { irig106Indexing } from "./indexing.js";
@@ -38,26 +38,46 @@ export const irig106Language = language({
     TmatsFile: ($) =>
       repeat(choice($["GeneralAttribute"]!, $["GroupAttribute"]!, $["CommentAttribute"]!, $["LineComment"]!)),
 
-    GeneralAttribute: ($) => seq("G\\", field("subCode", $["SubCode"]!), ":", field("value", $["ValueExpr"]!), ";"),
+    GeneralAttribute: ($) =>
+      seq(
+        semanticToken("namespace", "G\\"),
+        field("subCode", semanticToken("property", $["SubCode"]!)),
+        semanticToken("operator", ":"),
+        field("value", $["ValueExpr"]!),
+        semanticToken("operator", ";"),
+      ),
 
     GroupAttribute: ($) =>
       seq(
         field("group", $["GroupPrefix"]!),
-        field("subCode", $["SubCode"]!),
-        ":",
+        field("subCode", semanticToken("property", $["SubCode"]!)),
+        semanticToken("operator", ":"),
         field("value", $["ValueExpr"]!),
-        ";",
+        semanticToken("operator", ";"),
       ),
 
-    CommentAttribute: ($) => seq("COMMENT", ":", field("text", $["ValueExpr"]!), ";"),
+    CommentAttribute: ($) =>
+      seq(
+        semanticToken("keyword", "COMMENT"),
+        semanticToken("operator", ":"),
+        field("text", semanticToken("string", $["ValueExpr"]!)),
+        semanticToken("operator", ";"),
+      ),
 
-    SubCode: ($) => seq($["CodeAtom"]!, repeat(seq("\\", $["CodeAtom"]!))),
+    SubCode: ($) => seq($["CodeAtom"]!, repeat(seq(semanticToken("operator", "\\"), $["CodeAtom"]!))),
 
-    ValueExpr: ($) => repeat(choice($["CodeAtom"]!, "COMMENT", "/", "+", ",", "(", ")", "%", "=", "*", "\\")),
+    ValueExpr: ($) =>
+      repeat(
+        choice(
+          $["CodeAtom"]!,
+          semanticToken("keyword", "COMMENT"),
+          semanticToken("operator", choice("/", "+", ",", "(", ")", "%", "=", "*", "\\")),
+        ),
+      ),
 
-    GroupPrefix: () => /[TMPDCRBSVH]-\d+\\/,
-    CodeAtom: () => /[A-Za-z0-9_.-]+/,
-    LineComment: () => /(?:\/\/[^\r\n]*|#[^\r\n]*)/,
+    GroupPrefix: () => semanticToken("namespace", /[TMPDCRBSVH]-\d+\\/),
+    CodeAtom: () => semanticToken("variable", /[A-Za-z0-9_.-]+/),
+    LineComment: () => semanticToken("comment", /(?:\/\/[^\r\n]*|#[^\r\n]*)/),
   },
 });
 

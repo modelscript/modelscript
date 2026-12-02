@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,9 +1460,15 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  START = 2,
-  _START = 2,
-  Root = 3,
+  Document = 27,
+  Item = 28,
+  RasKeyword = 29,
+  START = 30,
+  _START = 30,
+  RasNumber = 34,
+  RasString = 35,
+  RasIdentifier = 36,
+  RasOperator = 37,
   EOF = 1023,
 }
 
@@ -1451,16 +1480,70 @@ export declare function normalizeToken(token: string | null | undefined): string
 
 /** Returns the normalized type of a CST node (stripped of quotes). */
 export declare function cstKind(node: SyntaxNode | null | undefined): string;
-export interface RootNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Root;
+export interface DocumentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Document;
 }
-export declare function isRoot(node: SyntaxNode | null | undefined): node is RootNode;
+export declare function isDocument(node: SyntaxNode | null | undefined): node is DocumentNode;
+export interface ItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Item;
+}
+export declare function isItem(node: SyntaxNode | null | undefined): node is ItemNode;
+export interface RasKeywordNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RasKeyword;
+}
+export declare function isRasKeyword(node: SyntaxNode | null | undefined): node is RasKeywordNode;
+export interface RasNumberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RasNumber;
+}
+export declare function isRasNumber(node: SyntaxNode | null | undefined): node is RasNumberNode;
+export interface RasStringNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RasString;
+}
+export declare function isRasString(node: SyntaxNode | null | undefined): node is RasStringNode;
+export interface RasIdentifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RasIdentifier;
+}
+export declare function isRasIdentifier(node: SyntaxNode | null | undefined): node is RasIdentifierNode;
+export interface RasOperatorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RasOperator;
+}
+export declare function isRasOperator(node: SyntaxNode | null | undefined): node is RasOperatorNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
-  export const Root: {
+  export const Document: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is RootNode;
+    is(node: SyntaxNode | null | undefined): node is DocumentNode;
+  };
+  export const Item: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ItemNode;
+  };
+  export const RasKeyword: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RasKeywordNode;
+  };
+  export const RasNumber: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RasNumberNode;
+  };
+  export const RasString: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RasStringNode;
+  };
+  export const RasIdentifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RasIdentifierNode;
+  };
+  export const RasOperator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RasOperatorNode;
   };
 }

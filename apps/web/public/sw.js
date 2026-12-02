@@ -2,6 +2,9 @@
 // ModelScript Service Worker - Offline Caching & PWA Support
 
 const CACHE_NAME = "modelscript-v2";
+const ASSETS_CACHE_NAME = "modelscript-assets-v1";
+const MAX_ASSETS_CACHE_ENTRIES = 150;
+const ACTIVE_CACHES = new Set([CACHE_NAME, ASSETS_CACHE_NAME]);
 const STATIC_ASSETS = [
   "/",
   "/maintenance.html",
@@ -11,6 +14,37 @@ const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/robots.txt",
 ];
+
+// Evict oldest /assets/ entries once the cache exceeds the bounded cap
+async function pruneAssetsCache(cache, maxEntries = MAX_ASSETS_CACHE_ENTRIES) {
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  const overflow = keys.length - maxEntries;
+  await Promise.all(keys.slice(0, overflow).map((req) => cache.delete(req)));
+}
+
+let lastAssetsPruneTime = 0;
+let pendingAssetsPrune = null;
+const ASSETS_PRUNE_DEBOUNCE_MS = 5000;
+
+function schedulePruneAssetsCache(cache) {
+  const now = Date.now();
+  if (pendingAssetsPrune || now - lastAssetsPruneTime < ASSETS_PRUNE_DEBOUNCE_MS) {
+    return pendingAssetsPrune || Promise.resolve();
+  }
+  pendingAssetsPrune = new Promise((resolve) => {
+    setTimeout(() => {
+      lastAssetsPruneTime = Date.now();
+      pruneAssetsCache(cache)
+        .catch(() => {})
+        .finally(() => {
+          pendingAssetsPrune = null;
+          resolve();
+        });
+    }, 250);
+  });
+  return pendingAssetsPrune;
+}
 
 // Allow the web app to purge user-scoped cached API responses on logout
 self.addEventListener("message", (event) => {
@@ -42,14 +76,32 @@ self.addEventListener("install", (event) => {
   );
 });
 
-// Activate event: Clean up stale caches
+// Activate event: Clean up stale caches, migrate legacy /assets/ entries, and cap asset cache size
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
       .then((cacheNames) =>
-        Promise.all(cacheNames.filter((name) => name !== CACHE_NAME).map((name) => caches.delete(name))),
+        Promise.all(cacheNames.filter((name) => !ACTIVE_CACHES.has(name)).map((name) => caches.delete(name))),
       )
+      .then(() =>
+        caches.open(CACHE_NAME).then((cache) =>
+          cache.keys().then((keys) =>
+            Promise.all(
+              keys
+                .filter((req) => {
+                  try {
+                    return new URL(req.url).pathname.startsWith("/assets/");
+                  } catch {
+                    return false;
+                  }
+                })
+                .map((req) => cache.delete(req)),
+            ),
+          ),
+        ),
+      )
+      .then(() => caches.open(ASSETS_CACHE_NAME).then((cache) => pruneAssetsCache(cache)))
       .then(() => self.clients.claim()),
   );
 });
@@ -69,22 +121,28 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 1a. Content-hashed build assets (CacheFirst, guarding against SPA HTML fallbacks)
+  // 1a. Content-hashed build assets (CacheFirst in bounded cache, guarding against SPA HTML fallbacks)
   if (url.pathname.startsWith("/assets/")) {
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
+      caches.open(ASSETS_CACHE_NAME).then((cache) =>
         cache.match(request).then((cachedResponse) => {
           const cachedType = (cachedResponse && cachedResponse.headers.get("content-type")) || "";
           if (cachedResponse && !cachedType.includes("text/html")) {
             return cachedResponse;
           }
           if (cachedResponse && cachedType.includes("text/html")) {
-            cache.delete(request);
+            event.waitUntil(cache.delete(request).catch(() => {}));
           }
           return fetch(request).then((networkResponse) => {
             const contentType = (networkResponse && networkResponse.headers.get("content-type")) || "";
             if (networkResponse && networkResponse.status === 200 && !contentType.includes("text/html")) {
-              cache.put(request, networkResponse.clone());
+              const responseToCache = networkResponse.clone();
+              event.waitUntil(
+                cache
+                  .put(request, responseToCache)
+                  .then(() => schedulePruneAssetsCache(cache))
+                  .catch(() => {}),
+              );
             }
             return networkResponse;
           });
@@ -101,7 +159,8 @@ self.addEventListener("fetch", (event) => {
         fetch(request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
-              cache.put(request, networkResponse.clone());
+              const responseToCache = networkResponse.clone();
+              event.waitUntil(cache.put(request, responseToCache).catch(() => {}));
             }
             return networkResponse;
           })
@@ -123,7 +182,8 @@ self.addEventListener("fetch", (event) => {
           const fetchPromise = fetch(request)
             .then((networkResponse) => {
               if (networkResponse && networkResponse.status === 200) {
-                cache.put(request, networkResponse.clone());
+                const responseToCache = networkResponse.clone();
+                event.waitUntil(cache.put(request, responseToCache).catch(() => {}));
               }
               return networkResponse;
             })
@@ -142,9 +202,12 @@ self.addEventListener("fetch", (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, responseToCache))
+                .catch(() => {}),
+            );
           }
           return networkResponse;
         })
@@ -158,11 +221,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
+          if (networkResponse && networkResponse.ok && url.pathname === "/") {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put("/", responseToCache);
-            });
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put("/", responseToCache))
+                .catch(() => {}),
+            );
           }
           return networkResponse;
         })

@@ -374,7 +374,7 @@ export const owl2Language = language({
 
   extras: () => [
     /\s/,
-    /#.*/, // Line comments in OWL2 FSS usually start with #
+    semanticToken("comment", /#.*/), // Line comments in OWL2 FSS usually start with #
   ],
 
   word: ($) => $["IDENT"]!,
@@ -384,23 +384,39 @@ export const owl2Language = language({
     OntologyDocument: ($) => seq(repeat($["PrefixDeclaration"]!), $["Ontology"]!),
 
     PrefixDeclaration: ($) =>
-      seq("Prefix", "(", field("name", optional($["PrefixName"]!)), "=", field("iri", $["FullIRI"]!), ")"),
+      seq(
+        semanticToken("keyword", "Prefix"),
+        "(",
+        field("name", optional(semanticToken("namespace", $["PrefixName"]!, ["declaration"]))),
+        semanticToken("operator", "="),
+        field("iri", $["FullIRI"]!),
+        ")",
+      ),
 
-    IDENT: () => semanticToken("identifier", /[a-zA-Z_][a-zA-Z0-9_-]*/),
+    IDENT: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_-]*/),
     INTEGER: () => semanticToken("number", /[0-9]+/),
-    PrefixName: ($) => choice(seq($["IDENT"]!, ":"), ":"),
-    FullIRI: () => /<[^>]*>/,
-    AbbreviatedIRI: ($) => choice(seq($["IDENT"]!, ":", $["IDENT"]!), seq(":", $["IDENT"]!)),
+    PrefixName: ($) => semanticToken("namespace", choice(seq($["IDENT"]!, ":"), ":")),
+    FullIRI: () => semanticToken("string", /<[^>]*>/),
+    AbbreviatedIRI: ($) => semanticToken("type", choice(seq($["IDENT"]!, ":", $["IDENT"]!), seq(":", $["IDENT"]!))),
     IRI: ($) => choice($["FullIRI"]!, $["AbbreviatedIRI"]!),
     StringLiteral: () =>
-      /"(?:[^"\\]|\\.)*"(?:\^\^(?:<[^>]*>|[a-zA-Z_][a-zA-Z0-9_-]*:[a-zA-Z_][a-zA-Z0-9_-]*))?(?:@[a-zA-Z-]+)?/,
+      semanticToken(
+        "string",
+        /"(?:[^"\\]|\\.)*"(?:\^\^(?:<[^>]*>|[a-zA-Z_][a-zA-Z0-9_-]*:[a-zA-Z_][a-zA-Z0-9_-]*))?(?:@[a-zA-Z-]+)?/,
+      ),
 
     Annotation: ($) =>
-      seq("Annotation", "(", field("property", $["IRI"]!), field("value", choice($["IRI"]!, $["StringLiteral"]!)), ")"),
+      seq(
+        semanticToken("keyword", "Annotation"),
+        "(",
+        field("property", $["IRI"]!),
+        field("value", choice($["IRI"]!, $["StringLiteral"]!)),
+        ")",
+      ),
 
     Ontology: ($) =>
       seq(
-        "Ontology",
+        semanticToken("keyword", "Ontology"),
         "(",
         optional(seq(field("iri", $["IRI"]!), optional(field("versionIri", $["IRI"]!)))),
         repeat(field("import", $["ImportDeclaration"]!)),
@@ -409,7 +425,7 @@ export const owl2Language = language({
         ")",
       ),
 
-    ImportDeclaration: ($) => seq("Import", "(", field("iri", $["IRI"]!), ")"),
+    ImportDeclaration: ($) => seq(semanticToken("keyword", "Import"), "(", field("iri", $["IRI"]!), ")"),
 
     // OWL 2 Functional-Style Syntax axiom productions
     _Axiom: ($) =>
@@ -449,11 +465,12 @@ export const owl2Language = language({
         $["DifferentIndividualsAxiom"]!,
       ),
 
-    Declaration: ($) => seq("Declaration", "(", repeat($["Annotation"]!), field("entity", $["_Entity"]!), ")"),
+    Declaration: ($) =>
+      seq(semanticToken("keyword", "Declaration"), "(", repeat($["Annotation"]!), field("entity", $["_Entity"]!), ")"),
 
     AnnotationAssertionAxiom: ($) =>
       seq(
-        "AnnotationAssertion",
+        semanticToken("keyword", "AnnotationAssertion"),
         "(",
         repeat($["Annotation"]!),
         field("property", $["IRI"]!),
@@ -472,19 +489,55 @@ export const owl2Language = language({
         $["NamedIndividualEntity"]!,
       ),
 
-    ClassEntity: ($) => seq("Class", "(", field("iri", $["IRI"]!), ")"),
+    ClassEntity: ($) =>
+      seq(
+        semanticToken("keyword", "Class"),
+        "(",
+        semanticToken("class", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    ObjectPropertyEntity: ($) => seq("ObjectProperty", "(", field("iri", $["IRI"]!), ")"),
+    ObjectPropertyEntity: ($) =>
+      seq(
+        semanticToken("keyword", "ObjectProperty"),
+        "(",
+        semanticToken("property", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    DataPropertyEntity: ($) => seq("DataProperty", "(", field("iri", $["IRI"]!), ")"),
+    DataPropertyEntity: ($) =>
+      seq(
+        semanticToken("keyword", "DataProperty"),
+        "(",
+        semanticToken("property", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    AnnotationPropertyEntity: ($) => seq("AnnotationProperty", "(", field("iri", $["IRI"]!), ")"),
+    AnnotationPropertyEntity: ($) =>
+      seq(
+        semanticToken("keyword", "AnnotationProperty"),
+        "(",
+        semanticToken("property", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    DatatypeEntity: ($) => seq("Datatype", "(", field("iri", $["IRI"]!), ")"),
+    DatatypeEntity: ($) =>
+      seq(
+        semanticToken("keyword", "Datatype"),
+        "(",
+        semanticToken("type", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    NamedIndividualEntity: ($) => seq("NamedIndividual", "(", field("iri", $["IRI"]!), ")"),
+    NamedIndividualEntity: ($) =>
+      seq(
+        semanticToken("keyword", "NamedIndividual"),
+        "(",
+        semanticToken("enumMember", field("iri", $["IRI"]!), ["declaration"]),
+        ")",
+      ),
 
-    ObjectInverseOf: ($) => seq("ObjectInverseOf", "(", field("property", $["IRI"]!), ")"),
+    ObjectInverseOf: ($) => seq(semanticToken("keyword", "ObjectInverseOf"), "(", field("property", $["IRI"]!), ")"),
 
     _ObjectPropertyExpression: ($) => choice($["IRI"]!, $["ObjectInverseOf"]!),
 
@@ -511,19 +564,28 @@ export const owl2Language = language({
         $["DataExactCardinality"]!,
       ),
 
-    ObjectIntersectionOf: ($) => seq("ObjectIntersectionOf", "(", repeat($["_ClassExpression"]!), ")"),
-    ObjectUnionOf: ($) => seq("ObjectUnionOf", "(", repeat($["_ClassExpression"]!), ")"),
-    ObjectComplementOf: ($) => seq("ObjectComplementOf", "(", $["_ClassExpression"]!, ")"),
-    ObjectSomeValuesFrom: ($) => seq("ObjectSomeValuesFrom", "(", $["IRI"]!, $["_ClassExpression"]!, ")"),
-    ObjectAllValuesFrom: ($) => seq("ObjectAllValuesFrom", "(", $["IRI"]!, $["_ClassExpression"]!, ")"),
-    ObjectHasSelf: ($) => seq("ObjectHasSelf", "(", field("property", $["IRI"]!), ")"),
+    ObjectIntersectionOf: ($) =>
+      seq(semanticToken("keyword", "ObjectIntersectionOf"), "(", repeat($["_ClassExpression"]!), ")"),
+    ObjectUnionOf: ($) => seq(semanticToken("keyword", "ObjectUnionOf"), "(", repeat($["_ClassExpression"]!), ")"),
+    ObjectComplementOf: ($) => seq(semanticToken("keyword", "ObjectComplementOf"), "(", $["_ClassExpression"]!, ")"),
+    ObjectSomeValuesFrom: ($) =>
+      seq(semanticToken("keyword", "ObjectSomeValuesFrom"), "(", $["IRI"]!, $["_ClassExpression"]!, ")"),
+    ObjectAllValuesFrom: ($) =>
+      seq(semanticToken("keyword", "ObjectAllValuesFrom"), "(", $["IRI"]!, $["_ClassExpression"]!, ")"),
+    ObjectHasSelf: ($) => seq(semanticToken("keyword", "ObjectHasSelf"), "(", field("property", $["IRI"]!), ")"),
     ObjectHasValue: ($) =>
-      seq("ObjectHasValue", "(", field("property", $["IRI"]!), field("individual", $["IRI"]!), ")"),
-    ObjectOneOf: ($) => seq("ObjectOneOf", "(", repeat(field("individual", $["IRI"]!)), ")"),
+      seq(
+        semanticToken("keyword", "ObjectHasValue"),
+        "(",
+        field("property", $["IRI"]!),
+        field("individual", $["IRI"]!),
+        ")",
+      ),
+    ObjectOneOf: ($) => seq(semanticToken("keyword", "ObjectOneOf"), "(", repeat(field("individual", $["IRI"]!)), ")"),
 
     ObjectMinCardinality: ($) =>
       seq(
-        "ObjectMinCardinality",
+        semanticToken("keyword", "ObjectMinCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -532,7 +594,7 @@ export const owl2Language = language({
       ),
     ObjectMaxCardinality: ($) =>
       seq(
-        "ObjectMaxCardinality",
+        semanticToken("keyword", "ObjectMaxCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -541,7 +603,7 @@ export const owl2Language = language({
       ),
     ObjectExactCardinality: ($) =>
       seq(
-        "ObjectExactCardinality",
+        semanticToken("keyword", "ObjectExactCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -549,13 +611,20 @@ export const owl2Language = language({
         ")",
       ),
 
-    DataSomeValuesFrom: ($) => seq("DataSomeValuesFrom", "(", $["IRI"]!, $["DataRange"]!, ")"),
-    DataAllValuesFrom: ($) => seq("DataAllValuesFrom", "(", $["IRI"]!, $["DataRange"]!, ")"),
+    DataSomeValuesFrom: ($) =>
+      seq(semanticToken("keyword", "DataSomeValuesFrom"), "(", $["IRI"]!, $["DataRange"]!, ")"),
+    DataAllValuesFrom: ($) => seq(semanticToken("keyword", "DataAllValuesFrom"), "(", $["IRI"]!, $["DataRange"]!, ")"),
     DataHasValue: ($) =>
-      seq("DataHasValue", "(", field("property", $["IRI"]!), field("value", $["StringLiteral"]!), ")"),
+      seq(
+        semanticToken("keyword", "DataHasValue"),
+        "(",
+        field("property", $["IRI"]!),
+        field("value", $["StringLiteral"]!),
+        ")",
+      ),
     DataMinCardinality: ($) =>
       seq(
-        "DataMinCardinality",
+        semanticToken("keyword", "DataMinCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -564,7 +633,7 @@ export const owl2Language = language({
       ),
     DataMaxCardinality: ($) =>
       seq(
-        "DataMaxCardinality",
+        semanticToken("keyword", "DataMaxCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -573,7 +642,7 @@ export const owl2Language = language({
       ),
     DataExactCardinality: ($) =>
       seq(
-        "DataExactCardinality",
+        semanticToken("keyword", "DataExactCardinality"),
         "(",
         field("cardinality", $["INTEGER"]!),
         field("property", $["IRI"]!),
@@ -583,11 +652,17 @@ export const owl2Language = language({
 
     FacetRestriction: ($) => seq(field("facet", $["IRI"]!), field("value", $["StringLiteral"]!)),
     DatatypeRestriction: ($) =>
-      seq("DatatypeRestriction", "(", field("datatype", $["IRI"]!), repeat($["FacetRestriction"]!), ")"),
-    DataIntersectionOf: ($) => seq("DataIntersectionOf", "(", repeat($["DataRange"]!), ")"),
-    DataUnionOf: ($) => seq("DataUnionOf", "(", repeat($["DataRange"]!), ")"),
-    DataComplementOf: ($) => seq("DataComplementOf", "(", $["DataRange"]!, ")"),
-    DataOneOf: ($) => seq("DataOneOf", "(", repeat($["StringLiteral"]!), ")"),
+      seq(
+        semanticToken("keyword", "DatatypeRestriction"),
+        "(",
+        field("datatype", $["IRI"]!),
+        repeat($["FacetRestriction"]!),
+        ")",
+      ),
+    DataIntersectionOf: ($) => seq(semanticToken("keyword", "DataIntersectionOf"), "(", repeat($["DataRange"]!), ")"),
+    DataUnionOf: ($) => seq(semanticToken("keyword", "DataUnionOf"), "(", repeat($["DataRange"]!), ")"),
+    DataComplementOf: ($) => seq(semanticToken("keyword", "DataComplementOf"), "(", $["DataRange"]!, ")"),
+    DataOneOf: ($) => seq(semanticToken("keyword", "DataOneOf"), "(", repeat($["StringLiteral"]!), ")"),
 
     DataRange: ($) =>
       choice(
@@ -602,7 +677,7 @@ export const owl2Language = language({
     // TBox, RBox, and ABox axiom grammar rules
     SubClassOfAxiom: ($) =>
       seq(
-        "SubClassOf",
+        semanticToken("keyword", "SubClassOf"),
         "(",
         repeat($["Annotation"]!),
         field("subClass", $["_ClassExpression"]!),
@@ -611,19 +686,38 @@ export const owl2Language = language({
       ),
 
     EquivalentClassesAxiom: ($) =>
-      seq("EquivalentClasses", "(", repeat($["Annotation"]!), repeat(field("classExpr", $["_ClassExpression"]!)), ")"),
+      seq(
+        semanticToken("keyword", "EquivalentClasses"),
+        "(",
+        repeat($["Annotation"]!),
+        repeat(field("classExpr", $["_ClassExpression"]!)),
+        ")",
+      ),
 
     DisjointClassesAxiom: ($) =>
-      seq("DisjointClasses", "(", repeat($["Annotation"]!), repeat(field("classExpr", $["_ClassExpression"]!)), ")"),
+      seq(
+        semanticToken("keyword", "DisjointClasses"),
+        "(",
+        repeat($["Annotation"]!),
+        repeat(field("classExpr", $["_ClassExpression"]!)),
+        ")",
+      ),
 
     DisjointUnionAxiom: ($) =>
-      seq("DisjointUnion", "(", field("class", $["IRI"]!), repeat(field("disjointClass", $["_ClassExpression"]!)), ")"),
+      seq(
+        semanticToken("keyword", "DisjointUnion"),
+        "(",
+        field("class", $["IRI"]!),
+        repeat(field("disjointClass", $["_ClassExpression"]!)),
+        ")",
+      ),
 
-    ObjectPropertyChain: ($) => seq("ObjectPropertyChain", "(", repeat(field("property", $["IRI"]!)), ")"),
+    ObjectPropertyChain: ($) =>
+      seq(semanticToken("keyword", "ObjectPropertyChain"), "(", repeat(field("property", $["IRI"]!)), ")"),
 
     SubObjectPropertyOfAxiom: ($) =>
       seq(
-        "SubObjectPropertyOf",
+        semanticToken("keyword", "SubObjectPropertyOf"),
         "(",
         field("subProperty", choice($["_ObjectPropertyExpression"]!, $["ObjectPropertyChain"]!)),
         field("superProperty", $["_ObjectPropertyExpression"]!),
@@ -631,17 +725,28 @@ export const owl2Language = language({
       ),
 
     EquivalentObjectPropertiesAxiom: ($) =>
-      seq("EquivalentObjectProperties", "(", repeat(field("property", $["_ObjectPropertyExpression"]!)), ")"),
+      seq(
+        semanticToken("keyword", "EquivalentObjectProperties"),
+        "(",
+        repeat(field("property", $["_ObjectPropertyExpression"]!)),
+        ")",
+      ),
 
     SubDataPropertyOfAxiom: ($) =>
-      seq("SubDataPropertyOf", "(", field("subProperty", $["IRI"]!), field("superProperty", $["IRI"]!), ")"),
+      seq(
+        semanticToken("keyword", "SubDataPropertyOf"),
+        "(",
+        field("subProperty", $["IRI"]!),
+        field("superProperty", $["IRI"]!),
+        ")",
+      ),
 
     EquivalentDataPropertiesAxiom: ($) =>
-      seq("EquivalentDataProperties", "(", repeat(field("property", $["IRI"]!)), ")"),
+      seq(semanticToken("keyword", "EquivalentDataProperties"), "(", repeat(field("property", $["IRI"]!)), ")"),
 
     InverseObjectPropertiesAxiom: ($) =>
       seq(
-        "InverseObjectProperties",
+        semanticToken("keyword", "InverseObjectProperties"),
         "(",
         field("property", $["_ObjectPropertyExpression"]!),
         field("inverseProperty", $["_ObjectPropertyExpression"]!),
@@ -649,13 +754,19 @@ export const owl2Language = language({
       ),
 
     DisjointObjectPropertiesAxiom: ($) =>
-      seq("DisjointObjectProperties", "(", repeat(field("property", $["_ObjectPropertyExpression"]!)), ")"),
+      seq(
+        semanticToken("keyword", "DisjointObjectProperties"),
+        "(",
+        repeat(field("property", $["_ObjectPropertyExpression"]!)),
+        ")",
+      ),
 
-    DisjointDataPropertiesAxiom: ($) => seq("DisjointDataProperties", "(", repeat(field("property", $["IRI"]!)), ")"),
+    DisjointDataPropertiesAxiom: ($) =>
+      seq(semanticToken("keyword", "DisjointDataProperties"), "(", repeat(field("property", $["IRI"]!)), ")"),
 
     HasKeyAxiom: ($) =>
       seq(
-        "HasKey",
+        semanticToken("keyword", "HasKey"),
         "(",
         field("classExpr", $["_ClassExpression"]!),
         "(",
@@ -668,37 +779,68 @@ export const owl2Language = language({
       ),
 
     ObjectPropertyDomainAxiom: ($) =>
-      seq("ObjectPropertyDomain", "(", field("property", $["IRI"]!), field("domain", $["_ClassExpression"]!), ")"),
+      seq(
+        semanticToken("keyword", "ObjectPropertyDomain"),
+        "(",
+        field("property", $["IRI"]!),
+        field("domain", $["_ClassExpression"]!),
+        ")",
+      ),
 
     ObjectPropertyRangeAxiom: ($) =>
-      seq("ObjectPropertyRange", "(", field("property", $["IRI"]!), field("range", $["_ClassExpression"]!), ")"),
+      seq(
+        semanticToken("keyword", "ObjectPropertyRange"),
+        "(",
+        field("property", $["IRI"]!),
+        field("range", $["_ClassExpression"]!),
+        ")",
+      ),
 
     DataPropertyDomainAxiom: ($) =>
-      seq("DataPropertyDomain", "(", field("property", $["IRI"]!), field("domain", $["_ClassExpression"]!), ")"),
+      seq(
+        semanticToken("keyword", "DataPropertyDomain"),
+        "(",
+        field("property", $["IRI"]!),
+        field("domain", $["_ClassExpression"]!),
+        ")",
+      ),
 
     DataPropertyRangeAxiom: ($) =>
-      seq("DataPropertyRange", "(", field("property", $["IRI"]!), field("range", $["DataRange"]!), ")"),
+      seq(
+        semanticToken("keyword", "DataPropertyRange"),
+        "(",
+        field("property", $["IRI"]!),
+        field("range", $["DataRange"]!),
+        ")",
+      ),
 
-    FunctionalObjectPropertyAxiom: ($) => seq("FunctionalObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    FunctionalObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "FunctionalObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
     InverseFunctionalObjectPropertyAxiom: ($) =>
-      seq("InverseFunctionalObjectProperty", "(", field("property", $["IRI"]!), ")"),
+      seq(semanticToken("keyword", "InverseFunctionalObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    ReflexiveObjectPropertyAxiom: ($) => seq("ReflexiveObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    ReflexiveObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "ReflexiveObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    IrreflexiveObjectPropertyAxiom: ($) => seq("IrreflexiveObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    IrreflexiveObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "IrreflexiveObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    SymmetricObjectPropertyAxiom: ($) => seq("SymmetricObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    SymmetricObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "SymmetricObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    AsymmetricObjectPropertyAxiom: ($) => seq("AsymmetricObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    AsymmetricObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "AsymmetricObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    TransitiveObjectPropertyAxiom: ($) => seq("TransitiveObjectProperty", "(", field("property", $["IRI"]!), ")"),
+    TransitiveObjectPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "TransitiveObjectProperty"), "(", field("property", $["IRI"]!), ")"),
 
-    FunctionalDataPropertyAxiom: ($) => seq("FunctionalDataProperty", "(", field("property", $["IRI"]!), ")"),
+    FunctionalDataPropertyAxiom: ($) =>
+      seq(semanticToken("keyword", "FunctionalDataProperty"), "(", field("property", $["IRI"]!), ")"),
 
     ObjectPropertyAssertionAxiom: ($) =>
       seq(
-        "ObjectPropertyAssertion",
+        semanticToken("keyword", "ObjectPropertyAssertion"),
         "(",
         field("property", $["IRI"]!),
         field("subject", $["IRI"]!),
@@ -708,7 +850,7 @@ export const owl2Language = language({
 
     DataPropertyAssertionAxiom: ($) =>
       seq(
-        "DataPropertyAssertion",
+        semanticToken("keyword", "DataPropertyAssertion"),
         "(",
         field("property", $["IRI"]!),
         field("subject", $["IRI"]!),
@@ -718,7 +860,7 @@ export const owl2Language = language({
 
     NegativeObjectPropertyAssertionAxiom: ($) =>
       seq(
-        "NegativeObjectPropertyAssertion",
+        semanticToken("keyword", "NegativeObjectPropertyAssertion"),
         "(",
         field("property", $["IRI"]!),
         field("subject", $["IRI"]!),
@@ -728,7 +870,7 @@ export const owl2Language = language({
 
     NegativeDataPropertyAssertionAxiom: ($) =>
       seq(
-        "NegativeDataPropertyAssertion",
+        semanticToken("keyword", "NegativeDataPropertyAssertion"),
         "(",
         field("property", $["IRI"]!),
         field("subject", $["IRI"]!),
@@ -737,11 +879,19 @@ export const owl2Language = language({
       ),
 
     ClassAssertionAxiom: ($) =>
-      seq("ClassAssertion", "(", field("classExpr", $["_ClassExpression"]!), field("individual", $["IRI"]!), ")"),
+      seq(
+        semanticToken("keyword", "ClassAssertion"),
+        "(",
+        field("classExpr", $["_ClassExpression"]!),
+        field("individual", $["IRI"]!),
+        ")",
+      ),
 
-    SameIndividualAxiom: ($) => seq("SameIndividual", "(", repeat(field("individual", $["IRI"]!)), ")"),
+    SameIndividualAxiom: ($) =>
+      seq(semanticToken("keyword", "SameIndividual"), "(", repeat(field("individual", $["IRI"]!)), ")"),
 
-    DifferentIndividualsAxiom: ($) => seq("DifferentIndividuals", "(", repeat(field("individual", $["IRI"]!)), ")"),
+    DifferentIndividualsAxiom: ($) =>
+      seq(semanticToken("keyword", "DifferentIndividuals"), "(", repeat(field("individual", $["IRI"]!)), ")"),
   },
 
   // Symbol indexing rules mapping OWL 2 entity declarations into the unified WorkspaceIndex

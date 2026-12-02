@@ -4,7 +4,7 @@
  * ModelScript IEC 61850 SCL Language Definition.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { validateGooseStreams } from "./analysis/goose-validator.js";
 import { lowerSclToDae } from "./dae/scl-to-dae.js";
 import { sclIndexing } from "./indexing.js";
@@ -143,7 +143,11 @@ export const sclLanguage = language({
       },
     },
   ],
-  extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
   rules: xmlRules,
 });
 

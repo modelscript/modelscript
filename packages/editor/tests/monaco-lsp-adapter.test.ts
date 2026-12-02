@@ -84,6 +84,7 @@ interface RecordedProviders {
   completion?: Monaco.languages.CompletionItemProvider;
   hover?: Monaco.languages.HoverProvider;
   semanticTokens?: Monaco.languages.DocumentSemanticTokensProvider;
+  semanticTokensRange?: Monaco.languages.DocumentRangeSemanticTokensProvider;
   formatting?: Monaco.languages.DocumentFormattingEditProvider;
   rangeFormatting?: Monaco.languages.DocumentRangeFormattingEditProvider;
   color?: Monaco.languages.DocumentColorProvider;
@@ -109,6 +110,7 @@ function createMockMonaco(models: MockModel[] = []) {
   const disposables: MockDisposable[] = [];
   const markersByModel = new Map<MockModel, Array<{ owner: string; markers: Monaco.editor.IMarkerData[] }>>();
   const registeredCommands = new Map<string, (_accessor: unknown, ...args: unknown[]) => unknown>();
+  const createModelEmitter = new MockEmitter<MockModel>();
 
   const trackDisposable = (): MockDisposable => {
     const d: MockDisposable = {
@@ -134,6 +136,18 @@ function createMockMonaco(models: MockModel[] = []) {
     Emitter: MockEmitter,
     editor: {
       getModels: () => models,
+      onDidCreateModel: (listener: (model: MockModel) => void) => {
+        const inner = createModelEmitter.event(listener);
+        const tracked: MockDisposable = {
+          disposed: false,
+          dispose() {
+            this.disposed = true;
+            inner.dispose();
+          },
+        };
+        disposables.push(tracked);
+        return tracked;
+      },
       setModelMarkers: (model: MockModel, owner: string, markers: Monaco.editor.IMarkerData[]) => {
         const list = markersByModel.get(model) ?? [];
         list.push({ owner, markers });
@@ -206,6 +220,13 @@ function createMockMonaco(models: MockModel[] = []) {
         providers.semanticTokens = p;
         return trackDisposable();
       },
+      registerDocumentRangeSemanticTokensProvider: (
+        _sel: unknown,
+        p: Monaco.languages.DocumentRangeSemanticTokensProvider,
+      ) => {
+        providers.semanticTokensRange = p;
+        return trackDisposable();
+      },
       registerDocumentFormattingEditProvider: (_sel: unknown, p: Monaco.languages.DocumentFormattingEditProvider) => {
         providers.formatting = p;
         return trackDisposable();
@@ -274,6 +295,7 @@ function createMockMonaco(models: MockModel[] = []) {
 
   return {
     monaco: mockMonaco as unknown as typeof Monaco,
+    emitCreateModel: (model: MockModel) => createModelEmitter.fire(model),
     registeredLanguages,
     monarchProviders,
     languageConfigs,
@@ -329,14 +351,12 @@ afterEach(() => {
 });
 
 describe("registerAllModelscriptLanguages", () => {
-  it("registers ModelScript languages, Monarch tokenizers, and language configs once", () => {
+  it("registers ModelScript languages and language configs once without Monarch tokenizers", () => {
     const env = createMockMonaco();
     registerAllModelscriptLanguages(env.monaco);
     const countAfterFirst = env.registeredLanguages.length;
     assert.ok(countAfterFirst > 10, `expected >10 registered languages, got ${countAfterFirst}`);
-    assert.ok(env.monarchProviders.has("modelica"));
-    assert.ok(env.monarchProviders.has("modelscript"));
-    assert.ok(env.monarchProviders.has("sysml"));
+    assert.equal(env.monarchProviders.size, 0);
     assert.ok(env.languageConfigs.has("modelica"));
 
     // Second call is an idempotent no-op
@@ -358,6 +378,7 @@ describe("setupMonacoLspAdapter lifecycle & diagnostics", () => {
     assert.ok(env.providers.completion);
     assert.ok(env.providers.hover);
     assert.ok(env.providers.semanticTokens);
+    assert.ok(env.providers.semanticTokensRange);
     assert.ok(env.providers.formatting);
     assert.ok(env.providers.rangeFormatting);
     assert.ok(env.providers.color);
@@ -374,7 +395,7 @@ describe("setupMonacoLspAdapter lifecycle & diagnostics", () => {
     assert.ok(env.providers.foldingRange);
     assert.ok(env.providers.selectionRange);
 
-    assert.equal(env.disposables.length, 18);
+    assert.equal(env.disposables.length, 20); // 19 language providers + onDidCreateModel
     assert.equal(connDisposables.length, 5); // status + diagnostics + semanticTokens/refresh + codeLens/refresh (req + notif)
     assert.ok(env.disposables.every((d) => !d.disposed));
     assert.ok(connDisposables.every((d) => !d.disposed));
@@ -462,6 +483,46 @@ describe("setupMonacoLspAdapter lifecycle & diagnostics", () => {
     });
     assert.equal(received.length, 2);
     assert.equal(env.markersByModel.get(model)?.length, 1);
+
+    adapter.dispose();
+  });
+
+  it("replays cached diagnostics when a Monaco model is created after publishDiagnostics arrived", () => {
+    const models: MockModel[] = [];
+    const env = createMockMonaco(models);
+    const { connection, notifications } = createMockConnection();
+
+    const adapter = setupMonacoLspAdapter(env.monaco, connection, "file:///deferred.mo");
+
+    notifications.get("textDocument/publishDiagnostics")?.({
+      uri: "file:///deferred.mo",
+      diagnostics: [
+        {
+          range: { start: { line: 3, character: 2 }, end: { line: 3, character: 12 } },
+          severity: 1,
+          message: "Over-constrained DAE equation",
+          source: "modelscript-verifier",
+          code: "M7101",
+        },
+      ],
+    });
+
+    const lateModel = createMockModel("file:///deferred.mo", [
+      "model D",
+      "  Real x;",
+      "equation",
+      "  x = 1;",
+      "end D;",
+    ]);
+    models.push(lateModel);
+    env.emitCreateModel(lateModel);
+
+    const applied = env.markersByModel.get(lateModel);
+    assert.equal(applied?.length, 1);
+    assert.equal(applied?.[0]?.owner, "modelscript");
+    assert.equal(applied?.[0]?.markers.length, 1);
+    assert.equal(applied?.[0]?.markers[0]?.code, "M7101");
+    assert.equal(applied?.[0]?.markers[0]?.startLineNumber, 4);
 
     adapter.dispose();
   });
@@ -639,8 +700,8 @@ describe("setupMonacoLspAdapter language feature providers", () => {
     const model = createMockModel("file:///tok.mo", ["model Foo", "  Real x;"], "modelica");
     const env = createMockMonaco([model]);
     let returnNull = false;
-    const { connection, serverRequests } = createMockConnection(async (method) => {
-      if (method === "textDocument/semanticTokens/full") {
+    const { connection, serverRequests, sentRequests } = createMockConnection(async (method) => {
+      if (method === "textDocument/semanticTokens/full" || method === "textDocument/semanticTokens/range") {
         if (returnNull) return null;
         return {
           // Token 1: line 0, col 0, len 5, type 0 (keyword -> skipped for modelica)
@@ -654,7 +715,9 @@ describe("setupMonacoLspAdapter language feature providers", () => {
 
     const adapter = setupMonacoLspAdapter(env.monaco, connection);
     const provider = env.providers.semanticTokens!;
+    const rangeProvider = env.providers.semanticTokensRange!;
     assert.equal(provider.getLegend().tokenTypes[0], "keyword");
+    assert.equal(rangeProvider.getLegend().tokenTypes[0], "keyword");
 
     let refreshCount = 0;
     provider.onDidChange?.(() => {
@@ -670,6 +733,18 @@ describe("setupMonacoLspAdapter language feature providers", () => {
     );
     assert.deepEqual(Array.from(tokens?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
 
+    const rangeTokens = await rangeProvider.provideDocumentRangeSemanticTokens(
+      model as unknown as Monaco.editor.ITextModel,
+      { startLineNumber: 1, startColumn: 1, endLineNumber: 2, endColumn: 10 },
+      dummyToken,
+    );
+    assert.deepEqual(Array.from(rangeTokens?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
+    const rangeReq = sentRequests.find((r) => r.method === "textDocument/semanticTokens/range");
+    assert.deepEqual(rangeReq?.params, {
+      textDocument: { uri: "file:///tok.mo" },
+      range: { start: { line: 0, character: 0 }, end: { line: 1, character: 9 } },
+    });
+
     // When server returns null, cached tokens are returned
     returnNull = true;
     const cached = await provider.provideDocumentSemanticTokens(
@@ -678,6 +753,13 @@ describe("setupMonacoLspAdapter language feature providers", () => {
       dummyToken,
     );
     assert.deepEqual(Array.from(cached?.data ?? []), [0, 6, 3, 2, 1, 1, 2, 4, 1, 0]);
+
+    const rangeNull = await rangeProvider.provideDocumentRangeSemanticTokens(
+      model as unknown as Monaco.editor.ITextModel,
+      { startLineNumber: 1, startColumn: 1, endLineNumber: 2, endColumn: 10 },
+      dummyToken,
+    );
+    assert.equal(rangeNull, null);
 
     adapter.dispose();
   });

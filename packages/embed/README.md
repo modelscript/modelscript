@@ -11,14 +11,15 @@ ModelScript Embed Client SDK (`@modelscript/embed`) — zero-boilerplate `<model
 
 ### 1. `<modelscript-viewer>` Custom Element (`@modelscript/embed/element`, `src/element.ts`)
 
-- **Standards-Compliant Web Component (`ModelScriptViewerElement`)**: Automatically registers `<modelscript-viewer>` in browser environments with encapsulated Shadow DOM styling.
-- **Reactive Attributes**: Observes `code`, `view` (`diagram` | `cad` | `plot` | `code` | `split-columns` | `split-rows`), `anchor` (deep-linked component/connection highlight), `zoom-mode` (`ctrl-wheel` | `always` | `click-to-interact`), `dialect`, `multi-file`, `artifact-id`, and `origin`.
+- **Standards-Compliant Web Component (`ModelScriptViewerElement`)**: Automatically registers `<modelscript-viewer>` and `<modelscript-editor>` in browser environments with `:host { display: block; }` Shadow DOM encapsulation, `part="iframe"` styling hook, and CSS custom properties (`--modelscript-embed-width`, `--modelscript-embed-height`, `--modelscript-embed-min-height`, `--modelscript-embed-radius`, `--modelscript-embed-bg`).
+- **Reactive Attributes**: Observes `dialect`, `origin`, `artifact-id`, `snippet-id`, `embed-token`, `multi-file`, `code`, `view` (`diagram` | `cad` | `plot` | `code` | `split-columns` | `split-rows`), `anchor` (deep-linked component/connection highlight), `zoom-mode` (`ctrl-wheel` | `always` | `click-to-interact`), `theme`, `src`, `height`, `title`, `controls`, and `read-only`.
 
 ### 2. Programmatic Iframe Controller (`ModelScriptEmbed`, `src/client.ts`)
 
+- **Default Origin & Strict RPC**: Defaults `embedOrigin` to `"https://modelscript.net"` (override via `options.embedOrigin`), creates the iframe with `loading="lazy"`, passes `parentOrigin` for hosts using `Referrer-Policy: no-referrer`, and exposes an `embed.ready` Promise with configurable `readyTimeoutMs`.
 - **Bidirectional Host ↔ Embed RPC (`@modelscript/embed/protocol`, `src/protocol.ts`)**:
-  - **Host → Embed Commands (`HostToEmbedMessage`)**: `setCode(code)`, `setView(view)`, `setAnchor(anchor)`, `setZoomMode(zoomMode)`, `setTheme(theme)`, `triggerSimulate({ stopTime, stepSize })`, and `REQUEST_EXPORT_SVG`.
-  - **Embed → Host Events (`EmbedToHostMessage`)**: Subscribe via `embed.on(type, handler)` to `EMBED_READY`, `CODE_CHANGED`, `ANCHOR_CLICKED`, `SIMULATION_STATUS`, `SIMULATION_RESULTS`, `EXPORTED_SVG`, and `OPEN_TARGET_REQUESTED`.
+  - **Host → Embed Commands (`HostToEmbedMessage`)**: `setCode(code)`, `setView(view)`, `setAnchor(anchor)`, `setZoomMode(zoomMode)`, `setTheme(theme)`, `setParam(name, value)`, `setParameters(params)`, `triggerSimulate({ stopTime, stepSize })`, and `requestExportSvg()`.
+  - **Embed → Host Events (`EmbedToHostMessage`)**: Subscribe with narrowed types via `embed.on(type, handler)` to `EMBED_READY`, `EMBED_LOADED`, `EMBED_ERROR`, `CODE_CHANGED`, `PROJECT_FILES_CHANGED`, `ANCHOR_CLICKED`, `SIMULATION_STATUS`, `SIMULATION_RESULTS`, `EXPORTED_SVG`, and `OPEN_TARGET_REQUESTED`.
 - **Smart Launch Routing (`getLaunchInfo`)**: Routes single-file snippets to `/editor#m=<token>` and multi-file packages directly into the full VS Code Web workbench (`/vscode/workbench/#memfs:artifact-<id>`).
 
 ### 3. Compressed Permalink Codec (`@modelscript/embed/codec`, `src/codec.ts`)
@@ -81,7 +82,7 @@ viewer.on("EMBED_READY", () => {
 });
 
 viewer.on("SIMULATION_RESULTS", (msg) => {
-  console.log("Simulated variables:", msg.variables, "Rows:", msg.data.length);
+  console.log("Simulated variables:", msg.variables, "Results:", msg.results ?? msg.data);
 });
 ```
 

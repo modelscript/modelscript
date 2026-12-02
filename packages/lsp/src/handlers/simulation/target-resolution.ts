@@ -156,12 +156,15 @@ export function flattenTargetClass(
       className: string,
       symbolId: unknown,
       uri: string,
-      opts: { arrayMode: string },
+      opts: { arrayMode: string; omcCompatibility?: boolean },
     ) => DAEBuilder | null;
   } | null;
   if (sharedCtx && typeof sharedCtx.flattenArena === "function") {
     try {
-      arena = sharedCtx.flattenArena(target.className, target.symbolId, uri, { arrayMode: "scalarize" });
+      arena = sharedCtx.flattenArena(target.className, target.symbolId, uri, {
+        arrayMode: "scalarize",
+        omcCompatibility: true,
+      });
     } catch {
       arena = null;
     }
@@ -171,13 +174,14 @@ export function flattenTargetClass(
     if (qe) {
       try {
         const queryDB = qe.toQueryDB();
-        const flattener = new ArenaQueryFlattener(queryDB);
+        const flattenOpts = { arrayMode: "scalarize" as const, omcCompatibility: true };
+        const flattener = new ArenaQueryFlattener(queryDB, flattenOpts);
         let simClassId = target.symbolId;
         if (!qe.index?.symbols?.has(simClassId)) {
           const c = qe.index?.byName?.get(target.className);
           if (c && c.length > 0) simClassId = c[0]!;
         }
-        arena = flattener.flatten(simClassId);
+        arena = flattener.flatten(simClassId, null, flattenOpts);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         return { error: `Failed to flatten class '${target.className}': ${msg}` };

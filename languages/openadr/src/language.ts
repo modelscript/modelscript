@@ -49,7 +49,7 @@ export const openadrLanguage = language({
     ProgramDecl: ($) =>
       seq(
         semanticToken("keyword", "program"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        field("name", choice($["StringLiteral"]!, semanticToken("class", $["Identifier"]!, ["declaration"]))),
         "{",
         repeat(choice($["EventDecl"]!, $["PropertyDecl"]!)),
         "}",
@@ -58,7 +58,7 @@ export const openadrLanguage = language({
     EventDecl: ($) =>
       seq(
         semanticToken("keyword", "event"),
-        field("name", choice($["StringLiteral"]!, $["Identifier"]!)),
+        field("name", choice($["StringLiteral"]!, semanticToken("function", $["Identifier"]!, ["declaration"]))),
         "{",
         repeat(choice($["IntervalDecl"]!, $["PropertyDecl"]!)),
         "}",
@@ -67,7 +67,9 @@ export const openadrLanguage = language({
     IntervalDecl: ($) =>
       seq(
         semanticToken("keyword", "interval"),
-        optional(field("name", choice($["StringLiteral"]!, $["Identifier"]!))),
+        optional(
+          field("name", choice($["StringLiteral"]!, semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        ),
         "{",
         repeat($["PropertyDecl"]!),
         "}",
@@ -75,8 +77,8 @@ export const openadrLanguage = language({
 
     PropertyDecl: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        choice(":", "="),
+        semanticToken("property", field("key", $["Identifier"]!)),
+        semanticToken("operator", choice(":", "=")),
         field("value", choice($["StringLiteral"]!, $["IsoTimestamp"]!, $["NumberLiteral"]!, $["Identifier"]!)),
         optional(choice(";", ",")),
       ),

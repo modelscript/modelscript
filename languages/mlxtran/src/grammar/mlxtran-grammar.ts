@@ -23,7 +23,11 @@ export const mlxtranGrammar = language({
     Section: ($) =>
       seq(
         "[",
-        field("sectionName", choice("LONGITUDINAL", "INDIVIDUAL", "POPULATION", "COVARIATE", "FIT", $.Identifier)),
+        semanticToken(
+          "namespace",
+          field("sectionName", choice("LONGITUDINAL", "INDIVIDUAL", "POPULATION", "COVARIATE", "FIT", $.Identifier)),
+          ["declaration"],
+        ),
         "]",
       ),
 
@@ -41,7 +45,7 @@ export const mlxtranGrammar = language({
     InputDeclaration: ($) =>
       seq(
         semanticToken("keyword", "input"),
-        "=",
+        semanticToken("operator", "="),
         "{",
         optional(seq(field("param", $.InputItem), repeat(seq(",", field("param", $.InputItem))))),
         "}",
@@ -49,10 +53,10 @@ export const mlxtranGrammar = language({
 
     InputItem: ($) =>
       seq(
-        field("name", $.Identifier),
+        semanticToken("parameter", field("name", $.Identifier), ["declaration"]),
         optional(
           seq(
-            "=",
+            semanticToken("operator", "="),
             choice(
               $.NumberLiteral,
               seq("{", optional(seq(field("prop", $.InputProp), repeat(seq(",", field("prop", $.InputProp))))), "}"),
@@ -61,7 +65,12 @@ export const mlxtranGrammar = language({
         ),
       ),
 
-    InputProp: ($) => seq(field("key", $.Identifier), "=", field("value", choice($.NumberLiteral, $.Identifier))),
+    InputProp: ($) =>
+      seq(
+        semanticToken("property", field("key", $.Identifier)),
+        semanticToken("operator", "="),
+        field("value", choice($.NumberLiteral, $.Identifier)),
+      ),
 
     EquationHeader: () => semanticToken("keyword", choice("EQUATION:", "equation:")),
 
@@ -70,44 +79,63 @@ export const mlxtranGrammar = language({
     OutputHeader: ($) =>
       seq(
         semanticToken("keyword", choice("output", "OUTPUT:", "output:")),
-        optional("="),
+        optional(semanticToken("operator", "=")),
         "{",
         optional(seq($.Identifier, repeat(seq(",", $.Identifier)))),
         "}",
       ),
 
-    DerivativeEquation: ($) => seq(field("lhs", seq("ddt_", $.Identifier)), "=", field("rhs", $.Expression)),
+    DerivativeEquation: ($) =>
+      seq(
+        field("lhs", seq(semanticToken("keyword", "ddt_"), $.Identifier)),
+        semanticToken("operator", "="),
+        field("rhs", $.Expression),
+      ),
 
-    AssignmentEquation: ($) => seq(field("lhs", $.Identifier), "=", field("rhs", $.Expression)),
+    AssignmentEquation: ($) =>
+      seq(field("lhs", $.Identifier), semanticToken("operator", "="), field("rhs", $.Expression)),
 
     MacroCall: ($) =>
       seq(
-        field("macroName", choice("compartment", "iv", "oral", "transfer", "elimination", $.Identifier)),
+        semanticToken(
+          "macro",
+          field("macroName", choice("compartment", "iv", "oral", "transfer", "elimination", $.Identifier)),
+        ),
         "(",
         optional(seq(field("arg", $.MacroArg), repeat(seq(",", field("arg", $.MacroArg))))),
         ")",
       ),
 
-    MacroArg: ($) => seq(field("argName", $.Identifier), "=", field("argValue", choice($.NumberLiteral, $.Identifier))),
+    MacroArg: ($) =>
+      seq(
+        semanticToken("parameter", field("argName", $.Identifier)),
+        semanticToken("operator", "="),
+        field("argValue", choice($.NumberLiteral, $.Identifier)),
+      ),
 
     Expression: ($) => choice($.BinaryExpr, $.UnaryExpr, $.PrimaryExpr),
 
     BinaryExpr: ($) =>
       choice(
-        prec.left(1, seq($.Expression, choice("+", "-"), $.Expression)),
-        prec.left(2, seq($.Expression, choice("*", "/"), $.Expression)),
-        prec.right(3, seq($.Expression, "^", $.Expression)),
+        prec.left(1, seq($.Expression, semanticToken("operator", choice("+", "-")), $.Expression)),
+        prec.left(2, seq($.Expression, semanticToken("operator", choice("*", "/")), $.Expression)),
+        prec.right(3, seq($.Expression, semanticToken("operator", "^"), $.Expression)),
       ),
 
-    UnaryExpr: ($) => prec.right(4, seq(choice("-", "+"), $.Expression)),
+    UnaryExpr: ($) => prec.right(4, seq(semanticToken("operator", choice("-", "+")), $.Expression)),
 
     CallExpr: ($) =>
-      seq(field("func", $.Identifier), "(", optional(seq($.Expression, repeat(seq(",", $.Expression)))), ")"),
+      seq(
+        semanticToken("function", field("func", $.Identifier)),
+        "(",
+        optional(seq($.Expression, repeat(seq(",", $.Expression)))),
+        ")",
+      ),
 
     PrimaryExpr: ($) => choice($.NumberLiteral, $.CallExpr, $.Identifier, seq("(", $.Expression, ")")),
 
-    CommentLine: () => /;[^\n]*|#[^\n]*/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
+    CommentLine: () => semanticToken("comment", /;[^\n]*|#[^\n]*/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/),
   },
 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat, repeat1, seq } from "@modelscript/dsl";
+import { choice, field, language, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInIucrCifLibrarySync } from "./catalog/library-package-adapter.js";
 import { IucrCifErrorCode } from "./errors.js";
 import { iucrCifIndexing } from "./indexing.js";
@@ -55,17 +55,17 @@ export const iucrCifLanguage = language({
       ),
 
     // Lexical tokens
-    DataBlockHeader: () => /[dD][aA][tT][aA]_[A-Za-z0-9_.\-+]+/,
-    LoopKeyword: () => /[lL][oO][oO][pP]_/,
-    Tag: () => /_[A-Za-z0-9_.\-[\]/]+/,
-    NumericWithSu: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\(\d+\))?/,
-    SingleQuotedString: () => /'[^'\r\n]*'/,
-    DoubleQuotedString: () => /"[^"\r\n]*"/,
-    SemicolonTextBlock: () => /;([^\n]|\n[^;])*\n;/,
-    UnknownValue: () => /\?/,
-    InapplicableValue: () => /\./,
-    UnquotedValue: () => /[^\s'"#_;?.][^\s]*/,
-    Comment: () => /#[^\r\n]*/,
+    DataBlockHeader: () => semanticToken("namespace", /[dD][aA][tT][aA]_[A-Za-z0-9_.\-+]+/, ["declaration"]),
+    LoopKeyword: () => semanticToken("keyword", /[lL][oO][oO][pP]_/),
+    Tag: () => semanticToken("property", /_[A-Za-z0-9_.\-[\]/]+/),
+    NumericWithSu: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\(\d+\))?/),
+    SingleQuotedString: () => semanticToken("string", /'[^'\r\n]*'/),
+    DoubleQuotedString: () => semanticToken("string", /"[^"\r\n]*"/),
+    SemicolonTextBlock: () => semanticToken("string", /;([^\n]|\n[^;])*\n;/),
+    UnknownValue: () => semanticToken("keyword", /\?/),
+    InapplicableValue: () => semanticToken("keyword", /\./),
+    UnquotedValue: () => semanticToken("variable", /[^\s'"#_;?.][^\s]*/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 
   extras: ($) => [/\s+/, $["Comment"]!],

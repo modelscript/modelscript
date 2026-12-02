@@ -4,7 +4,7 @@
  * ModelScript GE PSLF Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, choice, language, semanticToken } from "@modelscript/dsl";
 import { formatPowerFlowReport, solvePowerFlow } from "@modelscript/psse";
 import { registerBuiltInPslfLibrarySync } from "./catalog/library-package-adapter.js";
 import { lintPslfEpc } from "./lints/index.js";
@@ -93,7 +93,16 @@ export const pslfLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckToken: ($) =>
+      choice($["DeckNumber"]!, $["DeckString"]!, $["DeckKeyword"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
+    DeckKeyword: () => semanticToken("keyword", choice("case", "bus", "gen", "load", "branch", "tran")),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default pslfLanguage;

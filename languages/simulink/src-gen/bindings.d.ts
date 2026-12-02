@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,18 +1460,20 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Model = 16,
-  SystemStatement = 17,
-  BlockStatement = 18,
-  LineStatement = 19,
-  BranchStatement = 20,
-  PropertyAssign = 21,
-  Comment = 22,
-  START = 23,
-  _START = 23,
-  Identifier = 38,
-  StringLiteral = 39,
-  NumberLiteral = 40,
+  Model = 22,
+  ModelStatement = 23,
+  SystemStatement = 24,
+  BlockStatement = 25,
+  LineStatement = 26,
+  BranchStatement = 27,
+  PropertyAssign = 28,
+  ArrayLiteral = 29,
+  Comment = 30,
+  START = 31,
+  _START = 31,
+  Identifier = 52,
+  StringLiteral = 53,
+  NumberLiteral = 54,
   EOF = 1023,
 }
 
@@ -1468,6 +1493,10 @@ export interface ModelNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Model;
 }
 export declare function isModel(node: SyntaxNode | null | undefined): node is ModelNode;
+export interface ModelStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ModelStatement;
+}
+export declare function isModelStatement(node: SyntaxNode | null | undefined): node is ModelStatementNode;
 export interface SystemStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SystemStatement;
 }
@@ -1488,6 +1517,10 @@ export interface PropertyAssignNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PropertyAssign;
 }
 export declare function isPropertyAssign(node: SyntaxNode | null | undefined): node is PropertyAssignNode;
+export interface ArrayLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ArrayLiteral;
+}
+export declare function isArrayLiteral(node: SyntaxNode | null | undefined): node is ArrayLiteralNode;
 export interface CommentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Comment;
 }
@@ -1511,6 +1544,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ModelNode;
+  };
+  export const ModelStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ModelStatementNode;
   };
   export const SystemStatement: {
     readonly typeId: number;
@@ -1540,6 +1578,11 @@ export declare namespace Cst {
     keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
     value(node: SyntaxNode | null | undefined): SyntaxNode | null;
     valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ArrayLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ArrayLiteralNode;
   };
   export const Comment: {
     readonly typeId: number;

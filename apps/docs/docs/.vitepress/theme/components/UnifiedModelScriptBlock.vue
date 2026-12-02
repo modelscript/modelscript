@@ -61,6 +61,7 @@ const emit = defineEmits<{
   (e: "activeViewChange", view: string): void;
   (e: "loadSource", source: string, dialect: string, uri?: string): void;
   (e: "modelRegistered", modelId: string): void;
+  (e: "leftSidebarVisibleChange", visible: boolean): void;
   (e: "editorMounted"): void;
   (e: "editorReady"): void;
 }>();
@@ -190,6 +191,9 @@ function buildMountProps(): DocsEditorMountProps {
     initialView: props.initialView,
     hideCenterFloatingToolbar: props.hideCenterFloatingToolbar,
     showLeftSidebar: props.showLeftSidebar,
+    onLeftSidebarVisibleChange: (visible: boolean) => {
+      emit("leftSidebarVisibleChange", visible);
+    },
     hideProjectFilesInSidebar: props.hideProjectFilesInSidebar,
     defaultTreeWidth: props.defaultTreeWidth,
     floatingEmbedPanels: props.floatingEmbedPanels,
@@ -682,6 +686,11 @@ defineExpose({
   min-height: 360px;
   background: var(--vp-c-bg);
   overflow: hidden;
+}
+@media (max-width: 768px) {
+  .ms-unified-stage {
+    min-height: 320px;
+  }
 }
 
 .ms-unified-mount {

@@ -308,6 +308,18 @@ export async function getSemanticTokensDocsLsp(uri: string): Promise<{ resultId?
   );
 }
 
+export async function getSemanticTokensRangeDocsLsp(
+  uri: string,
+  range: { start: { line: number; character: number }; end: { line: number; character: number } },
+): Promise<{ resultId?: string; data: number[] } | null> {
+  if (!worker) return null;
+  return sendRequest(
+    "textDocument/semanticTokens/range",
+    { textDocument: { uri }, range },
+    { timeoutMs: 10_000, channel: `semanticTokensRange:${uri}` },
+  );
+}
+
 export async function getHoverDocsLsp(uri: string, line: number, character: number): Promise<any | null> {
   if (!worker) return null;
   return sendRequest(

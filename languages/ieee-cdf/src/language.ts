@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, prec, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, prec, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInIeeeCdfLibrarySync } from "./catalog/library-package-adapter.js";
 import { IeeeCdfErrorCode } from "./errors.js";
 import { ieeeCdfIndexing } from "./indexing.js";
@@ -34,43 +34,59 @@ export const ieeeCdfLanguage = language({
       ),
 
     BusDataSection: ($) =>
-      seq(field("header", seq("BUS", "DATA", "FOLLOWS")), repeat($["DataToken"]!), field("terminator", "-999")),
+      seq(
+        field("header", semanticToken("keyword", seq("BUS", "DATA", "FOLLOWS"))),
+        repeat($["DataToken"]!),
+        field("terminator", semanticToken("keyword", "-999")),
+      ),
 
     BranchDataSection: ($) =>
-      seq(field("header", seq("BRANCH", "DATA", "FOLLOWS")), repeat($["DataToken"]!), field("terminator", "-999")),
+      seq(
+        field("header", semanticToken("keyword", seq("BRANCH", "DATA", "FOLLOWS"))),
+        repeat($["DataToken"]!),
+        field("terminator", semanticToken("keyword", "-999")),
+      ),
 
     LossZonesSection: ($) =>
       seq(
-        field("header", seq("LOSS", "ZONES", "FOLLOWS")),
+        field("header", semanticToken("keyword", seq("LOSS", "ZONES", "FOLLOWS"))),
         repeat($["DataToken"]!),
-        field("terminator", choice("-99", "-999")),
+        field("terminator", semanticToken("keyword", choice("-99", "-999"))),
       ),
 
     InterchangeSection: ($) =>
       seq(
-        field("header", seq("INTERCHANGE", "DATA", "FOLLOWS")),
+        field("header", semanticToken("keyword", seq("INTERCHANGE", "DATA", "FOLLOWS"))),
         repeat($["DataToken"]!),
-        field("terminator", choice("-9", "-999")),
+        field("terminator", semanticToken("keyword", choice("-9", "-999"))),
       ),
 
     TieLinesSection: ($) =>
-      seq(field("header", seq("TIE", "LINES", "FOLLOWS")), repeat($["DataToken"]!), field("terminator", "-999")),
+      seq(
+        field("header", semanticToken("keyword", seq("TIE", "LINES", "FOLLOWS"))),
+        repeat($["DataToken"]!),
+        field("terminator", semanticToken("keyword", "-999")),
+      ),
 
-    EndOfData: () => seq("END", "OF", "DATA"),
+    EndOfData: () => semanticToken("keyword", seq("END", "OF", "DATA")),
 
     BpaCard: ($) =>
       prec.right(
         1,
         choice(
-          seq(field("cardType", choice("BS", "BQ", "BE")), repeat($["BpaField"]!)),
-          seq(field("cardType", choice("B", "L", "T", "E", "R")), repeat($["BpaField"]!)),
+          seq(field("cardType", semanticToken("keyword", choice("BS", "BQ", "BE"))), repeat($["BpaField"]!)),
+          seq(field("cardType", semanticToken("keyword", choice("B", "L", "T", "E", "R"))), repeat($["BpaField"]!)),
           $["BpaComment"]!,
         ),
       ),
 
     BpaField: ($) =>
       choice(
-        seq(field("key", $["Identifier"]!), "=", field("value", choice($["NumberLiteral"]!, $["Identifier"]!))),
+        seq(
+          field("key", semanticToken("property", $["Identifier"]!)),
+          semanticToken("operator", "="),
+          field("value", choice($["NumberLiteral"]!, $["Identifier"]!)),
+        ),
         $["NumberLiteral"]!,
         $["Identifier"]!,
       ),
@@ -81,14 +97,14 @@ export const ieeeCdfLanguage = language({
         $["DateLiteral"]!,
         $["StringLiteral"]!,
         $["Identifier"]!,
-        seq("(", optional($["Identifier"]!), ")"),
+        seq(semanticToken("operator", "("), optional($["Identifier"]!), semanticToken("operator", ")")),
       ),
 
-    DateLiteral: () => /\d{2}\/\d{2}\/\d{2,4}/,
-    NumberLiteral: () => prec.right(1, /[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?/),
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Identifier: () => prec.right(1, /[A-Za-z_][A-Za-z0-9_/-]*/),
-    BpaComment: () => /(?:C[ \t].*|\/\/.*|#.*)/,
+    DateLiteral: () => semanticToken("string", /\d{2}\/\d{2}\/\d{2,4}/),
+    NumberLiteral: () => prec.right(1, semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][+-]?\d+)?/)),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Identifier: () => prec.right(1, semanticToken("variable", /[A-Za-z_][A-Za-z0-9_/-]*/)),
+    BpaComment: () => semanticToken("comment", /(?:C[ \t].*|\/\/.*|#.*)/),
   },
 });
 

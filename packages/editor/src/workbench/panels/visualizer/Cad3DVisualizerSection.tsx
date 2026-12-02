@@ -11,6 +11,7 @@ import type {
   GizmoCommitPayload,
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import { formatCadPartDisplayName } from "@modelscript/cad-viewer/scad-feature-tree";
 import type {
   LinearConstraintSpec,
   ZonotopePendingOverride,
@@ -22,9 +23,11 @@ import type { SpatialSourceDiffPayload } from "@modelscript/rotunda/spatial-auth
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
 import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useMemo, useState } from "react";
+import { useEditorFeatureFlag } from "../../../host";
 import Spinner from "../../../internal/Spinner";
+import { CadPartIcon } from "../../ComponentList";
 import type { DiagramDataProp } from "../../Diagram";
-import type { EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
+import type { DiagramNode, EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import { EditorView } from "../types";
 import { cadComponentsToRotundaParts, PcbVrFootprintEditorOverlay } from "./PcbVrFootprintEditorOverlay";
 import { createSpatialAuthoringHostForDialect } from "./spatial-authoring-adapters";
@@ -66,14 +69,14 @@ class VrRotundaErrorBoundary extends React.Component<
             justifyContent: "center",
             gap: 12,
             padding: 24,
-            backgroundColor: "#050914",
-            color: "#e2e8f0",
+            backgroundColor: "var(--ms-bg-canvas, #050914)",
+            color: "var(--ms-text-1, #e2e8f0)",
             textAlign: "center",
           }}
         >
           <div style={{ fontSize: 15, fontWeight: 600 }}>VR Spatial Mode encountered a rendering issue</div>
           {this.state.message && (
-            <div style={{ fontSize: 12, color: "#94a3b8", maxWidth: 420 }}>{this.state.message}</div>
+            <div style={{ fontSize: 12, color: "var(--ms-text-2, #94a3b8)", maxWidth: 420 }}>{this.state.message}</div>
           )}
           <button
             type="button"
@@ -345,6 +348,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onScadExport,
   onScadReset,
 }) => {
+  const hasCadVariableBindings = useEditorFeatureFlag("cad_variable_bindings");
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
   const [animatedUsdComponents, setAnimatedUsdComponents] = useState<CadComponent[] | null>(null);
   const [pcbVrEditComponents, setPcbVrEditComponents] = useState<CadComponent[] | null>(null);
@@ -447,7 +451,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               dark={colorMode === "dark"}
               animationController={animationControllerRef.current}
               availableVariables={simulationVariables}
-              onSaveBindings={handleSaveCadBindings}
+              onSaveBindings={hasCadVariableBindings ? handleSaveCadBindings : undefined}
               onCommitGizmoDelta={handleCommitCadGizmoDelta}
               onCommitDimensionDelta={handleCommitCadDimensionDelta}
               onCommitFaceTag={handleCommitCadFaceTag}
@@ -507,6 +511,21 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onScadParamChange={onScadParamChange}
               onScadExport={onScadExport}
               onScadReset={onScadReset}
+              renderPartIcon={(comp, { dark }) => (
+                <CadPartIcon
+                  partName={comp.name}
+                  displayName={formatCadPartDisplayName(comp.name)}
+                  nodes={
+                    diagramData && "nodes" in diagramData && Array.isArray(diagramData.nodes)
+                      ? (diagramData.nodes as DiagramNode[])
+                      : null
+                  }
+                  language={dialect}
+                  uri={activeFileName}
+                  darkMode={dark}
+                  size={16}
+                />
+              )}
             />
           </Suspense>
           {(dialect === "kicad" || dialect === "atopile" || dialect === "gerber") && onChangePcbSolderMaskColor && (
@@ -746,7 +765,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                       overflow: "hidden",
                       minHeight: 0,
                       zIndex: 38,
-                      backgroundColor: "#050914",
+                      backgroundColor: "var(--ms-bg-canvas, #050914)",
                     }
                   : {
                       position: "absolute",
@@ -758,7 +777,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                       overflow: "hidden",
                       minHeight: 0,
                       zIndex: 35,
-                      backgroundColor: "#050914",
+                      backgroundColor: "var(--ms-bg-canvas, #050914)",
                     }
               }
             >
@@ -771,7 +790,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        backgroundColor: "#050914",
+                        backgroundColor: "var(--ms-bg-canvas, #050914)",
                       }}
                     >
                       <Spinner />

@@ -3,14 +3,12 @@
 import {
   cfdActionHandlers,
   cfdLanguage,
-  computeCfdSemanticTokensData,
   getCfdCodeLenses,
   getCfdDocumentSymbols,
   getCfdHover,
   validateCfd,
 } from "@modelscript/cfd";
 import {
-  computeFeaSemanticTokensData,
   feaActionHandlers,
   feaLanguage,
   getFeaCodeLenses,
@@ -19,7 +17,6 @@ import {
   validateFea,
 } from "@modelscript/fea";
 import {
-  computeQifSemanticTokensData,
   executeQifAction,
   formatQifDocument,
   getQifCodeActions,
@@ -82,14 +79,6 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
         const uri = ctx?.uri ?? docUri(doc);
         return toCodeLenses(getCfdCodeLenses(text, uri, ctx as Parameters<typeof getCfdCodeLenses>[2]));
       },
-      semanticTokens: (doc: DocInput, tree?: unknown) => {
-        const text = docText(doc);
-        return computeCfdSemanticTokensData(
-          text,
-          tree as Parameters<typeof computeCfdSemanticTokensData>[1],
-          docUri(doc) || undefined,
-        );
-      },
     },
     actionHandlers: cfdActionHandlers,
   });
@@ -108,14 +97,6 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
         const text = ctx?.text ?? docText(doc);
         const uri = ctx?.uri ?? docUri(doc);
         return toCodeLenses(getFeaCodeLenses(text, uri, ctx as Parameters<typeof getFeaCodeLenses>[2]));
-      },
-      semanticTokens: (doc: DocInput, tree?: unknown) => {
-        const text = docText(doc);
-        return computeFeaSemanticTokensData(
-          text,
-          tree as Parameters<typeof computeFeaSemanticTokensData>[1],
-          docUri(doc) || undefined,
-        );
       },
     },
     actionHandlers: feaActionHandlers,
@@ -154,7 +135,6 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
           diagnostics,
           docUri(doc) || undefined,
         ) as unknown as import("vscode-languageserver").CodeAction[],
-      semanticTokens: (doc: DocInput) => computeQifSemanticTokensData(docText(doc)),
       inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
         getQifInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
     },
@@ -324,7 +304,6 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
           diagnostics as Parameters<typeof usdLspService.getCodeActions>[1],
           docUri(doc),
         ) as unknown as import("vscode-languageserver").CodeAction[],
-      semanticTokens: (doc: DocInput) => usdLspService.computeSemanticTokens(docText(doc)),
     },
     handlers: {
       "modelscript/getCadComponents": (context: CadHandlerContext, params: CadHandlerParams) => {

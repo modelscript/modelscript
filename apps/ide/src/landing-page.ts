@@ -73,7 +73,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".msx",
     group: "core",
     tone: "teal",
-    tier: "beta",
+    tier: "pre-alpha",
     role: "Polyglot Kernel & Coordination DSL",
     summary:
       "Typed struct, constant, and functional orchestration kernel coordinating cross-domain physics, contracts, and solvers.",
@@ -129,7 +129,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".ssd",
     group: "core",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Co-Simulation Architecture",
     summary:
       "Modelica Association System Structure and Parameterization (SSP) multi-FMU co-simulation topology and master orchestration.",
@@ -269,7 +269,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".csv",
     group: "integration",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Time-Series & Lookup Table Ingestion",
     summary:
       "Structured experimental time-series trajectories and CombiTimeTable lookup datasets with interactive plotting and schema validation.",
@@ -297,7 +297,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".f90",
     group: "integration",
     tone: "indigo",
-    tier: "pre-alpha",
+    tier: "alpha",
     role: "Scientific & Legacy Physics Kernels",
     summary:
       "Fortran 90/95/2008 numerical subroutines and scientific physics kernels with automatic DAE lowering and dimensional audits.",
@@ -311,7 +311,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".jsbsim",
     group: "aerospace",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "6-DOF Flight Dynamics & Trim",
     summary:
       "6-DOF nonlinear aircraft aerodynamics, propulsion, mass balance, and flight control system XML configurations.",
@@ -325,7 +325,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".roc",
     group: "aerospace",
     tone: "rose",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Liquid Rocket Engine Cycle Balance",
     summary:
       "Cryogenic turbopump, regenerative cooling jacket, preburner, and thrust chamber thermodynamic cycle decks.",
@@ -339,7 +339,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".oem",
     group: "aerospace",
     tone: "sky",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Spacecraft Orbit Ephemeris & Attitude",
     summary:
       "Consultative Committee for Space Data Systems (CCSDS) Orbit Ephemeris Messages (OEM/OPM/OMM) and keplerian trajectory propagation.",
@@ -353,7 +353,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".ez5",
     group: "aerospace",
     tone: "indigo",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Aerospace Flight Controls & Hydraulics",
     summary: "Multi-rate aerospace flight control, thermal management, and environmental control block diagrams.",
     docsUrl: "https://modelscript.org/languages/easy5",
@@ -380,7 +380,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".mdl",
     group: "automotive",
     tone: "teal",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Causal Control Block Diagrams",
     summary:
       "Hierarchical causal signal-flow block diagrams and state machines with algebraic-loop detection and Modelica block projection.",
@@ -394,7 +394,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".gtm",
     group: "automotive",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "1D Engine, xEV & Thermal Propulsion",
     summary:
       "1D compressible gas dynamics, turbocharged internal combustion cylinders, battery thermal circuits, and crank-angle simulation.",
@@ -408,7 +408,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".xodr",
     group: "automotive",
     tone: "sky",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "High-Definition Road Networks",
     summary:
       "ASAM OpenDRIVE clothoid/arc/line road reference geometry, lane topology, elevation profiles, and curvature continuity checks.",
@@ -422,7 +422,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".xosc",
     group: "automotive",
     tone: "rose",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "ADAS & Autonomous Driving Maneuvers",
     summary:
       "Dynamic traffic storyboards, cut-in maneuvers, time-to-collision (TTC) safety verification, and RSS minimum distance envelopes.",
@@ -436,7 +436,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".calc",
     group: "rail",
     tone: "rose",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Rail Vehicle-Track Interaction & EN 14363",
     summary:
       "Railway carbody/bogie/wheelset multibody dynamics, FASTSIM wheel-rail creep contact, Nadine Nadal derailment ratio, and EN 14363 ride acceptance.",
@@ -450,7 +450,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".spck",
     group: "rail",
     tone: "indigo",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Spatial Multibody Kinematics & Dynamics",
     summary:
       "3D rigid/flexible bodies, kinematic joints, force elements, Grübler-Kutzbach mobility analysis, and DAE lowering.",
@@ -520,7 +520,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".lps",
     group: "oil-gas",
     tone: "sky",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Transmission Pipeline Hydraulics",
     summary:
       "High-pressure natural gas and liquid transmission networks, centrifugal compressor stations, linepack inventory, and surge transients.",
@@ -548,7 +548,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".r5",
     group: "nuclear",
     tone: "rose",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Nuclear Reactor Thermal-Hydraulics",
     summary:
       "Two-fluid non-equilibrium reactor coolant loops, six-group point reactor kinetics, heat structures, and 10 CFR 50.46 PCT safety limits.",
@@ -604,7 +604,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".ibs",
     group: "electronics",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "High-Speed SerDes & I/O Buffer Integrity",
     summary:
       "I/O buffer pullup/pulldown I-V curves, rising/falling V-T waveforms, package parasitics, and monotonicity/passivity verification.",
@@ -618,7 +618,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".s2p",
     group: "electronics",
     tone: "rose",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "RF & Microwave S-Parameter Networks",
     summary:
       "Multi-port frequency-domain scattering parameters (.s1p–.s4p) with passivity singular-value checks, reciprocity, and rational vector fitting.",
@@ -660,7 +660,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".adm",
     group: "robotics",
     tone: "indigo",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Mechanical Multibody Mechanisms",
     summary:
       "Adams-compatible PARTS, MARKERS, kinematic JOINTS, SFORCE/BUSHING elements, and spatial multibody mechanism simulation.",
@@ -674,7 +674,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".idf",
     group: "buildings",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Building Envelope & HVAC Energy",
     summary:
       "Multi-zone building thermal envelopes, fenestration, internal gains, HVAC air loops, and ASHRAE 90.1 / 55 comfort verification.",
@@ -688,7 +688,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".epanet",
     group: "buildings",
     tone: "sky",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Pressurized Water Distribution Networks",
     summary:
       "Todini-Pilati Global Gradient Algorithm (GGA) hydraulic head/flow solver, Hazen-Williams pipes, pumps, and chlorine decay.",
@@ -702,7 +702,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".swmm",
     group: "buildings",
     tone: "teal",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Urban Stormwater & Sanitary Sewer Routing",
     summary:
       "1D Saint-Venant dynamic wave open-channel and conduit routing, Green-Ampt catchment runoff, and node flooding verification.",
@@ -744,7 +744,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".cti",
     group: "process",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Chemical Kinetics, Thermodynamics & Combustion",
     summary:
       "Gas-phase and surface elementary reaction mechanisms, NASA-7 polynomial continuity checks, and stiff Arrhenius kinetics.",
@@ -772,7 +772,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".smi",
     group: "process",
     tone: "emerald",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Cheminformatics & Molecular Graph Topology",
     summary:
       "OpenSMILES molecular line notation with organic-subset valence checks, Huckel aromaticity, and Lipinski Rule-of-Five descriptors.",
@@ -898,7 +898,7 @@ export const LANDING_LANGUAGE_TILES: LandingLanguageTile[] = [
     ext: ".ctl",
     group: "life-sciences",
     tone: "amber",
-    tier: "alpha",
+    tier: "pre-alpha",
     role: "Pharmacometrics & Population PK/PD",
     summary:
       "NONMEM-compatible control streams ($PROBLEM, $PK, $DES, $THETA, $OMEGA, $SIGMA) with ADVAN/TRANS validation and compartment ODEs.",

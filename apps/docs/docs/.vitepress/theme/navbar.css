@@ -22,6 +22,7 @@
 .VPNavBarMenu .editor-nav-wrapper {
   display: flex !important;
   align-items: center !important;
+  gap: 6px !important;
   height: var(--vp-nav-height) !important;
 }
 
@@ -178,6 +179,25 @@
   .DocSearch-Button-Keys {
     margin-left: auto;
   }
+
+  /* Never let the fixed-width button paint over the menu when its flex container shrinks. */
+  .VPNavBarSearch .DocSearch-Button {
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+}
+
+/* Common laptop widths (1221–1379px): the full menu, Editor pill and social icons leave
+   too little room for a 180px search field, so drop the keycaps and narrow the button. */
+@media (min-width: 1221px) and (max-width: 1379px) {
+  .VPNavBar:not(.has-sidebar) .DocSearch-Button {
+    width: 128px !important;
+  }
+
+  .VPNavBar:not(.has-sidebar) .DocSearch-Button .DocSearch-Button-Keys {
+    display: none !important;
+  }
 }
 
 /* ───────────────────────── Right Navbar Controls (Social + Theme Button) ───────────────────────── */
@@ -187,31 +207,19 @@
 }
 
 @media (min-width: 1280px) {
+  /* Keep visual left-to-right order aligned with VitePress DOM order so keyboard Tab never jumps backwards. */
+  .VPNavBar .content-body > .appearance {
+    margin-left: 8px;
+  }
+
   .VPNavBar .content-body > .social-links {
-    order: 1;
-    margin-left: 16px;
+    margin-left: 4px;
     margin-right: 0;
   }
 
-  .VPNavBar .content-body > .appearance {
-    order: 2;
-  }
-
-  .VPNavBar .content-body > .extra {
-    order: 3;
-  }
-
-  .VPNavBar .content-body > .hamburger {
-    order: 4;
-  }
-
-  .VPNavBar .appearance + .social-links::before,
-  .VPNavBar .menu + .social-links::before {
-    display: none !important;
-  }
-
   .VPNavBar .menu + .appearance::before,
-  .VPNavBar .translations + .appearance::before {
+  .VPNavBar .translations + .appearance::before,
+  .VPNavBar .appearance + .social-links::before {
     margin-left: 8px !important;
     margin-right: 8px !important;
     width: 1px !important;

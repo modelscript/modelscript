@@ -30,6 +30,6 @@ export const kicadGrammar = language({
 
     NumberLiteral: () => semanticToken("number", /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/),
 
-    Symbol: () => /[^\s()"]+/,
+    Symbol: () => semanticToken("variable", /[^\s()"]+/),
   },
 });

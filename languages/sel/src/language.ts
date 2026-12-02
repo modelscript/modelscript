@@ -4,7 +4,7 @@
  * ModelScript SEL Relay Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { evaluateRelayProtection } from "./analysis/selogic-evaluator.js";
 import { registerBuiltInSelLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerSELToDae } from "./dae/sel-to-dae.js";
@@ -185,7 +185,13 @@ export const selLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default selLanguage;

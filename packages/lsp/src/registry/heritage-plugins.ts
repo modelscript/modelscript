@@ -96,7 +96,7 @@ import { getUsgsDemDocumentSymbols, getUsgsDemHover, usgsDemLanguage, validateUs
 import { getVerilogDocumentSymbols, getVerilogHover, validateVerilog, verilogLanguage } from "@modelscript/verilog";
 import { getVhdlDocumentSymbols, getVhdlHover, validateVhdl, vhdlLanguage } from "@modelscript/vhdl";
 import type { WorkspaceManager } from "../services/workspace-manager.js";
-import type { LanguageDefLike } from "./LanguageRegistry.js";
+import type { LanguageDefLike, PluginCustomHandlers } from "./LanguageRegistry.js";
 import { registerStandardPlugin } from "./standard-plugin.js";
 
 export interface HeritagePluginSpec {
@@ -108,6 +108,7 @@ export interface HeritagePluginSpec {
   hoverPos?: (text: string, pos: { line: number; character: number }) => unknown;
   hoverOffset?: (text: string, offset: number) => unknown;
   validate?: (text: string) => unknown;
+  customHandlers?: PluginCustomHandlers;
   actionHandlers?: Record<
     string,
     (ctx: { documentText?: string }, params?: Record<string, unknown>) => Promise<unknown>
@@ -378,7 +379,7 @@ export function registerHeritageLanguagePlugins(
     {
       id: "cplex-lp",
       name: "CPLEX LP",
-      extensions: [".lp", ".ltx"],
+      extensions: [".lp", ".ltx", ".lindo"],
       languageDef: cplexLpLanguage,
       symbols: getCplexLpDocumentSymbols,
       hoverPos: getCplexLpHover,

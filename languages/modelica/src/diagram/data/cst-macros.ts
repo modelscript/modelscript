@@ -25,7 +25,7 @@ function findArgsInCst(node: DataSyntaxNode | null | undefined): DataSyntaxNode[
   ) {
     return results;
   }
-  if (Cst.Argument.is(asDataSyntaxNode(node)) || node.type === "argument" || node.typeId === 134) {
+  if (Cst.Argument.is(asDataSyntaxNode(node)) || node.type === "argument") {
     results.push(node);
     return results;
   }
@@ -37,7 +37,7 @@ function findArgsInCst(node: DataSyntaxNode | null | undefined): DataSyntaxNode[
 
 function findElemModInCst(node: DataSyntaxNode | null | undefined): DataSyntaxNode | null {
   if (!node) return null;
-  if (Cst.ElementModification.is(asDataSyntaxNode(node)) || node.type === "element_modification" || node.typeId === 136)
+  if (Cst.ElementModification.is(asDataSyntaxNode(node)) || node.type === "element_modification")
     return node;
   for (const ch of node.children || []) {
     const found = findElemModInCst(ch);
@@ -58,7 +58,7 @@ function findNameInCst(node: DataSyntaxNode | null | undefined): DataSyntaxNode 
 
 function findClassModInCst(node: DataSyntaxNode | null | undefined): DataSyntaxNode | null {
   if (!node) return null;
-  if (Cst.ClassModification.is(asDataSyntaxNode(node)) || node.type === "class_modification" || node.typeId === 132)
+  if (Cst.ClassModification.is(asDataSyntaxNode(node)) || node.type === "class_modification")
     return node;
   for (const ch of node.children || []) {
     const found = findClassModInCst(ch);

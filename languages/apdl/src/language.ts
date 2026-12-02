@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, prec, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, prec, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInApdlLibrarySync } from "./catalog/library-package-adapter.js";
 import { ApdlErrorCode } from "./errors.js";
 import { apdlIndexing } from "./indexing.js";
@@ -35,7 +35,7 @@ export const apdlLanguage = language({
     lineComment: "!",
   },
 
-  extras: () => [/[ \t\r\n]+/, /![^\r\n]*/],
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
 
   conflicts: ($) => [[$["_OptionalArgument"]!, $["Identifier"]!]],
 
@@ -49,11 +49,17 @@ export const apdlLanguage = language({
 
     MacroCommand: ($) => seq(field("macro", $["StarCommand"]!), repeat(seq(",", $["_OptionalArgument"]!))),
 
-    AssignmentStatement: ($) => seq(field("target", $["LValue"]!), "=", field("value", $["Expression"]!)),
+    AssignmentStatement: ($) =>
+      seq(field("target", $["LValue"]!), semanticToken("operator", "="), field("value", $["Expression"]!)),
 
-    LValue: ($) => seq(field("name", $["Identifier"]!), optional(seq("(", $["Expression"]!, ")"))),
+    LValue: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(seq("(", $["Expression"]!, ")")),
+      ),
 
-    CommandStatement: ($) => seq(field("command", $["Identifier"]!), repeat(seq(",", $["_OptionalArgument"]!))),
+    CommandStatement: ($) =>
+      seq(field("command", semanticToken("function", $["Identifier"]!)), repeat(seq(",", $["_OptionalArgument"]!))),
 
     _OptionalArgument: ($) => optional($["Argument"]!),
 
@@ -71,19 +77,22 @@ export const apdlLanguage = language({
 
     BinaryExpression: ($) =>
       choice(
-        prec.left(PREC.ADDITIVE, seq($["Expression"]!, "+", $["Expression"]!)),
-        prec.left(PREC.ADDITIVE, seq($["Expression"]!, "-", $["Expression"]!)),
-        prec.left(PREC.MULTIPLICATIVE, seq($["Expression"]!, "*", $["Expression"]!)),
-        prec.left(PREC.MULTIPLICATIVE, seq($["Expression"]!, "/", $["Expression"]!)),
-        prec.right(PREC.POWER, seq($["Expression"]!, "**", $["Expression"]!)),
+        prec.left(PREC.ADDITIVE, seq($["Expression"]!, semanticToken("operator", "+"), $["Expression"]!)),
+        prec.left(PREC.ADDITIVE, seq($["Expression"]!, semanticToken("operator", "-"), $["Expression"]!)),
+        prec.left(PREC.MULTIPLICATIVE, seq($["Expression"]!, semanticToken("operator", "*"), $["Expression"]!)),
+        prec.left(PREC.MULTIPLICATIVE, seq($["Expression"]!, semanticToken("operator", "/"), $["Expression"]!)),
+        prec.right(PREC.POWER, seq($["Expression"]!, semanticToken("operator", "**"), $["Expression"]!)),
       ),
 
     UnaryExpression: ($) =>
-      choice(prec(PREC.UNARY, seq("-", $["Expression"]!)), prec(PREC.UNARY, seq("+", $["Expression"]!))),
+      choice(
+        prec(PREC.UNARY, seq(semanticToken("operator", "-"), $["Expression"]!)),
+        prec(PREC.UNARY, seq(semanticToken("operator", "+"), $["Expression"]!)),
+      ),
 
     CallExpression: ($) =>
       seq(
-        field("callee", $["Identifier"]!),
+        field("callee", semanticToken("function", $["Identifier"]!)),
         "(",
         optional(seq($["Expression"]!, repeat(seq(",", $["Expression"]!)))),
         ")",
@@ -91,12 +100,12 @@ export const apdlLanguage = language({
 
     ParenthesizedExpression: ($) => seq("(", $["Expression"]!, ")"),
 
-    SlashCommand: () => /\/[A-Za-z][A-Za-z0-9_]*/,
-    StarCommand: () => /\*[A-Za-z][A-Za-z0-9_]*/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /\d+(?:\.\d+)?(?:[eEdD][+-]?\d+)?|\.\d+(?:[eEdD][+-]?\d+)?/,
-    StringLiteral: () => /'[^']*'|"[^"]*"/,
-    Comment: () => /![^\r\n]*/,
+    SlashCommand: () => semanticToken("keyword", /\/[A-Za-z][A-Za-z0-9_]*/),
+    StarCommand: () => semanticToken("macro", /\*[A-Za-z][A-Za-z0-9_]*/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /\d+(?:\.\d+)?(?:[eEdD][+-]?\d+)?|\.\d+(?:[eEdD][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    Comment: () => semanticToken("comment", /![^\r\n]*/),
   },
 });
 

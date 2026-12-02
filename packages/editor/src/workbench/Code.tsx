@@ -334,6 +334,7 @@ interface CodeEditorProps {
   onSave?: ((value: string) => void) | undefined;
   theme: Theme;
   embed: boolean;
+  isNarrow?: boolean | undefined;
   readOnly?: boolean | undefined;
   hideMinimap?: boolean | undefined;
   externalErrors?: string[] | undefined;
@@ -638,6 +639,12 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     monaco.editor.setModelMarkers(model, "external", extras);
   }, [props.externalErrors?.join("||"), props.externalMarkers, props.uri]);
 
+  useEffect(() => {
+    editorRef.current?.updateOptions({
+      stickyScroll: { enabled: !(props.isNarrow ?? false) },
+    });
+  }, [props.isNarrow]);
+
   // ── Handler: editor mounted ──
   const handleEditorDidMount = (ed: editor.IStandaloneCodeEditor) => {
     editorRef.current = ed;
@@ -809,7 +816,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
     () =>
       debounce((uri: string, value: string) => {
         void didChange(uri, value);
-      }, 180),
+      }, 35),
     [],
   );
 
@@ -1375,6 +1382,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
                   lineNumbers: editorLineNumbers,
                   glyphMargin: Boolean(props.showHypergraphOverlay),
                   minimap: { enabled: editorMinimap },
+                  stickyScroll: { enabled: !(props.isNarrow ?? false) },
                   bracketPairColorization: { enabled: bracketPairColorization },
                   insertSpaces: true,
                   guides: {
@@ -1396,6 +1404,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
                   lineNumbers: "on",
                   lineNumbersMinChars: 3,
                   minimap: { enabled: false },
+                  stickyScroll: { enabled: !(props.isNarrow ?? false) },
                   scrollBeyondLastLine: false,
                   padding: { top: 8, bottom: 8 },
                   "semanticHighlighting.enabled": true,

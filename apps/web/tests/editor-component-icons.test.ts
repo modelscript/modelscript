@@ -101,4 +101,25 @@ describe("ModelScript General Component & Library Icon Resolution", () => {
     );
     assert.ok(normalizedPackage.includes('rx="25"'), "Must preserve corner radius");
   });
+
+  it("normalizeSvgForIcon deterministically scopes shared <defs> IDs per icon to prevent DOM collisions", async () => {
+    const { normalizeSvgForIcon } = await import("../../../packages/editor/src/workbench/util/x6.js");
+
+    const svgA = `<svg viewBox="-105 -105 210 210"><defs><linearGradient id="msx_def_1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(200,200,200)"/></linearGradient></defs><rect width="200" height="200" fill="url(#msx_def_1)"/></svg>`;
+    const svgB = `<svg viewBox="-105 -105 210 210"><defs><linearGradient id="msx_def_1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgb(64,64,64)"/></linearGradient></defs><circle r="50" fill="url(#msx_def_1)"/></svg>`;
+
+    const normA1 = normalizeSvgForIcon(svgA);
+    const normA2 = normalizeSvgForIcon(svgA);
+    const normB = normalizeSvgForIcon(svgB);
+
+    assert.strictEqual(normA1, normA2, "Calling normalizeSvgForIcon twice on the same SVG must be deterministic");
+
+    const idA = normA1.match(/id="(msx_def_1_[^"]+)"/)?.[1];
+    const idB = normB.match(/id="(msx_def_1_[^"]+)"/)?.[1];
+    assert.ok(idA && idA !== "msx_def_1", "svgA msx_def_1 must be scoped");
+    assert.ok(idB && idB !== "msx_def_1", "svgB msx_def_1 must be scoped");
+    assert.notStrictEqual(idA, idB, "Distinct SVGs must receive distinct scoped <defs> IDs");
+    assert.ok(normA1.includes(`url(#${idA})`), "svgA url(#...) reference must match its own scoped id");
+    assert.ok(normB.includes(`url(#${idB})`), "svgB url(#...) reference must match its own scoped id");
+  });
 });

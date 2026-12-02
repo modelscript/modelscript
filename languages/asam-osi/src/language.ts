@@ -4,7 +4,7 @@
  * ModelScript ASAM Open Simulation Interface (OSI 3.x) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { printArenaDAE } from "@modelscript/runtime";
 import { lowerOsiToDae } from "./dae/osi-to-dae.js";
 import { canIndexOsi, indexOsiDocument, stringToOsiInput } from "./indexing.js";
@@ -127,7 +127,13 @@ export const asamOsiLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default asamOsiLanguage;

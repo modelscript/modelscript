@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, prec, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, prec, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInEsterelLibrarySync } from "./catalog/library-package-adapter.js";
 import { EsterelErrorCode } from "./errors.js";
 import { esterelIndexing } from "./indexing.js";
@@ -23,13 +23,13 @@ export const esterelLanguage = language({
 
     ModuleDecl: ($) =>
       seq(
-        "module",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "module"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         ":",
         repeat(choice($["InterfaceDecl"]!, $["Comment"]!)),
         optional(field("body", $["Statement"]!)),
-        "end",
-        "module",
+        semanticToken("keyword", "end"),
+        semanticToken("keyword", "module"),
         optional("."),
       ),
 
@@ -37,7 +37,7 @@ export const esterelLanguage = language({
 
     SignalInterfaceDecl: ($) =>
       seq(
-        field("direction", choice("input", "output", "inputoutput", "sensor")),
+        field("direction", semanticToken("keyword", choice("input", "output", "inputoutput", "sensor"))),
         $["SignalItem"]!,
         repeat(seq(",", $["SignalItem"]!)),
         ";",
@@ -45,22 +45,28 @@ export const esterelLanguage = language({
 
     SignalItem: ($) =>
       seq(
-        field("name", $["Identifier"]!),
-        optional(seq(":=", $["LiteralValue"]!)),
-        optional(seq(":", field("type", $["Identifier"]!))),
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(seq(semanticToken("operator", ":="), $["LiteralValue"]!)),
+        optional(seq(":", field("type", semanticToken("type", $["Identifier"]!)))),
       ),
 
-    RelationDecl: ($) => seq("relation", $["RelationItem"]!, repeat(seq(",", $["RelationItem"]!)), ";"),
+    RelationDecl: ($) =>
+      seq(semanticToken("keyword", "relation"), $["RelationItem"]!, repeat(seq(",", $["RelationItem"]!)), ";"),
 
     RelationItem: ($) =>
       choice(
-        seq($["Identifier"]!, "#", $["Identifier"]!, repeat(seq("#", $["Identifier"]!))),
-        seq($["Identifier"]!, "=>", $["Identifier"]!),
+        seq(
+          $["Identifier"]!,
+          semanticToken("operator", "#"),
+          $["Identifier"]!,
+          repeat(seq(semanticToken("operator", "#"), $["Identifier"]!)),
+        ),
+        seq($["Identifier"]!, semanticToken("operator", "=>"), $["Identifier"]!),
       ),
 
     Statement: ($) => choice($["ParallelStmt"]!, $["SequenceStmt"]!, $["AtomicStmt"]!),
 
-    ParallelStmt: ($) => prec.left(1, seq($["Statement"]!, "||", $["Statement"]!)),
+    ParallelStmt: ($) => prec.left(1, seq($["Statement"]!, semanticToken("operator", "||"), $["Statement"]!)),
 
     SequenceStmt: ($) => prec.left(2, seq($["Statement"]!, ";", $["Statement"]!)),
 
@@ -86,123 +92,170 @@ export const esterelLanguage = language({
 
     GroupStmt: ($) => choice(seq("[", $["Statement"]!, "]"), seq("(", $["Statement"]!, ")")),
 
-    NothingStmt: () => "nothing",
-    PauseStmt: () => "pause",
-    HaltStmt: () => "halt",
+    NothingStmt: () => semanticToken("keyword", "nothing"),
+    PauseStmt: () => semanticToken("keyword", "pause"),
+    HaltStmt: () => semanticToken("keyword", "halt"),
 
-    EmitStmt: ($) => seq("emit", field("signal", $["Identifier"]!), optional(seq("(", $["LiteralValue"]!, ")"))),
+    EmitStmt: ($) =>
+      seq(
+        semanticToken("keyword", "emit"),
+        field("signal", semanticToken("variable", $["Identifier"]!)),
+        optional(seq("(", $["LiteralValue"]!, ")")),
+      ),
 
-    SustainStmt: ($) => seq("sustain", field("signal", $["Identifier"]!), optional(seq("(", $["LiteralValue"]!, ")"))),
+    SustainStmt: ($) =>
+      seq(
+        semanticToken("keyword", "sustain"),
+        field("signal", semanticToken("variable", $["Identifier"]!)),
+        optional(seq("(", $["LiteralValue"]!, ")")),
+      ),
 
     PresentStmt: ($) =>
       seq(
-        "present",
+        semanticToken("keyword", "present"),
         field("condition", $["SignalExpr"]!),
-        optional(seq("then", field("thenBranch", $["Statement"]!))),
-        optional(seq("else", field("elseBranch", $["Statement"]!))),
-        "end",
-        optional("present"),
+        optional(seq(semanticToken("keyword", "then"), field("thenBranch", $["Statement"]!))),
+        optional(seq(semanticToken("keyword", "else"), field("elseBranch", $["Statement"]!))),
+        semanticToken("keyword", "end"),
+        optional(semanticToken("keyword", "present")),
       ),
 
     AwaitStmt: ($) =>
       seq(
-        "await",
-        optional("immediate"),
+        semanticToken("keyword", "await"),
+        optional(semanticToken("keyword", "immediate")),
         optional($["NumberLiteral"]!),
         field("trigger", $["SignalExpr"]!),
-        optional(seq("do", field("body", $["Statement"]!), "end", optional("await"))),
+        optional(
+          seq(
+            semanticToken("keyword", "do"),
+            field("body", $["Statement"]!),
+            semanticToken("keyword", "end"),
+            optional(semanticToken("keyword", "await")),
+          ),
+        ),
       ),
 
     LoopStmt: ($) =>
       seq(
-        "loop",
+        semanticToken("keyword", "loop"),
         field("body", $["Statement"]!),
-        choice(seq("each", field("reset", $["SignalExpr"]!)), seq("end", optional("loop"))),
+        choice(
+          seq(semanticToken("keyword", "each"), field("reset", $["SignalExpr"]!)),
+          seq(semanticToken("keyword", "end"), optional(semanticToken("keyword", "loop"))),
+        ),
       ),
 
     EveryStmt: ($) =>
       seq(
-        "every",
-        optional("immediate"),
+        semanticToken("keyword", "every"),
+        optional(semanticToken("keyword", "immediate")),
         field("trigger", $["SignalExpr"]!),
-        "do",
+        semanticToken("keyword", "do"),
         field("body", $["Statement"]!),
-        "end",
-        optional("every"),
+        semanticToken("keyword", "end"),
+        optional(semanticToken("keyword", "every")),
       ),
 
     AbortStmt: ($) =>
       seq(
-        optional("weak"),
-        "abort",
+        optional(semanticToken("keyword", "weak")),
+        semanticToken("keyword", "abort"),
         field("body", $["Statement"]!),
-        "when",
-        optional("immediate"),
+        semanticToken("keyword", "when"),
+        optional(semanticToken("keyword", "immediate")),
         optional($["NumberLiteral"]!),
         field("trigger", $["SignalExpr"]!),
-        choice(seq("do", field("handler", $["Statement"]!), "end", optional("abort")), seq("end", optional("abort"))),
+        choice(
+          seq(
+            semanticToken("keyword", "do"),
+            field("handler", $["Statement"]!),
+            semanticToken("keyword", "end"),
+            optional(semanticToken("keyword", "abort")),
+          ),
+          seq(semanticToken("keyword", "end"), optional(semanticToken("keyword", "abort"))),
+        ),
       ),
 
     SuspendStmt: ($) =>
       seq(
-        "suspend",
+        semanticToken("keyword", "suspend"),
         field("body", $["Statement"]!),
-        "when",
-        optional("immediate"),
+        semanticToken("keyword", "when"),
+        optional(semanticToken("keyword", "immediate")),
         field("trigger", $["SignalExpr"]!),
-        "end",
-        optional("suspend"),
+        semanticToken("keyword", "end"),
+        optional(semanticToken("keyword", "suspend")),
       ),
 
     TrapStmt: ($) =>
       seq(
-        "trap",
-        $["Identifier"]!,
-        repeat(seq(",", $["Identifier"]!)),
-        "in",
+        semanticToken("keyword", "trap"),
+        semanticToken("class", $["Identifier"]!, ["declaration"]),
+        repeat(seq(",", semanticToken("class", $["Identifier"]!, ["declaration"]))),
+        semanticToken("keyword", "in"),
         field("body", $["Statement"]!),
-        repeat(seq("handle", $["Identifier"]!, "do", $["Statement"]!)),
-        "end",
-        optional("trap"),
+        repeat(
+          seq(
+            semanticToken("keyword", "handle"),
+            semanticToken("class", $["Identifier"]!),
+            semanticToken("keyword", "do"),
+            $["Statement"]!,
+          ),
+        ),
+        semanticToken("keyword", "end"),
+        optional(semanticToken("keyword", "trap")),
       ),
 
-    ExitStmt: ($) => seq("exit", field("trap", $["Identifier"]!)),
+    ExitStmt: ($) => seq(semanticToken("keyword", "exit"), field("trap", semanticToken("class", $["Identifier"]!))),
 
     LocalSignalStmt: ($) =>
       seq(
-        "signal",
+        semanticToken("keyword", "signal"),
         $["SignalItem"]!,
         repeat(seq(",", $["SignalItem"]!)),
-        "in",
+        semanticToken("keyword", "in"),
         field("body", $["Statement"]!),
-        "end",
-        optional("signal"),
+        semanticToken("keyword", "end"),
+        optional(semanticToken("keyword", "signal")),
       ),
 
     RunStmt: ($) =>
       seq(
-        "run",
-        field("module", $["Identifier"]!),
+        semanticToken("keyword", "run"),
+        field("module", semanticToken("class", $["Identifier"]!)),
         optional(
-          seq("[", repeat(seq(optional("signal"), $["Identifier"]!, "/", $["Identifier"]!, optional(","))), "]"),
+          seq(
+            "[",
+            repeat(
+              seq(
+                optional(semanticToken("keyword", "signal")),
+                $["Identifier"]!,
+                semanticToken("operator", "/"),
+                $["Identifier"]!,
+                optional(","),
+              ),
+            ),
+            "]",
+          ),
         ),
       ),
 
     SignalExpr: ($) =>
       choice(
-        prec.left(1, seq($["SignalExpr"]!, "or", $["SignalExpr"]!)),
-        prec.left(2, seq($["SignalExpr"]!, "and", $["SignalExpr"]!)),
-        prec.right(3, seq("not", $["SignalExpr"]!)),
+        prec.left(1, seq($["SignalExpr"]!, semanticToken("keyword", "or"), $["SignalExpr"]!)),
+        prec.left(2, seq($["SignalExpr"]!, semanticToken("keyword", "and"), $["SignalExpr"]!)),
+        prec.right(3, seq(semanticToken("keyword", "not"), $["SignalExpr"]!)),
         seq("(", $["SignalExpr"]!, ")"),
-        "tick",
+        semanticToken("keyword", "tick"),
         $["Identifier"]!,
       ),
 
     LiteralValue: ($) => choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!),
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
-    Comment: () => /%(?:\{([^}]|\}+[^}%])*\}+%|[^\n]*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
+    Comment: () => semanticToken("comment", /%(?:\{([^}]|\}+[^}%])*\}+%|[^\n]*)/),
   },
 });
 

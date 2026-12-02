@@ -12,12 +12,10 @@ import {
   getAmplInlayHints,
   getAmplReferences,
   getAmplRenameEdits,
-  getAmplSemanticTokens,
   validateAmpl,
 } from "@modelscript/ampl";
 import { cActionHandlers, cLanguage, getCCompletions, getCDocumentSymbols, getCHover } from "@modelscript/c";
 import {
-  computeFortranSemanticTokensData,
   fortranActionHandlers,
   fortranLanguage,
   getFortranCompletions,
@@ -105,7 +103,6 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
       format: (doc: DocInput) => fullDocReplaceTextEdit(doc, formatAmplDocument(docText(doc))),
       inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
         getAmplInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
-      semanticTokens: (doc: DocInput) => getAmplSemanticTokens(docText(doc)),
     },
   });
 
@@ -160,10 +157,6 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
       hover: (offset: number, text: string) => toHover(getFortranHover(text, offsetToPos(text, offset))),
       complete: (offset: number, text: string) =>
         toCompletionItems(getFortranCompletions(text, offsetToPos(text, offset))),
-      semanticTokens: (doc: DocInput, tree?: unknown) => {
-        const text = docText(doc);
-        return computeFortranSemanticTokensData(text, tree as Parameters<typeof computeFortranSemanticTokensData>[1]);
-      },
     },
     actionHandlers: fortranActionHandlers,
     disposables: [],

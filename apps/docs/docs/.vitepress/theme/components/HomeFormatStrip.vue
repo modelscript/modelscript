@@ -12,6 +12,8 @@ import {
 } from "../data/languages";
 import MsIcon from "./MsIcon.vue";
 
+const props = withDefaults(defineProps<{ heading?: boolean }>(), { heading: true });
+
 interface FilterChip {
   id: "all" | LanguageGroupId;
   label: string;
@@ -109,8 +111,8 @@ function resetFilters() {
 <template>
   <section class="format-explorer" aria-label="Supported languages and formats">
     <div class="ms-container">
-      <div class="ms-section-head">
-        <span class="ms-eyebrow">Polyglot Catalog</span>
+      <div v-if="props.heading" class="ms-section-head">
+        <span class="ms-eyebrow">Polyglot catalog</span>
         <h2 class="ms-h2">Reads, checks, and simulates {{ LANGUAGES.length }} engineering formats</h2>
         <p class="ms-lead">
           Search by format name, file extension, maturity tier, or engineering domain.
@@ -200,6 +202,11 @@ function resetFilters() {
           Explore full catalog <MsIcon name="arrowRight" :size="14" />
         </a>
       </div>
+      <p class="fe-tier-note">
+        <strong>Alpha</strong> means domain-complete: native parser, static linter, and solver lowering, with tests in
+        CI. <strong>Beta</strong> adds external conformance certification.
+        <a :href="withBase('/languages/overview#language-maturity-tiers')">How tiers are audited</a>
+      </p>
     </div>
   </section>
 </template>
@@ -430,6 +437,26 @@ function resetFilters() {
   margin: 0;
 }
 
+.fe-tier-note {
+  max-width: 640px;
+  margin: 18px auto 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  text-align: center;
+  color: var(--vp-c-text-3);
+}
+
+.fe-tier-note strong {
+  color: var(--vp-c-text-2);
+  font-weight: 600;
+}
+
+.fe-tier-note a {
+  color: var(--vp-c-brand-1);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .fe-footer {
   display: flex;
   flex-wrap: wrap;
@@ -456,6 +483,17 @@ function resetFilters() {
 @media (max-width: 960px) {
   .fe-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .fe-tier-btn,
+  .fe-chip,
+  .fe-footer .ms-btn,
+  .fe-catalog-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 

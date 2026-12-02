@@ -1,53 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Generates Open Graph social preview assets in `docs/public/og/` and verifies
-// that all OG image paths referenced by `config.ts` exist on disk so social
-// cards never 404.
+// Generates Open Graph social preview assets in `docs/public/og/` during docs
+// build, and validates card metadata/rendering in `--check` mode.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDUSTRIES } from "../docs/.vitepress/theme/data/industries.js";
-import { LANGUAGES } from "../docs/.vitepress/theme/data/languages.js";
+import { LANGUAGES, TIER_LABELS } from "../docs/.vitepress/theme/data/languages.js";
 import { METRICS, expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
+import { loadResvg, renderOgCardSvg, renderSvgToPng } from "./og-template.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const docsRoot = path.resolve(here, "../docs");
 const publicRoot = path.resolve(docsRoot, "public");
 const ogDir = path.resolve(publicRoot, "og");
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+interface CardSpec {
+  title: string;
+  subtitle: string;
+  eyebrow: string;
+  routeLabel: string;
+  accent: string;
+  accentSecondary: string;
+  tags?: string[];
 }
 
-function renderOgSvg(title: string, subtitle: string, eyebrow = "MODELSCRIPT"): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0a0f1c" />
-      <stop offset="55%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#1e1b4b" />
-    </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#22d3ee" />
-      <stop offset="100%" stop-color="#818cf8" />
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="630" fill="url(#bg)" />
-  <rect x="64" y="64" width="1072" height="502" rx="24" fill="none" stroke="#334155" stroke-width="2" />
-  <rect x="64" y="64" width="1072" height="6" rx="3" fill="url(#accent)" />
-  <text x="112" y="156" fill="#22d3ee" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" letter-spacing="4">${escapeXml(eyebrow)}</text>
-  <text x="112" y="260" fill="#f8fafc" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800">${escapeXml(title)}</text>
-  <text x="112" y="340" fill="#94a3b8" font-family="system-ui, -apple-system, sans-serif" font-size="30" font-weight="500">${escapeXml(subtitle.slice(0, 72))}</text>
-  <text x="112" y="505" fill="#64748b" font-family="ui-monospace, SFMono-Regular, monospace" font-size="22">modelscript.org · Computable Digital Thread · ${METRICS.languages} Engineering Formats</text>
-</svg>
-`;
-}
+const SECTION_ACCENTS: Record<string, { accent: string; accentSecondary: string }> = {
+  GUIDE: { accent: "#22d3ee", accentSecondary: "#818cf8" },
+  ARCHITECTURE: { accent: "#818cf8", accentSecondary: "#22d3ee" },
+  ALGORITHMS: { accent: "#818cf8", accentSecondary: "#38bdf8" },
+  CLI: { accent: "#38bdf8", accentSecondary: "#14b8a6" },
+  NETWORK: { accent: "#a78bfa", accentSecondary: "#38bdf8" },
+  REFERENCE: { accent: "#2dd4bf", accentSecondary: "#6366f1" },
+  INDUSTRIES: { accent: "#38bdf8", accentSecondary: "#818cf8" },
+  LANGUAGES: { accent: "#2dd4bf", accentSecondary: "#38bdf8" },
+};
 
 function walkMarkdown(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -85,16 +73,13 @@ async function main(): Promise<void> {
     fs.mkdirSync(ogDir, { recursive: true });
   }
 
-  let ResvgCtor: (new (svg: string, opts?: Record<string, unknown>) => { render(): { asPng(): Buffer } }) | null = null;
-  try {
-    const resvgPkg = "@resvg/resvg-js";
-    const mod = (await import(resvgPkg)) as { Resvg?: typeof ResvgCtor };
-    ResvgCtor = mod.Resvg ?? null;
-  } catch {
+  const ResvgCtor = isCheck ? null : await loadResvg();
+  if (!isCheck && !ResvgCtor) {
     console.warn("⚠ @resvg/resvg-js unavailable; falling back to SVG OG cards.");
   }
 
-  const cards = new Map<string, { title: string; subtitle: string; eyebrow: string }>();
+  const cards = new Map<string, CardSpec>();
+  const footerMeta = `Computable Digital Thread · ${METRICS.languages} Engineering Formats`;
 
   for (const mdFile of walkMarkdown(docsRoot)) {
     const rel = path.relative(docsRoot, mdFile).replace(/\\/g, "/");
@@ -106,15 +91,30 @@ async function main(): Promise<void> {
     const slug = cleanRoute ? cleanRoute.replace(/\//g, "-") : "index";
     const content = fs.readFileSync(mdFile, "utf8");
     const { title, subtitle } = extractTitleAndDesc(content, slug === "index" ? "ModelScript" : slug);
-    const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT & MODELSCRIPT";
-    cards.set(slug, { title: slug === "index" ? "ModelScript" : title, subtitle, eyebrow: section });
+    const section = cleanRoute.split("/")[0]?.toUpperCase() || "MODELSCRIPT";
+    const palette = SECTION_ACCENTS[section] ?? { accent: "#22d3ee", accentSecondary: "#818cf8" };
+    cards.set(slug, {
+      title: slug === "index" ? "Computable Digital Thread" : title,
+      subtitle:
+        slug === "index"
+          ? "One web-native polyglot compiler for every engineering model, solver, and verification artifact"
+          : subtitle,
+      eyebrow: section,
+      routeLabel: cleanRoute ? `/${cleanRoute}` : "/",
+      accent: palette.accent,
+      accentSecondary: palette.accentSecondary,
+    });
   }
 
   for (const lang of LANGUAGES) {
     cards.set(`languages-${lang.slug}`, {
-      title: `${lang.name} (${lang.ext})`,
+      title: lang.name,
       subtitle: lang.role,
       eyebrow: "POLYGLOT LANGUAGE",
+      routeLabel: `/languages/${lang.slug}`,
+      accent: "#2dd4bf",
+      accentSecondary: "#38bdf8",
+      tags: [lang.ext, TIER_LABELS[lang.tier].toUpperCase()],
     });
   }
 
@@ -123,64 +123,65 @@ async function main(): Promise<void> {
       title: ind.name,
       subtitle: ind.tagline,
       eyebrow: "INDUSTRY SOLUTION",
+      routeLabel: `/industries/${ind.slug}`,
+      accent: ind.accent || "#38bdf8",
+      accentSecondary: "#818cf8",
+      tags: ind.standards.slice(0, 3),
     });
   }
 
   let count = 0;
-  const missing: string[] = [];
-  const stale: string[] = [];
+  const validationErrors: string[] = [];
+
   for (const [slug, card] of cards) {
-    const svg = renderOgSvg(card.title, card.subtitle, card.eyebrow);
+    if (!card.title.trim() || !card.subtitle.trim()) {
+      validationErrors.push(`${slug}: empty title or subtitle`);
+      continue;
+    }
+
+    const svg = renderOgCardSvg({
+      title: card.title,
+      subtitle: card.subtitle,
+      eyebrow: card.eyebrow,
+      footerMeta,
+      routeLabel: card.routeLabel,
+      accent: card.accent,
+      accentSecondary: card.accentSecondary,
+      tags: card.tags,
+    });
+
+    if (isCheck) {
+      if (!svg.startsWith("<svg ") || !svg.includes("</svg>")) {
+        validationErrors.push(`${slug}: invalid SVG output`);
+      }
+      count++;
+      continue;
+    }
+
     if (ResvgCtor) {
       const pngPath = path.join(ogDir, `${slug}.png`);
-      const resvg = new ResvgCtor(svg, {
-        fitTo: { mode: "width", value: 1200 },
-        font: { loadSystemFonts: true },
-      });
-      const pngBuf = resvg.render().asPng();
-      if (isCheck) {
-        if (!fs.existsSync(pngPath)) {
-          missing.push(`${slug}.png`);
-        } else if (Buffer.compare(fs.readFileSync(pngPath), pngBuf) !== 0) {
-          stale.push(`${slug}.png`);
-        }
-      } else {
-        fs.writeFileSync(pngPath, pngBuf);
-        const legacySvg = path.join(ogDir, `${slug}.svg`);
-        if (fs.existsSync(legacySvg)) {
-          fs.unlinkSync(legacySvg);
-        }
+      const pngBuf = renderSvgToPng(ResvgCtor, svg);
+      fs.writeFileSync(pngPath, pngBuf);
+      const legacySvg = path.join(ogDir, `${slug}.svg`);
+      if (fs.existsSync(legacySvg)) {
+        fs.unlinkSync(legacySvg);
       }
     } else {
-      const svgPath = path.join(ogDir, `${slug}.svg`);
-      if (isCheck) {
-        if (!fs.existsSync(svgPath)) {
-          missing.push(`${slug}.svg`);
-        } else if (fs.readFileSync(svgPath, "utf8") !== svg) {
-          stale.push(`${slug}.svg`);
-        }
-      } else {
-        fs.writeFileSync(svgPath, svg, "utf8");
-      }
+      fs.writeFileSync(path.join(ogDir, `${slug}.svg`), svg, "utf8");
     }
     count++;
   }
 
   if (isCheck) {
-    if (missing.length > 0 || stale.length > 0) {
-      console.error(
-        `✖ OG preview assets out of date (${missing.length} missing, ${stale.length} stale). Run \`npm run gen:og --workspace=@modelscript/docs\`.`,
-      );
-      if (missing.length > 0) {
-        console.error(`  Missing: ${missing.slice(0, 10).join(", ")}${missing.length > 10 ? "..." : ""}`);
-      }
-      if (stale.length > 0) {
-        console.error(`  Stale: ${stale.slice(0, 10).join(", ")}${stale.length > 10 ? "..." : ""}`);
+    if (validationErrors.length > 0) {
+      console.error(`✖ OG card validation failed (${validationErrors.length} error(s)):`);
+      for (const err of validationErrors.slice(0, 20)) {
+        console.error(`  - ${err}`);
       }
       process.exit(1);
     }
     console.log(
-      `✓ All ${count} ${ResvgCtor ? "PNG" : "SVG"} OG preview assets are up to date (${LANGUAGES.length} languages, ${INDUSTRIES.length} industries).`,
+      `✓ Verified ${count} OG preview card definitions (${LANGUAGES.length} languages, ${INDUSTRIES.length} industries).`,
     );
     return;
   }

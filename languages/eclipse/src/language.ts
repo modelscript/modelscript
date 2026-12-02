@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  cardDeckRules,
+  choice,
+  language,
+  semanticToken,
+  type ActionExecutionContext,
+  type RuleLike,
+} from "@modelscript/dsl";
 import { registerBuiltInEclipseLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerEclipseToDae } from "./dae/eclipse-to-dae.js";
 import { canIndexEclipse, indexEclipseDocument } from "./indexing.js";
@@ -13,6 +20,12 @@ import { eclipsePolyglotConfig } from "./tgg/index.js";
 /**
  * ModelScript Schlumberger ECLIPSE Reservoir (.data, .dat, .inc) Language Definition.
  */
+function rule($: Record<string, RuleLike<string>>, name: string): RuleLike<string> {
+  const r = $[name];
+  if (!r) throw new Error(`Missing grammar rule: ${name}`);
+  return r;
+}
+
 export const eclipseLanguage = language({
   polyglot: eclipsePolyglotConfig,
   name: "eclipse",
@@ -174,8 +187,63 @@ export const eclipseLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: ($) => [/[ \t\r\n]+/, rule($, "DeckComment")],
+  rules: {
+    ...cardDeckRules,
+    DeckToken: ($) =>
+      choice(
+        rule($, "DeckKeyword"),
+        rule($, "DeckNumber"),
+        rule($, "DeckString"),
+        rule($, "DeckIdentifier"),
+        rule($, "DeckPunct"),
+      ),
+    DeckKeyword: () =>
+      semanticToken(
+        "keyword",
+        choice(
+          "RUNSPEC",
+          "TITLE",
+          "DIMENS",
+          "GRID",
+          "EDIT",
+          "PROPS",
+          "REGIONS",
+          "SOLUTION",
+          "SUMMARY",
+          "SCHEDULE",
+          "END",
+          "OIL",
+          "WATER",
+          "GAS",
+          "DISGAS",
+          "VAPOIL",
+          "METRIC",
+          "FIELD",
+          "LAB",
+          "DX",
+          "DY",
+          "DZ",
+          "TOPS",
+          "PORO",
+          "PERMX",
+          "PERMY",
+          "PERMZ",
+          "EQUIL",
+          "WELSPECS",
+          "COMPDAT",
+          "WCONPROD",
+          "WCONINJE",
+          "TSTEP",
+          "DATES",
+        ),
+      ),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    DeckComment: () => semanticToken("comment", /--[^\r\n]*/),
+  },
 });
 
 export default eclipseLanguage;

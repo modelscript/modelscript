@@ -8,7 +8,7 @@
  * GLR parser (`dist/parser.wasm`) and linear-memory CST.
  */
 
-import { choice, field, language, repeat } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken } from "@modelscript/dsl";
 
 export const molfileGrammar = language({
   name: "Molfile",
@@ -41,34 +41,35 @@ export const molfileGrammar = language({
         $.AtomOrFieldToken,
       ),
 
-    AtomOrFieldToken: ($) => field("token", choice($.NumberToken, $.Identifier, $.PunctToken)),
+    AtomOrFieldToken: ($) =>
+      field("token", choice($.NumberToken, semanticToken("variable", $.Identifier), $.PunctToken)),
 
     // SDF multi-record delimiter and data item header
-    SdfDelimiter: () => /\$\$\$\$/,
-    SdfDataHeader: () => />[ \t]*<[^>\r\n]+>[^\r\n]*/,
+    SdfDelimiter: () => semanticToken("keyword", /\$\$\$\$/),
+    SdfDataHeader: () => semanticToken("namespace", />[ \t]*<[^>\r\n]+>[^\r\n]*/, ["declaration"]),
 
     // MDL V3000 CTAB directives
-    V3000BeginCtab: () => /M[ \t]+V30[ \t]+BEGIN[ \t]+CTAB[^\r\n]*/,
-    V3000EndCtab: () => /M[ \t]+V30[ \t]+END[ \t]+CTAB[^\r\n]*/,
-    V3000CountsLine: () => /M[ \t]+V30[ \t]+COUNTS[^\r\n]*/,
-    V3000BeginAtom: () => /M[ \t]+V30[ \t]+BEGIN[ \t]+ATOM[^\r\n]*/,
-    V3000EndAtom: () => /M[ \t]+V30[ \t]+END[ \t]+ATOM[^\r\n]*/,
-    V3000BeginBond: () => /M[ \t]+V30[ \t]+BEGIN[ \t]+BOND[^\r\n]*/,
-    V3000EndBond: () => /M[ \t]+V30[ \t]+END[ \t]+BOND[^\r\n]*/,
-    V3000Directive: () => /M[ \t]+V30[^\r\n]*/,
+    V3000BeginCtab: () => semanticToken("keyword", /M[ \t]+V30[ \t]+BEGIN[ \t]+CTAB[^\r\n]*/),
+    V3000EndCtab: () => semanticToken("keyword", /M[ \t]+V30[ \t]+END[ \t]+CTAB[^\r\n]*/),
+    V3000CountsLine: () => semanticToken("macro", /M[ \t]+V30[ \t]+COUNTS[^\r\n]*/),
+    V3000BeginAtom: () => semanticToken("keyword", /M[ \t]+V30[ \t]+BEGIN[ \t]+ATOM[^\r\n]*/),
+    V3000EndAtom: () => semanticToken("keyword", /M[ \t]+V30[ \t]+END[ \t]+ATOM[^\r\n]*/),
+    V3000BeginBond: () => semanticToken("keyword", /M[ \t]+V30[ \t]+BEGIN[ \t]+BOND[^\r\n]*/),
+    V3000EndBond: () => semanticToken("keyword", /M[ \t]+V30[ \t]+END[ \t]+BOND[^\r\n]*/),
+    V3000Directive: () => semanticToken("macro", /M[ \t]+V30[^\r\n]*/),
 
     // MDL V2000 property block lines
-    PropertyChgLine: () => /M[ \t]+CHG[^\r\n]*/,
-    PropertyIsoLine: () => /M[ \t]+ISO[^\r\n]*/,
-    PropertyRadLine: () => /M[ \t]+RAD[^\r\n]*/,
-    PropertyEndLine: () => /M[ \t]+END[ \t]*/,
+    PropertyChgLine: () => semanticToken("macro", /M[ \t]+CHG[^\r\n]*/),
+    PropertyIsoLine: () => semanticToken("macro", /M[ \t]+ISO[^\r\n]*/),
+    PropertyRadLine: () => semanticToken("macro", /M[ \t]+RAD[^\r\n]*/),
+    PropertyEndLine: () => semanticToken("keyword", /M[ \t]+END[ \t]*/),
 
     // Counts line version tag
-    VersionTag: () => /V2000|V3000/,
+    VersionTag: () => semanticToken("type", /V2000|V3000/),
 
     // Coordinates, counts, element symbols, and general header/data tokens
-    NumberToken: () => /[+-]?[0-9]+(\.[0-9]+)?/,
+    NumberToken: () => semanticToken("number", /[+-]?[0-9]+(\.[0-9]+)?/),
     Identifier: () => /[A-Za-z_][A-Za-z0-9_\-.]*/,
-    PunctToken: () => /[^ \t\r\nA-Za-z0-9_]+/,
+    PunctToken: () => semanticToken("operator", /[^ \t\r\nA-Za-z0-9_]+/),
   },
 });

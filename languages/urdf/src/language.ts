@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, seq } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { canIndexUrdfFile, indexUrdfFile } from "./indexing.js";
 import { urdfPolyglotConfig } from "./tgg/index.js";
 
@@ -73,28 +73,14 @@ export const urdfLanguage = language({
     },
   },
 
-  rules: {
-    Document: ($) => repeat(choice($["Element"]!, $["Comment"]!)),
-
-    Element: ($) =>
-      seq(
-        "<",
-        $["TagIdentifier"]!,
-        repeat($["Attribute"]!),
-        choice(
-          "/>",
-          seq(">", repeat(choice($["Element"]!, $["TextContent"]!, $["Comment"]!)), "</", $["TagIdentifier"]!, ">"),
-        ),
-      ),
-
-    Attribute: ($) => seq($["AttrIdentifier"]!, "=", $["StringLiteral"]!),
-
-    TagIdentifier: () => /[A-Za-z_:][A-Za-z0-9_:-]*/,
-    AttrIdentifier: () => /[A-Za-z_:][A-Za-z0-9_:-]*/,
-    StringLiteral: () => /"[^"]*"|'[^']*'/,
-    TextContent: () => /[^<]+/,
-    Comment: () => /<!--([^-]|-[^-]|--[^>])*-->/,
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
+  rules: xmlRules,
 });
 
 export default urdfLanguage;

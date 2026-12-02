@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInCifLibrarySync } from "./catalog/library-package-adapter.js";
 import { CifErrorCode } from "./errors.js";
 import { cifIndexing } from "./indexing.js";
@@ -39,31 +39,41 @@ export const cifLanguage = language({
 
     DefStartCommand: ($) =>
       seq(
-        "DS",
-        field("symbolId", $["SignedInt"]!),
-        optional(seq(field("a", $["SignedInt"]!), optional("/"), field("b", $["SignedInt"]!))),
+        semanticToken("keyword", "DS"),
+        field("symbolId", semanticToken("function", $["SignedInt"]!, ["declaration"])),
+        optional(
+          seq(field("a", $["SignedInt"]!), optional(semanticToken("operator", "/")), field("b", $["SignedInt"]!)),
+        ),
         ";",
       ),
 
-    DefFinishCommand: () => seq("DF", ";"),
+    DefFinishCommand: () => seq(semanticToken("keyword", "DF"), ";"),
 
-    DefDeleteCommand: ($) => seq("DD", field("symbolId", $["SignedInt"]!), ";"),
+    DefDeleteCommand: ($) =>
+      seq(semanticToken("keyword", "DD"), field("symbolId", semanticToken("function", $["SignedInt"]!)), ";"),
 
-    CallCommand: ($) => seq("C", field("symbolId", $["SignedInt"]!), repeat($["Transform"]!), ";"),
+    CallCommand: ($) =>
+      seq(
+        semanticToken("keyword", "C"),
+        field("symbolId", semanticToken("function", $["SignedInt"]!)),
+        repeat($["Transform"]!),
+        ";",
+      ),
 
     Transform: ($) =>
       choice(
-        seq("T", field("tx", $["SignedInt"]!), optional(","), field("ty", $["SignedInt"]!)),
-        "MX",
-        "MY",
-        seq("R", field("rx", $["SignedInt"]!), optional(","), field("ry", $["SignedInt"]!)),
+        seq(semanticToken("keyword", "T"), field("tx", $["SignedInt"]!), optional(","), field("ty", $["SignedInt"]!)),
+        semanticToken("keyword", "MX"),
+        semanticToken("keyword", "MY"),
+        seq(semanticToken("keyword", "R"), field("rx", $["SignedInt"]!), optional(","), field("ry", $["SignedInt"]!)),
       ),
 
-    LayerCommand: ($) => seq("L", field("layer", $["Identifier"]!), ";"),
+    LayerCommand: ($) =>
+      seq(semanticToken("keyword", "L"), field("layer", semanticToken("type", $["Identifier"]!)), ";"),
 
     BoxCommand: ($) =>
       seq(
-        "B",
+        semanticToken("keyword", "B"),
         field("length", $["SignedInt"]!),
         optional(","),
         field("width", $["SignedInt"]!),
@@ -75,11 +85,11 @@ export const cifLanguage = language({
         ";",
       ),
 
-    PolygonCommand: ($) => seq("P", repeat($["Point"]!), ";"),
+    PolygonCommand: ($) => seq(semanticToken("keyword", "P"), repeat($["Point"]!), ";"),
 
     RoundflashCommand: ($) =>
       seq(
-        "R",
+        semanticToken("keyword", "R"),
         field("diameter", $["SignedInt"]!),
         optional(","),
         field("cx", $["SignedInt"]!),
@@ -88,20 +98,20 @@ export const cifLanguage = language({
         ";",
       ),
 
-    WireCommand: ($) => seq("W", field("width", $["SignedInt"]!), repeat($["Point"]!), ";"),
+    WireCommand: ($) => seq(semanticToken("keyword", "W"), field("width", $["SignedInt"]!), repeat($["Point"]!), ";"),
 
     UserExtensionCommand: ($) =>
       seq(field("digit", $["SignedInt"]!), repeat(choice($["Identifier"]!, $["SignedInt"]!, ",")), ";"),
 
-    EndCommand: () => seq("E", optional(";")),
+    EndCommand: () => seq(semanticToken("keyword", "E"), optional(";")),
 
     CommentCommand: ($) => seq($["Comment"]!, optional(";")),
 
     Point: ($) => seq(optional(","), field("x", $["SignedInt"]!), optional(","), field("y", $["SignedInt"]!)),
 
-    SignedInt: () => /[+-]?\d+/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    Comment: () => /\([^)]*\)/,
+    SignedInt: () => semanticToken("number", /[+-]?\d+/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    Comment: () => semanticToken("comment", /\([^)]*\)/),
   },
 });
 

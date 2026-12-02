@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInHdf4LibrarySync } from "./catalog/library-package-adapter.js";
 import { Hdf4ErrorCode } from "./errors.js";
 import { hdf4Indexing } from "./indexing.js";
@@ -34,7 +34,7 @@ export const hdf4Language = language({
 
   errorCodes: Hdf4ErrorCode,
 
-  extras: ($) => [/\s+/, $["Comment"]!],
+  extras: ($) => [/\s+/, semanticToken("comment", $["Comment"]!)],
 
   rules: {
     Hdf4File: ($) =>
@@ -50,101 +50,116 @@ export const hdf4Language = language({
             $["AttrStatement"]!,
           ),
         ),
-        optional("END"),
+        optional(semanticToken("keyword", "END")),
       ),
 
     Hdf4Header: ($) =>
-      seq("HDF4", field("name", choice($["Identifier"]!, $["StringLiteral"]!)), repeat($["KeyValue"]!)),
+      seq(
+        semanticToken("keyword", "HDF4"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
+        repeat($["KeyValue"]!),
+      ),
 
     SdsBlock: ($) =>
       seq(
-        "SDS",
-        field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
+        semanticToken("keyword", "SDS"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
         repeat($["KeyValue"]!),
         repeat(choice($["DimStatement"]!, $["AttrStatement"]!, $["DataStatement"]!)),
-        "END",
+        semanticToken("keyword", "END"),
       ),
 
     VgroupBlock: ($) =>
       seq(
-        "VGROUP",
-        field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
+        semanticToken("keyword", "VGROUP"),
+        field("name", semanticToken("namespace", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
         repeat($["KeyValue"]!),
         repeat(choice($["MemberStatement"]!, $["AttrStatement"]!)),
-        "END",
+        semanticToken("keyword", "END"),
       ),
 
     VdataBlock: ($) =>
       seq(
-        "VDATA",
-        field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
+        semanticToken("keyword", "VDATA"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
         repeat($["KeyValue"]!),
         repeat(choice($["FieldStatement"]!, $["AttrStatement"]!, $["DataStatement"]!)),
-        "END",
+        semanticToken("keyword", "END"),
       ),
 
     Raster8Block: ($) =>
       seq(
-        "RASTER8",
-        field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
+        semanticToken("keyword", "RASTER8"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
         repeat($["KeyValue"]!),
         repeat(choice($["AttrStatement"]!, $["DataStatement"]!)),
-        "END",
+        semanticToken("keyword", "END"),
       ),
 
     PaletteBlock: ($) =>
       seq(
-        "PALETTE",
-        field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
+        semanticToken("keyword", "PALETTE"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
         repeat($["KeyValue"]!),
         repeat($["DataStatement"]!),
-        "END",
+        semanticToken("keyword", "END"),
       ),
 
     DimStatement: ($) =>
-      seq("DIM", field("name", $["Identifier"]!), "=", field("size", $["NumberLiteral"]!), repeat($["KeyValue"]!)),
+      seq(
+        semanticToken("keyword", "DIM"),
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("size", $["NumberLiteral"]!),
+        repeat($["KeyValue"]!),
+      ),
 
     FieldStatement: ($) =>
       seq(
-        "FIELD",
-        field("name", $["Identifier"]!),
-        ":",
-        field("dataType", $["Identifier"]!),
+        semanticToken("keyword", "FIELD"),
+        field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", ":"),
+        field("dataType", semanticToken("type", $["Identifier"]!)),
         optional(seq("[", $["NumberLiteral"]!, "]")),
       ),
 
     AttrStatement: ($) =>
       seq(
-        "ATTR",
-        field("name", $["Identifier"]!),
-        "=",
+        semanticToken("keyword", "ATTR"),
+        field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["ArrayLiteral"]!, $["Identifier"]!)),
       ),
 
     MemberStatement: ($) =>
       seq(
-        "MEMBER",
-        field("kind", choice("SDS", "VGROUP", "VDATA", "RASTER8", "PALETTE", "TAGREF")),
+        semanticToken("keyword", "MEMBER"),
+        field("kind", semanticToken("type", choice("SDS", "VGROUP", "VDATA", "RASTER8", "PALETTE", "TAGREF"))),
         field("name", choice($["Identifier"]!, $["StringLiteral"]!)),
         repeat($["KeyValue"]!),
       ),
 
-    DataStatement: ($) => seq("DATA", optional("="), field("values", $["ArrayLiteral"]!)),
+    DataStatement: ($) =>
+      seq(
+        semanticToken("keyword", "DATA"),
+        optional(semanticToken("operator", "=")),
+        field("values", $["ArrayLiteral"]!),
+      ),
 
     KeyValue: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
         field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["ArrayLiteral"]!, $["Identifier"]!)),
       ),
 
     ArrayLiteral: ($) =>
       seq("[", repeat(seq(choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!), optional(","))), "]"),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /#[^\r\n]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 });
 

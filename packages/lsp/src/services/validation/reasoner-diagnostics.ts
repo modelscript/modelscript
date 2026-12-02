@@ -20,7 +20,13 @@ import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
 import type { ReasonerService } from "../reasoner-service.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
-import { type PolyglotTreeLike, stripFileExtension } from "./text-helpers.js";
+import {
+  findFirstNonWsIndex,
+  findNextWordMatchIndex,
+  type PolyglotTreeLike,
+  splitLinesPreserve,
+  stripFileExtension,
+} from "./text-helpers.js";
 
 export interface ReasonerDiagnosticsContext {
   connection: Connection;
@@ -95,6 +101,81 @@ function getErrorMessage(err: unknown): string {
   return String(err);
 }
 
+interface TextDocLike {
+  getText(): string;
+  positionAt(offset: number): { line: number; character: number };
+}
+
+function isNonEmptyRange(r: Range | null | undefined): boolean {
+  if (!r) return false;
+  return r.end.line > r.start.line || (r.end.line === r.start.line && r.end.character > r.start.character);
+}
+
+function ensureNonEmptyRange(r: Range): Range {
+  if (isNonEmptyRange(r)) return r;
+  return {
+    start: r.start,
+    end: { line: r.start.line, character: r.start.character + 1 },
+  };
+}
+
+function extractIriCandidates(iri: string): string[] {
+  const candidates: string[] = [];
+  const push = (val: string | undefined) => {
+    const t = val?.trim();
+    if (t && !candidates.includes(t)) candidates.push(t);
+  };
+  const stripped = iri.trim().replace(/^<|>$/g, "");
+  push(stripped);
+  if (stripped !== iri.trim()) push(iri.trim());
+  for (const sep of ["#", "/", ":"]) {
+    if (stripped.includes(sep)) {
+      push(stripped.split(sep).pop());
+    }
+  }
+  return candidates;
+}
+
+function findFirstNonEmptyLineRange(text: string): Range {
+  const lines = splitLinesPreserve(text);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const firstNonWs = findFirstNonWsIndex(line);
+    const trimmedEnd = line.trimEnd().length;
+    if (firstNonWs !== -1 && trimmedEnd > firstNonWs) {
+      return {
+        start: { line: i, character: firstNonWs },
+        end: { line: i, character: trimmedEnd },
+      };
+    }
+  }
+  return {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 1 },
+  };
+}
+
+function findTextMatchRange(doc: TextDocLike, needle: string, wordMatch = true): Range | null {
+  if (!needle) return null;
+  const text = doc.getText();
+  const idx = wordMatch ? findNextWordMatchIndex(text, needle, 0) : text.indexOf(needle);
+  if (idx === -1) return null;
+  const range = {
+    start: doc.positionAt(idx),
+    end: doc.positionAt(idx + needle.length),
+  };
+  return isNonEmptyRange(range) ? range : ensureNonEmptyRange(range);
+}
+
+function findIriRangeInText(doc: TextDocLike, iri: string): Range | null {
+  const candidates = extractIriCandidates(iri);
+  for (const cand of candidates) {
+    const matched = findTextMatchRange(doc, cand, true) ?? findTextMatchRange(doc, cand, false);
+    if (matched) return matched;
+  }
+  return null;
+}
+
 /**
  * Resolves an ontology IRI or qualified symbol name to a 0-based line/character range within `currentUri`.
  */
@@ -105,19 +186,7 @@ export function findRangeForIriImpl(
 ): Range | null {
   if (!iri) return null;
 
-  const candidates: string[] = [iri];
-  if (iri.includes("#")) {
-    const frag = iri.split("#").pop();
-    if (frag && !candidates.includes(frag)) candidates.push(frag);
-  }
-  if (iri.includes("/")) {
-    const segment = iri.split("/").pop();
-    if (segment && !candidates.includes(segment)) candidates.push(segment);
-  }
-  if (iri.includes(":")) {
-    const local = iri.split(":").pop();
-    if (local && !candidates.includes(local)) candidates.push(local);
-  }
+  const candidates = extractIriCandidates(iri);
 
   const db = ctx.workspaceManager.unifiedWorkspace.getIndex();
   for (const cand of candidates) {
@@ -141,19 +210,21 @@ export function findRangeForIriImpl(
               if (root && typeof root.descendantForIndex === "function") {
                 const node = root.descendantForIndex(startOff, Math.max(startOff, endOff));
                 if (node && node.startPosition && node.endPosition) {
-                  return {
+                  const range = {
                     start: { line: node.startPosition.row, character: node.startPosition.column },
                     end: { line: node.endPosition.row, character: node.endPosition.column },
                   };
+                  if (isNonEmptyRange(range)) return range;
                 }
               }
             }
             const doc = ctx.documentManager.documents.get(currentUri);
             if (doc) {
-              return {
+              const range = {
                 start: doc.positionAt(startOff),
                 end: doc.positionAt(endOff),
               };
+              if (isNonEmptyRange(range)) return range;
             }
           }
         }
@@ -164,16 +235,7 @@ export function findRangeForIriImpl(
   // Direct document text fallback
   const doc = ctx.documentManager.documents.get(currentUri);
   if (doc) {
-    const text = doc.getText();
-    for (const cand of candidates) {
-      const idx = text.indexOf(cand);
-      if (idx !== -1) {
-        return {
-          start: doc.positionAt(idx),
-          end: doc.positionAt(idx + cand.length),
-        };
-      }
-    }
+    return findIriRangeInText(doc, iri);
   }
 
   return null;
@@ -188,19 +250,7 @@ export function findDeclarationLocationImpl(
 ): { uri: string; range: Range } | null {
   if (!iri) return null;
 
-  const candidates: string[] = [iri];
-  if (iri.includes("#")) {
-    const frag = iri.split("#").pop();
-    if (frag && !candidates.includes(frag)) candidates.push(frag);
-  }
-  if (iri.includes("/")) {
-    const segment = iri.split("/").pop();
-    if (segment && !candidates.includes(segment)) candidates.push(segment);
-  }
-  if (iri.includes(":")) {
-    const local = iri.split(":").pop();
-    if (local && !candidates.includes(local)) candidates.push(local);
-  }
+  const candidates = extractIriCandidates(iri);
 
   const db = ctx.workspaceManager?.unifiedWorkspace?.getIndex?.();
   if (!db || !db.byName || !db.symbols) return null;
@@ -384,12 +434,13 @@ export function routeReasonerDiagnosticsImpl(
 
     const addDiag = (locUri: string, range: Range | null | undefined) => {
       if (!locUri || !range) return;
+      const safeRange = ensureNonEmptyRange(range);
       let uriSeen = seenRangesByUri.get(locUri);
       if (!uriSeen) {
         uriSeen = new Set<string>();
         seenRangesByUri.set(locUri, uriSeen);
       }
-      const rangeKey = `${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`;
+      const rangeKey = `${safeRange.start.line}:${safeRange.start.character}-${safeRange.end.line}:${safeRange.end.character}`;
       if (!uriSeen.has(rangeKey)) {
         uriSeen.add(rangeKey);
         let uriDiags = newDiagsByUri.get(locUri);
@@ -405,10 +456,10 @@ export function routeReasonerDiagnosticsImpl(
           locUri.endsWith(".ttl")
             ? "Ontology inconsistency: "
             : "Logical contradiction: ";
-        const relInfo = buildRelatedInfo(locUri, range);
+        const relInfo = buildRelatedInfo(locUri, safeRange);
         const diag: Diagnostic = {
           severity: DiagnosticSeverity.Error,
-          range,
+          range: safeRange,
           code: diagCode,
           message: `${msgPrefix}${explanation}`,
           source,
@@ -498,18 +549,22 @@ export function routeReasonerDiagnosticsImpl(
     if (isOwlFile && (!newDiagsByUri.has(currentUri) || (newDiagsByUri.get(currentUri)?.length ?? 0) === 0)) {
       let fallbackRange: Range = {
         start: { line: 0, character: 0 },
-        end: { line: 0, character: 10 },
+        end: { line: 0, character: 1 },
       };
       const doc = ctx.documentManager.documents.get(currentUri);
       if (doc) {
-        const docText = doc.getText();
-        const ontologyIdx = docText.indexOf("Ontology(");
-        if (ontologyIdx !== -1) {
-          fallbackRange = {
-            start: doc.positionAt(ontologyIdx),
-            end: doc.positionAt(ontologyIdx + "Ontology(".length),
-          };
+        let matched: Range | null = null;
+        for (const targetIri of targetIris) {
+          matched = findIriRangeInText(doc, targetIri);
+          if (matched) break;
         }
+        if (!matched) {
+          for (const marker of ["Ontology(", "Prefix(", "@prefix", "rdf:RDF"]) {
+            matched = findTextMatchRange(doc, marker, false);
+            if (matched) break;
+          }
+        }
+        fallbackRange = matched ?? findFirstNonEmptyLineRange(doc.getText());
       }
       let uriDiags = newDiagsByUri.get(currentUri);
       if (!uriDiags) {
@@ -747,6 +802,43 @@ export function postValidatePolyglotReasonerImpl(
   }
 }
 
+function resolveDriftSourceRange(
+  doc: TextDocLike | undefined,
+  source: {
+    param: string;
+    component?: string | undefined;
+    startOffset?: number | undefined;
+    endOffset?: number | undefined;
+  },
+): Range {
+  if (doc) {
+    if (source.startOffset !== undefined && source.endOffset !== undefined && source.endOffset > source.startOffset) {
+      const range = {
+        start: doc.positionAt(source.startOffset),
+        end: doc.positionAt(source.endOffset),
+      };
+      if (isNonEmptyRange(range)) return range;
+    }
+
+    const candidates = [
+      ...extractIriCandidates(source.param),
+      ...(source.param.includes(".") ? [source.param.split(".").pop()!] : []),
+      ...(source.component ? extractIriCandidates(source.component) : []),
+    ];
+    for (const cand of candidates) {
+      const matched = findTextMatchRange(doc, cand, true) ?? findTextMatchRange(doc, cand, false);
+      if (matched) return matched;
+    }
+
+    if (source.startOffset !== undefined) {
+      const start = doc.positionAt(source.startOffset);
+      return { start, end: { line: start.line, character: start.character + 1 } };
+    }
+    return findFirstNonEmptyLineRange(doc.getText());
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
 /**
  * Scans cross-language workspace indices for parameter drift and model divergence.
  * Emits M5104 diagnostics with clickable relatedInformation links to counterpart declarations.
@@ -837,24 +929,10 @@ export function postValidatePolyglotDriftImpl(
         const otherSource = isA ? v.sourceB : v.sourceA;
 
         const textDoc = ctx.documentManager.documents.get(effectiveUri);
-        const start =
-          textDoc && mySource.startOffset !== undefined
-            ? textDoc.positionAt(mySource.startOffset)
-            : { line: 0, character: 0 };
-        const end =
-          textDoc && mySource.endOffset !== undefined
-            ? textDoc.positionAt(mySource.endOffset)
-            : { line: 0, character: 10 };
+        const { start, end } = resolveDriftSourceRange(textDoc, mySource);
 
         const otherDoc = ctx.documentManager.documents.get(otherSource.uri);
-        const otherStart =
-          otherDoc && otherSource.startOffset !== undefined
-            ? otherDoc.positionAt(otherSource.startOffset)
-            : { line: 0, character: 0 };
-        const otherEnd =
-          otherDoc && otherSource.endOffset !== undefined
-            ? otherDoc.positionAt(otherSource.endOffset)
-            : { line: 0, character: 10 };
+        const { start: otherStart, end: otherEnd } = resolveDriftSourceRange(otherDoc, otherSource);
 
         const otherFile = otherSource.uri.split("/").pop() || otherSource.uri;
         const pct = (v.relativeDiscrepancy * 100).toFixed(1);

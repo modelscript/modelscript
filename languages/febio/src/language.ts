@@ -8,7 +8,7 @@
  * linear-memory DAEBuilder lowering, and CalculiX (.inp) / Modelica (.mo) projections.
  */
 
-import { language } from "@modelscript/dsl";
+import { field, language, repeat, semanticToken, seq, xmlRules } from "@modelscript/dsl";
 import { canIndexFebio, indexFebioDocument } from "./indexing.js";
 import { lintFebioDocument } from "./lints/rules.js";
 import { parseFebio } from "./parser/index.js";
@@ -25,11 +25,22 @@ export const febioLanguage = language({
     indexFile: indexFebioDocument,
     canIndex: canIndexFebio,
   },
+  extras: ($) => [/\s/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
   lsp: {
     fileExtensions: [".feb", ".scn"],
+    folding: ["Element", { rule: "COMMENT", kind: "comment", defaultCollapsed: true }],
+    outline: ["Element"],
   },
   rules: {
-    Root: () => "febio",
+    ...xmlRules,
+    TagHead: ($) =>
+      seq("<", semanticToken("keyword", field("name", $["XmlName"]!)), repeat(field("attr", $["Attribute"]!))),
+    CloseTag: ($) => seq("</", semanticToken("keyword", field("name", $["XmlName"]!)), ">"),
+    Attribute: ($) =>
+      seq(semanticToken("parameter", field("name", $["XmlName"]!)), "=", field("value", $["AttrValue"]!)),
+    AttrValue: () => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
   },
 
   ui: {

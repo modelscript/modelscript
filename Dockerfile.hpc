@@ -20,7 +20,7 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 WORKDIR /src
 COPY . .
-RUN pnpm install --frozen-lockfile \
+RUN pnpm install --frozen-lockfile --ignore-scripts \
     && pnpm --filter @modelscript/runtime run asbuild:native \
     && pnpm --filter @modelscript/simulate run asbuild:native \
     && npx tsx scripts/build/wasm2c-codegen.ts --skip-asc

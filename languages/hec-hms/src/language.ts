@@ -4,7 +4,7 @@
  * ModelScript USACE HEC-HMS Language Definition.
  */
 
-import { iniSectionRules, language } from "@modelscript/dsl";
+import { iniSectionRules, language, semanticToken } from "@modelscript/dsl";
 import { lowerHmsToDae } from "./dae/hec-hms-to-dae.js";
 import { simulateSubbasinRunoff } from "./hydrology/scs-cn.js";
 import { lintHmsBasin } from "./lints/index.js";
@@ -233,8 +233,12 @@ export const hecHmsLanguage = language({
       },
     },
   ],
-  extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
-  rules: iniSectionRules,
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["IniComment"]!)],
+  rules: {
+    ...iniSectionRules,
+    IniIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./:-]*/),
+    IniNumber: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+  },
 });
 
 export default hecHmsLanguage;

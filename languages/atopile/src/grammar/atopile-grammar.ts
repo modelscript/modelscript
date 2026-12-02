@@ -28,9 +28,9 @@ export const atopileGrammar = language({
           semanticToken("keyword", "from"),
           field("source", $.StringLiteral),
           semanticToken("keyword", "import"),
-          field("target", $.Identifier),
+          semanticToken("class", field("target", $.Identifier)),
         ),
-        seq(semanticToken("keyword", "import"), field("target", $.Identifier)),
+        seq(semanticToken("keyword", "import"), semanticToken("class", field("target", $.Identifier))),
       ),
 
     BlockDef: ($) =>
@@ -43,36 +43,50 @@ export const atopileGrammar = language({
             semanticToken("keyword", "interface"),
           ),
         ),
-        field("name", $.Identifier),
-        optional(seq(semanticToken("keyword", "from"), field("base", $.Identifier))),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
+        optional(seq(semanticToken("keyword", "from"), semanticToken("type", field("base", $.Identifier)))),
         ":",
       ),
 
     Statement: ($) => choice($.SignalStmt, $.PinStmt, $.InstanceStmt, $.ConnectStmt, $.AssignStmt, $.AssertStmt),
 
-    SignalStmt: ($) => seq(semanticToken("keyword", "signal"), field("name", $.Identifier)),
+    SignalStmt: ($) =>
+      seq(semanticToken("keyword", "signal"), semanticToken("property", field("name", $.Identifier), ["declaration"])),
 
     PinStmt: ($) => seq(semanticToken("keyword", "pin"), field("number", choice($.NumberLiteral, $.Identifier))),
 
     InstanceStmt: ($) =>
-      seq(field("name", $.Identifier), "=", semanticToken("keyword", "new"), field("type", $.Identifier)),
+      seq(
+        semanticToken("property", field("name", $.Identifier), ["declaration"]),
+        semanticToken("operator", "="),
+        semanticToken("keyword", "new"),
+        semanticToken("type", field("type", $.Identifier)),
+      ),
 
-    ConnectStmt: ($) => seq(field("lhs", $.QualifiedRef), choice("~", "~>"), field("rhs", $.QualifiedRef)),
+    ConnectStmt: ($) =>
+      seq(field("lhs", $.QualifiedRef), semanticToken("operator", choice("~", "~>")), field("rhs", $.QualifiedRef)),
 
     AssignStmt: ($) =>
-      seq(field("lhs", $.QualifiedRef), "=", field("rhs", choice($.PhysicalValue, $.StringLiteral, $.QualifiedRef))),
+      seq(
+        field("lhs", $.QualifiedRef),
+        semanticToken("operator", "="),
+        field("rhs", choice($.PhysicalValue, $.StringLiteral, $.QualifiedRef)),
+      ),
 
     AssertStmt: ($) =>
       seq(
         semanticToken("keyword", "assert"),
         field("lhs", $.QualifiedRef),
-        field("op", choice(semanticToken("keyword", "within"), "<=", ">=", "<", ">", "==")),
+        field(
+          "op",
+          choice(semanticToken("keyword", "within"), semanticToken("operator", choice("<=", ">=", "<", ">", "=="))),
+        ),
         field("rhs", $.PhysicalValue),
       ),
 
     QualifiedRef: ($) => seq($.Identifier, repeat(seq(".", choice($.Identifier, $.NumberLiteral)))),
 
-    _OptionalUnit: ($) => optional($.Identifier),
+    _OptionalUnit: ($) => optional(semanticToken("type", $.Identifier)),
 
     PhysicalValue: ($) =>
       seq(
@@ -80,7 +94,7 @@ export const atopileGrammar = language({
         $._OptionalUnit,
         optional(
           choice(
-            seq("+/-", $.NumberLiteral, optional("%")),
+            seq(semanticToken("operator", "+/-"), $.NumberLiteral, optional(semanticToken("operator", "%"))),
             seq(semanticToken("keyword", "to"), $.NumberLiteral, $._OptionalUnit),
           ),
         ),
@@ -90,7 +104,7 @@ export const atopileGrammar = language({
 
     NumberLiteral: () => semanticToken("number", /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
 
     Comment: () => semanticToken("comment", /#[^\n]*/),
   },

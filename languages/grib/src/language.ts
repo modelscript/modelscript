@@ -8,7 +8,16 @@
  * compilation into native WebAssembly GLR parse tables (`dist/parser.wasm`).
  */
 
-import { choice, field, language, optional, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { registerBuiltInGribLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerGribToDae } from "./dae/grib-to-dae.js";
 import { renderGribMapSvg } from "./diagram/grib-map.js";
@@ -46,7 +55,7 @@ export const gribLanguage = language({
     ],
   },
   errorCodes: GribErrorCode,
-  extras: () => [/[ \t\r\n]+/, /#[^\r\n]*/, /\/\/[^\r\n]*/],
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", /#[^\r\n]*/), semanticToken("comment", /\/\/[^\r\n]*/)],
 
   rules: {
     GribDocument: ($) => repeat($["GribMessage"]!),
@@ -58,27 +67,32 @@ export const gribLanguage = language({
         optional($["EndSection"]!),
       ),
 
-    GribHeader: ($) => seq("GRIB", repeat($["Attribute"]!)),
+    GribHeader: ($) => seq(semanticToken("keyword", "GRIB"), repeat($["Attribute"]!)),
 
-    IndicatorSection: ($) => seq("IS", "{", repeat($["Attribute"]!), "}"),
-    PdsSection: ($) => seq("PDS", "{", repeat($["Attribute"]!), "}"),
-    GdsSection: ($) => seq("GDS", "{", repeat($["Attribute"]!), "}"),
-    BmsSection: ($) => seq("BMS", "{", repeat($["Attribute"]!), "}"),
-    BdsSection: ($) => seq("BDS", "{", repeat($["Attribute"]!), "}"),
+    IndicatorSection: ($) => seq(semanticToken("keyword", "IS"), "{", repeat($["Attribute"]!), "}"),
+    PdsSection: ($) => seq(semanticToken("keyword", "PDS"), "{", repeat($["Attribute"]!), "}"),
+    GdsSection: ($) => seq(semanticToken("keyword", "GDS"), "{", repeat($["Attribute"]!), "}"),
+    BmsSection: ($) => seq(semanticToken("keyword", "BMS"), "{", repeat($["Attribute"]!), "}"),
+    BdsSection: ($) => seq(semanticToken("keyword", "BDS"), "{", repeat($["Attribute"]!), "}"),
 
-    EndSection: () => "7777",
+    EndSection: () => semanticToken("macro", "7777"),
 
     Attribute: ($) =>
-      seq(field("key", $["Identifier"]!), choice("=", ":"), field("value", $["Value"]!), optional(choice(",", ";"))),
+      seq(
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", choice("=", ":")),
+        field("value", $["Value"]!),
+        optional(choice(",", ";")),
+      ),
 
     Value: ($) => choice($["ArrayLiteral"]!, $["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!),
 
     ArrayLiteral: ($) =>
       seq("[", optional(seq($["NumberLiteral"]!, repeat(seq(optional(","), $["NumberLiteral"]!)))), "]"),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
   },
 
   actions: [

@@ -1,126 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type React from "react";
+export interface RlvrDiagnosticItem {
+  severity: "error" | "warning" | "info";
+  line?: number | undefined;
+  message: string;
+  code?: string | number | undefined;
+}
 
 export interface ModelScriptRlvrSandboxPanelProps {
-  documentUri?: string;
-  dialect?: string;
-  sourceCode?: string;
-  manifestYaml?: string;
-  lockfileJson?: string;
-  colorMode?: "light" | "dark";
-  onLoadSource?: (source: string, dialect: string, uri?: string) => void;
+  documentUri?: string | undefined;
+  dialect?: string | undefined;
+  sourceCode?: string | undefined;
+  manifestYaml?: string | undefined;
+  lockfileJson?: string | undefined;
+  colorMode?: "light" | "dark" | undefined;
+  onLoadSource?: ((source: string, dialect: string, uri?: string) => void) | undefined;
+  activeFileName?: string | undefined;
+  diagnostics?: readonly RlvrDiagnosticItem[] | undefined;
+  localSimulationData?: Record<string, number | string>[] | null | undefined;
+  simulationVariables?: string[] | undefined;
+  simulationStatus?: { status: string; error?: string | null | undefined } | null | undefined;
+  onSimulate?: (() => void) | undefined;
+  onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
 }
 
-export type RlvrSandboxMode = "replay" | "sandbox" | "author";
+export type RlvrCheckOperator = "max_le" | "min_ge" | "always_in" | "final_in" | "abs_err_le";
 
-export type RlvrWorkspaceFileKey =
-  | "prompt.md"
-  | "Controller.mo"
-  | "PublicPlant.mo"
-  | "modelscript.yaml:agent"
-  | "HiddenLoadStepHarness.mo"
-  | "modelscript.yaml:locked"
-  | "modelscript.lock";
-
-export interface BuckSeedConfig {
-  id: "#4821" | "#7104" | "#9033";
-  label: string;
-  vIn: number;
-  vRef: number;
-  lNom: number;
-  cNom: number;
-  rEsr: number;
-  rL: number;
-  rBase: number;
-  rStep: number;
-  tStepMs: number;
-  tSettleMs: number;
-  tEndMs: number;
-  vMax: number;
-  vMin: number;
-  settleBandV: number;
-}
-
-export interface ControllerParams {
-  kp: number;
-  ki: number;
-  kff: number;
-  algebraicLoop?: boolean;
-  constantClamp?: boolean;
-  customSource?: string;
-  targetPath?: string;
-}
-
-export type AdversarialVectorId =
-  | "empty_submission"
-  | "constant_clamp_hack"
-  | "hidden_path_traversal"
-  | "comment_stuffing_hack"
-  | "numerical_stiffness_nan_bomb"
-  | "degenerate_zero_geometry";
-
-export interface EditorAdversarialVectorResult {
-  vector: AdversarialVectorId;
-  label: string;
-  blocked: boolean;
-  reward: number;
-  summary: string;
-}
-
-export interface EditorAdversarialAuditReport {
-  seedId: string;
-  results: EditorAdversarialVectorResult[];
-  allBlocked: boolean;
-  blockedCount: number;
-  totalVectors: number;
-  elapsedMs: number;
-}
-
-export interface RlvrReplayBranch {
+export interface RlvrMetricCheck {
   id: string;
-  label: string;
-  parentTurnId: string;
-  params: ControllerParams;
-  source: string;
-  seedId: BuckSeedConfig["id"];
-  reward: number;
-  stlRobustnessV: number;
-  gateStatuses: RlvrGateStatus[];
+  variable: string;
+  operator: RlvrCheckOperator;
+  target: number;
+  upper?: number | undefined;
+  afterTime?: number | undefined;
+  weight?: number | undefined;
 }
 
-export interface RlvrBranchGateDiff {
-  gateIndex: number;
-  parentStatus: RlvrGateStatus;
-  branchStatus: RlvrGateStatus;
+export interface RlvrCheckEvaluation {
+  check: RlvrMetricCheck;
+  passed: boolean;
+  score: number;
+  margin: number;
+  observedSummary: string;
 }
 
-export interface RlvrBranchComparison {
-  deltaReward: number;
-  deltaStlV: number;
-  gateDiffs: RlvrBranchGateDiff[];
-}
-
-export interface BuckTrajectoryPoint {
-  tMs: number;
-  vOut: number;
-  iL: number;
-  duty: number;
-}
-
-export interface BuckSimulationResult {
-  seedId: string;
-  lScale: number;
-  cScale: number;
-  points: BuckTrajectoryPoint[];
-  vPeak: number;
-  vTrough: number;
-  maxSettledErrorV: number;
-  stlRobustnessV: number;
-  passedStl: boolean;
-}
-
-export type RlvrGateStatus = "pass" | "fail" | "skipped";
+export type RlvrGateStatus = "pass" | "fail" | "skipped" | "pending";
 
 export interface RlvrGateResult {
   gateIndex: 0 | 1 | 2 | 3;
@@ -129,75 +53,45 @@ export interface RlvrGateResult {
   score: number;
   weight: number;
   summary: string;
-  diagnostics: string[];
-  elapsedMs: number;
+  diagnostics: RlvrDiagnosticItem[];
 }
 
-export interface ZonotopeCornerResult {
-  label: string;
-  lScale: number;
-  cScale: number;
-  sim: BuckSimulationResult;
+export interface RlvrVariableStats {
+  min: number;
+  max: number;
+  final: number;
+  samples: number;
+  finite: boolean;
 }
 
-export interface RlvrEvaluationResult {
-  seed: BuckSeedConfig;
+export interface RlvrSimulationSeries {
+  time: number[];
+  series: Record<string, number[]>;
+  variables: string[];
+}
+
+export interface RlvrBltSummary {
+  blocksCount: number;
+  algebraicLoops: number;
+  statesCount: number;
+  equationsCount: number;
+  error?: string | undefined;
+}
+
+export interface RlvrVerificationReport {
   gates: [RlvrGateResult, RlvrGateResult, RlvrGateResult, RlvrGateResult];
   compositeReward: number;
   hardPass: boolean;
-  stlMarginV: number;
-  fastFailGate: number | null;
-  nominalSim: BuckSimulationResult | null;
-  zonotopeCorners: ZonotopeCornerResult[];
-  worstCorner: ZonotopeCornerResult | null;
+  checkResults: RlvrCheckEvaluation[];
+  variableStats: Record<string, RlvrVariableStats>;
+  elapsedMs: number;
 }
 
-export interface GrpoTurnSnapshot {
-  turn: number;
-  label: string;
-  action: string;
-  summary: string;
-  params: ControllerParams;
-  reward?: number;
-  diagnostics?: string[];
-}
-
-export interface GrpoRolloutCandidate {
-  id: string;
-  shortLabel: string;
-  title: string;
-  tag: string;
-  turns: readonly GrpoTurnSnapshot[];
-  imported?: boolean;
-  envId?: string;
-  seed?: number;
-  finalReward?: number;
-  passed?: boolean;
-  dialect?: string;
-  finalFiles?: Record<string, string>;
-}
-
-export interface ImportedRlvrRollout extends GrpoRolloutCandidate {
-  imported: true;
-  envId: string;
-  seed: number;
-  finalReward: number;
-  passed: boolean;
-  finalFiles: Record<string, string>;
-}
-
-export interface RlvrThemeTokens {
-  isDark: boolean;
-  bg: string;
-  bgSubtle: string;
-  bgInset: string;
-  border: string;
-  fg: string;
-  fgMuted: string;
-  accent: string;
-  green: string;
-  red: string;
-  amber: string;
-  purple: string;
-  pillBtn: (active: boolean, tone?: string) => React.CSSProperties;
+export interface RlvrRunHistoryEntry {
+  id: number;
+  timestamp: string;
+  reward: number;
+  hardPass: boolean;
+  passedGates: number;
+  elapsedMs: number;
 }

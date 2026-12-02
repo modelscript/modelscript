@@ -7,12 +7,53 @@
 import { Doe2ErrorCode } from "../errors.js";
 import type { Doe2Diagnostic, Doe2Document, Doe2Range } from "../types.js";
 
-function zeroRange(): Doe2Range {
-  return { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1, startOffset: 0, endOffset: 0 };
+const DEFAULT_RANGE: Doe2Range = {
+  startLine: 1,
+  startColumn: 1,
+  endLine: 1,
+  endColumn: 2,
+  startOffset: 0,
+  endOffset: 1,
+};
+
+function isNonEmptyRange(range: Doe2Range | undefined): range is Doe2Range {
+  return Boolean(
+    range &&
+    (range.endOffset > range.startOffset || range.endLine > range.startLine || range.endColumn > range.startColumn),
+  );
+}
+
+function ensureNonEmptyRange(range: Doe2Range): Doe2Range {
+  const startLine = Math.max(1, range.startLine);
+  const startColumn = Math.max(1, range.startColumn);
+  const endLine = Math.max(startLine, range.endLine);
+  const endColumn = endLine === startLine ? Math.max(startColumn + 1, range.endColumn) : Math.max(1, range.endColumn);
+  const startOffset = Math.max(0, range.startOffset);
+  const endOffset = Math.max(startOffset + 1, range.endOffset);
+  return { startLine, startColumn, endLine, endColumn, startOffset, endOffset };
+}
+
+function resolveRange(candidate: Doe2Range | undefined, fallback: Doe2Range): Doe2Range {
+  return isNonEmptyRange(candidate) ? ensureNonEmptyRange(candidate) : ensureNonEmptyRange(fallback);
+}
+
+function resolveDocumentFallbackRange(doc: Doe2Document): Doe2Range {
+  const candidates: Array<Doe2Range | undefined> = [
+    doc.commands[0]?.range,
+    doc.runPeriod?.range,
+    doc.buildingLocation?.range,
+    doc.materials[0]?.range,
+    doc.spaces[0]?.range,
+  ];
+  for (const c of candidates) {
+    if (isNonEmptyRange(c)) return ensureNonEmptyRange(c);
+  }
+  return DEFAULT_RANGE;
 }
 
 export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
   const diags: Doe2Diagnostic[] = [];
+  const docFallbackRange = resolveDocumentFallbackRange(doc);
 
   // 1. Parse / syntax & missing '..' terminator errors (DOE1001, DOE1002)
   for (const err of doc.parseErrors) {
@@ -22,7 +63,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: err.message,
-      range: err.range,
+      range: resolveRange(err.range, docFallbackRange),
     });
   }
 
@@ -38,7 +79,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(kind, item.name),
-          range: item.range,
+          range: resolveRange(item.range, docFallbackRange),
         });
       } else {
         seen.add(key);
@@ -72,7 +113,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(lay.name, matRef),
-          range: lay.range,
+          range: resolveRange(lay.range, docFallbackRange),
         });
       }
     }
@@ -80,6 +121,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
 
   // 4. CONSTRUCTION -> LAYERS / MATERIAL reference check (DOE2002)
   for (const con of doc.constructions) {
+    const conRange = resolveRange(con.range, docFallbackRange);
     if (con.layersName && !layersNames.has(con.layersName.toLowerCase())) {
       const spec = Doe2ErrorCode.UNDEFINED_CONSTRUCTION_REF;
       diags.push({
@@ -87,7 +129,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(con.name, "LAYERS", con.layersName),
-        range: con.range,
+        range: conRange,
       });
     }
     if (con.materialName && !materialNames.has(con.materialName.toLowerCase())) {
@@ -97,13 +139,14 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(con.name, "MATERIAL", con.materialName),
-        range: con.range,
+        range: conRange,
       });
     }
   }
 
   // 5. Surfaces -> CONSTRUCTION reference check (DOE2003) & non-positive area/dims (DOE3003)
   for (const surf of doc.surfaces) {
+    const surfRange = resolveRange(surf.range, docFallbackRange);
     if (surf.constructionName && !constructionNames.has(surf.constructionName.toLowerCase())) {
       const spec = Doe2ErrorCode.UNDEFINED_SURFACE_CONSTRUCTION;
       diags.push({
@@ -111,7 +154,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.kind, surf.name, surf.constructionName),
-        range: surf.range,
+        range: surfRange,
       });
     }
     if (surf.area !== undefined && surf.area <= 0) {
@@ -121,7 +164,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.kind, surf.name, "AREA", surf.area),
-        range: surf.range,
+        range: surfRange,
       });
     }
     if (surf.width !== undefined && surf.width <= 0) {
@@ -131,7 +174,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.kind, surf.name, "WIDTH", surf.width),
-        range: surf.range,
+        range: surfRange,
       });
     }
     if (surf.height !== undefined && surf.height <= 0) {
@@ -141,13 +184,14 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.kind, surf.name, "HEIGHT", surf.height),
-        range: surf.range,
+        range: surfRange,
       });
     }
   }
 
   // 6. WINDOW -> GLASS-TYPE (DOE2004), parent surface (DOE4001), area/dims (DOE3003)
   for (const win of doc.windows) {
+    const winRange = resolveRange(win.range, docFallbackRange);
     if (win.glassTypeName && !glassTypeNames.has(win.glassTypeName.toLowerCase())) {
       const spec = Doe2ErrorCode.UNDEFINED_GLASS_TYPE;
       diags.push({
@@ -155,7 +199,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(win.name, win.glassTypeName),
-        range: win.range,
+        range: winRange,
       });
     }
     if (!win.parentSurfaceName) {
@@ -165,7 +209,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("WINDOW", win.name),
-        range: win.range,
+        range: winRange,
       });
     }
     if (win.area !== undefined && win.area <= 0) {
@@ -175,13 +219,14 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("WINDOW", win.name, "AREA", win.area),
-        range: win.range,
+        range: winRange,
       });
     }
   }
 
   // 7. DOOR -> CONSTRUCTION (DOE2003), parent surface (DOE4001), area (DOE3003)
   for (const door of doc.doors) {
+    const doorRange = resolveRange(door.range, docFallbackRange);
     if (door.constructionName && !constructionNames.has(door.constructionName.toLowerCase())) {
       const spec = Doe2ErrorCode.UNDEFINED_SURFACE_CONSTRUCTION;
       diags.push({
@@ -189,7 +234,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("DOOR", door.name, door.constructionName),
-        range: door.range,
+        range: doorRange,
       });
     }
     if (!door.parentSurfaceName) {
@@ -199,7 +244,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("DOOR", door.name),
-        range: door.range,
+        range: doorRange,
       });
     }
     if (door.area !== undefined && door.area <= 0) {
@@ -209,7 +254,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("DOOR", door.name, "AREA", door.area),
-        range: door.range,
+        range: doorRange,
       });
     }
   }
@@ -225,7 +270,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(zone.name, zone.spaceName),
-          range: zone.range,
+          range: resolveRange(zone.range, docFallbackRange),
         });
       } else {
         linkedSpaces.add(zone.spaceName.toLowerCase());
@@ -235,6 +280,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
 
   // 9. MATERIAL physical properties check (DOE3001, DOE3002)
   for (const mat of doc.materials) {
+    const matRange = resolveRange(mat.range, docFallbackRange);
     if (mat.thickness !== undefined && mat.thickness <= 0) {
       const spec = Doe2ErrorCode.NON_POSITIVE_THICKNESS;
       diags.push({
@@ -242,7 +288,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(mat.name, mat.thickness),
-        range: mat.range,
+        range: matRange,
       });
     }
     if (mat.conductivity !== undefined && mat.conductivity <= 0) {
@@ -252,7 +298,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(mat.name, "CONDUCTIVITY", mat.conductivity),
-        range: mat.range,
+        range: matRange,
       });
     }
     if (mat.resistance !== undefined && mat.resistance <= 0) {
@@ -262,13 +308,14 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(mat.name, "RESISTANCE", mat.resistance),
-        range: mat.range,
+        range: matRange,
       });
     }
   }
 
   // 10. SPACE physical properties check (DOE3003) & unlinked space info (DOE5006)
   for (const sp of doc.spaces) {
+    const spRange = resolveRange(sp.range, docFallbackRange);
     if (sp.area !== undefined && sp.area <= 0) {
       const spec = Doe2ErrorCode.NON_POSITIVE_AREA;
       diags.push({
@@ -276,7 +323,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("SPACE", sp.name, "AREA", sp.area),
-        range: sp.range,
+        range: spRange,
       });
     }
     if (sp.volume !== undefined && sp.volume <= 0) {
@@ -286,7 +333,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message("SPACE", sp.name, "VOLUME", sp.volume),
-        range: sp.range,
+        range: spRange,
       });
     }
     if (doc.zones.length > 0 && !linkedSpaces.has(sp.name.toLowerCase())) {
@@ -296,13 +343,14 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(sp.name),
-        range: sp.range,
+        range: spRange,
       });
     }
   }
 
   // 11. DAY-SCHEDULE value bounds check (DOE3004)
   for (const ds of doc.daySchedules) {
+    const dsRange = resolveRange(ds.range, docFallbackRange);
     if (ds.values.length === 0) {
       const spec = Doe2ErrorCode.INVALID_SCHEDULE_VALUE;
       diags.push({
@@ -310,7 +358,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(ds.name, "no hourly values provided"),
-        range: ds.range,
+        range: dsRange,
       });
       continue;
     }
@@ -324,7 +372,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ds.name, `non-finite value at hour ${h + 1}`),
-          range: ds.range,
+          range: dsRange,
         });
         break;
       }
@@ -335,7 +383,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ds.name, `${schedType} value '${v}' at hour ${h + 1} must be within [0, 1]`),
-          range: ds.range,
+          range: dsRange,
         });
         break;
       }
@@ -346,7 +394,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ds.name, `MULTIPLIER value '${v}' at hour ${h + 1} must be >= 0`),
-          range: ds.range,
+          range: dsRange,
         });
         break;
       }
@@ -362,7 +410,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(),
-      range: lastCmd ? lastCmd.range : zeroRange(),
+      range: resolveRange(lastCmd?.range, docFallbackRange),
     });
   }
 

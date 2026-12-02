@@ -39,7 +39,7 @@ export const MeasurementHud: React.FC<MeasurementHudProps> = ({
         border: "1px solid var(--color-accent-cyan, #06b6d4)",
         borderRadius: "6px",
         fontSize: "11px",
-        fontFamily: "var(--font-mono, monospace)",
+        fontFamily: "var(--ms-font-mono, monospace)",
         flexShrink: 0,
       }}
     >

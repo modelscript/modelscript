@@ -23,9 +23,15 @@ import {
 } from "@modelscript/runtime";
 import type { Diagnostic, Hover, Location, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { computeLineStarts, offsetToPosition } from "../bridge/position-index.js";
+import { offsetToPosition } from "../bridge/position-index.js";
+import {
+  encodeWasmSemanticTokensToLspData,
+  resolveWasmFacadeAndRoot,
+  sliceSemanticTokensData,
+} from "../providers/semanticTokensProvider.js";
 import { LanguageRegistry, type LanguagePlugin, type WasmParserInstance } from "../registry/LanguageRegistry.js";
 import { printArenaExpression } from "../utils/arena-utils.js";
+import type { CstTreeLike } from "../utils/ast-utils.js";
 
 export interface LspRuntimePosition {
   line: number;
@@ -390,114 +396,6 @@ function extractWasmFacadeDiagnostics(
   return { diagnostics, hasSyntaxErrors, usedFacade: true };
 }
 
-const BUILTIN_TYPE_NAMES = new Set(["Real", "Integer", "Boolean", "String", "Natural"]);
-
-function encodeCstSemanticTokens(rootNode: unknown, source: string, plugin?: LanguagePlugin): number[] {
-  const rawTokens: { line: number; char: number; len: number; typeIdx: number; mod: number }[] = [];
-  const stack: { node: unknown; parentType: string; grandParentType: string }[] = [
-    { node: rootNode, parentType: "", grandParentType: "" },
-  ];
-  const monarch = (plugin?.languageDef as { monarch?: { typeKeywords?: string[]; keywords?: string[] } } | undefined)
-    ?.monarch;
-  const typeKwSet = new Set<string>(monarch?.typeKeywords ?? Array.from(BUILTIN_TYPE_NAMES));
-  const kwSet = new Set<string>(monarch?.keywords ?? []);
-  let sourceLineStarts: number[] | undefined;
-  let safety = 0;
-
-  while (stack.length > 0 && safety < 25_000) {
-    safety++;
-    const { node, parentType, grandParentType } = stack.pop()!;
-    if (!node || typeof node !== "object") continue;
-    const n = node as {
-      type?: string;
-      isNamed?: boolean;
-      startIndex?: number;
-      endIndex?: number;
-      startPosition?: { row: number; column: number };
-      children?: unknown[];
-    };
-    const nodeType = n.type ?? "";
-    const kids = n.children;
-
-    if (!kids || kids.length === 0) {
-      const start = n.startIndex ?? -1;
-      const end = n.endIndex ?? -1;
-      if (start >= 0 && end > start && end <= source.length) {
-        const text = source.slice(start, end);
-        if (text.includes("\n")) continue; // single-line semantic tokens only
-        const t = nodeType.toLowerCase();
-        const p = parentType.toLowerCase();
-        const gp = grandParentType.toLowerCase();
-        let typeIdx = -1;
-        let mod = 0;
-
-        // 0:keyword, 1:type, 2:class, 3:variable, 4:parameter, 5:function,
-        // 6:string, 7:number, 8:operator, 9:comment, 10:namespace, 11:enumMember
-        if (t.includes("comment") || p.includes("comment")) {
-          typeIdx = 9;
-        } else if (t.includes("string") || t.includes("char") || t.includes("quoted") || p.includes("string")) {
-          typeIdx = 6;
-        } else if (t.includes("number") || t.includes("float") || t.includes("int") || t === "real") {
-          typeIdx = 7;
-        } else if (t.includes("type_name") || t === "type" || typeKwSet.has(text)) {
-          typeIdx = 1;
-        } else if (kwSet.has(text) || (!n.isNamed && /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(text))) {
-          typeIdx = 0;
-        } else if (t === "ident" || t === "identifier") {
-          if (p.includes("package") || gp.includes("package")) {
-            typeIdx = 10;
-            mod = 1;
-          } else if (p.includes("function_call") || gp.includes("function_call") || p.includes("call")) {
-            typeIdx = 5;
-          } else if (p.includes("class") || gp.includes("class_definition") || p.includes("long_class_specifier")) {
-            typeIdx = 2;
-            mod = 1;
-          } else if (p.includes("type_specifier") || gp.includes("type_specifier")) {
-            typeIdx = 1;
-          } else if (p.includes("parameter") || gp.includes("parameter")) {
-            typeIdx = 4;
-          } else {
-            typeIdx = 3;
-          }
-        } else if (t.includes("attr_name") || t.includes("property") || t.includes("field")) {
-          typeIdx = 4;
-        } else if (t.includes("func") || t.includes("method") || t.includes("call")) {
-          typeIdx = 5;
-        } else if (!n.isNamed && /^[^a-zA-Z0-9_\s{}()[\].,;:]+$/.test(text)) {
-          typeIdx = 8;
-        }
-
-        if (typeIdx >= 0) {
-          const pos = n.startPosition
-            ? { line: n.startPosition.row, character: n.startPosition.column }
-            : offsetToPosition(source, start, (sourceLineStarts ??= computeLineStarts(source)));
-          rawTokens.push({ line: pos.line, char: pos.character, len: end - start, typeIdx, mod });
-        }
-      }
-      continue;
-    }
-
-    for (let i = kids.length - 1; i >= 0; i--) {
-      stack.push({ node: kids[i], parentType: nodeType, grandParentType: parentType });
-    }
-  }
-
-  rawTokens.sort((a, b) => (a.line !== b.line ? a.line - b.line : a.char - b.char));
-
-  const data: number[] = [];
-  let prevLine = 0;
-  let prevChar = 0;
-  for (const tok of rawTokens) {
-    const deltaLine = tok.line - prevLine;
-    const deltaStart = deltaLine === 0 ? tok.char - prevChar : tok.char;
-    if (deltaLine < 0 || deltaStart < 0 || tok.len <= 0) continue;
-    data.push(deltaLine, deltaStart, tok.len, tok.typeIdx, tok.mod);
-    prevLine = tok.line;
-    prevChar = tok.char;
-  }
-  return data;
-}
-
 export interface RuntimeBltAnalysisData {
   className?: string | undefined;
   status: "balanced" | "underdetermined" | "overdetermined" | "empty";
@@ -833,14 +731,6 @@ export function buildLanguagePluginFromModule(opts: BuildLanguagePluginOptions):
     }
   }
 
-  const semanticTokensFn = findFn((n) => n === "getSemanticTokens" || /^get[A-Z].*SemanticTokens$/.test(n));
-  if (semanticTokensFn) {
-    customHandlers.semanticTokens = async (doc: TextDocument, tree?: unknown) => {
-      const res = await semanticTokensFn(doc.getText(), tree, doc.uri);
-      return Array.isArray(res) ? res : [];
-    };
-  }
-
   return {
     id: opts.id,
     name: opts.name,
@@ -1109,27 +999,45 @@ export function createLspRuntime(options: LspRuntimeOptions = {}): LspRuntime {
         return { handled: true, result: result ?? null };
       }
 
-      if (method === "textDocument/semanticTokens/full") {
-        if (ch?.semanticTokens) {
-          const data = await ch.semanticTokens(entry.doc, entry.tree);
-          return { handled: true, result: { data: Array.isArray(data) ? data : [] } };
-        }
-        const treeAny = entry.tree as { getSemanticTokens?: () => Uint32Array | number[] } | undefined;
-        if (typeof treeAny?.getSemanticTokens === "function") {
+      if (method === "textDocument/semanticTokens/full" || method === "textDocument/semanticTokens/range") {
+        const range =
+          method === "textDocument/semanticTokens/range" ? (params["range"] as Range | undefined) : undefined;
+        let fullData: number[] = [];
+        const { rootPtr, wasmFacade } = resolveWasmFacadeAndRoot(entry.tree as CstTreeLike | undefined, plugin);
+        if (range && rootPtr && typeof wasmFacade?.getSemanticTokensRange === "function") {
           try {
-            const raw = treeAny.getSemanticTokens();
-            if (raw && raw.length >= 5) {
-              return { handled: true, result: { data: Array.from(raw) } };
+            const startOffset = entry.doc.offsetAt(range.start);
+            const endOffset = entry.doc.offsetAt(range.end);
+            const raw = wasmFacade.getSemanticTokensRange(rootPtr, startOffset, endOffset, text);
+            if (raw && raw.length >= 4) {
+              return {
+                handled: true,
+                result: {
+                  data: encodeWasmSemanticTokensToLspData(raw, text, plugin.semanticLegend, {
+                    startOffset,
+                    endOffset,
+                  }),
+                },
+              };
             }
           } catch {
-            // fall through to CST encoder
+            // fall through to full WASM semantic tokens
           }
         }
-        if (entry.tree?.rootNode) {
-          const data = encodeCstSemanticTokens(entry.tree.rootNode, text, plugin);
-          return { handled: true, result: { data } };
+        if (rootPtr && typeof wasmFacade?.getSemanticTokens === "function") {
+          try {
+            const raw = wasmFacade.getSemanticTokens(rootPtr, text);
+            if (raw && raw.length >= 4) {
+              fullData = encodeWasmSemanticTokensToLspData(raw, text, plugin.semanticLegend);
+            }
+          } catch {
+            fullData = [];
+          }
         }
-        return { handled: true, result: { data: [] } };
+        return {
+          handled: true,
+          result: { data: range ? sliceSemanticTokensData(fullData, range) : fullData },
+        };
       }
 
       if (method === "modelscript/analyzeBlt") {

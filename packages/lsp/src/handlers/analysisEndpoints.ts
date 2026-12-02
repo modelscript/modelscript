@@ -33,6 +33,7 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Diagnostic } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
@@ -729,6 +730,16 @@ export function registerAnalysisEndpoints(context: LspContext) {
                     (wd.startOffset !== undefined
                       ? textDoc.positionAt(Math.max(0, wd.startOffset))
                       : { line: 0, character: 0 });
+                  const rawEndPos =
+                    wd.range?.end ??
+                    (wd.endOffset !== undefined
+                      ? textDoc.positionAt(Math.max(wd.startOffset ?? 0, wd.endOffset))
+                      : pos);
+                  const endLine1 = Math.max(pos.line + 1, rawEndPos.line + 1);
+                  const endColumn1 =
+                    endLine1 === pos.line + 1
+                      ? Math.max(pos.character + 2, rawEndPos.character + 1)
+                      : Math.max(1, rawEndPos.character + 1);
                   const codeId =
                     codeNum !== undefined
                       ? `${isSysml ? "S" : isModelica ? "M" : ""}${codeNum}`
@@ -748,18 +759,32 @@ export function registerAnalysisEndpoints(context: LspContext) {
                       uri: params.uri,
                       line: pos.line + 1,
                       column: pos.character + 1,
+                      endLine: endLine1,
+                      endColumn: endColumn1,
                     },
                   });
                 }
               }
 
               if (rootHasErr && compilerViolations.length === 0) {
+                const lines = sourceText.split("\n");
+                const firstNonEmptyIdx = Math.max(
+                  0,
+                  lines.findIndex((l) => l.trim().length > 0),
+                );
+                const firstLineText = lines[firstNonEmptyIdx]?.trimEnd() ?? "";
                 compilerViolations.push({
                   id: "MSC-SYNTAX-ERROR",
                   stage: "syntax_and_lints",
                   severity: "error",
                   message: "Syntax error detected in source file.",
-                  location: { uri: params.uri, line: 1, column: 1 },
+                  location: {
+                    uri: params.uri,
+                    line: firstNonEmptyIdx + 1,
+                    column: 1,
+                    endLine: firstNonEmptyIdx + 1,
+                    endColumn: Math.max(2, firstLineText.length + 1),
+                  },
                 });
               }
             } finally {
@@ -777,16 +802,26 @@ export function registerAnalysisEndpoints(context: LspContext) {
               | Array<{
                   severity?: number;
                   code?: string | number;
+                  source?: string;
                   message?: string;
-                  range?: { start: { line: number; character: number } };
+                  range?: {
+                    start: { line: number; character: number };
+                    end?: { line: number; character: number };
+                  };
                 }>
               | undefined);
           if (Array.isArray(semDiags)) {
             evaluatedSyntaxOrLints = true;
             for (const sd of semDiags) {
+              if (sd.source === "modelscript-verifier") continue;
               if (sd.severity !== undefined && sd.severity !== 1) continue;
               const line0 = sd.range?.start.line ?? 0;
               const col0 = sd.range?.start.character ?? 0;
+              const endLine0 = Math.max(line0, sd.range?.end?.line ?? line0);
+              const endCol0 =
+                endLine0 === line0
+                  ? Math.max(col0 + 1, sd.range?.end?.character ?? col0 + 1)
+                  : Math.max(0, sd.range?.end?.character ?? 0);
               const codeId = sd.code !== undefined ? String(sd.code) : "MSC-SEMANTIC-ERROR";
               const msg = String(sd.message || "Semantic error").trim();
               const dedupKey = `${line0}:${col0}:${codeId}:${msg}`;
@@ -801,6 +836,8 @@ export function registerAnalysisEndpoints(context: LspContext) {
                   uri: params.uri,
                   line: line0 + 1,
                   column: col0 + 1,
+                  endLine: endLine0 + 1,
+                  endColumn: endCol0 + 1,
                 },
               });
             }
@@ -856,6 +893,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
+        const verifierLspDiags: Diagnostic[] = [];
         if (arena && arena.eqCount > 0 && (langId === "modelica" || langId === "modelscript")) {
           const hasStructuralDiag = compilerViolations.some((v) => v.id === "M7101" || v.id === "M7102");
           if (!hasStructuralDiag) {
@@ -864,24 +902,36 @@ export function registerAnalysisEndpoints(context: LspContext) {
               evaluatedSyntaxOrLints = true;
               let line = 1;
               let column = 1;
-              if (sourceText && singularity.eqText) {
-                const eqPos = sourceText.indexOf(singularity.eqText);
-                const matchPos =
-                  eqPos !== -1
-                    ? eqPos
-                    : (() => {
-                        const lhs = singularity.eqText.split("=")[0]?.trim();
-                        if (!lhs) return -1;
-                        const eqSec = sourceText.indexOf("equation");
-                        return sourceText.indexOf(lhs, eqSec >= 0 ? eqSec : 0);
-                      })();
-                if (matchPos >= 0) {
-                  const prefix = sourceText.slice(0, matchPos);
-                  const nlCount = prefix.split("\n").length - 1;
-                  const lastNl = prefix.lastIndexOf("\n");
-                  line = nlCount + 1;
-                  column = matchPos - lastNl;
+              let endLine = 1;
+              let endColumn = 2;
+              if (sourceText) {
+                let matchPos = -1;
+                if (singularity.eqText) {
+                  const eqPos = sourceText.indexOf(singularity.eqText);
+                  matchPos =
+                    eqPos !== -1
+                      ? eqPos
+                      : (() => {
+                          const lhs = singularity.eqText.split("=")[0]?.trim();
+                          if (!lhs) return -1;
+                          const eqSec = sourceText.indexOf("equation");
+                          return sourceText.indexOf(lhs, eqSec >= 0 ? eqSec : 0);
+                        })();
                 }
+                if (matchPos < 0) {
+                  const eqSec = sourceText.search(/\bequation\b/);
+                  matchPos = eqSec >= 0 ? eqSec : 0;
+                }
+                const prefix = sourceText.slice(0, matchPos);
+                const nlCount = prefix.split("\n").length - 1;
+                const lastNl = prefix.lastIndexOf("\n");
+                line = nlCount + 1;
+                column = matchPos - lastNl;
+                const nextNl = sourceText.indexOf("\n", matchPos);
+                const rawLineEnd = nextNl >= 0 ? nextNl : sourceText.length;
+                const trimmedSpanLen = sourceText.slice(matchPos, rawLineEnd).trimEnd().length;
+                endLine = line;
+                endColumn = column + Math.max(1, trimmedSpanLen);
               }
               const dedupKey = `${line - 1}:${column - 1}:${singularity.code}:${singularity.message}`;
               if (!seenCompilerViolationKeys.has(dedupKey)) {
@@ -891,9 +941,19 @@ export function registerAnalysisEndpoints(context: LspContext) {
                   stage: "syntax_and_lints",
                   severity: "error",
                   message: singularity.message,
-                  location: { uri: params.uri, line, column },
+                  location: { uri: params.uri, line, column, endLine, endColumn },
                 });
               }
+              verifierLspDiags.push({
+                range: {
+                  start: { line: line - 1, character: column - 1 },
+                  end: { line: endLine - 1, character: Math.max(column, endColumn - 1) },
+                },
+                severity: 1,
+                code: singularity.code,
+                source: "modelscript-verifier",
+                message: singularity.message,
+              });
             }
           }
         }
@@ -1283,6 +1343,61 @@ export function registerAnalysisEndpoints(context: LspContext) {
                 `[verifyAll] Polyglot digital thread coordinator warning: ${polyErr instanceof Error ? polyErr.message : String(polyErr)}`,
               );
             }
+          }
+        }
+
+        if (!hasStaleDocument()) {
+          const existingSemDiags = context.validationService?.lastSemanticDiagnostics?.get?.(params.uri) ?? [];
+          const existingSemKeys = new Set(
+            existingSemDiags.map(
+              (d) =>
+                `${d.range?.start?.line ?? 0}:${d.range?.start?.character ?? 0}:${d.code ?? ""}:${String(d.message || "").trim()}`,
+            ),
+          );
+          const seenVerifierKeys = new Set(
+            verifierLspDiags.map(
+              (d) => `${d.range.start.line}:${d.range.start.character}:${d.code ?? ""}:${d.message}`,
+            ),
+          );
+          const sourceLines = sourceText ? sourceText.split("\n") : [];
+
+          for (const [stageKey, st] of Object.entries(report.stages ?? {})) {
+            if (stageKey === "polyglotDigitalThread" || st?.passed !== false) continue;
+            for (const v of st.violations ?? []) {
+              const loc = v?.location;
+              if (!loc || typeof loc.line !== "number" || loc.line < 1) continue;
+              if (loc.uri && loc.uri !== params.uri) continue;
+              const startLine0 = loc.line - 1;
+              const startChar0 = Math.max(0, (loc.column ?? 1) - 1);
+              const endLine0 = Math.max(startLine0, (loc.endLine ?? loc.line) - 1);
+              let endChar0 = loc.endColumn !== undefined ? Math.max(0, loc.endColumn - 1) : startChar0 + 1;
+              if (endLine0 === startLine0 && endChar0 <= startChar0) {
+                const lineText = sourceLines[startLine0]?.trimEnd() ?? "";
+                endChar0 = Math.max(startChar0 + 1, lineText.length);
+              }
+              const msg = String(v.message || st.summary || "Verification constraint violated.").trim();
+              const codeStr = v.id !== undefined ? String(v.id) : "";
+              const key = `${startLine0}:${startChar0}:${codeStr}:${msg}`;
+              if (stageKey === "syntax_and_lints" && existingSemKeys.has(key)) continue;
+              if (seenVerifierKeys.has(key)) continue;
+              seenVerifierKeys.add(key);
+              verifierLspDiags.push({
+                range: {
+                  start: { line: startLine0, character: startChar0 },
+                  end: { line: endLine0, character: endChar0 },
+                },
+                severity: v.severity === "warning" ? 2 : v.severity === "note" ? 3 : 1,
+                ...(v.id !== undefined ? { code: v.id } : {}),
+                source: "modelscript-verifier",
+                message: msg,
+              });
+            }
+          }
+
+          if (typeof context.validationService?.mergeVerifierDiagnostics === "function") {
+            context.validationService.mergeVerifierDiagnostics(params.uri, sourceText, verifierLspDiags);
+          } else if (verifierLspDiags.length > 0 && typeof context.connection?.sendDiagnostics === "function") {
+            context.connection.sendDiagnostics({ uri: params.uri, diagnostics: verifierLspDiags });
           }
         }
 

@@ -1175,6 +1175,82 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
   srcLexLen = lexLen;
   return SyntaxType.ERROR;
 }
+
+export function lexExtraToken(pos: u32): i32 {
+  let scanP: u32 = pos;
+  while (scanP < inputLength) {
+    let c: i32 = peekChar(scanP);
+    if (${(hasWhitespaceExtra ? wsSkipCodePoints : [32, 0xfeff, 9, 10, 13]).map((cp) => (cp === 0xfeff ? "c == 0xFEFF" : `c == ${cp}`)).join(" || ")}) {
+      scanP += peekCharLen(scanP);
+      continue;
+    }
+    break;
+  }
+  lexPos = scanP;
+  srcLexPos = scanP;
+  lexLen = 0;
+  srcLexLen = 0;
+  if (scanP >= inputLength) return -1;
+`;
+  if (sp && sp.lineComment) {
+    const lcCps = toCodePoints(sp.lineComment);
+    if (lcCps.length === 2) {
+      lexerCode += `  {
+    let c0: i32 = peekChar(scanP);
+    let c0Len: u32 = peekCharLen(scanP);
+    let c1: i32 = scanP + c0Len < inputLength ? peekChar(scanP + c0Len) : 0;
+    if (c0 == ${lcCps[0]} && c1 == ${lcCps[1]}) {
+      let end: u32 = scanP + c0Len + peekCharLen(scanP + c0Len);
+      while (end < inputLength && peekChar(end) != 10 && peekChar(end) != 13) end += peekCharLen(end);
+      lexLen = end - scanP;
+      srcLexLen = lexLen;
+      lexPos = end;
+      return -2;
+    }
+  }\n`;
+    } else if (lcCps.length === 1) {
+      lexerCode += `  if (peekChar(scanP) == ${lcCps[0]}) {
+    let end: u32 = scanP + peekCharLen(scanP);
+    while (end < inputLength && peekChar(end) != 10 && peekChar(end) != 13) end += peekCharLen(end);
+    lexLen = end - scanP;
+    srcLexLen = lexLen;
+    lexPos = end;
+    return -2;
+  }\n`;
+    }
+  }
+  if (sp && sp.nestedComment) {
+    const oCps = toCodePoints(sp.nestedComment.open);
+    const cCps = toCodePoints(sp.nestedComment.close);
+    const o0 = oCps[0];
+    const o1 = oCps.length > 1 ? oCps[1] : 0;
+    const c0 = cCps[0];
+    const c1 = cCps.length > 1 ? cCps[1] : 0;
+    lexerCode += `  {
+    let c0: i32 = peekChar(scanP);
+    let c0Len: u32 = peekCharLen(scanP);
+    let c1: i32 = scanP + c0Len < inputLength ? peekChar(scanP + c0Len) : 0;
+    if (c0 == ${o0}${oCps.length > 1 ? ` && c1 == ${o1}` : ""}) {
+      let end: u32 = scanP + c0Len${oCps.length > 1 ? " + peekCharLen(scanP + c0Len)" : ""};
+      let commentDepth: u32 = 1;
+      while (end < inputLength && commentDepth > 0) {
+        let cc = peekChar(end);
+        let ccLen = peekCharLen(end);
+        let cn = end + ccLen < inputLength ? peekChar(end + ccLen) : 0;
+        let cnLen = end + ccLen < inputLength ? peekCharLen(end + ccLen) : 0;
+        if (cc == ${o0}${oCps.length > 1 ? ` && cn == ${o1}` : ""}) { commentDepth++; end += ccLen${oCps.length > 1 ? " + cnLen" : ""}; }
+        else if (cc == ${c0}${cCps.length > 1 ? ` && cn == ${c1}` : ""}) { commentDepth--; end += ccLen${cCps.length > 1 ? " + cnLen" : ""}; }
+        else { end += ccLen; }
+      }
+      lexLen = end - scanP;
+      srcLexLen = lexLen;
+      lexPos = end;
+      return -2;
+    }
+  }\n`;
+  }
+  lexerCode += `  return lex(scanP);
+}
 `;
   lexerCode += helpers;
 

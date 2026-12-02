@@ -25,10 +25,39 @@ const DEFAULT_RANGE: DicomRtSourceRange = {
   startLine: 1,
   startColumn: 1,
   endLine: 1,
-  endColumn: 1,
+  endColumn: 2,
   startOffset: 0,
-  endOffset: 0,
+  endOffset: 1,
 };
+
+function isNonEmptyRange(range: DicomRtSourceRange | undefined): range is DicomRtSourceRange {
+  return Boolean(
+    range &&
+    (range.endOffset > range.startOffset || range.endLine > range.startLine || range.endColumn > range.startColumn),
+  );
+}
+
+function ensureNonEmptyRange(range: DicomRtSourceRange): DicomRtSourceRange {
+  const startLine = Math.max(1, range.startLine);
+  const startColumn = Math.max(1, range.startColumn);
+  const endLine = Math.max(startLine, range.endLine);
+  const endColumn = endLine === startLine ? Math.max(startColumn + 1, range.endColumn) : Math.max(1, range.endColumn);
+  const startOffset = Math.max(0, range.startOffset);
+  const endOffset = Math.max(startOffset + 1, range.endOffset);
+  return { startLine, startColumn, endLine, endColumn, startOffset, endOffset };
+}
+
+function resolveRange(candidate: DicomRtSourceRange | undefined, fallback: DicomRtSourceRange): DicomRtSourceRange {
+  return isNonEmptyRange(candidate) ? ensureNonEmptyRange(candidate) : ensureNonEmptyRange(fallback);
+}
+
+function resolveDocumentRange(doc: DicomRtDocument): DicomRtSourceRange {
+  if (isNonEmptyRange(doc.range)) return ensureNonEmptyRange(doc.range);
+  if (isNonEmptyRange(doc.structures[0]?.range)) return ensureNonEmptyRange(doc.structures[0]!.range);
+  if (isNonEmptyRange(doc.beams[0]?.range)) return ensureNonEmptyRange(doc.beams[0]!.range);
+  if (isNonEmptyRange(doc.dvhs[0]?.range)) return ensureNonEmptyRange(doc.dvhs[0]!.range);
+  return DEFAULT_RANGE;
+}
 
 export const DicomRtErrorCode = {
   MISSING_TARGET_VOLUME: {
@@ -105,7 +134,7 @@ export const DicomRtErrorCode = {
 
 export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
   const diagnostics: DicomRtDiagnostic[] = [];
-  const docRange = doc.range ?? DEFAULT_RANGE;
+  const docRange = resolveDocumentRange(doc);
 
   // ───────────────────────────────────────────────────────────────────────────
   // M9201: Plan contains no target ROI (PTV, CTV, or GTV)
@@ -136,7 +165,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
         doc.structFrameOfReferenceUid,
         doc.frameOfReferenceUid,
       ),
-      range: doc.structures[0]?.range ?? docRange,
+      range: resolveRange(doc.structures[0]?.range, docRange),
     });
   }
 
@@ -150,7 +179,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
         doc.doseFrameOfReferenceUid,
         doc.frameOfReferenceUid,
       ),
-      range: doc.dvhs[0]?.range ?? docRange,
+      range: resolveRange(doc.dvhs[0]?.range, docRange),
     });
   }
 
@@ -158,6 +187,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
   // M9207: CLOSED_PLANAR contour slice has fewer than 3 vertices
   // ───────────────────────────────────────────────────────────────────────────
   for (const roi of doc.structures) {
+    const roiRange = resolveRange(roi.range, docRange);
     for (const contour of roi.contours) {
       if (contour.geometricType === "CLOSED_PLANAR" && contour.points.length < 3) {
         diagnostics.push({
@@ -165,7 +195,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
           rule: DicomRtErrorCode.UNCLOSED_ROI_CONTOUR.rule,
           severity: DicomRtErrorCode.UNCLOSED_ROI_CONTOUR.severity,
           message: DicomRtErrorCode.UNCLOSED_ROI_CONTOUR.message(roi.name, contour.z, contour.points.length),
-          range: contour.range ?? roi.range,
+          range: resolveRange(contour.range, roiRange),
         });
       }
     }
@@ -175,6 +205,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
   // Beam & Control Point Checks: M9202, M9203, M9204, M9206, M9209
   // ───────────────────────────────────────────────────────────────────────────
   for (const beam of doc.beams) {
+    const beamRange = resolveRange(beam.range, docRange);
     // M9209: TREATMENT beam has metersetMu <= 0 or energyMeV <= 0
     if (beam.treatmentDeliveryType === "TREATMENT" && (beam.metersetMu <= 0 || beam.energyMeV <= 0)) {
       diagnostics.push({
@@ -182,7 +213,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
         rule: DicomRtErrorCode.INVALID_BEAM_METERSET.rule,
         severity: DicomRtErrorCode.INVALID_BEAM_METERSET.severity,
         message: DicomRtErrorCode.INVALID_BEAM_METERSET.message(beam.name, beam.metersetMu, beam.energyMeV),
-        range: beam.range,
+        range: beamRange,
       });
     }
 
@@ -203,7 +234,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             beam.name,
             `initial control point '${firstCp.index}' has weight '${firstCp.cumulativeMetersetWeight}' instead of '0.0'`,
           ),
-          range: firstCp.range,
+          range: resolveRange(firstCp.range, beamRange),
         });
       }
 
@@ -220,7 +251,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
               beam.name,
               `control point '${next.index}' weight '${next.cumulativeMetersetWeight}' decreases from '${curr.cumulativeMetersetWeight}'`,
             ),
-            range: next.range,
+            range: resolveRange(next.range, beamRange),
           });
         }
       }
@@ -234,13 +265,14 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             beam.name,
             `final control point '${lastCp.index}' has weight '${lastCp.cumulativeMetersetWeight}' instead of '1.0'`,
           ),
-          range: lastCp.range,
+          range: resolveRange(lastCp.range, beamRange),
         });
       }
     }
 
     for (let i = 0; i < cps.length; i++) {
       const cp = cps[i]!;
+      const cpRange = resolveRange(cp.range, beamRange);
 
       // M9202: MLC leaf overlap / minimum gap violation
       for (const leaf of cp.mlcLeaves) {
@@ -258,7 +290,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
               leaf.bankB_mm,
               gap,
             ),
-            range: leaf.range ?? cp.range,
+            range: resolveRange(leaf.range, cpRange),
           });
         }
       }
@@ -281,13 +313,14 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             cp.gantryAngleDeg,
             cp.couchAngleDeg,
           ),
-          range: cp.range,
+          range: cpRange,
         });
       }
 
       // M9203: MLC leaf speed between consecutive control points
       if (i < cps.length - 1) {
         const nextCp = cps[i + 1]!;
+        const nextCpRange = resolveRange(nextCp.range, beamRange);
         const dWeight = nextCp.cumulativeMetersetWeight - cp.cumulativeMetersetWeight;
         const doseRatePerSec = beam.doseRateMuPerMin > 0 ? beam.doseRateMuPerMin / 60.0 : 10.0;
         const beamMu = beam.metersetMu > 0 ? beam.metersetMu : 100.0;
@@ -317,7 +350,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
                   nextLeaf.pairIndex,
                   maxSpeed,
                 ),
-                range: nextLeaf.range ?? nextCp.range,
+                range: resolveRange(nextLeaf.range, nextCpRange),
               });
             }
           }
@@ -338,7 +371,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
 
   for (const dvh of doc.dvhs) {
     const struct = structByNumber.get(dvh.roiNumber) ?? structByName.get(dvh.roiName.toLowerCase());
-    const diagRange = dvh.range ?? struct?.range ?? docRange;
+    const diagRange = resolveRange(dvh.range, resolveRange(struct?.range, docRange));
 
     // M9205: OAR maxDoseLimitGy / meanDoseLimitGy violated
     if (struct && struct.interpretedType === "ORGAN") {

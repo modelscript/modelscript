@@ -8,7 +8,16 @@
  * the interactive `NasaCdfPanel` React viewer/editor panel.
  */
 
-import { choice, field, language, optional, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { registerBuiltInNasaCdfLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerNasaCdfToDae } from "./dae/cdf-to-dae.js";
 import { renderNasaCdfStripChartSvg } from "./diagram/strip-chart.js";
@@ -52,7 +61,7 @@ export const nasaCdfLanguage = language({
     ],
   },
   errorCodes: NasaCdfErrorCode,
-  extras: () => [/[ \t\r\n]+/, /![^\r\n]*/],
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", /![^\r\n]*/)],
 
   rules: {
     SkeletonDocument: ($) =>
@@ -64,24 +73,40 @@ export const nasaCdfLanguage = language({
         optional($["EndSection"]!),
       ),
 
-    HeaderSection: ($) => seq("#header", repeat($["HeaderEntry"]!)),
+    HeaderSection: ($) => seq(semanticToken("macro", "#header"), repeat($["HeaderEntry"]!)),
 
     HeaderEntry: ($) =>
       choice(
-        seq("CDF", "NAME", ":", field("fileName", choice($["StringLiteral"]!, $["FilePathToken"]!))),
-        seq("FILE", "NAME", ":", field("fileName", choice($["StringLiteral"]!, $["FilePathToken"]!))),
-        seq("DATA", "ENCODING", ":", field("encoding", $["Identifier"]!)),
-        seq("ENCODING", ":", field("encoding", $["Identifier"]!)),
-        seq("MAJORITY", ":", field("majority", $["MajorityKeyword"]!)),
-        seq("FORMAT", ":", field("format", choice("SINGLE", "MULTI"))),
-        seq("VERSION", ":", field("version", $["VersionLiteral"]!)),
-        seq("COMPRESSION", ":", field("compression", $["Identifier"]!)),
-        seq("CHECKSUM", ":", field("checksum", $["Identifier"]!)),
+        seq(
+          semanticToken("keyword", seq("CDF", "NAME")),
+          ":",
+          field("fileName", choice($["StringLiteral"]!, $["FilePathToken"]!)),
+        ),
+        seq(
+          semanticToken("keyword", seq("FILE", "NAME")),
+          ":",
+          field("fileName", choice($["StringLiteral"]!, $["FilePathToken"]!)),
+        ),
+        seq(semanticToken("keyword", seq("DATA", "ENCODING")), ":", field("encoding", $["Identifier"]!)),
+        seq(semanticToken("keyword", "ENCODING"), ":", field("encoding", $["Identifier"]!)),
+        seq(semanticToken("keyword", "MAJORITY"), ":", field("majority", $["MajorityKeyword"]!)),
+        seq(
+          semanticToken("keyword", "FORMAT"),
+          ":",
+          field("format", semanticToken("enumMember", choice("SINGLE", "MULTI"))),
+        ),
+        seq(semanticToken("keyword", "VERSION"), ":", field("version", $["VersionLiteral"]!)),
+        seq(semanticToken("keyword", "COMPRESSION"), ":", field("compression", $["Identifier"]!)),
+        seq(semanticToken("keyword", "CHECKSUM"), ":", field("checksum", $["Identifier"]!)),
       ),
 
-    GlobalAttributesSection: ($) => seq("#GLOBALattributes", repeat($["GlobalAttributeDecl"]!)),
+    GlobalAttributesSection: ($) => seq(semanticToken("macro", "#GLOBALattributes"), repeat($["GlobalAttributeDecl"]!)),
 
-    GlobalAttributeDecl: ($) => seq(field("name", $["StringLiteral"]!), repeat($["GlobalAttributeEntry"]!)),
+    GlobalAttributeDecl: ($) =>
+      seq(
+        field("name", semanticToken("property", $["StringLiteral"]!, ["declaration"])),
+        repeat($["GlobalAttributeEntry"]!),
+      ),
 
     GlobalAttributeEntry: ($) =>
       seq(
@@ -91,16 +116,21 @@ export const nasaCdfLanguage = language({
         field("values", $["ValueList"]!),
       ),
 
-    VariableAttributesSection: ($) => seq("#VARIABLEattributes", repeat(field("attributeName", $["StringLiteral"]!))),
+    VariableAttributesSection: ($) =>
+      seq(
+        semanticToken("macro", "#VARIABLEattributes"),
+        repeat(field("attributeName", semanticToken("property", $["StringLiteral"]!, ["declaration"]))),
+      ),
 
-    VariablesSection: ($) => seq(choice("#variables", "#zVariables"), repeat($["VariableBlock"]!)),
+    VariablesSection: ($) =>
+      seq(semanticToken("macro", choice("#variables", "#zVariables")), repeat($["VariableBlock"]!)),
 
     VariableBlock: ($) =>
       seq($["VariableHeader"]!, repeat(choice($["VariableAttributeBinding"]!, $["RecordAssignment"]!)), "."),
 
     VariableHeader: ($) =>
       seq(
-        field("name", $["StringLiteral"]!),
+        field("name", semanticToken("variable", $["StringLiteral"]!, ["declaration"])),
         field("dataType", $["CdfDataType"]!),
         field("numElements", $["IntegerLiteral"]!),
         field("numDims", $["IntegerLiteral"]!),
@@ -114,7 +144,7 @@ export const nasaCdfLanguage = language({
 
     VariableAttributeBinding: ($) =>
       seq(
-        field("attributeName", $["StringLiteral"]!),
+        field("attributeName", semanticToken("property", $["StringLiteral"]!)),
         field("dataType", $["CdfDataType"]!),
         field("values", $["ValueList"]!),
       ),
@@ -124,11 +154,11 @@ export const nasaCdfLanguage = language({
         "[",
         field("recordIndex", $["IntegerLiteral"]!),
         "]",
-        "=",
+        semanticToken("operator", "="),
         field("value", choice($["ValueList"]!, $["ScalarLiteral"]!)),
       ),
 
-    EndSection: () => "#end",
+    EndSection: () => semanticToken("macro", "#end"),
 
     ValueList: ($) =>
       seq("{", optional(seq($["ScalarLiteral"]!, repeat(seq(optional(","), $["ScalarLiteral"]!)))), "}"),
@@ -136,34 +166,37 @@ export const nasaCdfLanguage = language({
     ScalarLiteral: ($) => choice($["StringLiteral"]!, $["NumberLiteral"]!),
 
     CdfDataType: () =>
-      choice(
-        "CDF_INT1",
-        "CDF_INT2",
-        "CDF_INT4",
-        "CDF_INT8",
-        "CDF_UINT1",
-        "CDF_UINT2",
-        "CDF_UINT4",
-        "CDF_REAL4",
-        "CDF_REAL8",
-        "CDF_FLOAT",
-        "CDF_DOUBLE",
-        "CDF_BYTE",
-        "CDF_CHAR",
-        "CDF_UCHAR",
-        "CDF_EPOCH",
-        "CDF_EPOCH16",
-        "CDF_TIME_TT2000",
+      semanticToken(
+        "type",
+        choice(
+          "CDF_INT1",
+          "CDF_INT2",
+          "CDF_INT4",
+          "CDF_INT8",
+          "CDF_UINT1",
+          "CDF_UINT2",
+          "CDF_UINT4",
+          "CDF_REAL4",
+          "CDF_REAL8",
+          "CDF_FLOAT",
+          "CDF_DOUBLE",
+          "CDF_BYTE",
+          "CDF_CHAR",
+          "CDF_UCHAR",
+          "CDF_EPOCH",
+          "CDF_EPOCH16",
+          "CDF_TIME_TT2000",
+        ),
       ),
 
-    MajorityKeyword: () => choice("ROW_MAJOR", "COLUMN_MAJOR"),
-    VarianceFlag: () => choice("T", "F"),
-    VersionLiteral: () => /[0-9]+\.[0-9]+(?:\.[0-9]+)?/,
-    IntegerLiteral: () => /[0-9]+/,
-    NumberLiteral: () => /[+-]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_-]*/,
-    FilePathToken: () => /[A-Za-z0-9_./-]+\.[A-Za-z0-9]+/,
+    MajorityKeyword: () => semanticToken("enumMember", choice("ROW_MAJOR", "COLUMN_MAJOR")),
+    VarianceFlag: () => semanticToken("enumMember", choice("T", "F")),
+    VersionLiteral: () => semanticToken("number", /[0-9]+\.[0-9]+(?:\.[0-9]+)?/),
+    IntegerLiteral: () => semanticToken("number", /[0-9]+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eE][+-]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_-]*/),
+    FilePathToken: () => semanticToken("string", /[A-Za-z0-9_./-]+\.[A-Za-z0-9]+/),
   },
 
   actions: [

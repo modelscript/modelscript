@@ -216,6 +216,12 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     category: "Simulation",
     description: "Show the secondary Diagram and static Library tabs inside the Modelica Domain Inspector panel.",
   },
+  cad_variable_bindings: {
+    title: "3D CAD Variable Binding Picker",
+    category: "Simulation",
+    description:
+      "Enable the 'Link 3D CAD Geometry to Simulation Variables' modal and selection ribbon action inside the 3D CAD Viewer.",
+  },
   feeds_page: {
     title: "External RSS Feeds Page",
     category: "Community & Federation",

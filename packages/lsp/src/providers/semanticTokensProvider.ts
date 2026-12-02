@@ -2,6 +2,7 @@
 
 import {
   Connection,
+  Range,
   SemanticTokens,
   SemanticTokensBuilder,
   SemanticTokensLegend,
@@ -11,67 +12,6 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstNodeLike, CstParserLike, CstTreeLike } from "../utils/ast-utils.js";
-
-const DEFAULT_TYPE_KEYWORDS = ["Real", "Integer", "Boolean", "String", "Natural"];
-
-const IDENT_NODE_TYPES = new Set([
-  "IDENT",
-  "identifier",
-  "IDENTIFIER",
-  "Identifier",
-  "DeckIdentifier",
-  "IniIdentifier",
-  "QUALIFIED_IDENT",
-  "Name",
-  "ID",
-]);
-
-const STRING_NODE_TYPES = new Set([
-  "STRING",
-  "string_literal",
-  "description_string",
-  "StringLiteral",
-  "DeckString",
-  "IniString",
-  "QuotedString",
-  "LiteralString",
-]);
-
-const NUMBER_NODE_TYPES = new Set([
-  "UNSIGNED_INTEGER",
-  "UNSIGNED_REAL",
-  "unsigned_integer",
-  "unsigned_real",
-  "NUMBER",
-  "NumberLiteral",
-  "DeckNumber",
-  "IniNumber",
-  "IntegerLiteral",
-  "Number",
-  "SignedNumber",
-  "INTEGER",
-  "REAL",
-  "LiteralInteger",
-  "LiteralReal",
-]);
-
-const BOOLEAN_NODE_TYPES = new Set(["BOOLEAN", "BooleanLiteral", "LiteralBoolean"]);
-
-const COMMENT_NODE_TYPES = new Set([
-  "comment",
-  "line_comment",
-  "block_comment",
-  "COMMENT",
-  "Comment",
-  "CommentLine",
-  "IniComment",
-  "LineComment",
-  "BlockComment",
-  "CommentCard",
-  "LINE_COMMENT",
-  "BLOCK_COMMENT",
-  "REGULAR_COMMENT",
-]);
 
 const tokenTypes = [
   "keyword",
@@ -109,6 +49,14 @@ interface RawSemanticToken {
   modifier: number;
 }
 
+export interface WasmSemanticFacade {
+  getSemanticTokens?: ((rootPtr: number, sourceCode?: string) => Uint32Array | null | undefined) | undefined;
+  getSemanticTokensRange?:
+    | ((rootPtr: number, startOffset: number, endOffset: number, sourceCode?: string) => Uint32Array | null | undefined)
+    | undefined;
+  exports?: Record<string, unknown> | undefined;
+}
+
 /**
  * Maps flat UTF-16 character offsets to zero-based `(line, char)` coordinates
  * without duplicating per-handler line splitting.
@@ -125,10 +73,6 @@ class LineIndex {
         this.lineStarts.push(i + 1);
       }
     }
-  }
-
-  public get lineCount(): number {
-    return this.lineStarts.length;
   }
 
   public lineRange(lineIdx: number): { start: number; end: number } {
@@ -176,34 +120,18 @@ class TokenCollector {
     this.rawTokens.push({ line, char, length, typeIndex, modifier });
   }
 
-  public pushNode(node: CstNodeLike | null | undefined, typeName: string, modifier = 0): void {
-    const start = node?.startPosition;
-    const end = node?.endPosition;
-    if (!start || !end) return;
-    if (start.row === end.row) {
-      this.push(start.row, start.column, end.column - start.column, typeName, modifier);
-      return;
-    }
-    const text = String(node.text ?? "");
-    const lines = text.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      const rawLine = lines[i]!;
-      const len = rawLine.endsWith("\r") ? rawLine.length - 1 : rawLine.length;
-      if (len > 0) {
-        this.push(start.row + i, i === 0 ? start.column : 0, len, typeName, modifier);
-      }
-    }
-  }
-
   public pushOffsetSpan(
-    _text: string,
     lineIndex: LineIndex,
     startOffset: number,
     endOffset: number,
     typeName: string,
     modifier = 0,
+    filterRange?: { startOffset: number; endOffset: number },
   ): void {
     if (endOffset <= startOffset) return;
+    if (filterRange && (endOffset <= filterRange.startOffset || startOffset >= filterRange.endOffset)) {
+      return;
+    }
     const startPos = lineIndex.positionAt(startOffset);
     const endPos = lineIndex.positionAt(endOffset);
     if (startPos.line === endPos.line) {
@@ -216,12 +144,16 @@ class TokenCollector {
       const segEnd = line === endPos.line ? Math.min(endOffset, range.end) : range.end;
       const len = segEnd - segStart;
       if (len > 0) {
+        if (filterRange && (segEnd <= filterRange.startOffset || segStart >= filterRange.endOffset)) {
+          continue;
+        }
         this.push(line, segStart - range.start, len, typeName, modifier);
       }
     }
   }
 
-  public flushTo(builder: SemanticTokensBuilder): SemanticTokens {
+  public flushToData(): number[] {
+    const builder = new SemanticTokensBuilder();
     this.rawTokens.sort((a, b) => (a.line !== b.line ? a.line - b.line : a.char - b.char));
     let lastLine = -1;
     let lastEndChar = -1;
@@ -232,109 +164,115 @@ class TokenCollector {
         builder.push(token.line, token.char, token.length, token.typeIndex, token.modifier);
       }
     }
-    return builder.build();
+    return builder.build().data;
   }
-}
-
-function getChildren(node: CstNodeLike | null | undefined): readonly CstNodeLike[] {
-  if (!node) return [];
-  if (Array.isArray(node.children) && node.children.length > 0) {
-    return node.children;
-  }
-  const count = node.childCount ?? 0;
-  if (count <= 0 || typeof node.child !== "function") return [];
-  const res: CstNodeLike[] = [];
-  for (let i = 0; i < count; i++) {
-    const c = node.child(i);
-    if (c) res.push(c);
-  }
-  return res;
 }
 
 /**
- * Walks CST leaves in source order and invokes `emitGap` on every skipped `extras` gap
- * `[prevEndIndex, nextStartIndex)` so comments outside AST child nodes are classified
- * without ever scanning inside string literal or identifier leaves.
+ * Resolves the linear-memory WASM CST root pointer and parser facade from a parsed tree
+ * and optional registered plugin.
  */
-function collectCstGapComments(
-  rootNode: CstNodeLike,
-  text: string,
-  lineIndex: LineIndex,
-  collector: TokenCollector,
-  emitGap: (text: string, gapStart: number, gapEnd: number, lineIndex: LineIndex, collector: TokenCollector) => void,
-): void {
-  let cursor = 0;
-  const visitLeaves = (node: CstNodeLike): void => {
-    const children = getChildren(node);
-    if (children.length === 0) {
-      const start = typeof node.startIndex === "number" ? node.startIndex : cursor;
-      const end = typeof node.endIndex === "number" ? node.endIndex : start;
-      if (start > cursor) {
-        emitGap(text, cursor, start, lineIndex, collector);
-      }
-      if (end > cursor) cursor = end;
-      return;
+export function resolveWasmFacadeAndRoot(
+  tree: CstTreeLike | null | undefined,
+  plugin?: { facade?: WasmSemanticFacade | null | undefined } | null,
+): {
+  rootPtr: number | undefined;
+  wasmFacade: WasmSemanticFacade | undefined;
+} {
+  let pluginFacade: WasmSemanticFacade | undefined;
+  const readPluginFacade = (): WasmSemanticFacade | undefined => {
+    if (pluginFacade !== undefined || !plugin) return pluginFacade;
+    try {
+      pluginFacade = plugin.facade ?? undefined;
+    } catch {
+      pluginFacade = undefined;
     }
-    for (const child of children) {
-      visitLeaves(child);
-    }
+    return pluginFacade;
   };
-  visitLeaves(rootNode);
-  if (cursor < text.length) {
-    emitGap(text, cursor, text.length, lineIndex, collector);
+  if (!tree?.rootNode) {
+    return { rootPtr: undefined, wasmFacade: readPluginFacade() };
   }
+  const rootNodeAny = tree.rootNode as CstNodeLike & { getPtr?: () => number; ptr?: number; id?: number };
+  const treeAny = tree as CstTreeLike & { rootPtr?: number; facade?: WasmSemanticFacade | null };
+  const rawPtr =
+    typeof rootNodeAny.getPtr === "function"
+      ? rootNodeAny.getPtr()
+      : (rootNodeAny.ptr ?? rootNodeAny.id ?? treeAny.rootPtr);
+  const rootPtr = typeof rawPtr === "number" && rawPtr > 0 ? rawPtr : undefined;
+  const treeFacade = treeAny.facade ?? undefined;
+  const wasmFacade =
+    typeof treeFacade?.getSemanticTokens === "function" ? treeFacade : (readPluginFacade() ?? treeFacade);
+  return { rootPtr, wasmFacade };
 }
 
-function emitGapBlockComments(
+/**
+ * Converts native WASM `getSemanticTokens` / `getSemanticTokensRange` flat 4-tuples
+ * `[startOffset, length, localTypeId, localModifierMask]` into delta-encoded LSP 5-tuples.
+ */
+export function encodeWasmSemanticTokensToLspData(
+  wasmTokens: Uint32Array | readonly number[],
   text: string,
-  gapStart: number,
-  gapEnd: number,
-  lineIndex: LineIndex,
-  collector: TokenCollector,
-): void {
-  let i = gapStart;
-  while (i + 1 < gapEnd) {
-    if (text[i] === "/" && text[i + 1] === "*") {
-      const close = text.indexOf("*/", i + 2);
-      const end = close !== -1 && close + 2 <= gapEnd ? close + 2 : gapEnd;
-      collector.pushOffsetSpan(text, lineIndex, i, end, "comment");
-      i = end;
-    } else {
-      i++;
-    }
-  }
-}
-
-function emitGapLineComments(
-  markers: readonly string[],
-  text: string,
-  gapStart: number,
-  gapEnd: number,
-  lineIndex: LineIndex,
-  collector: TokenCollector,
-): void {
-  let i = gapStart;
-  while (i < gapEnd) {
-    let matched = false;
-    for (const marker of markers) {
-      if (text.startsWith(marker, i) && i + marker.length <= gapEnd) {
-        if (marker === "!" && text[i + 1] === "=") continue;
-        let lineEnd = text.indexOf("\n", i);
-        if (lineEnd === -1 || lineEnd > gapEnd) lineEnd = gapEnd;
-        if (lineEnd > i && text.charCodeAt(lineEnd - 1) === 13) lineEnd--;
-        collector.pushOffsetSpan(text, lineIndex, i, lineEnd, "comment");
-        i = lineEnd + 1;
-        matched = true;
-        break;
+  localLegend?: SemanticTokensLegend,
+  filterRange?: { startOffset: number; endOffset: number },
+): number[] {
+  const lineIndex = new LineIndex(text);
+  const collector = new TokenCollector();
+  for (let i = 0; i + 3 < wasmTokens.length; i += 4) {
+    const startOff = wasmTokens[i]!;
+    const len = wasmTokens[i + 1]!;
+    const localTypeId = wasmTokens[i + 2]!;
+    const localModMask = wasmTokens[i + 3]!;
+    if (len <= 0) continue;
+    const typeName = localLegend?.tokenTypes?.[localTypeId] ?? tokenTypes[localTypeId];
+    if (!typeName) continue;
+    let remappedMod = 0;
+    if (localModMask !== 0 && localLegend?.tokenModifiers?.length) {
+      for (let bit = 0; bit < localLegend.tokenModifiers.length; bit++) {
+        if ((localModMask & (1 << bit)) !== 0) {
+          const globalModIdx = tokenModifiers.indexOf(localLegend.tokenModifiers[bit]!);
+          if (globalModIdx >= 0) remappedMod |= 1 << globalModIdx;
+        }
       }
+    } else {
+      remappedMod = localModMask;
     }
-    if (!matched) i++;
+    collector.pushOffsetSpan(lineIndex, startOff, startOff + len, typeName, remappedMod, filterRange);
   }
+  return collector.flushToData();
 }
 
-// ---------------------------------------------------------------------------
-// Provider Registration
-// ---------------------------------------------------------------------------
+/**
+ * Slices a delta-encoded LSP semantic tokens `data` array to tokens overlapping `range`,
+ * re-encoding `(deltaLine, deltaStartChar)` relative to the start of the filtered list.
+ */
+export function sliceSemanticTokensData(data: readonly number[], range: Range): number[] {
+  const out: number[] = [];
+  let line = 0;
+  let char = 0;
+  let prevLine = 0;
+  let prevChar = 0;
+  for (let i = 0; i + 4 < data.length; i += 5) {
+    const dLine = data[i]!;
+    const dChar = data[i + 1]!;
+    const length = data[i + 2]!;
+    const type = data[i + 3]!;
+    const mod = data[i + 4]!;
+    line += dLine;
+    char = dLine === 0 ? char + dChar : dChar;
+
+    if (line > range.end.line) break;
+    if (line < range.start.line) continue;
+    if (line === range.start.line && char + length <= range.start.character) continue;
+    if (line === range.end.line && char >= range.end.character) continue;
+
+    const outDeltaLine = line - prevLine;
+    const outDeltaChar = outDeltaLine === 0 ? char - prevChar : char;
+    out.push(outDeltaLine, outDeltaChar, length, type, mod);
+    prevLine = line;
+    prevChar = char;
+  }
+  return out;
+}
 
 function extractUriExtension(uri: string): string {
   const cleanUri = uri.split(/[?#]/)[0] || "";
@@ -342,30 +280,6 @@ function extractUriExtension(uri: string): string {
   if (dot === -1) return ".mo";
   const slash = Math.max(cleanUri.lastIndexOf("/"), cleanUri.lastIndexOf("\\"));
   return dot > slash ? cleanUri.slice(dot) : ".mo";
-}
-
-function getModelicaClauseVariability(clause: CstNodeLike | null | undefined): "constant" | "parameter" | null {
-  if (!clause) return null;
-  let variability: "constant" | "parameter" | null = null;
-  for (const child of getChildren(clause)) {
-    if (child.type === "type_prefix" || child.type === "TypePrefix") {
-      const stack = getChildren(child);
-      if (stack.length === 0) {
-        if (child.text === "constant") return "constant";
-        if (child.text === "parameter") variability = "parameter";
-      } else {
-        for (const kw of stack) {
-          if (kw.text === "constant") return "constant";
-          if (kw.text === "parameter") variability = "parameter";
-        }
-      }
-    } else if (child.text === "constant") {
-      return "constant";
-    } else if (child.text === "parameter") {
-      variability = "parameter";
-    }
-  }
-  return variability;
 }
 
 interface DocumentTreeEntryLike {
@@ -377,8 +291,8 @@ export function registerSemanticTokensProvider(
   connection: Connection,
   documents: TextDocuments<TextDocument>,
   getDocumentTree: (uri: string) => DocumentTreeEntryLike | CstTreeLike | null | undefined,
-  getSysml2Parser: () => CstParserLike | null | undefined,
-  isSysml2ParserReady: () => boolean,
+  _getSysml2Parser?: () => CstParserLike | null | undefined,
+  _isSysml2ParserReady?: () => boolean,
   parseFallback?: (
     ext: string,
     text: string,
@@ -416,7 +330,7 @@ export function registerSemanticTokensProvider(
           ownsFallbackTree = true;
         }
       } catch {
-        // Ignore parse fallback error; callers handle missing tree
+        // Ignore parse fallback error; callers return empty tokens
       }
     }
     return { tree, ownsFallbackTree };
@@ -428,261 +342,31 @@ export function registerSemanticTokensProvider(
       return cached.tokens;
     }
 
-    const builder = new SemanticTokensBuilder();
     const text = textDocument.getText();
-    const cleanUri = textDocument.uri.split(/[?#]/)[0] || "";
-
     const { tree, ownsFallbackTree } = resolveDocumentTree(textDocument, text);
     try {
-      const cacheResult = (tokens: SemanticTokens): SemanticTokens => {
-        tokensCache.set(textDocument.uri, { version: textDocument.version, tokens });
-        return tokens;
-      };
-
+      if (!tree || !tree.rootNode) {
+        return { data: [] };
+      }
       const pluginForTokens = globalLanguageRegistry.getPluginForLanguageIdOrUri(
         textDocument.languageId,
         textDocument.uri,
         text,
       );
-      if (pluginForTokens?.customHandlers?.semanticTokens) {
-        let effectiveTree = tree;
-        let ownsSysmlTree = false;
-        if (
-          !effectiveTree?.rootNode &&
-          (pluginForTokens.id === "sysml2" || pluginForTokens.id === "sysml") &&
-          isSysml2ParserReady()
-        ) {
-          try {
-            effectiveTree = getSysml2Parser()?.parse(text) ?? null;
-            ownsSysmlTree = Boolean(effectiveTree);
-          } catch {
-            // Fall through to plugin handler
-          }
-        }
-        try {
-          const customData = pluginForTokens.customHandlers.semanticTokens(textDocument, effectiveTree);
-          if (Array.isArray(customData)) {
-            if (customData.length > 0 || Boolean(effectiveTree?.rootNode)) {
-              return cacheResult({ data: customData });
-            }
-            return { data: customData };
-          }
-        } finally {
-          if (ownsSysmlTree) {
-            effectiveTree?.delete?.();
-          }
-        }
+      const { rootPtr, wasmFacade } = resolveWasmFacadeAndRoot(tree, pluginForTokens);
+      if (!rootPtr || typeof wasmFacade?.getSemanticTokens !== "function") {
+        return { data: [] };
       }
-
-      if (!tree || !tree.rootNode) {
-        return builder.build();
-      }
-
-      const isModelica = textDocument.languageId === "modelica" || cleanUri.toLowerCase().endsWith(".mo");
-
-      // Try WASM-compiled semantic tokens (lsp_semanticTokens_full) generated from @modelscript/dsl
-      // `semanticToken(...)` grammar metadata. Layout is [byteStart, byteLen, localTypeId, localModMask].
-      if (!isModelica) {
-        try {
-          const rootNodeAny = tree.rootNode as CstNodeLike & { getPtr?: () => number; ptr?: number };
-          const rootPtr =
-            typeof rootNodeAny.getPtr === "function" ? rootNodeAny.getPtr() : (rootNodeAny.ptr ?? undefined);
-          const wasmFacade =
-            pluginForTokens?.facade ??
-            (tree as CstTreeLike & { facade?: { getSemanticTokens?: (r: number, s?: string) => Uint32Array } }).facade;
-          const wasmTokens: Uint32Array | undefined =
-            rootPtr && typeof wasmFacade?.getSemanticTokens === "function"
-              ? (wasmFacade.getSemanticTokens(rootPtr, text) ?? undefined)
-              : undefined;
-          if (wasmTokens && wasmTokens.length >= 4) {
-            const localLegend = pluginForTokens?.semanticLegend;
-            const lineIndex = new LineIndex(text);
-            const wasmCollector = new TokenCollector();
-            for (let i = 0; i + 3 < wasmTokens.length; i += 4) {
-              const startOff = wasmTokens[i]!;
-              const len = wasmTokens[i + 1]!;
-              const localTypeId = wasmTokens[i + 2]!;
-              const localModMask = wasmTokens[i + 3]!;
-              if (len <= 0) continue;
-              const typeName = localLegend?.tokenTypes?.[localTypeId] ?? tokenTypes[localTypeId];
-              if (!typeName) continue;
-              let remappedMod = 0;
-              if (localModMask !== 0 && localLegend?.tokenModifiers?.length) {
-                for (let bit = 0; bit < localLegend.tokenModifiers.length; bit++) {
-                  if ((localModMask & (1 << bit)) !== 0) {
-                    const globalModIdx = tokenModifiers.indexOf(localLegend.tokenModifiers[bit]!);
-                    if (globalModIdx >= 0) remappedMod |= 1 << globalModIdx;
-                  }
-                }
-              } else {
-                remappedMod = localModMask;
-              }
-              wasmCollector.pushOffsetSpan(text, lineIndex, startOff, startOff + len, typeName, remappedMod);
-            }
-            // Emit inter-leaf trivia/gap comments (// and /* */) skipped by extras so
-            // grammars don't need custom TS semantic-tokens.ts just for comments.
-            if (tree.rootNode && typeof (tree.rootNode as CstNodeLike).startIndex === "number") {
-              collectCstGapComments(tree.rootNode, text, lineIndex, wasmCollector, (src, gs, ge, li, col) => {
-                emitGapBlockComments(src, gs, ge, li, col);
-                emitGapLineComments(["//", "#"], src, gs, ge, li, col);
-              });
-            }
-            return cacheResult(wasmCollector.flushTo(builder));
-          }
-        } catch {
-          // Fall back to CST traversal below
-        }
-      }
-
-      const collector = new TokenCollector();
-      const plugin = pluginForTokens ?? globalLanguageRegistry.getPluginForUri(textDocument.uri);
-      const typeKws = (plugin?.monarch?.typeKeywords as string[]) ?? DEFAULT_TYPE_KEYWORDS;
-      const langKws = new Set<string>((plugin?.monarch?.keywords as string[]) ?? []);
-
-      const traverseTree = (node: CstNodeLike) => {
-        let tokenType: string | null = null;
-        let modifier = 0;
-
-        if (IDENT_NODE_TYPES.has(node.type)) {
-          const parent = node.parent;
-          let p = parent;
-          while (p && (p.type === "Name" || p.type === "name" || p.type === "component_reference")) {
-            p = p.parent;
-          }
-
-          let inError = false;
-          let curr = node.parent;
-          while (curr) {
-            if (curr.type === "ERROR" || curr.isError) {
-              inError = true;
-              break;
-            }
-            curr = curr.parent;
-          }
-
-          if (typeKws.includes(node.text)) {
-            tokenType = "type";
-          } else if (!isModelica && langKws.has(node.text)) {
-            tokenType = "keyword";
-          } else if (inError) {
-            tokenType = "variable";
-          } else if (
-            p?.type === "LongClassSpecifier" ||
-            p?.type === "long_class_specifier" ||
-            p?.type === "ShortClassSpecifier" ||
-            p?.type === "short_class_specifier" ||
-            p?.type === "DerClassSpecifier" ||
-            p?.type === "der_class_specifier"
-          ) {
-            tokenType = "class";
-            modifier = 1;
-          } else if (
-            p?.type === "WithinDirective" ||
-            p?.type === "within_clause" ||
-            p?.type === "ExtendsClause" ||
-            p?.type === "extends_clause" ||
-            p?.type === "TypeSpecifier" ||
-            p?.type === "type_specifier"
-          ) {
-            tokenType = "type";
-          } else if (p?.type === "Declaration" || p?.type === "component_declaration" || p?.type === "declaration") {
-            let clause: CstNodeLike | null | undefined = p;
-            while (
-              clause &&
-              clause.type !== "component_clause" &&
-              clause.type !== "ComponentClause" &&
-              clause.type !== "element"
-            ) {
-              clause = clause.parent;
-            }
-            const variability = getModelicaClauseVariability(clause);
-            if (variability === "constant") {
-              tokenType = "parameter";
-              modifier = 3;
-            } else if (variability === "parameter") {
-              tokenType = "parameter";
-              modifier = 1;
-            } else {
-              tokenType = "variable";
-              modifier = 1;
-            }
-          } else if (parent?.type === "Argument") {
-            tokenType = "parameter";
-          } else if (parent?.type === "ModuleDeclaration" || parent?.type === "FunctionDeclaration") {
-            tokenType = "function";
-            modifier = 1;
-          } else if (parent?.type === "VariableDeclaration") {
-            tokenType = "variable";
-            modifier = 1;
-          } else if (
-            parent?.type === "function_call" ||
-            p?.type === "function_call" ||
-            parent?.type === "function_call_args" ||
-            (p?.type === "primary" && p.children?.some((c) => c.type === "function_call_args")) ||
-            parent?.type === "ModuleCall" ||
-            parent?.type === "FunctionCall"
-          ) {
-            tokenType = "function";
-          } else {
-            tokenType = "variable";
-          }
-        } else if (STRING_NODE_TYPES.has(node.type)) {
-          tokenType = "string";
-        } else if (NUMBER_NODE_TYPES.has(node.type)) {
-          tokenType = "number";
-        } else if (BOOLEAN_NODE_TYPES.has(node.type)) {
-          tokenType = "keyword";
-        } else if (COMMENT_NODE_TYPES.has(node.type)) {
-          tokenType = "comment";
-        } else if (node.type === "XmlName") {
-          tokenType = node.parent?.type === "Attribute" ? "parameter" : "keyword";
-        } else if (node.type === "AttrValue" || node.type === "CData") {
-          tokenType = "string";
-        } else if (node.type === "PROCESSING_INSTRUCTION") {
-          tokenType = "macro";
-        } else if (["+", "-", "*", "/", "=", "<", ">", "<=", ">=", "==", "<>", "!="].includes(node.type)) {
-          tokenType = "operator";
-        } else if (!isModelica && (!node.children || node.children.length === 0)) {
-          if (typeKws.includes(node.text)) {
-            tokenType = "type";
-          } else if (langKws.has(node.text)) {
-            tokenType = "keyword";
-          } else if (
-            node.parent &&
-            /^(BooleanOp|TransformOp|ExtrudeOp|.*Primitive)$/.test(node.parent.type) &&
-            /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(node.text)
-          ) {
-            tokenType = "function";
-          }
-        }
-
-        if (tokenType !== null) {
-          collector.pushNode(node, tokenType, modifier);
-          if (
-            IDENT_NODE_TYPES.has(node.type) ||
-            NUMBER_NODE_TYPES.has(node.type) ||
-            STRING_NODE_TYPES.has(node.type) ||
-            BOOLEAN_NODE_TYPES.has(node.type) ||
-            COMMENT_NODE_TYPES.has(node.type)
-          ) {
-            return;
-          }
-        }
-
-        for (const child of node.children || []) {
-          traverseTree(child);
-        }
-      };
-
-      traverseTree(tree.rootNode);
-      if (!isModelica) {
-        const lineIndex = new LineIndex(text);
-        collectCstGapComments(tree.rootNode, text, lineIndex, collector, (src, gs, ge, li, col) => {
-          emitGapBlockComments(src, gs, ge, li, col);
-          emitGapLineComments(["//"], src, gs, ge, li, col);
-        });
-      }
-      return cacheResult(collector.flushTo(builder));
+      const wasmTokens = wasmFacade.getSemanticTokens(rootPtr, text);
+      const data =
+        wasmTokens && wasmTokens.length >= 4
+          ? encodeWasmSemanticTokensToLspData(wasmTokens, text, pluginForTokens?.semanticLegend)
+          : [];
+      const tokens: SemanticTokens = { data };
+      tokensCache.set(textDocument.uri, { version: textDocument.version, tokens });
+      return tokens;
+    } catch {
+      return { data: [] };
     } finally {
       if (ownsFallbackTree) {
         tree?.delete?.();
@@ -690,17 +374,76 @@ export function registerSemanticTokensProvider(
     }
   }
 
-  connection.onRequest("textDocument/semanticTokens/full", (params) => {
-    const document = documents.get(params.textDocument.uri);
+  function computeSemanticTokensRange(textDocument: TextDocument, range: Range): SemanticTokens {
+    const cached = tokensCache.get(textDocument.uri);
+    if (cached && cached.version === textDocument.version) {
+      return { data: sliceSemanticTokensData(cached.tokens.data, range) };
+    }
+
+    const startOffset = textDocument.offsetAt(range.start);
+    const endOffset = textDocument.offsetAt(range.end);
+    if (endOffset <= startOffset) {
+      return { data: [] };
+    }
+
+    const text = textDocument.getText();
+    const pluginForTokens = globalLanguageRegistry.getPluginForLanguageIdOrUri(
+      textDocument.languageId,
+      textDocument.uri,
+      text,
+    );
+
+    const { tree, ownsFallbackTree } = resolveDocumentTree(textDocument, text);
+    try {
+      if (tree && tree.rootNode) {
+        const { rootPtr, wasmFacade } = resolveWasmFacadeAndRoot(tree, pluginForTokens);
+        const hasNativeRange =
+          typeof wasmFacade?.getSemanticTokensRange === "function" &&
+          (!("exports" in wasmFacade) || typeof wasmFacade.exports?.["lsp_semanticTokens_range"] === "function");
+        if (rootPtr && hasNativeRange) {
+          const wasmTokens = wasmFacade.getSemanticTokensRange!(rootPtr, startOffset, endOffset, text);
+          if (wasmTokens) {
+            const filterRange = { startOffset, endOffset };
+            return {
+              data: encodeWasmSemanticTokensToLspData(wasmTokens, text, pluginForTokens?.semanticLegend, filterRange),
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall through to full computation + slicing
+    } finally {
+      if (ownsFallbackTree) {
+        tree?.delete?.();
+      }
+    }
+
+    const full = computeSemanticTokens(textDocument);
+    return { data: sliceSemanticTokensData(full.data, range) };
+  }
+
+  function handleSemanticTokensRequest(
+    uri: string,
+    compute: (doc: TextDocument) => SemanticTokens,
+  ): SemanticTokens | Promise<SemanticTokens> {
+    const document = documents.get(uri);
     if (!document) {
       return { data: [] };
     }
     if (ensureParserLoaded && !getDocumentTree(document.uri)) {
       return ensureParserLoaded(document.languageId || document.uri).then(
-        () => computeSemanticTokens(document),
-        () => computeSemanticTokens(document),
+        () => compute(document),
+        () => compute(document),
       );
     }
-    return computeSemanticTokens(document);
+    return compute(document);
+  }
+
+  connection.onRequest("textDocument/semanticTokens/full", (params) => {
+    return handleSemanticTokensRequest(params.textDocument.uri, computeSemanticTokens);
+  });
+
+  connection.onRequest("textDocument/semanticTokens/range", (params) => {
+    return handleSemanticTokensRequest(params.textDocument.uri, (doc) => computeSemanticTokensRange(doc, params.range));
   });
 }

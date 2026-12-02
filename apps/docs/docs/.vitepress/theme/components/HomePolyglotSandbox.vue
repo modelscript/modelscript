@@ -6,6 +6,11 @@ import rootPkg from "../../../../../../package.json";
 import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
+import {
+  isSandboxAgentChatEnabled,
+  isSandboxAgentJsonEnabled,
+  isSandboxRlvrSlmEnabled,
+} from "../data/feature-flags";
 import { loadLanguageExample } from "../util/example-loader.js";
 import { useWorkbenchUrls } from "../util/network.js";
 import type { LocalModelIndexEntry, SharedLspDiagnostic } from "../util/docs-editor-mount.js";
@@ -93,21 +98,32 @@ interface LanguageExampleEntry {
   viewLabel?: string;
 }
 
-const FEATURED_LANGUAGE_SLUGS: readonly string[] = [
+const FEATURED_PRIORITY_SLUGS: readonly string[] = [
   "modelica",
-  "verilog",
   "sysml2",
   "owl2",
+  "kicad",
+  "verilog",
   "pscad",
   "psse",
   "step",
   "scad",
   "usd",
   "qif",
+  "reqif",
   "urdf",
   "ampl",
+  "spice",
+  "olga",
+  "gdsii",
+  "c",
+  "fortran",
 ];
-const FEATURED_LANGUAGE_SET = new Set(FEATURED_LANGUAGE_SLUGS);
+const FEATURED_PRIORITY_ORDER = new Map(FEATURED_PRIORITY_SLUGS.map((slug, idx) => [slug, idx]));
+
+function isFeaturedTier(lang: LanguageMeta): boolean {
+  return lang.tier === "alpha" || lang.tier === "beta";
+}
 
 const GROUP_TITLES: Record<string, string> = {
   featured: "Featured",
@@ -183,20 +199,18 @@ function groupLanguagesList(
       : [];
   }
 
-  const bySlug = new Map<string, LanguageMeta>();
-  for (const lang of langs) {
-    bySlug.set(lang.slug, lang);
-  }
-
-  const featuredItems: LanguageMeta[] = [];
-  for (const slug of FEATURED_LANGUAGE_SLUGS) {
-    const meta = bySlug.get(slug);
-    if (meta) featuredItems.push(meta);
-  }
+  const featuredItems = langs
+    .filter(isFeaturedTier)
+    .sort((a, b) => {
+      const aOrder = FEATURED_PRIORITY_ORDER.get(a.slug) ?? Number.MAX_SAFE_INTEGER;
+      const bOrder = FEATURED_PRIORITY_ORDER.get(b.slug) ?? Number.MAX_SAFE_INTEGER;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      return a.name.localeCompare(b.name);
+    });
 
   const byGroup = new Map<string, LanguageMeta[]>();
   for (const lang of langs) {
-    if (FEATURED_LANGUAGE_SET.has(lang.slug)) continue;
+    if (isFeaturedTier(lang)) continue;
     const g = lang.group || "core";
     const list = byGroup.get(g) ?? [];
     list.push(lang);
@@ -435,7 +449,11 @@ async function ensureLanguageExampleLoaded(slug: string): Promise<void> {
 function ensureLanguageExamplesLoaded(): Promise<void> {
   if (allExamplesLoaded) return Promise.resolve();
   if (!examplesLoadPromise) {
-    examplesLoadPromise = fetch(languageExamplesUrl)
+    const fetchInit =
+      typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? { signal: AbortSignal.timeout(8000) }
+        : undefined;
+    examplesLoadPromise = fetch(languageExamplesUrl, fetchInit)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<LanguageExampleEntry[]>;
@@ -550,6 +568,11 @@ const showThreadConflicts = ref(false);
 const verifierDrawerOpen = ref(false);
 const verifierTab = ref<"human" | "agent" | "chat">("human");
 const lastVerifyLatencyMs = ref<number | null>(null);
+const fastVerifyLatencyMs = ref<number | null>(null);
+const fullVerifyLatencyMs = ref<number | null>(null);
+const fullVerifySource = ref<"cold" | "manual" | null>(null);
+const fullVerifyStale = ref<boolean>(false);
+const verifyingMode = ref<"fast" | "full">("fast");
 const copiedAgentJson = ref(false);
 const agentFixTrace = ref<string | null>(null);
 const isAgentFixing = ref(false);
@@ -589,7 +612,13 @@ const activeView = ref<WorkbenchView>("diagram");
 const isFloatingCanvasMode = computed(
   () => Boolean(activeTab.value) && (activeView.value === "diagram" || activeView.value === "3d"),
 );
-const showLeftSidebar = ref(true);
+const isMobileViewport = ref(typeof window !== "undefined" ? window.innerWidth <= 768 : false);
+const updateMobileViewport = () => {
+  if (typeof window !== "undefined") {
+    isMobileViewport.value = window.innerWidth <= 768;
+  }
+};
+const showLeftSidebar = ref(typeof window !== "undefined" ? window.innerWidth >= 768 : true);
 const simulateTriggerCount = ref(0);
 const hasSimulatedCurrentModel = ref(false);
 const workerError = ref<string | null>(null);
@@ -598,6 +627,10 @@ const verifyResult = ref<any>(null);
 const detectedHint = ref<(DetectedLanguageMatch & { targetName: string }) | null>(null);
 const faultBanner = ref<string | null>(null);
 const isDragActive = ref(false);
+const editorPaneRef = ref<HTMLElement | null>(null);
+let hasAutoFitted = false;
+let hasUserInteractedWithCanvas = false;
+let autoFitTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeTab = computed<SandboxTab | null>(
   () => tabs.value.find((t) => t.id === activeTabId.value) ?? tabs.value[0] ?? null,
@@ -630,7 +663,8 @@ const activeWorkbenchViews = computed(() => {
 });
 
 function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
-  if (view === "code" || view === "rlvr" || view === "slm") return true;
+  if (view === "code") return true;
+  if (view === "rlvr" || view === "slm") return isSandboxRlvrSlmEnabled;
   if (view === "diagram") return activeWorkbenchViews.value.diagram;
   if (view === "simulation") return activeWorkbenchViews.value.simulation;
   if (view === "3d") return activeWorkbenchViews.value.threeD;
@@ -689,6 +723,11 @@ interface FormalViolationItem {
   stageLabel: string;
   code?: string;
   message: string;
+  location?: {
+    uri?: string;
+    line: number;
+    column?: number;
+  };
 }
 
 const STAGE_LABELS: Record<string, string> = {
@@ -740,6 +779,15 @@ const formalViolations = computed<FormalViolationItem[]>(() => {
           stageLabel: label,
           ...(v?.id ? { code: String(v.id) } : {}),
           message: msg,
+          ...(typeof v?.location?.line === "number"
+            ? {
+                location: {
+                  ...(v.location.uri ? { uri: String(v.location.uri) } : {}),
+                  line: v.location.line,
+                  ...(typeof v.location.column === "number" ? { column: v.location.column } : {}),
+                },
+              }
+            : {}),
         });
       }
     } else {
@@ -772,11 +820,28 @@ const visibleIssueCount = computed(
   () => visibleDiagnostics.value.length + formalViolations.value.length + threadConflictCount.value,
 );
 
+const maxIssueSeverity = computed<"error" | "warning" | "info" | "clean">(() => {
+  if (workerError.value || formalViolations.value.length > 0 || hasUnsatDigitalThread.value) {
+    return "error";
+  }
+  if (allScopedDiagnostics.value.length === 0) return "clean";
+  let minSev = 4; // LSP: 1=Error, 2=Warning, 3=Info, 4=Hint
+  for (const entry of allScopedDiagnostics.value) {
+    const s = entry.diag.severity ?? 1;
+    if (s < minSev) minSev = s;
+  }
+  if (minSev <= 1) return "error";
+  if (minSev === 2) return "warning";
+  return "info";
+});
+
 const showDiagnosticsPanel = computed(
   () =>
     activeView.value !== "rlvr" &&
     activeView.value !== "slm" &&
-    (verifierDrawerOpen.value || Boolean(workerError.value) || totalIssueCount.value > 0),
+    (isMobileViewport.value
+      ? verifierDrawerOpen.value || Boolean(workerError.value)
+      : verifierDrawerOpen.value || Boolean(workerError.value) || totalIssueCount.value > 0),
 );
 
 const agentVerifierPayload = computed(() => {
@@ -789,6 +854,9 @@ const agentVerifierPayload = computed(() => {
     verified: isClean,
     reward,
     latency_ms: lastVerifyLatencyMs.value,
+    fast_latency_ms: fastVerifyLatencyMs.value,
+    full_latency_ms: fullVerifyLatencyMs.value,
+    full_source: fullVerifySource.value,
     file: tab?.fileName ?? null,
     dialect: tab?.langSlug ?? selectedLangSlug.value,
     gates: {
@@ -832,6 +900,7 @@ function readLocalModelsFromStorageSync(): LocalModelIndexEntry[] {
 }
 
 async function refreshLocalTrainedModels(preferredId?: string, hydrateFromEditor = false): Promise<void> {
+  if (!isSandboxAgentChatEnabled && !isSandboxRlvrSlmEnabled) return;
   let list = readLocalModelsFromStorageSync();
   if (inBrowser && (hydrateFromEditor || editorMounted.value || verifierTab.value === "chat")) {
     try {
@@ -857,6 +926,7 @@ function onLocalModelRegistered(modelId: string): void {
 }
 
 function openAgentChatDrawer(): void {
+  if (!isSandboxAgentChatEnabled) return;
   if (activeView.value === "rlvr" || activeView.value === "slm") {
     activeView.value = fallbackViewForActiveLang();
   }
@@ -1005,12 +1075,16 @@ let codeActionRefreshToken = 0;
 let verifyReqSeq = 0;
 let lastQuickFixSig = "";
 
-function scheduleAutoVerify(delayMs = 250): void {
+function scheduleAutoVerify(
+  delayMs = 250,
+  mode: "fast" | "full" = "fast",
+  source: "cold" | "auto" = "auto",
+): void {
   if (!inBrowser) return;
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
   autoVerifyTimer = setTimeout(() => {
     autoVerifyTimer = null;
-    void runVerifyAll();
+    void runVerifyAll(mode, source);
   }, delayMs);
 }
 
@@ -1056,16 +1130,55 @@ async function refreshQuickFixes(fileName: string, uri: string, diags: SharedLsp
   quickFixByDiagKey.value = nextFixes;
 }
 
+const SYNTAX_ERROR_CODES = new Set(["1001", "1002", "M1001", "M1002", "S1001", "S1002", "MSC-SYNTAX-ERROR", "ERROR"]);
+
+function isSyntaxDiag(d: SharedLspDiagnostic): boolean {
+  const msg = String(d.message ?? "").trim().toLowerCase();
+  if (msg.startsWith("syntax error") || msg.startsWith("expected ")) return true;
+  return d.code !== undefined && SYNTAX_ERROR_CODES.has(String(d.code).toUpperCase());
+}
+
+function dedupIncomingDiagnostics(diags: SharedLspDiagnostic[]): SharedLspDiagnostic[] {
+  const out: SharedLspDiagnostic[] = [];
+  const syntaxByStart = new Map<string, number>();
+  for (const d of diags) {
+    if (isSyntaxDiag(d)) {
+      const startKey = `${d.range.start.line}:${d.range.start.character}`;
+      const prevIdx = syntaxByStart.get(startKey);
+      if (prevIdx !== undefined) {
+        const existing = out[prevIdx]!;
+        const existingGeneric = existing.message.trim().toLowerCase() === "syntax error";
+        const dGeneric = d.message.trim().toLowerCase() === "syntax error";
+        const pickIncoming =
+          (existingGeneric && !dGeneric) ||
+          (existingGeneric === dGeneric && d.message.length > existing.message.length);
+        const chosen = pickIncoming ? { ...d } : { ...existing };
+        const other = pickIncoming ? existing : d;
+        if (chosen.code === undefined && other.code !== undefined) chosen.code = other.code;
+        if (chosen.range.end.line === other.range.end.line && other.range.end.character > chosen.range.end.character) {
+          chosen.range = { ...chosen.range, end: other.range.end };
+        }
+        out[prevIdx] = chosen;
+        continue;
+      }
+      syntaxByStart.set(startKey, out.length);
+    }
+    out.push(d);
+  }
+  return out;
+}
+
 async function attachSharedDiagnostics(): Promise<void> {
   if (!inBrowser || stopDiagSub) return;
   const mod = await loadDocsEditorModule();
   stopDiagSub = mod.onSharedLspDiagnostics((uri, diags) => {
     const tab = matchTabByUri(uri);
     if (!tab) return;
+    const deduped = dedupIncomingDiagnostics(diags);
     latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
-    diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: diags };
+    diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: deduped };
     if (activeTab.value && tab.fileName === activeTab.value.fileName) {
-      scheduleQuickFixes(tab.fileName, uri, diags);
+      scheduleQuickFixes(tab.fileName, uri, deduped);
     }
   });
 }
@@ -1077,7 +1190,18 @@ function onWorkbenchMounted(): void {
 
 function onWorkbenchReady(): void {
   if (!verifying.value && !verifyResult.value) {
-    scheduleAutoVerify(150);
+    scheduleAutoVerify(150, "full", "cold");
+  }
+}
+
+function clearStaleSyntaxStageFromVerifyResult(): void {
+  const cur = verifyResult.value;
+  if (!cur?.stages) return;
+  const synStage = cur.stages.syntax_and_lints;
+  if (synStage && synStage.passed === false) {
+    const nextStages = { ...cur.stages };
+    delete nextStages.syntax_and_lints;
+    verifyResult.value = { ...cur, stages: nextStages };
   }
 }
 
@@ -1086,6 +1210,7 @@ function handleCodeChange(nextCode: string): void {
   if (!tab || tab.code === nextCode) return;
   tab.code = nextCode;
   hasSimulatedCurrentModel.value = false;
+  clearStaleSyntaxStageFromVerifyResult();
   if (tab.code !== tab.expectedFaultedCode) {
     faultBanner.value = null;
   }
@@ -1111,6 +1236,7 @@ function handleUpdateProjectFile(fileName: string, nextContent: string): void {
   const tab = tabs.value.find((t) => t.fileName === fileName);
   if (tab && tab.code !== nextContent) {
     tab.code = nextContent;
+    clearStaleSyntaxStageFromVerifyResult();
     scheduleAutoVerify(250);
   }
 }
@@ -1146,7 +1272,7 @@ function handleActiveViewChange(view: string): void {
 }
 
 function selectView(view: WorkbenchView): void {
-  if (view === "rlvr" || view === "slm") {
+  if ((view === "rlvr" || view === "slm") && isSandboxRlvrSlmEnabled) {
     eagerEditor.value = true;
   }
   const nextView = isViewSupportedForActiveLang(view) ? view : fallbackViewForActiveLang();
@@ -1370,9 +1496,11 @@ watch(
 );
 
 onMounted(() => {
+  updateMobileViewport();
   document.addEventListener("mousedown", onDocumentPointerDown);
   document.addEventListener("keydown", onDocumentKeydown);
   if (typeof window !== "undefined") {
+    window.addEventListener("resize", updateMobileViewport);
     window.addEventListener("modelscript:local-gguf-updated", handleLocalGgufUpdatedEvent);
     window.addEventListener("storage", handleLocalStorageEvent);
     void refreshLocalTrainedModels(undefined, false);
@@ -1390,6 +1518,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("mousedown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
   if (typeof window !== "undefined") {
+    window.removeEventListener("resize", updateMobileViewport);
     window.removeEventListener("modelscript:local-gguf-updated", handleLocalGgufUpdatedEvent);
     window.removeEventListener("storage", handleLocalStorageEvent);
   }
@@ -1397,9 +1526,34 @@ onBeforeUnmount(() => {
   tabsResizeObserver = null;
   if (quickFixTimer) clearTimeout(quickFixTimer);
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
+  if (autoFitTimer) clearTimeout(autoFitTimer);
   stopDiagSub?.();
   stopDiagSub = null;
 });
+
+function scheduleHeroAutoFit(attempt = 0): void {
+  if (!props.hero || hasAutoFitted || hasUserInteractedWithCanvas || activeView.value !== "diagram") return;
+  if (autoFitTimer) clearTimeout(autoFitTimer);
+  autoFitTimer = setTimeout(() => {
+    if (hasAutoFitted || hasUserInteractedWithCanvas || activeView.value !== "diagram") return;
+    const btn = editorPaneRef.value?.querySelector<HTMLButtonElement>('button[aria-label="Zoom to Fit"]');
+    if (btn) {
+      hasAutoFitted = true;
+      btn.click();
+    } else if (attempt < 5) {
+      scheduleHeroAutoFit(attempt + 1);
+    }
+  }, attempt === 0 ? 350 : 400);
+}
+
+watch(
+  [() => verifying.value, () => Boolean(verifyResult.value)],
+  ([isVerifying, hasResult]) => {
+    if (!isVerifying && hasResult && !hasAutoFitted) {
+      scheduleHeroAutoFit();
+    }
+  },
+);
 
 async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingCode: boolean): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
@@ -1445,11 +1599,18 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
   const seq = ++languageSwitchSeq;
+  let didSwapLanguage = false;
   switchingLanguage.value = { name: meta.name, slug: meta.slug, ext: meta.ext };
   eagerEditor.value = true;
   await nextTick();
   if (inBrowser && typeof requestAnimationFrame === "function") {
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 50);
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
   }
   try {
     await ensureLanguageExampleLoaded(meta.slug);
@@ -1477,11 +1638,14 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     hasSimulatedCurrentModel.value = false;
     activeView.value = fallbackViewForActiveLang();
     await nextTick();
-    await runVerifyAll();
+    didSwapLanguage = true;
   } finally {
     if (seq === languageSwitchSeq) {
       switchingLanguage.value = null;
     }
+  }
+  if (didSwapLanguage && seq === languageSwitchSeq) {
+    void runVerifyAll();
   }
 }
 
@@ -1694,7 +1858,10 @@ async function runAgentClosedLoopFix(): Promise<void> {
   isAgentFixing.value = false;
 }
 
-async function runVerifyAll(): Promise<void> {
+async function runVerifyAll(
+  mode: "fast" | "full" = "fast",
+  source: "cold" | "auto" | "manual" = "auto",
+): Promise<void> {
   if (!inBrowser || tabs.value.length === 0 || !activeTab.value) return;
   if (autoVerifyTimer) {
     clearTimeout(autoVerifyTimer);
@@ -1703,21 +1870,56 @@ async function runVerifyAll(): Promise<void> {
   const reqSeq = ++verifyReqSeq;
   const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
   eagerEditor.value = true;
+  verifyingMode.value = mode;
   verifying.value = true;
   workerError.value = null;
+  let verifyTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
   try {
     await attachSharedDiagnostics();
     const mod = await loadDocsEditorModule();
     if (reqSeq !== verifyReqSeq || !activeTab.value) return;
     const rawBase = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(/\/$/, "");
-    const { report, uriByFileName } = await mod.verifyAllSharedLsp(
+    const verifyPromise = mod.verifyAllSharedLsp(
       tabs.value.map((t) => ({ fileName: t.fileName, langSlug: t.langSlug, code: t.code })),
       activeTab.value.fileName,
       `${rawBase}/lsp`,
+      { mode },
     );
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      verifyTimeoutHandle = setTimeout(() => {
+        reject(new Error("WebAssembly verification timed out after 25s."));
+      }, 25_000);
+    });
+    const { report, uriByFileName, verifyDurationMs, wasColdStart } = await Promise.race([
+      verifyPromise,
+      timeoutPromise,
+    ]);
     if (reqSeq !== verifyReqSeq) return;
     const endedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
-    lastVerifyLatencyMs.value = Math.max(1, Math.round((endedAt - startedAt) * 10) / 10);
+    const totalWallMs = Math.max(0.1, Math.round((endedAt - startedAt) * 10) / 10);
+    const rawSyntaxDuration = report?.stages?.syntax_and_lints?.durationMs;
+    const syntaxStageMs =
+      typeof rawSyntaxDuration === "number" && Number.isFinite(rawSyntaxDuration)
+        ? Math.max(0.1, Math.round(rawSyntaxDuration * 10) / 10)
+        : null;
+
+    if (mode === "full") {
+      const isCold = source === "cold" || wasColdStart;
+      fullVerifySource.value = isCold ? "cold" : "manual";
+      fullVerifyLatencyMs.value = isCold ? totalWallMs : verifyDurationMs;
+      fullVerifyStale.value = false;
+      if (syntaxStageMs !== null) {
+        fastVerifyLatencyMs.value = syntaxStageMs;
+      }
+      lastVerifyLatencyMs.value = fullVerifyLatencyMs.value;
+    } else {
+      fastVerifyLatencyMs.value = verifyDurationMs;
+      if (fullVerifyLatencyMs.value !== null) {
+        fullVerifyStale.value = true;
+      }
+      lastVerifyLatencyMs.value = fastVerifyLatencyMs.value;
+    }
+
     latestUriByFile.value = { ...latestUriByFile.value, ...uriByFileName };
     verifyResult.value = report;
   } catch (err: any) {
@@ -1725,6 +1927,9 @@ async function runVerifyAll(): Promise<void> {
       workerError.value = err?.message || String(err);
     }
   } finally {
+    if (verifyTimeoutHandle !== null) {
+      clearTimeout(verifyTimeoutHandle);
+    }
     if (reqSeq === verifyReqSeq) {
       verifying.value = false;
     }
@@ -1837,7 +2042,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
 <template>
   <section
-    id="polyglot-sandbox"
+    :id="props.hero ? undefined : 'polyglot-sandbox'"
     class="sandbox-section"
     :class="{ 'sandbox-section--hero': props.hero }"
     aria-label="In-browser polyglot verification playground"
@@ -1919,6 +2124,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 <rect x="2" y="2.5" width="12" height="11" rx="2" />
                 <line x1="6" y1="2.5" x2="6" y2="13.5" />
               </svg>
+              <span class="sb-sidebar-toggle-label">Library</span>
             </button>
             <div class="sb-tabs">
               <div
@@ -2054,7 +2260,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               </button>
             </div>
 
-            <div class="sb-ai-switch" role="tablist" aria-label="AI and RLVR modes">
+            <div v-if="isSandboxRlvrSlmEnabled" class="sb-ai-switch" role="tablist" aria-label="AI and RLVR modes">
               <button
                 type="button"
                 role="tab"
@@ -2082,28 +2288,98 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               </button>
             </div>
 
-            <button
+            <div
               v-if="activeView !== 'rlvr' && activeView !== 'slm'"
-              type="button"
-              class="sb-btn sb-btn-ghost sb-verifier-pill"
+              class="sb-verifier-split"
               :class="{
                 'is-open': showDiagnosticsPanel && verifierTab !== 'chat',
                 'has-issues': totalIssueCount > 0,
+                'has-errors': maxIssueSeverity === 'error',
+                'has-warnings': maxIssueSeverity === 'warning',
+                'has-info': maxIssueSeverity === 'info',
                 'is-clean': totalIssueCount === 0 && Boolean(verifyResult),
+                'needs-rerun': fullVerifySource === 'cold' || fullVerifyStale,
               }"
-              :aria-pressed="showDiagnosticsPanel && verifierTab !== 'chat'"
-              data-testid="sandbox-verifier-toggle"
-              title="Inspect live WASM Verifier & Agent RLVR JSON payload"
-              @click="verifierDrawerOpen = verifierTab === 'chat' ? true : !verifierDrawerOpen; if (verifierTab === 'chat') verifierTab = 'human'"
             >
-              <span class="sb-verifier-dot" aria-hidden="true" />
-              <span v-if="verifying">Verifying…</span>
-              <span v-else-if="totalIssueCount > 0">{{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}</span>
-              <span v-else-if="lastVerifyLatencyMs !== null">Verified · {{ lastVerifyLatencyMs }}ms</span>
-              <span v-else>Verifier</span>
-            </button>
+              <button
+                type="button"
+                class="sb-verifier-main"
+                :aria-pressed="showDiagnosticsPanel && verifierTab !== 'chat'"
+                data-testid="sandbox-verifier-toggle"
+                :title="
+                  fullVerifySource === 'cold'
+                    ? 'Live Tier 1–2 syntax/lint runs on every edit; Cold includes initial WASM worker boot. Click the refresh icon to re-run full verification warm.'
+                    : fullVerifyStale
+                      ? 'Live Tier 1–2 syntax/lint ran on edit; Full Tier 1–3 verification is out of date — click the refresh icon to re-run.'
+                      : 'Inspect live WASM Verifier diagnostics & timing breakdown (Live Tier 1–2 vs Full Tier 1–3)'
+                "
+                @click="verifierDrawerOpen = verifierTab === 'chat' ? true : !verifierDrawerOpen; if (verifierTab === 'chat') verifierTab = 'human'"
+              >
+                <span class="sb-verifier-dot" aria-hidden="true" />
+                <span v-if="verifying">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
+                <template v-else-if="totalIssueCount > 0 || fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null">
+                  <span v-if="totalIssueCount > 0" class="sb-verifier-issue-count">
+                    {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}
+                  </span>
+                  <span
+                    v-if="totalIssueCount > 0 && (fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null)"
+                    class="sb-verifier-sep"
+                    aria-hidden="true"
+                  >·</span>
+                  <span v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-verifier-times">
+                    <template v-if="fullVerifyLatencyMs !== null && !fullVerifyStale">
+                      <span>Live {{ fastVerifyLatencyMs ?? '—' }}ms</span>
+                      <span class="sb-verifier-sep" aria-hidden="true">·</span>
+                      <span :class="{ 'is-cold': fullVerifySource === 'cold' }">
+                        {{ fullVerifySource === 'cold' ? 'Cold' : 'Full' }} {{ fullVerifyLatencyMs }}ms
+                      </span>
+                    </template>
+                    <template v-else-if="fastVerifyLatencyMs !== null">
+                      <span>Live {{ fastVerifyLatencyMs }}ms</span>
+                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· Full</span>
+                    </template>
+                    <template v-else>Verified · {{ lastVerifyLatencyMs }}ms</template>
+                  </span>
+                </template>
+                <span v-else>Verifier</span>
+              </button>
+
+              <button
+                type="button"
+                class="sb-verifier-rerun"
+                data-testid="sandbox-verifier-rerun"
+                :disabled="verifying"
+                aria-label="Re-run full formal verification"
+                :title="
+                  fullVerifySource === 'cold'
+                    ? 'Cold start included WASM worker boot — click to re-run full verification warm'
+                    : fullVerifyStale
+                      ? 'Edited since last full check — click to re-run full formal verification'
+                      : 'Click to re-run full formal verification (Tier 1–3)'
+                "
+                @click="runVerifyAll('full', 'manual')"
+              >
+                <svg
+                  class="sb-verifier-rerun-icon"
+                  :class="{ 'is-spinning': verifying && verifyingMode === 'full' }"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+            </div>
 
             <button
+              v-if="isSandboxAgentChatEnabled"
               type="button"
               class="sb-btn sb-btn-ghost sb-verifier-pill sb-chat-pill"
               :class="{ 'is-open': showDiagnosticsPanel && verifierTab === 'chat' }"
@@ -2201,7 +2477,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 title="Inject one or more stackable faults via CST/unparser"
                 @click="toggleFaultMenu"
               >
-                <span>Inject Fault</span>
+                <span>Inject fault</span>
                 <span v-if="activeFaultCount > 0" class="sb-fault-count">{{ activeFaultCount }}</span>
                 <MsIcon name="chevronDown" :size="13" class="sb-primer-caret" />
               </button>
@@ -2311,7 +2587,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             'has-diagnostics': showDiagnosticsPanel,
           }"
         >
-          <div class="sb-editor-pane">
+          <div
+            ref="editorPaneRef"
+            class="sb-editor-pane"
+            @pointerdown.capture="hasUserInteractedWithCanvas = true"
+            @wheel.capture="hasUserInteractedWithCanvas = true"
+          >
             <UnifiedModelScriptBlock
               v-if="activeTab"
               :code="activeTab.code"
@@ -2342,6 +2623,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               @active-view-change="handleActiveViewChange"
               @load-source="handleGeneratedSourceLoad"
               @model-registered="onLocalModelRegistered"
+              @left-sidebar-visible-change="showLeftSidebar = $event"
               @editor-mounted="onWorkbenchMounted"
               @editor-ready="onWorkbenchReady"
             />
@@ -2389,7 +2671,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 />
                 <div class="sb-lang-switch-copy">
                   <div class="sb-lang-switch-title">Switching to {{ switchingLanguage.name }}…</div>
-                  <div class="sb-lang-switch-sub">Loading example &amp; verifying in WebAssembly</div>
+                  <div class="sb-lang-switch-sub">Loading example…</div>
                 </div>
               </div>
             </div>
@@ -2405,7 +2687,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 >
                   {{ totalIssueCount }}
                 </span>
-                <div class="sb-scope-toggle" role="tablist" aria-label="Verifier output mode">
+                <div
+                  v-if="isSandboxAgentJsonEnabled || isSandboxAgentChatEnabled"
+                  class="sb-scope-toggle"
+                  role="tablist"
+                  aria-label="Verifier output mode"
+                >
                   <button
                     type="button"
                     role="tab"
@@ -2418,6 +2705,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     Human
                   </button>
                   <button
+                    v-if="isSandboxAgentJsonEnabled"
                     type="button"
                     role="tab"
                     class="sb-scope-btn"
@@ -2429,6 +2717,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     Agent JSON
                   </button>
                   <button
+                    v-if="isSandboxAgentChatEnabled"
                     type="button"
                     role="tab"
                     class="sb-scope-btn"
@@ -2484,7 +2773,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 Worker error: {{ workerError }}
               </div>
 
-              <div v-if="verifierTab === 'chat'" class="sb-chat-wrap" data-testid="agent-chat-pane">
+              <div v-if="isSandboxAgentChatEnabled && verifierTab === 'chat'" class="sb-chat-wrap" data-testid="agent-chat-pane">
                 <div class="sb-chat-model-bar">
                   <select
                     v-if="localTrainedModels.length > 0"
@@ -2513,7 +2802,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     No locally trained GGUF models found yet in browser storage. Train or export a Nano-SLM in
                     <strong>Train SLM</strong> and it will appear here automatically with version tags (<code>v1</code>, <code>v2</code>…).
                   </p>
-                  <button type="button" class="sb-btn sb-btn-primary" @click="selectView('slm')">
+                  <button
+                    v-if="isSandboxRlvrSlmEnabled"
+                    type="button"
+                    class="sb-btn sb-btn-primary"
+                    @click="selectView('slm')"
+                  >
                     Open Train SLM →
                   </button>
                 </div>
@@ -2586,7 +2880,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 </template>
               </div>
 
-              <div v-else-if="verifierTab === 'agent'" class="sb-agent-json-wrap">
+              <div v-else-if="isSandboxAgentJsonEnabled && verifierTab === 'agent'" class="sb-agent-json-wrap">
                 <div class="sb-agent-json-head">
                   <span class="sb-agent-reward-badge" :class="agentVerifierPayload.verified ? 'is-pass' : 'is-fail'">
                     reward = {{ agentVerifierPayload.reward.toFixed(2) }}
@@ -2599,12 +2893,47 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               </div>
 
               <template v-else-if="visibleIssueCount > 0">
-                <div class="sb-verify-banner is-fail" role="status">
+                <div
+                  class="sb-verify-banner"
+                  :class="maxIssueSeverity === 'warning' ? 'is-warn' : maxIssueSeverity === 'info' ? 'is-info' : 'is-fail'"
+                  role="status"
+                >
                   <div class="sb-verify-banner-main">
                     <MsIcon name="alert" :size="15" />
                     <strong>{{ issueSummaryLabel }}</strong>
                   </div>
-                  <span v-if="verifying" class="sb-verify-dur">Checking…</span>
+                  <span v-if="verifying" class="sb-verify-dur">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
+                  <span v-else-if="lastVerifyLatencyMs !== null" class="sb-verify-dur">{{ lastVerifyLatencyMs }}ms</span>
+                </div>
+
+                <div v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-timing-breakdown">
+                  <div class="sb-timing-row">
+                    <span>Live (Tier 1–2 · auto on edit)</span>
+                    <strong>{{ fastVerifyLatencyMs !== null ? `${fastVerifyLatencyMs}ms` : "—" }}</strong>
+                  </div>
+                  <div class="sb-timing-row">
+                    <span class="sb-timing-label">
+                      <span>Full (Tier 1–3 · on-demand)</span>
+                      <span
+                        v-if="fullVerifySource"
+                        class="sb-timing-tag"
+                        :class="{ 'is-cold': fullVerifySource === 'cold', 'is-stale': fullVerifyStale }"
+                      >
+                        {{ fullVerifyStale ? "Stale" : fullVerifySource === "cold" ? "Cold start" : "Warm" }}
+                      </span>
+                    </span>
+                    <span class="sb-timing-val-wrap">
+                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
+                      <button
+                        type="button"
+                        class="sb-inline-fix"
+                        :disabled="verifying"
+                        @click="runVerifyAll('full', 'manual')"
+                      >
+                        Re-run full
+                      </button>
+                    </span>
+                  </div>
                 </div>
 
                 <div
@@ -2664,11 +2993,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     v-for="violation in formalViolations"
                     :key="violation.key"
                     class="sb-diag-item sev-1"
+                    :title="violation.location ? 'Click to jump to code' : undefined"
+                    @click="violation.location ? (activeView = 'code') : undefined"
                   >
                     <div class="sb-diag-head">
                       <span class="sb-diag-badge">Error</span>
                       <span class="sb-diag-file">{{ violation.stageLabel }}</span>
                       <code v-if="violation.code" class="sb-diag-code">{{ violation.code }}</code>
+                      <span v-if="violation.location" class="sb-diag-loc">
+                        L{{ violation.location.line }}:{{ violation.location.column ?? 1 }}
+                      </span>
                     </div>
                     <span class="sb-diag-msg">{{ violation.message }}</span>
                   </li>
@@ -2687,14 +3021,53 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   </div>
                   <span v-if="lastVerifyLatencyMs !== null" class="sb-verify-dur">{{ lastVerifyLatencyMs }}ms</span>
                 </div>
+                <div v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-timing-breakdown">
+                  <div class="sb-timing-row">
+                    <span>Live (Tier 1–2 · auto on edit)</span>
+                    <strong>{{ fastVerifyLatencyMs !== null ? `${fastVerifyLatencyMs}ms` : "—" }}</strong>
+                  </div>
+                  <div class="sb-timing-row">
+                    <span class="sb-timing-label">
+                      <span>Full (Tier 1–3 · on-demand)</span>
+                      <span
+                        v-if="fullVerifySource"
+                        class="sb-timing-tag"
+                        :class="{ 'is-cold': fullVerifySource === 'cold', 'is-stale': fullVerifyStale }"
+                      >
+                        {{ fullVerifyStale ? "Stale" : fullVerifySource === "cold" ? "Cold start" : "Warm" }}
+                      </span>
+                    </span>
+                    <span class="sb-timing-val-wrap">
+                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
+                      <button
+                        type="button"
+                        class="sb-inline-fix"
+                        :disabled="verifying"
+                        @click="runVerifyAll('full', 'manual')"
+                      >
+                        Re-run full
+                      </button>
+                    </span>
+                  </div>
+                  <p v-if="fullVerifySource === 'cold' || fullVerifyStale" class="sb-timing-note">
+                    {{
+                      fullVerifySource === "cold"
+                        ? "Cold start includes WASM & LSP worker initialization. Click Re-run full (or the refresh icon above) to measure warm full verification."
+                        : "Model edited since last full verification. Click Re-run full to refresh Tier 3 simulation & formal stages."
+                    }}
+                  </p>
+                </div>
                 <ul class="sb-gate-list">
                   <li><span>Gate 1 · GLR Syntax</span><strong>PASS</strong></li>
                   <li><span>Gate 2 · SI / QUDV Units</span><strong>PASS</strong></li>
                   <li><span>Gate 3 · SMT Feasibility</span><strong>PASS</strong></li>
                   <li><span>Gate 4 · DAE Balance</span><strong>PASS</strong></li>
                 </ul>
-                <p class="sb-clean-hint">
+                <p v-if="isSandboxAgentJsonEnabled" class="sb-clean-hint">
                   Switch to <strong>Agent JSON</strong> above to inspect the live MCP / RLVR reward payload, or try <strong>Inject Fault</strong> → <strong>Fix with Agent</strong>.
+                </p>
+                <p v-else class="sb-clean-hint">
+                  Try <strong>Inject Fault</strong> → <strong>Fix with Agent</strong> to test live closed-loop diagnostics.
                 </p>
               </div>
             </div>
@@ -3076,6 +3449,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   background: var(--vp-c-brand-soft);
   border-color: var(--vp-c-divider);
   color: var(--vp-c-brand-1);
+}
+.sb-sidebar-toggle-label {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
 }
 .sb-brand-mark {
   display: inline-flex;
@@ -3631,6 +4010,57 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
     max-height: 420px;
   }
 }
+@media (max-width: 768px) {
+  .sb-toolbar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .sb-toolbar-left {
+    width: 100%;
+  }
+  .sb-sidebar-toggle {
+    width: auto;
+    padding: 0 9px;
+    gap: 5px;
+    border-color: color-mix(in srgb, var(--vp-c-brand-1) 35%, var(--vp-c-divider));
+    background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, var(--vp-c-bg));
+    color: var(--vp-c-text-1);
+  }
+  .sb-sidebar-toggle-label {
+    display: inline;
+  }
+  .sb-controls {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .sb-view-switch {
+    flex: 1 1 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sb-view-switch::-webkit-scrollbar {
+    display: none;
+  }
+  .sb-primer-trigger {
+    min-width: 0;
+    max-width: 160px;
+    padding: 0 8px;
+  }
+  .sb-body {
+    --sb-stage-height: clamp(340px, 50svh, 440px);
+  }
+  .sb-editor-pane {
+    height: var(--sb-stage-height);
+    min-height: var(--sb-stage-height);
+  }
+  .sb-results-pane {
+    max-height: 260px;
+  }
+}
 .sb-pane-meta {
   display: flex;
   flex-wrap: wrap;
@@ -3897,6 +4327,14 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   border-color: rgba(239, 68, 68, 0.4);
   background: rgba(239, 68, 68, 0.1);
 }
+.sb-verify-banner.is-warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.1);
+}
+.sb-verify-banner.is-info {
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.1);
+}
 .sb-verify-banner-main {
   display: flex;
   align-items: center;
@@ -3909,6 +4347,14 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sb-verify-banner.is-fail .sb-verify-banner-main :deep(svg) {
   color: #ef4444;
+  flex-shrink: 0;
+}
+.sb-verify-banner.is-warn .sb-verify-banner-main :deep(svg) {
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+.sb-verify-banner.is-info .sb-verify-banner-main :deep(svg) {
+  color: #38bdf8;
   flex-shrink: 0;
 }
 .sb-verify-dur {
@@ -4538,6 +4984,99 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
   background: currentColor;
   opacity: 0.85;
 }
+.sb-verifier-split {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--sb-control-h);
+  box-sizing: border-box;
+  border-radius: var(--sb-control-r);
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  overflow: hidden;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.sb-verifier-split:hover {
+  border-color: color-mix(in srgb, var(--vp-c-text-3) 35%, var(--vp-c-divider));
+}
+.sb-verifier-split.is-open {
+  border-color: var(--vp-c-brand-1);
+}
+.sb-verifier-split.is-open .sb-verifier-main {
+  color: var(--vp-c-brand-1);
+}
+.sb-verifier-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sb-verifier-main:hover {
+  background: var(--vp-c-bg-soft);
+}
+.sb-verifier-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.sb-verifier-sep {
+  opacity: 0.45;
+}
+.sb-verifier-times .is-cold,
+.sb-verifier-stale {
+  color: var(--vp-c-text-2);
+  font-weight: 500;
+}
+.sb-verifier-stale {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.sb-verifier-rerun {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--vp-c-divider);
+  background: transparent;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.sb-verifier-rerun:hover:not(:disabled) {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+.sb-verifier-rerun:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.sb-verifier-split.needs-rerun .sb-verifier-rerun:not(:disabled) {
+  color: var(--vp-c-brand-1);
+  background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, transparent);
+}
+.sb-verifier-split.needs-rerun .sb-verifier-rerun:hover:not(:disabled) {
+  background: var(--vp-c-brand-soft);
+}
+.sb-verifier-rerun-icon.is-spinning {
+  animation: sb-spin 0.85s linear infinite;
+}
+@keyframes sb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .sb-verifier-pill {
   gap: 6px;
   font-size: 11.5px;
@@ -4552,12 +5091,33 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
   height: 7px;
   border-radius: 999px;
   background: #94a3b8;
+  flex-shrink: 0;
 }
+.sb-verifier-split.is-clean .sb-verifier-dot,
 .sb-verifier-pill.is-clean .sb-verifier-dot {
   background: #10b981;
 }
+.sb-verifier-split.has-issues .sb-verifier-dot,
 .sb-verifier-pill.has-issues .sb-verifier-dot {
   background: #f59e0b;
+}
+.sb-verifier-split.has-errors .sb-verifier-dot {
+  background: #ef4444;
+}
+.sb-verifier-split.has-warnings .sb-verifier-dot {
+  background: #f59e0b;
+}
+.sb-verifier-split.has-info .sb-verifier-dot {
+  background: #38bdf8;
+}
+.sb-verifier-split.has-errors .sb-verifier-issue-count {
+  color: #ef4444;
+}
+.sb-verifier-split.has-warnings .sb-verifier-issue-count {
+  color: #f59e0b;
+}
+.sb-verifier-split.has-info .sb-verifier-issue-count {
+  color: #38bdf8;
 }
 .sb-hint-actions {
   display: inline-flex;
@@ -4628,6 +5188,53 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
   background: rgba(16, 185, 129, 0.12);
   color: #10b981;
   font-size: 12px;
+}
+.sb-timing-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+}
+.sb-timing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sb-timing-row strong {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  color: var(--vp-c-text-1);
+}
+.sb-timing-label,
+.sb-timing-val-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-timing-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+  font-size: 10px;
+  font-weight: 600;
+}
+.sb-timing-tag.is-cold,
+.sb-timing-tag.is-stale {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.sb-timing-note {
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--vp-c-text-2);
 }
 .sb-gate-list {
   list-style: none;

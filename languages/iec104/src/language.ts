@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerIec104ToDae } from "./dae/iec104-to-dae.js";
 import { canIndexIec104, indexIec104Document } from "./indexing.js";
 import { lintIec104Profile } from "./lints/index.js";
@@ -73,7 +73,13 @@ export const iec104Language = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default iec104Language;

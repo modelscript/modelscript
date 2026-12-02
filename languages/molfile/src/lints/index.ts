@@ -17,84 +17,140 @@ export interface MolfileDiagnostic {
 
 const VALID_BOND_STEREO_FLAGS = new Set([0, 1, 3, 4, 6]);
 
-function makeRange(line: number): SourceRange {
+interface LineEntry {
+  line: number;
+  startOffset: number;
+  length: number;
+}
+
+function buildLineTable(rawText: string): LineEntry[] {
+  const normalized = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
+  const entries: LineEntry[] = [];
+  let offset = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const length = lines[i]!.length;
+    entries.push({ line: i + 1, startOffset: offset, length });
+    offset += length + 1;
+  }
+  return entries;
+}
+
+function toLineRange(entry: LineEntry): SourceRange {
+  return {
+    startLine: entry.line,
+    startColumn: 1,
+    endLine: entry.line,
+    endColumn: entry.length + 1,
+    startOffset: entry.startOffset,
+    endOffset: entry.startOffset + entry.length,
+  };
+}
+
+function resolveRecordLineRange(record: MolRecord, targetLine: number, lineTable?: LineEntry[]): SourceRange {
+  if (lineTable && lineTable.length > 0) {
+    const clamped = Math.max(1, Math.min(targetLine, lineTable.length));
+    const exact = lineTable[clamped - 1];
+    if (exact && exact.length > 0) {
+      return toLineRange(exact);
+    }
+
+    const recordStart = Math.max(1, Math.min(record.range.startLine, lineTable.length));
+    const recordEnd = Math.min(lineTable.length, Math.max(recordStart, record.range.endLine));
+
+    for (let ln = clamped - 1; ln >= recordStart; ln--) {
+      const candidate = lineTable[ln - 1];
+      if (candidate && candidate.length > 0) {
+        return toLineRange(candidate);
+      }
+    }
+    for (let ln = clamped + 1; ln <= recordEnd; ln++) {
+      const candidate = lineTable[ln - 1];
+      if (candidate && candidate.length > 0) {
+        return toLineRange(candidate);
+      }
+    }
+  }
+
+  let line = Math.max(1, targetLine);
+  let length = 0;
+  if (line === record.counts.line && record.counts.raw.length > 0) {
+    length = record.counts.raw.length;
+  } else if (line === record.range.startLine && record.header.title.length > 0) {
+    length = record.header.title.length;
+  } else if (line === record.range.startLine + 1 && record.header.programLine.length > 0) {
+    length = record.header.programLine.length;
+  } else if (line === record.range.endLine && record.range.endColumn > 1) {
+    length = record.range.endColumn - 1;
+  } else if (record.header.title.length > 0) {
+    line = Math.max(1, record.range.startLine);
+    length = record.header.title.length;
+  } else if (record.header.programLine.length > 0) {
+    line = Math.max(1, record.range.startLine + 1);
+    length = record.header.programLine.length;
+  } else {
+    length = 1;
+  }
+
+  const startOffset = Math.max(0, record.range.startOffset);
+  const endOffset = Math.max(startOffset + 1, startOffset + length);
   return {
     startLine: line,
     startColumn: 1,
     endLine: line,
-    endColumn: 40,
-    startOffset: 0,
-    endOffset: 0,
+    endColumn: Math.max(2, length + 1),
+    startOffset,
+    endOffset,
   };
 }
 
-/**
- * Lints a single `MolRecord` for syntax, structural framing, counts parity,
- * bond connectivity, element validity, stereo flags, formal charges, and valence bounds.
- */
-export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
+function lintMolRecordWithLines(record: MolRecord, lineTable?: LineEntry[]): MolfileDiagnostic[] {
   const diags: MolfileDiagnostic[] = [];
+
+  const pushDiag = (
+    spec: { code: string; numericCode: number; rule: string; severity: MolfileSeverity },
+    message: string,
+    targetLine: number,
+  ): void => {
+    const range = resolveRecordLineRange(record, targetLine, lineTable);
+    diags.push({
+      code: spec.code,
+      numericCode: spec.numericCode,
+      rule: spec.rule,
+      severity: spec.severity,
+      message,
+      line: range.startLine,
+      recordName: record.name,
+      range,
+    });
+  };
 
   // MOL1001: Syntax / parse errors reported by parser
   for (const err of record.parseErrors) {
-    diags.push({
-      code: MolfileErrorCode.SYNTAX_ERROR.code,
-      numericCode: MolfileErrorCode.SYNTAX_ERROR.numericCode,
-      rule: MolfileErrorCode.SYNTAX_ERROR.rule,
-      severity: MolfileErrorCode.SYNTAX_ERROR.severity,
-      message: MolfileErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      recordName: record.name,
-      range: makeRange(err.line),
-    });
+    pushDiag(MolfileErrorCode.SYNTAX_ERROR, MolfileErrorCode.SYNTAX_ERROR.message(err.message), err.line);
   }
 
   // MOL1002: Missing M  END terminator
   if (!record.hasMEnd) {
-    diags.push({
-      code: MolfileErrorCode.MISSING_M_END.code,
-      numericCode: MolfileErrorCode.MISSING_M_END.numericCode,
-      rule: MolfileErrorCode.MISSING_M_END.rule,
-      severity: MolfileErrorCode.MISSING_M_END.severity,
-      message: MolfileErrorCode.MISSING_M_END.message(record.name),
-      line: record.range.endLine,
-      recordName: record.name,
-      range: makeRange(record.range.endLine),
-    });
+    pushDiag(MolfileErrorCode.MISSING_M_END, MolfileErrorCode.MISSING_M_END.message(record.name), record.range.endLine);
   }
 
   // MOL2001: Atom count mismatch with counts line
   if (record.counts.atomCount !== record.atoms.length) {
-    diags.push({
-      code: MolfileErrorCode.ATOM_COUNT_MISMATCH.code,
-      numericCode: MolfileErrorCode.ATOM_COUNT_MISMATCH.numericCode,
-      rule: MolfileErrorCode.ATOM_COUNT_MISMATCH.rule,
-      severity: MolfileErrorCode.ATOM_COUNT_MISMATCH.severity,
-      message: MolfileErrorCode.ATOM_COUNT_MISMATCH.message(
-        String(record.counts.atomCount),
-        String(record.atoms.length),
-      ),
-      line: record.counts.line,
-      recordName: record.name,
-      range: makeRange(record.counts.line),
-    });
+    pushDiag(
+      MolfileErrorCode.ATOM_COUNT_MISMATCH,
+      MolfileErrorCode.ATOM_COUNT_MISMATCH.message(String(record.counts.atomCount), String(record.atoms.length)),
+      record.counts.line,
+    );
   }
 
   // MOL2002: Bond count mismatch with counts line
   if (record.counts.bondCount !== record.bonds.length) {
-    diags.push({
-      code: MolfileErrorCode.BOND_COUNT_MISMATCH.code,
-      numericCode: MolfileErrorCode.BOND_COUNT_MISMATCH.numericCode,
-      rule: MolfileErrorCode.BOND_COUNT_MISMATCH.rule,
-      severity: MolfileErrorCode.BOND_COUNT_MISMATCH.severity,
-      message: MolfileErrorCode.BOND_COUNT_MISMATCH.message(
-        String(record.counts.bondCount),
-        String(record.bonds.length),
-      ),
-      line: record.counts.line,
-      recordName: record.name,
-      range: makeRange(record.counts.line),
-    });
+    pushDiag(
+      MolfileErrorCode.BOND_COUNT_MISMATCH,
+      MolfileErrorCode.BOND_COUNT_MISMATCH.message(String(record.counts.bondCount), String(record.bonds.length)),
+      record.counts.line,
+    );
   }
 
   const atomByIdx = new Map(record.atoms.map((a) => [a.index, a]));
@@ -103,28 +159,18 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
   // MOL3001: Unknown element symbol & MOL5002: Unusual formal charge
   for (const atom of record.atoms) {
     if (!isKnownElement(atom.element)) {
-      diags.push({
-        code: MolfileErrorCode.UNKNOWN_ELEMENT.code,
-        numericCode: MolfileErrorCode.UNKNOWN_ELEMENT.numericCode,
-        rule: MolfileErrorCode.UNKNOWN_ELEMENT.rule,
-        severity: MolfileErrorCode.UNKNOWN_ELEMENT.severity,
-        message: MolfileErrorCode.UNKNOWN_ELEMENT.message(String(atom.index), atom.element),
-        line: atom.line,
-        recordName: record.name,
-        range: makeRange(atom.line),
-      });
+      pushDiag(
+        MolfileErrorCode.UNKNOWN_ELEMENT,
+        MolfileErrorCode.UNKNOWN_ELEMENT.message(String(atom.index), atom.element),
+        atom.line,
+      );
     }
     if (Math.abs(atom.charge) > 4) {
-      diags.push({
-        code: MolfileErrorCode.INVALID_FORMAL_CHARGE.code,
-        numericCode: MolfileErrorCode.INVALID_FORMAL_CHARGE.numericCode,
-        rule: MolfileErrorCode.INVALID_FORMAL_CHARGE.rule,
-        severity: MolfileErrorCode.INVALID_FORMAL_CHARGE.severity,
-        message: MolfileErrorCode.INVALID_FORMAL_CHARGE.message(String(atom.index), atom.element, String(atom.charge)),
-        line: atom.line,
-        recordName: record.name,
-        range: makeRange(atom.line),
-      });
+      pushDiag(
+        MolfileErrorCode.INVALID_FORMAL_CHARGE,
+        MolfileErrorCode.INVALID_FORMAL_CHARGE.message(String(atom.index), atom.element, String(atom.charge)),
+        atom.line,
+      );
     }
   }
 
@@ -137,79 +183,46 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
     let endpointsValid = true;
     if (bond.atom1 < 1 || bond.atom1 > maxAtomIdx || !atomByIdx.has(bond.atom1)) {
       endpointsValid = false;
-      diags.push({
-        code: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.code,
-        numericCode: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.numericCode,
-        rule: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.rule,
-        severity: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.severity,
-        message: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.message(
-          String(bond.index),
-          String(bond.atom1),
-          String(maxAtomIdx),
-        ),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE,
+        MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.message(String(bond.index), String(bond.atom1), String(maxAtomIdx)),
+        bond.line,
+      );
     }
     if (bond.atom2 < 1 || bond.atom2 > maxAtomIdx || !atomByIdx.has(bond.atom2)) {
       endpointsValid = false;
-      diags.push({
-        code: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.code,
-        numericCode: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.numericCode,
-        rule: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.rule,
-        severity: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.severity,
-        message: MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.message(
-          String(bond.index),
-          String(bond.atom2),
-          String(maxAtomIdx),
-        ),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE,
+        MolfileErrorCode.BOND_ATOM_OUT_OF_RANGE.message(String(bond.index), String(bond.atom2), String(maxAtomIdx)),
+        bond.line,
+      );
     }
 
     // MOL3002: Invalid bond order
     if (bond.order < 1 || bond.order > 8) {
-      diags.push({
-        code: MolfileErrorCode.INVALID_BOND_ORDER.code,
-        numericCode: MolfileErrorCode.INVALID_BOND_ORDER.numericCode,
-        rule: MolfileErrorCode.INVALID_BOND_ORDER.rule,
-        severity: MolfileErrorCode.INVALID_BOND_ORDER.severity,
-        message: MolfileErrorCode.INVALID_BOND_ORDER.message(String(bond.index), String(bond.order)),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.INVALID_BOND_ORDER,
+        MolfileErrorCode.INVALID_BOND_ORDER.message(String(bond.index), String(bond.order)),
+        bond.line,
+      );
     }
 
     // MOL3003: Invalid bond stereo flag
     if (!VALID_BOND_STEREO_FLAGS.has(bond.stereo)) {
-      diags.push({
-        code: MolfileErrorCode.INVALID_BOND_STEREO.code,
-        numericCode: MolfileErrorCode.INVALID_BOND_STEREO.numericCode,
-        rule: MolfileErrorCode.INVALID_BOND_STEREO.rule,
-        severity: MolfileErrorCode.INVALID_BOND_STEREO.severity,
-        message: MolfileErrorCode.INVALID_BOND_STEREO.message(String(bond.index), String(bond.stereo)),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.INVALID_BOND_STEREO,
+        MolfileErrorCode.INVALID_BOND_STEREO.message(String(bond.index), String(bond.stereo)),
+        bond.line,
+      );
     }
 
     // MOL4001: Self-loop bond
     if (bond.atom1 === bond.atom2) {
-      diags.push({
-        code: MolfileErrorCode.SELF_LOOP_BOND.code,
-        numericCode: MolfileErrorCode.SELF_LOOP_BOND.numericCode,
-        rule: MolfileErrorCode.SELF_LOOP_BOND.rule,
-        severity: MolfileErrorCode.SELF_LOOP_BOND.severity,
-        message: MolfileErrorCode.SELF_LOOP_BOND.message(String(bond.index), String(bond.atom1)),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.SELF_LOOP_BOND,
+        MolfileErrorCode.SELF_LOOP_BOND.message(String(bond.index), String(bond.atom1)),
+        bond.line,
+      );
       continue;
     }
 
@@ -218,16 +231,11 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
     const hi = Math.max(bond.atom1, bond.atom2);
     const pairKey = `${lo}:${hi}`;
     if (seenPairs.has(pairKey)) {
-      diags.push({
-        code: MolfileErrorCode.DUPLICATE_BOND.code,
-        numericCode: MolfileErrorCode.DUPLICATE_BOND.numericCode,
-        rule: MolfileErrorCode.DUPLICATE_BOND.rule,
-        severity: MolfileErrorCode.DUPLICATE_BOND.severity,
-        message: MolfileErrorCode.DUPLICATE_BOND.message(String(bond.index), String(lo), String(hi)),
-        line: bond.line,
-        recordName: record.name,
-        range: makeRange(bond.line),
-      });
+      pushDiag(
+        MolfileErrorCode.DUPLICATE_BOND,
+        MolfileErrorCode.DUPLICATE_BOND.message(String(bond.index), String(lo), String(hi)),
+        bond.line,
+      );
     } else {
       seenPairs.add(pairKey);
     }
@@ -242,20 +250,11 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
         const a1 = atomByIdx.get(bond.atom1)!;
         const a2 = atomByIdx.get(bond.atom2)!;
         if (computeBondLength3D(a1, a2) < 1e-6) {
-          diags.push({
-            code: MolfileErrorCode.ZERO_LENGTH_BOND.code,
-            numericCode: MolfileErrorCode.ZERO_LENGTH_BOND.numericCode,
-            rule: MolfileErrorCode.ZERO_LENGTH_BOND.rule,
-            severity: MolfileErrorCode.ZERO_LENGTH_BOND.severity,
-            message: MolfileErrorCode.ZERO_LENGTH_BOND.message(
-              String(bond.index),
-              String(bond.atom1),
-              String(bond.atom2),
-            ),
-            line: bond.line,
-            recordName: record.name,
-            range: makeRange(bond.line),
-          });
+          pushDiag(
+            MolfileErrorCode.ZERO_LENGTH_BOND,
+            MolfileErrorCode.ZERO_LENGTH_BOND.message(String(bond.index), String(bond.atom1), String(bond.atom2)),
+            bond.line,
+          );
         }
       }
     }
@@ -269,21 +268,11 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
     if (allowed.length === 0) continue;
     const maxValence = Math.max(...allowed);
     if (sum > maxValence + 1e-6) {
-      diags.push({
-        code: MolfileErrorCode.VALENCE_VIOLATION.code,
-        numericCode: MolfileErrorCode.VALENCE_VIOLATION.numericCode,
-        rule: MolfileErrorCode.VALENCE_VIOLATION.rule,
-        severity: MolfileErrorCode.VALENCE_VIOLATION.severity,
-        message: MolfileErrorCode.VALENCE_VIOLATION.message(
-          String(atom.index),
-          atom.element,
-          String(sum),
-          String(maxValence),
-        ),
-        line: atom.line,
-        recordName: record.name,
-        range: makeRange(atom.line),
-      });
+      pushDiag(
+        MolfileErrorCode.VALENCE_VIOLATION,
+        MolfileErrorCode.VALENCE_VIOLATION.message(String(atom.index), atom.element, String(sum), String(maxValence)),
+        atom.line,
+      );
     }
   }
 
@@ -291,12 +280,22 @@ export function lintMolRecord(record: MolRecord): MolfileDiagnostic[] {
 }
 
 /**
+ * Lints a single `MolRecord` for syntax, structural framing, counts parity,
+ * bond connectivity, element validity, stereo flags, formal charges, and valence bounds.
+ */
+export function lintMolRecord(record: MolRecord, rawText?: string): MolfileDiagnostic[] {
+  const lineTable = rawText !== undefined ? buildLineTable(rawText) : undefined;
+  return lintMolRecordWithLines(record, lineTable);
+}
+
+/**
  * Lints all records in a `MolfileDocument`.
  */
 export function lintMolfile(doc: MolfileDocument): MolfileDiagnostic[] {
+  const lineTable = doc.rawText ? buildLineTable(doc.rawText) : undefined;
   const out: MolfileDiagnostic[] = [];
   for (const record of doc.records) {
-    out.push(...lintMolRecord(record));
+    out.push(...lintMolRecordWithLines(record, lineTable));
   }
   return out;
 }

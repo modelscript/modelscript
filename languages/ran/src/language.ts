@@ -4,7 +4,7 @@
  * ModelScript Radio Access Network (RAN), NSMA WG16.99.050 (.adf/.nsma), and Planet (.msi/.planet) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { DAEBuilder } from "@modelscript/runtime";
 import { lowerRanLinkToDae } from "./dae/lowering.js";
 import { ranIndexing } from "./indexing.js";
@@ -99,7 +99,13 @@ export const ranLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default ranLanguage;

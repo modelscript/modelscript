@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerSedmlToDae } from "./dae/sedml-to-dae.js";
 import { sedmlIndexing } from "./indexing.js";
 import { lintSedml } from "./lints/index.js";
@@ -174,7 +174,11 @@ export const sedmlLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
   rules: xmlRules,
 });
 

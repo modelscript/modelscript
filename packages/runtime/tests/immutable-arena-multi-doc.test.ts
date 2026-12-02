@@ -152,4 +152,92 @@ describe("Immutable Append-Only Arena & Multi-Doc Suite", () => {
     activeFacade.removeDocument(docUri);
     expect(activeFacade.getDocumentRoot(docUri)).toBe(0);
   });
+
+  it("should preserve Gen1 immutability across 12+ incremental break/fix cycles on a URI-backed doc", () => {
+    const docUri = "file:///workspace/MultiCycleFix.dsl";
+    const baseDecls = [
+      "var alpha = one;",
+      "var beta = two;",
+      "var gamma = three;",
+      "var delta = four;",
+      "var epsilon = five;",
+      "var zeta = six;",
+    ];
+    const validText = baseDecls.join("\n") + "\n";
+
+    const computeEdit = (oldStr: string, newStr: string) => {
+      let start = 0;
+      const minLen = Math.min(oldStr.length, newStr.length);
+      while (start < minLen && oldStr[start] === newStr[start]) start++;
+      let oldEnd = oldStr.length;
+      let newEnd = newStr.length;
+      while (oldEnd > start && newEnd > start && oldStr[oldEnd - 1] === newStr[newEnd - 1]) {
+        oldEnd--;
+        newEnd--;
+      }
+      return { start, oldEnd, newEnd };
+    };
+
+    let prevText = validText;
+    let prevRoot = activeFacade.parse(validText, 0, 0, 0, docUri);
+    expect(prevRoot).toBeGreaterThan(0);
+    expect(activeFacade.getDocumentChunkCount(docUri)).toBeGreaterThanOrEqual(1);
+    activeFacade.loadSource(validText);
+
+    const initialTree = new TreeClass(activeFacade, prevRoot, validText);
+    const initialSnapshot = initialTree.rootNode.text;
+    const initialChildTexts = initialTree.rootNode.children.map((c: any) => c.text);
+
+    for (let cycle = 0; cycle < 12; cycle++) {
+      // Inject a syntax fault at varying declaration positions
+      const targetDecl = baseDecls[cycle % baseDecls.length]!;
+      const brokenDecl = targetDecl.replace(";", "");
+      const brokenText = validText.replace(targetDecl, brokenDecl);
+      const breakEdit = computeEdit(prevText, brokenText);
+
+      const brokenRoot = activeFacade.parse(
+        brokenText,
+        breakEdit.start,
+        breakEdit.oldEnd,
+        breakEdit.newEnd,
+        docUri,
+        prevRoot,
+      );
+      expect(brokenRoot).toBeGreaterThan(0);
+      activeFacade.loadSource(brokenText);
+
+      // Prior valid root must never be mutated in-place by the broken incremental parse
+      if (cycle === 0) {
+        activeFacade.loadSource(validText);
+        const snapAfterBreak = new TreeClass(activeFacade, prevRoot, validText);
+        expect(snapAfterBreak.rootNode.text).toBe(initialSnapshot);
+        expect(snapAfterBreak.rootNode.children.map((c: any) => c.text)).toEqual(initialChildTexts);
+        activeFacade.loadSource(brokenText);
+      }
+
+      // Fix the syntax fault back to validText
+      const fixEdit = computeEdit(brokenText, validText);
+      const fixedRoot = activeFacade.parse(
+        validText,
+        fixEdit.start,
+        fixEdit.oldEnd,
+        fixEdit.newEnd,
+        docUri,
+        brokenRoot,
+      );
+      expect(fixedRoot).toBeGreaterThan(0);
+      activeFacade.loadSource(validText);
+
+      const fixedTree = new TreeClass(activeFacade, fixedRoot, validText);
+      expect(fixedTree.rootNode.hasError).toBe(false);
+      expect(fixedTree.rootNode.text).toBe(initialSnapshot);
+      expect(fixedTree.rootNode.children.map((c: any) => c.text)).toEqual(initialChildTexts);
+
+      prevText = validText;
+      prevRoot = fixedRoot;
+    }
+
+    activeFacade.removeDocument(docUri);
+    expect(activeFacade.getDocumentChunkCount(docUri)).toBe(0);
+  });
 });

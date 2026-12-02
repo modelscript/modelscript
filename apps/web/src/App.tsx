@@ -8,18 +8,14 @@ import { recordPageViewBeacon } from "./api/admin";
 import { AuthProvider, useAuth } from "./AuthContext";
 import { CapabilitiesProvider } from "./CapabilitiesContext";
 import AdminRoute from "./components/AdminRoute";
-import AppShell from "./components/AppShell";
-import { CommandPalette } from "./components/CommandPalette";
 import EnterpriseUpgradeModal from "./components/EnterpriseUpgradeModal";
 import ErrorBoundary from "./components/ErrorBoundary";
-import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
 import MaintenanceExperienceHost from "./components/MaintenanceExperienceHost";
 import { OfflineBanner } from "./components/OfflineBanner";
 import { RealtimeNotificationListener } from "./components/RealtimeNotificationListener";
 import RequireAuth from "./components/RequireAuth";
 import ScrollToTop, { scrollToTop } from "./components/ScrollToTop";
 import { ToastProvider } from "./components/ToastContext";
-import { WebEditorHostBridge } from "./components/WebEditorHostBridge";
 import { FeatureFlagProvider, useFeatureFlag } from "./FeatureFlagContext";
 import { InstanceBrandingProvider, useInstanceBranding } from "./InstanceBrandingContext";
 import { ModelingPreferencesProvider } from "./ModelingPreferencesContext";
@@ -72,7 +68,15 @@ function lazyWithRetry<T extends LazyComponent>(importer: () => Promise<{ defaul
   });
 }
 
-// Lazy-loaded pages for optimal initial bundle transfer
+// Lazy-loaded shell, host bridge, modals, and pages for optimal initial bundle transfer
+const AppShell = lazyWithRetry(() => import("./components/AppShell"));
+const CommandPalette = lazyWithRetry(() =>
+  import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const KeyboardShortcutsModal = lazyWithRetry(() => import("./components/KeyboardShortcutsModal"));
+const WebEditorHostBridge = lazyWithRetry(() =>
+  import("./components/WebEditorHostBridge").then((m) => ({ default: m.WebEditorHostBridge })),
+);
 const AboutAccountPage = lazyWithRetry(() => import("./pages/AboutAccountPage"));
 const AdminPage = lazyWithRetry(() => import("./pages/AdminPage"));
 const BookmarksPage = lazyWithRetry(() => import("./pages/BookmarksPage"));
@@ -307,14 +311,22 @@ function GlobalModals() {
 
   return (
     <>
-      <CommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        onOpenCompose={(detail?: unknown) =>
-          window.dispatchEvent(new CustomEvent("modelscript:open-compose", { detail }))
-        }
-      />
-      <KeyboardShortcutsModal isOpen={isShortcutsModalOpen} onClose={() => setIsShortcutsModalOpen(false)} />
+      {isCommandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={isCommandPaletteOpen}
+            onClose={() => setIsCommandPaletteOpen(false)}
+            onOpenCompose={(detail?: unknown) =>
+              window.dispatchEvent(new CustomEvent("modelscript:open-compose", { detail }))
+            }
+          />
+        </Suspense>
+      )}
+      {isShortcutsModalOpen && (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal isOpen={isShortcutsModalOpen} onClose={() => setIsShortcutsModalOpen(false)} />
+        </Suspense>
+      )}
       <EnterpriseUpgradeModal />
     </>
   );
@@ -560,6 +572,27 @@ export function InstanceAnnouncementBanner({
   );
 }
 
+function isEmbedRoutePath(pathname: string): boolean {
+  return pathname === "/embed" || pathname.startsWith("/embed/");
+}
+
+function AppShellChrome() {
+  const location = useLocation();
+  const isEmbedRoute = isEmbedRoutePath(location.pathname);
+
+  return (
+    <>
+      <ScrollToTop />
+      <PageViewTracker />
+      {!isEmbedRoute && <OfflineBanner />}
+      <InstanceAnnouncementBanner />
+      <MaintenanceExperienceHost />
+      <GlobalModals />
+      {!isEmbedRoute && <RealtimeNotificationListener />}
+    </>
+  );
+}
+
 /**
  * Core ModelScript Network React router and layout shell (powered by ModelScript).
  */
@@ -588,16 +621,10 @@ function App() {
         <div id="portal-root" />
         <ToastProvider>
           <BrowserRouter>
-            <ScrollToTop />
-            <PageViewTracker />
-            <OfflineBanner />
-            <InstanceAnnouncementBanner />
-            <MaintenanceExperienceHost />
-            <GlobalModals />
-            <RealtimeNotificationListener />
-            <WebEditorHostBridge>
-              <ErrorBoundary>
-                <Suspense fallback={<PageLoadingFallback />}>
+            <AppShellChrome />
+            <ErrorBoundary>
+              <Suspense fallback={<PageLoadingFallback />}>
+                <WebEditorHostBridge>
                   <Routes>
                     <Route
                       path="/"
@@ -873,9 +900,9 @@ function App() {
                       <Route path="*" element={<NotFoundPage />} />
                     </Route>
                   </Routes>
-                </Suspense>
-              </ErrorBoundary>
-            </WebEditorHostBridge>
+                </WebEditorHostBridge>
+              </Suspense>
+            </ErrorBoundary>
           </BrowserRouter>
         </ToastProvider>
       </BaseStyles>

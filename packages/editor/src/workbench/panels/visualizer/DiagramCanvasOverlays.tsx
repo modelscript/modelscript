@@ -7,9 +7,12 @@ import type { DiagramEditorHandle } from "../../Diagram";
 import type { Translations } from "../../util/i18n";
 import { EditorView } from "../types";
 
+export const DiagramReadOnlyContext = React.createContext<boolean>(false);
+
 export interface DiagramCanvasOverlaysProps {
   supportsDiagram: boolean;
   embed?: boolean | undefined;
+  readOnly?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   colorMode: "dark" | "light";
   showPalette: boolean;
@@ -23,6 +26,7 @@ export interface DiagramCanvasOverlaysProps {
   view: EditorView;
   splitRatio: number;
   isFloatingLayout: boolean;
+  isNarrow?: boolean | undefined;
   floatingRightInset?: number | undefined;
   diagnosticsBottomOffset: number;
   selectedComponent: string | null;
@@ -45,6 +49,7 @@ export interface DiagramCanvasOverlaysProps {
 export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   supportsDiagram,
   embed = false,
+  readOnly,
   hideCenterFloatingToolbar,
   colorMode,
   showPalette,
@@ -58,6 +63,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   view,
   splitRatio,
   isFloatingLayout,
+  isNarrow = false,
   floatingRightInset = 0,
   diagnosticsBottomOffset,
   selectedComponent,
@@ -76,12 +82,15 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   isMinimapActive,
   toggleMinimapView,
 }) => {
+  const contextReadOnly = React.useContext(DiagramReadOnlyContext);
+  const isReadOnly = Boolean(readOnly ?? contextReadOnly);
+
   if (!supportsDiagram) return null;
 
   return (
     <>
       {/* Floating Command Island (Center-Bottom) */}
-      {!hideCenterFloatingToolbar && (
+      {!hideCenterFloatingToolbar && !isReadOnly && (
         <div
           className="editor-command-island"
           style={{
@@ -325,8 +334,9 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
               : isFloatingLayout
                 ? Math.max(16, diagnosticsBottomOffset)
                 : 16,
-          right:
-            isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
+          right: isNarrow
+            ? 12 + floatingRightInset
+            : isFullScreenSplitCanvas && view === EditorView.SPLIT_COLUMNS
               ? `calc(${(1 - splitRatio) * 100}% + ${(selectedComponent ? propertiesWidth + 24 : 16) + floatingRightInset}px)`
               : isFloatingLayout && selectedComponent
                 ? propertiesWidth + 24 + floatingRightInset

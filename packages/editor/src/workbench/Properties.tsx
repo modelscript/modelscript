@@ -29,7 +29,6 @@ import {
 import { Button, Textarea, TextInput, ToggleSwitch, useTheme } from "@primer/react";
 import DOMPurify from "dompurify";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { EditorSketchIcon } from "../internal/EditorSketchIcon";
 import Spinner from "../internal/Spinner";
 import { ComponentIcon } from "./ComponentList";
 import { formatChoiceLabel, isFormula, tryEvaluateFormula } from "./util/formula";
@@ -78,7 +77,7 @@ interface PropertiesWidgetProps {
       }
     | null
     | undefined;
-  width?: number | undefined;
+  width?: number | string | undefined;
   onNameChange?: ((name: string) => void) | undefined;
   onDescriptionChange?: ((description: string) => void) | undefined;
   onParameterChange?: ((name: string, value: string) => void) | undefined;
@@ -114,16 +113,6 @@ function CollapsibleSection({
       style={{ borderColor: "var(--ms-border, var(--color-border-muted))" }}
     >
       <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={isOpen}
-        onClick={onToggle}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onToggle();
-          }
-        }}
         style={{
           width: "100%",
           minHeight: 44,
@@ -131,9 +120,8 @@ function CollapsibleSection({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
+          gap: 8,
           background: "transparent",
-          cursor: "pointer",
-          textAlign: "left",
           color: "var(--color-fg-muted)",
           fontSize: 12,
           fontWeight: 600,
@@ -151,7 +139,25 @@ function CollapsibleSection({
           e.currentTarget.style.color = "var(--color-fg-muted)";
         }}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={onToggle}
+          style={{
+            flex: "1 1 auto",
+            minWidth: 0,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "inherit",
+            font: "inherit",
+            textAlign: "left",
+            cursor: "pointer",
+          }}
+        >
           <span
             style={{
               display: "inline-flex",
@@ -164,16 +170,8 @@ function CollapsibleSection({
           </span>
           <span>{title}</span>
           {badge}
-        </span>
-        {action && (
-          <span
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            {action}
-          </span>
-        )}
+        </button>
+        {action && <div style={{ flexShrink: 0, display: "inline-flex", alignItems: "center" }}>{action}</div>}
       </div>
       {isOpen && <div>{children}</div>}
     </div>
@@ -220,7 +218,6 @@ function ExpandedFormulaEditor({
         flexDirection: "column",
         gap: 6,
       }}
-      onClick={(e) => e.stopPropagation()}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontSize: 11, fontWeight: 600, color: "var(--color-fg-default)" }}>
@@ -444,7 +441,6 @@ function ParameterRow({
           justifyContent: "space-between",
           gap: 12,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div
           id={`param-label-${parameter.name}`}
@@ -798,7 +794,6 @@ function SchemaFieldRow({
           justifyContent: "space-between",
           gap: 12,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div
           style={{
@@ -1350,6 +1345,8 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
   if (isLoading && !properties) {
     return (
       <div
+        role="region"
+        aria-label="Properties inspector"
         className={`height-full ${props.floating ? "" : "border-left"} d-flex flex-column flex-items-center flex-justify-center p-4`}
         style={{
           width: props.width || 300,
@@ -1358,7 +1355,6 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
           color: "var(--color-fg-muted)",
           ...floatingCardStyle,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         <Spinner size="medium" />
         <span style={{ marginTop: 12, fontSize: 12, fontWeight: 500 }}>Loading properties…</span>
@@ -1372,6 +1368,8 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
     );
     return (
       <div
+        role="region"
+        aria-label="Properties inspector"
         className={`height-full ${props.floating ? "" : "border-left"} d-flex flex-column`}
         style={{
           width: props.width || 300,
@@ -1379,7 +1377,6 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
           color: "var(--color-fg-default)",
           ...floatingCardStyle,
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         <div
           className="border-bottom d-flex flex-items-center flex-justify-between"
@@ -1455,42 +1452,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
   }
 
   if (!properties) {
-    return (
-      <div
-        className={`height-full ${props.floating ? "" : "border-left"} d-flex flex-column flex-items-center flex-justify-center p-4 text-center`}
-        style={{
-          width: props.width || 300,
-          backgroundColor: "var(--color-canvas-default)",
-          color: "var(--color-fg-muted)",
-          userSelect: "none",
-          ...floatingCardStyle,
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: "50%",
-            backgroundColor: "var(--color-canvas-subtle, var(--ms-bg-soft))",
-            border: "1px solid var(--color-border-subtle, var(--ms-border))",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            marginBottom: 16,
-            color: "var(--ms-brand, #0891b2)",
-          }}
-        >
-          <EditorSketchIcon size={24} variant="triangle" />
-        </div>
-        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--color-fg-default)", marginBottom: 6 }}>
-          {translations.noComponentSelected}
-        </div>
-        <p style={{ fontSize: 12, lineHeight: 1.5, margin: 0, maxWidth: 220 }}>
-          Click any component or connection in the schematic diagram to inspect and edit its parameters.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   const parameters = properties.parameters || [];
@@ -1532,6 +1494,8 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
 
   return (
     <div
+      role="region"
+      aria-label="Properties inspector"
       className={`height-full overflow-auto ${props.floating ? "" : "border-left"}`}
       style={{
         width: props.width || 300,
@@ -1540,7 +1504,6 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
         color: "var(--color-fg-default, var(--ms-text-1))",
         ...floatingCardStyle,
       }}
-      onClick={(e) => e.stopPropagation()}
     >
       <CollapsibleSection
         title={translations.information}
@@ -1833,6 +1796,7 @@ export default function PropertiesWidget(props: PropertiesWidgetProps) {
               return (
                 <button
                   key={t.id}
+                  type="button"
                   onClick={() => setActiveTabId(t.id)}
                   style={{
                     padding: "6px 12px",

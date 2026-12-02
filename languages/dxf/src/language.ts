@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInDxfLibrarySync } from "./catalog/library-package-adapter.js";
 import { DxfErrorCode } from "./errors.js";
 import { dxfIndexing } from "./indexing.js";
@@ -36,62 +36,105 @@ export const dxfLanguage = language({
   rules: {
     Document: ($) => seq(repeat($["Section"]!), optional($["EofMarker"]!)),
 
-    EofMarker: () => seq("0", "EOF"),
+    EofMarker: () => seq(semanticToken("property", "0"), semanticToken("keyword", "EOF")),
 
     Section: ($) =>
-      seq("0", "SECTION", "2", field("name", $["SectionName"]!), repeat($["SectionItem"]!), "0", "ENDSEC"),
+      seq(
+        semanticToken("property", "0"),
+        semanticToken("keyword", "SECTION"),
+        semanticToken("property", "2"),
+        field("name", $["SectionName"]!),
+        repeat($["SectionItem"]!),
+        semanticToken("property", "0"),
+        semanticToken("keyword", "ENDSEC"),
+      ),
 
-    SectionName: () => choice("HEADER", "CLASSES", "TABLES", "BLOCKS", "ENTITIES", "OBJECTS", "THUMBNAILIMAGE"),
+    SectionName: () =>
+      semanticToken(
+        "namespace",
+        choice("HEADER", "CLASSES", "TABLES", "BLOCKS", "ENTITIES", "OBJECTS", "THUMBNAILIMAGE"),
+      ),
 
     SectionItem: ($) =>
       choice($["TableBlock"]!, $["BlockDef"]!, $["PolylineSequence"]!, $["EntityRecord"]!, $["GroupPair"]!),
 
-    TableBlock: ($) => seq("0", "TABLE", repeat(choice($["LayerRecord"]!, $["GroupPair"]!)), "0", "ENDTAB"),
+    TableBlock: ($) =>
+      seq(
+        semanticToken("property", "0"),
+        semanticToken("keyword", "TABLE"),
+        repeat(choice($["LayerRecord"]!, $["GroupPair"]!)),
+        semanticToken("property", "0"),
+        semanticToken("keyword", "ENDTAB"),
+      ),
 
-    LayerRecord: ($) => seq("0", "LAYER", repeat($["GroupPair"]!)),
+    LayerRecord: ($) => seq(semanticToken("property", "0"), semanticToken("class", "LAYER"), repeat($["GroupPair"]!)),
 
     BlockDef: ($) =>
       seq(
-        "0",
-        "BLOCK",
+        semanticToken("property", "0"),
+        semanticToken("keyword", "BLOCK"),
         repeat($["GroupPair"]!),
         repeat(choice($["PolylineSequence"]!, $["EntityRecord"]!)),
-        "0",
-        "ENDBLK",
+        semanticToken("property", "0"),
+        semanticToken("keyword", "ENDBLK"),
         repeat($["GroupPair"]!),
       ),
 
     PolylineSequence: ($) =>
-      seq("0", "POLYLINE", repeat($["GroupPair"]!), repeat($["VertexRecord"]!), "0", "SEQEND", repeat($["GroupPair"]!)),
+      seq(
+        semanticToken("property", "0"),
+        semanticToken("class", "POLYLINE"),
+        repeat($["GroupPair"]!),
+        repeat($["VertexRecord"]!),
+        semanticToken("property", "0"),
+        semanticToken("keyword", "SEQEND"),
+        repeat($["GroupPair"]!),
+      ),
 
-    VertexRecord: ($) => seq("0", "VERTEX", repeat($["GroupPair"]!)),
+    VertexRecord: ($) => seq(semanticToken("property", "0"), semanticToken("class", "VERTEX"), repeat($["GroupPair"]!)),
 
-    EntityRecord: ($) => seq("0", field("entityType", $["EntityType"]!), repeat($["GroupPair"]!)),
+    EntityRecord: ($) =>
+      seq(semanticToken("property", "0"), field("entityType", $["EntityType"]!), repeat($["GroupPair"]!)),
 
     EntityType: () =>
-      choice("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "SPLINE", "ELLIPSE", "3DFACE", "POINT", "TEXT", "MTEXT", "INSERT"),
+      semanticToken(
+        "type",
+        choice(
+          "LINE",
+          "ARC",
+          "CIRCLE",
+          "LWPOLYLINE",
+          "SPLINE",
+          "ELLIPSE",
+          "3DFACE",
+          "POINT",
+          "TEXT",
+          "MTEXT",
+          "INSERT",
+        ),
+      ),
 
     GroupPair: ($) => seq(field("code", $["GroupCode"]!), field("value", $["GroupValue"]!)),
 
-    GroupCode: ($) => choice("2", $["NonZeroCode"]!),
+    GroupCode: ($) => semanticToken("property", choice("2", $["NonZeroCode"]!)),
 
     GroupValue: ($) =>
       choice(
-        "0",
-        "2",
+        semanticToken("number", "0"),
+        semanticToken("number", "2"),
         $["NonZeroCode"]!,
         $["FloatLiteral"]!,
         $["HeaderVarName"]!,
         $["SectionName"]!,
         $["EntityType"]!,
-        "LAYER",
+        semanticToken("class", "LAYER"),
         $["Identifier"]!,
       ),
 
-    NonZeroCode: () => /-?[1-9][0-9]*/,
-    FloatLiteral: () => /[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+/,
-    HeaderVarName: () => /\$[A-Za-z_][A-Za-z0-9_]*/,
-    Identifier: () => /[A-Za-z_*][A-Za-z0-9_.\-/]*/,
+    NonZeroCode: () => semanticToken("number", /-?[1-9][0-9]*/),
+    FloatLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|[+-]?\d+[eE][+-]?\d+/),
+    HeaderVarName: () => semanticToken("macro", /\$[A-Za-z_][A-Za-z0-9_]*/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_*][A-Za-z0-9_.\-/]*/),
   },
 });
 

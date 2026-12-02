@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSimpackLibrarySync } from "./catalog/library-package-adapter.js";
 import { simpackIndexing } from "./indexing.js";
 import { simpackPolyglotConfig } from "./tgg/index.js";
@@ -77,37 +77,37 @@ export const simpackLanguage = language({
 
     BodyCard: ($) =>
       seq(
-        choice("body", "$body", "BODY", "$BODY"),
-        field("id", $["Identifier"]!),
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", choice("body", "$body", "BODY", "$BODY")),
+        field("id", semanticToken("class", $["Identifier"]!, ["declaration"])),
+        field("name", semanticToken("variable", $["Identifier"]!)),
         field("mass", $["NumberLiteral"]!),
         repeat($["NumberLiteral"]!),
       ),
 
     MarkerCard: ($) =>
       seq(
-        choice("marker", "$marker", "MARKER", "$MARKER"),
-        field("id", $["Identifier"]!),
-        field("body", $["Identifier"]!),
+        semanticToken("keyword", choice("marker", "$marker", "MARKER", "$MARKER")),
+        field("id", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        field("body", semanticToken("class", $["Identifier"]!)),
         repeat($["NumberLiteral"]!),
       ),
 
     JointCard: ($) =>
       seq(
-        choice("joint", "$joint", "JOINT", "$JOINT"),
-        field("id", $["Identifier"]!),
-        field("type", $["Identifier"]!),
-        field("from", $["Identifier"]!),
-        field("to", $["Identifier"]!),
+        semanticToken("keyword", choice("joint", "$joint", "JOINT", "$JOINT")),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        field("type", semanticToken("type", $["Identifier"]!)),
+        field("from", semanticToken("property", $["Identifier"]!)),
+        field("to", semanticToken("property", $["Identifier"]!)),
       ),
 
     GenericCard: ($) =>
       seq($["Identifier"]!, repeat(choice($["NumberLiteral"]!, $["Identifier"]!, $["StringLiteral"]!))),
 
-    Identifier: () => /[A-Za-z_$][A-Za-z0-9_:-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:\$#.*|#.*|!.*|\/\/.*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_$][A-Za-z0-9_:-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:\$#.*|#.*|!.*|\/\/.*)/),
   },
 });
 

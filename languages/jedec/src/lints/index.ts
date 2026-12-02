@@ -17,24 +17,111 @@ export interface JedecLintOptions {
   reportSecurityFuse?: boolean | undefined;
 }
 
-const DEFAULT_SPAN: JedecSourceSpan = { line: 1, column: 1, startOffset: 0, endOffset: 0 };
+function findFirstSourceSpan(sourceText: string): JedecSourceSpan {
+  let line = 1;
+  let column = 1;
+  let i = 0;
+
+  while (i < sourceText.length) {
+    const ch = sourceText.charAt(i);
+    if (ch === "\n") {
+      line++;
+      column = 1;
+      i++;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\x02") {
+      column++;
+      i++;
+      continue;
+    }
+    if (ch === "\x03") {
+      break;
+    }
+    const startOffset = i;
+    const startLine = line;
+    const startCol = column;
+    let endOffset = i + 1;
+    while (endOffset < sourceText.length) {
+      const endCh = sourceText.charAt(endOffset);
+      if (endCh === "\n" || endCh === "\r" || endCh === "\x03") break;
+      endOffset++;
+      if (endCh === "*") break;
+    }
+    return { line: startLine, column: startCol, startOffset, endOffset };
+  }
+
+  return { line: 1, column: 1, startOffset: 0, endOffset: 1 };
+}
+
+function resolveDocumentFallbackSpan(doc: JedecDocument): JedecSourceSpan {
+  return (
+    doc.fuseCountSpan ??
+    doc.pinCountSpan ??
+    doc.defaultFuseSpan ??
+    doc.maxVectorsSpan ??
+    doc.defaultTestConditionSpan ??
+    doc.declaredFuseChecksumSpan ??
+    doc.fuseBlocks[0]?.span ??
+    doc.testVectors[0]?.span ??
+    doc.notes[0]?.span ??
+    findFirstSourceSpan(doc.sourceText)
+  );
+}
+
+function resolveMissingFuseCountSpan(doc: JedecDocument): JedecSourceSpan {
+  return (
+    doc.pinCountSpan ??
+    doc.defaultFuseSpan ??
+    doc.maxVectorsSpan ??
+    doc.defaultTestConditionSpan ??
+    doc.declaredFuseChecksumSpan ??
+    doc.fuseBlocks[0]?.span ??
+    doc.testVectors[0]?.span ??
+    doc.notes[0]?.span ??
+    findFirstSourceSpan(doc.sourceText)
+  );
+}
+
+function resolveMissingChecksumSpan(doc: JedecDocument): JedecSourceSpan {
+  return (
+    doc.fuseBlocks[doc.fuseBlocks.length - 1]?.span ??
+    doc.testVectors[doc.testVectors.length - 1]?.span ??
+    doc.defaultFuseSpan ??
+    doc.fuseCountSpan ??
+    doc.pinCountSpan ??
+    doc.notes[doc.notes.length - 1]?.span ??
+    findFirstSourceSpan(doc.sourceText)
+  );
+}
+
+function normalizeSpan(span: JedecSourceSpan): JedecSourceSpan {
+  const startOffset = Math.max(0, span.startOffset);
+  return {
+    line: Math.max(1, span.line),
+    column: Math.max(1, span.column),
+    startOffset,
+    endOffset: Math.max(startOffset + 1, span.endOffset),
+  };
+}
 
 function pushDiag(
   diags: JedecDiagnostic[],
   spec: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
-  span: JedecSourceSpan = DEFAULT_SPAN,
+  span: JedecSourceSpan,
 ): void {
+  const safeSpan = normalizeSpan(span);
   diags.push({
     code: spec.id,
     numericCode: spec.code,
     rule: spec.rule,
     severity: spec.severity,
     message,
-    line: span.line,
-    column: span.column,
-    startOffset: span.startOffset,
-    endOffset: span.endOffset,
+    line: safeSpan.line,
+    column: safeSpan.column,
+    startOffset: safeSpan.startOffset,
+    endOffset: safeSpan.endOffset,
   });
 }
 
@@ -78,7 +165,12 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
 
   // 2. Mandatory QF fuse count
   if (doc.fuseCount === undefined) {
-    pushDiag(diags, JedecErrorCode.MISSING_FUSE_COUNT, JedecErrorCode.MISSING_FUSE_COUNT.message(), DEFAULT_SPAN);
+    pushDiag(
+      diags,
+      JedecErrorCode.MISSING_FUSE_COUNT,
+      JedecErrorCode.MISSING_FUSE_COUNT.message(),
+      resolveMissingFuseCountSpan(doc),
+    );
   }
 
   // 3. Invalid default fuse state F (must be 0 or 1)
@@ -87,7 +179,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       diags,
       JedecErrorCode.INVALID_DEFAULT_FUSE_STATE,
       JedecErrorCode.INVALID_DEFAULT_FUSE_STATE.message(doc.rawDefaultFuseState),
-      doc.defaultFuseSpan ?? DEFAULT_SPAN,
+      doc.defaultFuseSpan ?? resolveDocumentFallbackSpan(doc),
     );
   }
 
@@ -97,7 +189,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       diags,
       JedecErrorCode.INVALID_SECURITY_FUSE,
       JedecErrorCode.INVALID_SECURITY_FUSE.message(doc.rawSecurityFuse),
-      doc.securityFuseSpan ?? DEFAULT_SPAN,
+      doc.securityFuseSpan ?? resolveDocumentFallbackSpan(doc),
     );
   }
 
@@ -111,11 +203,16 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
           doc.declaredFuseChecksumHex ?? formatHex16(doc.declaredFuseChecksum),
           formatHex16(doc.computedFuseChecksum),
         ),
-        doc.declaredFuseChecksumSpan ?? DEFAULT_SPAN,
+        doc.declaredFuseChecksumSpan ?? resolveDocumentFallbackSpan(doc),
       );
     }
   } else if (options?.requireFuseChecksum) {
-    pushDiag(diags, JedecErrorCode.MISSING_FUSE_CHECKSUM, JedecErrorCode.MISSING_FUSE_CHECKSUM.message(), DEFAULT_SPAN);
+    pushDiag(
+      diags,
+      JedecErrorCode.MISSING_FUSE_CHECKSUM,
+      JedecErrorCode.MISSING_FUSE_CHECKSUM.message(),
+      resolveMissingChecksumSpan(doc),
+    );
   }
 
   // 6. 16-bit ETX transmission checksum verification
@@ -128,7 +225,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
           doc.declaredTransmissionChecksumHex ?? formatHex16(doc.declaredTransmissionChecksum),
           formatHex16(doc.computedTransmissionChecksum),
         ),
-        doc.declaredTransmissionChecksumSpan ?? DEFAULT_SPAN,
+        doc.declaredTransmissionChecksumSpan ?? resolveDocumentFallbackSpan(doc),
       );
     }
   }
@@ -179,7 +276,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       diags,
       JedecErrorCode.MISSING_PIN_COUNT_FOR_VECTORS,
       JedecErrorCode.MISSING_PIN_COUNT_FOR_VECTORS.message(doc.testVectors.length),
-      doc.testVectors[0]?.span ?? DEFAULT_SPAN,
+      doc.testVectors[0]?.span ?? resolveDocumentFallbackSpan(doc),
     );
   }
 
@@ -201,7 +298,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       diags,
       JedecErrorCode.VECTOR_COUNT_EXCEEDS_QV,
       JedecErrorCode.VECTOR_COUNT_EXCEEDS_QV.message(doc.testVectors.length, doc.maxVectors),
-      doc.testVectors[doc.maxVectors]?.span ?? doc.maxVectorsSpan ?? DEFAULT_SPAN,
+      doc.testVectors[doc.maxVectors]?.span ?? doc.maxVectorsSpan ?? resolveDocumentFallbackSpan(doc),
     );
   }
 
@@ -211,7 +308,7 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       diags,
       JedecErrorCode.SECURITY_FUSE_BLOWN,
       JedecErrorCode.SECURITY_FUSE_BLOWN.message(),
-      doc.securityFuseSpan ?? DEFAULT_SPAN,
+      doc.securityFuseSpan ?? resolveDocumentFallbackSpan(doc),
     );
   }
 

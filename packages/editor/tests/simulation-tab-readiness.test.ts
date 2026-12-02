@@ -92,7 +92,7 @@ describe("Simulation Tab Production Readiness Contracts", () => {
       "SimulationParameters must render sweep inputs on a 3-column grid row beneath the label",
     );
     assert.ok(
-      paramsSrc.includes("minWidth: 48") && paramsSrc.includes("maxWidth: 90"),
+      paramsSrc.includes("minWidth: 48") && paramsSrc.includes("maxWidth: unit ? 164 : 120"),
       "SimulationParameters must protect parameter labels and bound unit input width",
     );
   });
@@ -137,6 +137,30 @@ describe("Simulation Tab Production Readiness Contracts", () => {
         sidebarSrc.includes("Resize Plot Variables and Simulation Parameters") &&
         sidebarSrc.includes("Resize Simulation Settings"),
       "EditorLeftSidebar must render horizontal EditorResizeHandle separators for vertical resizing",
+    );
+  });
+
+  it("keeps Plot Variables closed in Code view and resets simulation state on dialect or document switch", () => {
+    const visualizerSrc = fs.readFileSync(path.join(EDITOR_SRC, "workbench/panels/EditorVisualizerPane.tsx"), "utf-8");
+    const editorSrc = fs.readFileSync(path.join(EDITOR_SRC, "workbench/ModelScriptEditor.tsx"), "utf-8");
+    const engineSrc = fs.readFileSync(path.join(EDITOR_SRC, "workbench/hooks/useEditorEngine.ts"), "utf-8");
+
+    assert.ok(
+      visualizerSrc.includes(
+        "view !== EditorView.CODE && !activeLangInfo.supportsDiagram && !nextResults && !nextCad && !showAnalysisView",
+      ),
+      "EditorVisualizerPane must not auto-enable results/CAD/analysis views when active view is EditorView.CODE",
+    );
+    assert.ok(
+      editorSrc.includes("showResultsView={view !== View.CODE && showResultsView}"),
+      "ModelScriptEditor must gate EditorLeftSidebar showResultsView on view !== View.CODE",
+    );
+    assert.ok(
+      engineSrc.includes("prevSimContextKeyRef") &&
+        engineSrc.includes("setSimulationVariables([])") &&
+        engineSrc.includes("setSelectedSimulationVariables([])") &&
+        engineSrc.includes("setLocalSimulationData(null)"),
+      "useEditorEngine must clear simulation variables and results when dialect or documentUri changes",
     );
   });
 });

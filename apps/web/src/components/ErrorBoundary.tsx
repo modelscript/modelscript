@@ -8,6 +8,36 @@ import { getCsrfHeaders } from "../api/client";
 
 const styled: typeof styledImport = (styledImport as { default?: typeof styledImport }).default ?? styledImport;
 
+/**
+ * Strips query strings and hash payloads from URLs before sending client-error telemetry
+ * so embed tokens, OAuth codes/states, and compressed model payloads (`m=`) are never leaked.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function scrubTelemetryUrl(rawUrl: string): string {
+  if (!rawUrl) return "";
+  const locSuffixMatch = rawUrl.match(/:\d+:\d+$/);
+  const locSuffix = locSuffixMatch ? locSuffixMatch[0] : "";
+  const withoutLoc = locSuffix ? rawUrl.slice(0, -locSuffix.length) : rawUrl;
+  const stripped = withoutLoc.replace(/[?#].*$/, "");
+  return `${stripped}${locSuffix}`;
+}
+
+/**
+ * Scrubs URLs (query strings & hash fragments) and sensitive parameter payloads
+ * (`embed_token`, `token`, `code`, `state`, `m=`) from telemetry text and stack traces.
+ */
+// eslint-disable-next-line react-refresh/only-export-components
+export function scrubTelemetryText(rawText: string): string {
+  if (!rawText) return "";
+  return rawText
+    .replace(
+      /(?:(?:blob:)?(?:https?|wss?):\/\/[^\s)"'<>]+|(?:^|(?<=[\s("']))\/[A-Za-z0-9._~:/@-]*[?#][^\s)"'<>]+)/g,
+      (matchedUrl) => scrubTelemetryUrl(matchedUrl),
+    )
+    .replace(/\b(embed_token|token|code|state)=([^\s&"'<>#]+)/gi, "$1=[REDACTED]")
+    .replace(/([?&#])m=([^\s&"'<>#]+)/gi, "$1m=[REDACTED]");
+}
+
 interface Props {
   children: ReactNode;
   fallback?: ReactNode | undefined;
@@ -98,9 +128,9 @@ export class ErrorBoundary extends Component<Props, State> {
       if (typeof window !== "undefined") {
         const payload = JSON.stringify({
           name: error?.name || "Error",
-          message: String(error?.message || "Unknown error").slice(0, 500),
-          stack: String(error?.stack || "").slice(0, 1500),
-          componentStack: String(errorInfo?.componentStack || "").slice(0, 1000),
+          message: scrubTelemetryText(String(error?.message || "Unknown error")).slice(0, 500),
+          stack: scrubTelemetryText(String(error?.stack || "")).slice(0, 1500),
+          componentStack: scrubTelemetryText(String(errorInfo?.componentStack || "")).slice(0, 1000),
           path: window.location.pathname.slice(0, 256),
         });
         if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {

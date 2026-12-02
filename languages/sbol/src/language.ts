@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerSbolToDae } from "./dae/sbol-to-dae.js";
 import { sbolIndexing } from "./indexing.js";
 import { lintSbol } from "./lints/index.js";
@@ -200,7 +200,11 @@ export const sbolLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
   rules: xmlRules,
 });
 

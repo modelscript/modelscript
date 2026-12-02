@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { MpsErrorCode } from "./errors.js";
 import { mpsIndexing } from "./indexing.js";
 
@@ -43,18 +43,34 @@ export const mpsLanguage = language({
         optional($["EndataCard"]!),
       ),
 
-    NameCard: ($) => seq("NAME", optional(field("name", $["Identifier"]!))),
+    NameCard: ($) =>
+      seq(
+        semanticToken("keyword", "NAME"),
+        optional(semanticToken("class", field("name", $["Identifier"]!), ["declaration"])),
+      ),
 
-    ObjSenseSection: () => seq("OBJSENSE", field("sense", choice("MIN", "MAX", "MINIMIZE", "MAXIMIZE"))),
+    ObjSenseSection: () =>
+      seq(
+        semanticToken("keyword", "OBJSENSE"),
+        field("sense", semanticToken("keyword", choice("MIN", "MAX", "MINIMIZE", "MAXIMIZE"))),
+      ),
 
-    RowsSection: ($) => seq("ROWS", repeat($["RowCard"]!)),
+    RowsSection: ($) => seq(semanticToken("keyword", "ROWS"), repeat($["RowCard"]!)),
 
-    RowCard: ($) => seq(field("rowType", choice("N", "L", "G", "E")), field("name", $["Identifier"]!)),
+    RowCard: ($) =>
+      seq(
+        field("rowType", semanticToken("type", choice("N", "L", "G", "E"))),
+        semanticToken("variable", field("name", $["Identifier"]!), ["declaration"]),
+      ),
 
-    ColumnsSection: ($) => seq("COLUMNS", repeat(choice($["MarkerCard"]!, $["ColumnCard"]!))),
+    ColumnsSection: ($) => seq(semanticToken("keyword", "COLUMNS"), repeat(choice($["MarkerCard"]!, $["ColumnCard"]!))),
 
     MarkerCard: ($) =>
-      seq(field("markerName", $["Identifier"]!), "'MARKER'", field("markerType", choice("'INTORG'", "'INTEND'"))),
+      seq(
+        semanticToken("variable", field("markerName", $["Identifier"]!)),
+        semanticToken("macro", "'MARKER'"),
+        field("markerType", semanticToken("keyword", choice("'INTORG'", "'INTEND'"))),
+      ),
 
     _OptSecondPair: ($) => optional(seq(field("row2", $["Identifier"]!), field("value2", $["NumberLiteral"]!))),
 
@@ -66,7 +82,7 @@ export const mpsLanguage = language({
         $["_OptSecondPair"]!,
       ),
 
-    RhsSection: ($) => seq("RHS", repeat($["RhsCard"]!)),
+    RhsSection: ($) => seq(semanticToken("keyword", "RHS"), repeat($["RhsCard"]!)),
 
     RhsCard: ($) =>
       seq(
@@ -76,7 +92,7 @@ export const mpsLanguage = language({
         $["_OptSecondPair"]!,
       ),
 
-    RangesSection: ($) => seq("RANGES", repeat($["RangeCard"]!)),
+    RangesSection: ($) => seq(semanticToken("keyword", "RANGES"), repeat($["RangeCard"]!)),
 
     RangeCard: ($) =>
       seq(
@@ -86,25 +102,25 @@ export const mpsLanguage = language({
         $["_OptSecondPair"]!,
       ),
 
-    BoundsSection: ($) => seq("BOUNDS", repeat($["BoundCard"]!)),
+    BoundsSection: ($) => seq(semanticToken("keyword", "BOUNDS"), repeat($["BoundCard"]!)),
 
     BoundCard: ($) =>
       seq(
-        field("boundType", choice("LO", "UP", "FX", "FR", "MI", "PL", "BV", "LI", "UI")),
+        field("boundType", semanticToken("type", choice("LO", "UP", "FX", "FR", "MI", "PL", "BV", "LI", "UI"))),
         field("boundName", $["Identifier"]!),
         field("column", $["Identifier"]!),
         optional(field("value", $["NumberLiteral"]!)),
       ),
 
-    QuadObjSection: ($) => seq(choice("QUADOBJ", "QMATRIX"), repeat($["QuadCard"]!)),
+    QuadObjSection: ($) => seq(semanticToken("keyword", choice("QUADOBJ", "QMATRIX")), repeat($["QuadCard"]!)),
 
     QuadCard: ($) =>
       seq(field("col1", $["Identifier"]!), field("col2", $["Identifier"]!), field("value", $["NumberLiteral"]!)),
 
-    EndataCard: () => "ENDATA",
+    EndataCard: () => semanticToken("keyword", "ENDATA"),
 
-    Identifier: () => /[A-Za-z_$.@#][A-Za-z0-9_$.@#()[\]:/-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Comment: () => /\*[^\r\n]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_$.@#][A-Za-z0-9_$.@#()[\]:/-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Comment: () => semanticToken("comment", /\*[^\r\n]*/),
   },
 });

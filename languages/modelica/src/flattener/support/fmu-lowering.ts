@@ -228,18 +228,14 @@ function collectDirectPrimitiveIoFromCst(
  */
 export function findDirectAnnotationClause(cstNode: CstNodeLike | null | undefined, depth = 0): CstNodeLike | null {
   if (!cstNode || depth > 8) return null;
-  if (
-    Cst.AnnotationClause.is(cstNode as SyntaxNode) ||
-    cstNode.typeId === 185 ||
-    cstNode.type === "annotation_clause"
-  ) {
+  if (Cst.AnnotationClause.is(cstNode as SyntaxNode) || cstNode.type === "annotation_clause") {
     return cstNode;
   }
   const children = cstNode.children || cstNode.namedChildren;
   if (Array.isArray(children)) {
     // Check direct children first for AnnotationClause
     for (const child of children) {
-      if (Cst.AnnotationClause.is(child as SyntaxNode) || child.typeId === 185 || child.type === "annotation_clause") {
+      if (Cst.AnnotationClause.is(child as SyntaxNode) || child.type === "annotation_clause") {
         return child;
       }
     }

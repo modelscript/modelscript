@@ -7,6 +7,7 @@
 // - Icons: SVG data URIs from the LSP when available, codicon fallback otherwise
 // - Icons are loaded LAZILY after tree items are displayed, to keep expansion instant
 
+import { adaptSvgColors } from "@modelscript/diagram/color-inversion";
 import { padIconViewBox } from "@modelscript/editor/workbench/util/x6.js";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/browser";
@@ -96,6 +97,32 @@ function svgToIconUri(svg: string): vscode.Uri {
   return vscode.Uri.parse(`data:image/svg+xml;base64,${base64}`);
 }
 
+/**
+ * Returns theme-aware light/dark icon URIs for an inline SVG so VS Code dark themes
+ * render the same metallic dark-mode card bevel and high-contrast strokes as the web workbench.
+ */
+function svgToThemedIconPath(iconSvg: string): { light: vscode.Uri; dark: vscode.Uri } {
+  if (iconSvg.includes("currentColor")) {
+    const lightSvg = iconSvg.replace(/currentColor/g, "#0f172a");
+    const darkSvg = iconSvg.replace(/currentColor/g, "#f8fafc");
+    return {
+      light: svgToIconUri(lightSvg),
+      dark: svgToIconUri(darkSvg),
+    };
+  }
+  return {
+    light: svgToIconUri(iconSvg),
+    dark: svgToIconUri(
+      adaptSvgColors(iconSvg, {
+        isDark: true,
+        targetBg: "#1e1e22",
+        context: "icon",
+        iconSizePx: 20,
+      }),
+    ),
+  };
+}
+
 export class LibraryTreeItem extends vscode.TreeItem {
   constructor(
     public readonly info: TreeNodeInfo,
@@ -143,17 +170,7 @@ export class LibraryTreeItem extends vscode.TreeItem {
     } else if (info.iconUri && info.iconUri.scheme !== "vscode-userdata") {
       this.iconPath = info.iconUri;
     } else if (info.iconSvg) {
-      if (info.iconSvg.includes("currentColor")) {
-        const lightSvg = info.iconSvg.replace(/currentColor/g, "#0f172a");
-        const darkSvg = info.iconSvg.replace(/currentColor/g, "#f8fafc");
-        this.iconPath = {
-          light: svgToIconUri(lightSvg),
-          dark: svgToIconUri(darkSvg),
-        };
-      } else {
-        const iconUri = svgToIconUri(info.iconSvg);
-        this.iconPath = iconUri;
-      }
+      this.iconPath = svgToThemedIconPath(info.iconSvg);
     } else if (info.icon) {
       const iconName = info.icon === "class" ? "symbol-class" : info.icon;
       try {
@@ -294,13 +311,13 @@ export class LibraryTreeProvider
     } else if (this.iconCache.has(name)) {
       const svg = this.iconCache.get(name);
       if (svg) {
-        element.iconPath = svgToIconUri(svg);
+        element.iconPath = svgToThemedIconPath(svg);
       } else {
         element.iconPath = classKindToIcon(element.info.classKind);
       }
       element.info.pendingIcon = false;
     } else if (element.info.iconSvg) {
-      element.iconPath = svgToIconUri(element.info.iconSvg);
+      element.iconPath = svgToThemedIconPath(element.info.iconSvg);
       element.info.pendingIcon = false;
     }
     return element;

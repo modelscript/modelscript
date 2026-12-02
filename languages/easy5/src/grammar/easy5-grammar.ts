@@ -7,7 +7,7 @@
  * enabling compilation into native WebAssembly GLR parse tables and linear memory CST.
  */
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 
 export const easy5DeckGrammar = language({
   name: "Easy5Deck",
@@ -25,57 +25,65 @@ export const easy5DeckGrammar = language({
         repeat(choice($.ComponentsSection, $.ConnectionsSection, $.TablesSection)),
       ),
 
-    ModelHeader: ($) => seq("MODEL:", field("name", $.Identifier)),
+    ModelHeader: ($) =>
+      seq(semanticToken("keyword", "MODEL:"), field("name", semanticToken("class", $.Identifier, ["declaration"]))),
 
-    TitleHeader: ($) => seq("TITLE:", field("title", $.StringLiteral)),
+    TitleHeader: ($) => seq(semanticToken("keyword", "TITLE:"), field("title", $.StringLiteral)),
 
-    ComponentsSection: ($) => seq("COMPONENTS:", repeat($.ComponentDef)),
+    ComponentsSection: ($) => seq(semanticToken("keyword", "COMPONENTS:"), repeat($.ComponentDef)),
 
     ComponentDef: ($) =>
       seq(
-        field("id", $.Identifier),
-        "TYPE=",
-        field("type", $.TypeIdentifier),
-        optional(seq("TITLE=", field("title", $.StringLiteral))),
-        optional(seq("X=", field("x", $.NumberLiteral))),
-        optional(seq("Y=", field("y", $.NumberLiteral))),
+        field("id", semanticToken("variable", $.Identifier, ["declaration"])),
+        semanticToken("keyword", "TYPE="),
+        field("type", semanticToken("type", $.TypeIdentifier)),
+        optional(seq(semanticToken("property", "TITLE="), field("title", $.StringLiteral))),
+        optional(seq(semanticToken("property", "X="), field("x", $.NumberLiteral))),
+        optional(seq(semanticToken("property", "Y="), field("y", $.NumberLiteral))),
         repeat(choice($.ParamBlock, $.StateBlock)),
       ),
 
-    ParamBlock: ($) => seq("XP:", field("bindings", repeat($.ParamBinding))),
+    ParamBlock: ($) => seq(semanticToken("property", "XP:"), field("bindings", repeat($.ParamBinding))),
 
-    StateBlock: ($) => seq("S0:", field("states", repeat($.ParamBinding))),
+    StateBlock: ($) => seq(semanticToken("property", "S0:"), field("states", repeat($.ParamBinding))),
 
     ParamBinding: ($) =>
       seq(
-        field("param", $.Identifier),
-        "=",
+        field("param", semanticToken("parameter", $.Identifier, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", choice($.NumberLiteral, $.Identifier, $.StringLiteral)),
         optional(","),
       ),
 
-    ConnectionsSection: ($) => seq("CONNECTIONS:", repeat($.ConnectionDef)),
+    ConnectionsSection: ($) => seq(semanticToken("keyword", "CONNECTIONS:"), repeat($.ConnectionDef)),
 
     ConnectionDef: ($) =>
       seq(
         field("fromComp", $.Identifier),
         ".",
-        field("fromPort", $.Identifier),
-        choice("->", "TO"),
+        field("fromPort", semanticToken("property", $.Identifier)),
+        semanticToken("operator", choice("->", "TO")),
         field("toComp", $.Identifier),
         ".",
-        field("toPort", $.Identifier),
+        field("toPort", semanticToken("property", $.Identifier)),
       ),
 
-    TablesSection: ($) => seq("TABLES:", repeat($.TableDef)),
+    TablesSection: ($) => seq(semanticToken("keyword", "TABLES:"), repeat($.TableDef)),
 
-    TableDef: ($) => seq("TABLE", field("id", $.Identifier), repeat($.NumberLiteral), "END TABLE"),
+    TableDef: ($) =>
+      seq(
+        semanticToken("keyword", "TABLE"),
+        field("id", semanticToken("class", $.Identifier, ["declaration"])),
+        repeat($.NumberLiteral),
+        semanticToken("keyword", "END TABLE"),
+      ),
 
-    TypeIdentifier: ($) => seq($.Identifier, optional(seq("/", $.Identifier))),
+    TypeIdentifier: ($) =>
+      seq(semanticToken("namespace", $.Identifier), optional(seq("/", semanticToken("type", $.Identifier)))),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[-+]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"[^"\r\n]*"|'[^'\r\n]*'/,
-    CommentLine: () => /[*#][^\r\n]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\r\n]*"|'[^'\r\n]*'/),
+    CommentLine: () => semanticToken("comment", /[*#][^\r\n]*/),
   },
 });

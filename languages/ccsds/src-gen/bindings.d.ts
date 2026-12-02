@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,13 +1460,27 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  START = 2,
-  _START = 2,
-  Root = 3,
+  Document = 17,
+  SectionMarker = 18,
+  KeyValuePair = 19,
+  KvnValue = 20,
+  UnitBracket = 21,
+  START = 22,
+  _START = 22,
+  EpochLiteral = 28,
+  DesignatorLiteral = 29,
+  NumberLiteral = 30,
+  StringLiteral = 31,
+  Identifier = 32,
+  Comment = 33,
   EOF = 1023,
 }
 
 export declare enum FieldId {
+  Key = 1,
+  key = 1,
+  Value = 2,
+  value = 2,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1451,16 +1488,110 @@ export declare function normalizeToken(token: string | null | undefined): string
 
 /** Returns the normalized type of a CST node (stripped of quotes). */
 export declare function cstKind(node: SyntaxNode | null | undefined): string;
-export interface RootNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Root;
+export interface DocumentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Document;
 }
-export declare function isRoot(node: SyntaxNode | null | undefined): node is RootNode;
+export declare function isDocument(node: SyntaxNode | null | undefined): node is DocumentNode;
+export interface SectionMarkerNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SectionMarker;
+}
+export declare function isSectionMarker(node: SyntaxNode | null | undefined): node is SectionMarkerNode;
+export interface KeyValuePairNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeyValuePair;
+}
+export declare function isKeyValuePair(node: SyntaxNode | null | undefined): node is KeyValuePairNode;
+export interface KvnValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KvnValue;
+}
+export declare function isKvnValue(node: SyntaxNode | null | undefined): node is KvnValueNode;
+export interface UnitBracketNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UnitBracket;
+}
+export declare function isUnitBracket(node: SyntaxNode | null | undefined): node is UnitBracketNode;
+export interface EpochLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EpochLiteral;
+}
+export declare function isEpochLiteral(node: SyntaxNode | null | undefined): node is EpochLiteralNode;
+export interface DesignatorLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DesignatorLiteral;
+}
+export declare function isDesignatorLiteral(node: SyntaxNode | null | undefined): node is DesignatorLiteralNode;
+export interface NumberLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NumberLiteral;
+}
+export declare function isNumberLiteral(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+export interface StringLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StringLiteral;
+}
+export declare function isStringLiteral(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+export interface IdentifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Identifier;
+}
+export declare function isIdentifier(node: SyntaxNode | null | undefined): node is IdentifierNode;
+export interface CommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Comment;
+}
+export declare function isComment(node: SyntaxNode | null | undefined): node is CommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
-  export const Root: {
+  export const Document: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is RootNode;
+    is(node: SyntaxNode | null | undefined): node is DocumentNode;
+  };
+  export const SectionMarker: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SectionMarkerNode;
+  };
+  export const KeyValuePair: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeyValuePairNode;
+    key(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KvnValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KvnValueNode;
+  };
+  export const UnitBracket: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UnitBracketNode;
+  };
+  export const EpochLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EpochLiteralNode;
+  };
+  export const DesignatorLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DesignatorLiteralNode;
+  };
+  export const NumberLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+  };
+  export const StringLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+  };
+  export const Identifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IdentifierNode;
+  };
+  export const Comment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CommentNode;
   };
 }

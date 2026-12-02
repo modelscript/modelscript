@@ -819,7 +819,9 @@ export function registerClassQueryEndpoints(context: LspContext) {
 
       try {
         const docText = doc.getText();
-        const unifiedIndex = context.workspaceManager.unifiedWorkspace?.getIndex?.({ eager: true }) ?? null;
+        const uw = context.workspaceManager.unifiedWorkspace;
+        (uw as { ensureFQNIndexed?: (fqn: string) => void } | undefined)?.ensureFQNIndexed?.(cleanClassName);
+        const unifiedIndex = uw?.getIndex?.() ?? null;
         const resolved = resolveCrossLanguageComponentDrop(unifiedIndex, cleanClassName, "modelica", docText);
 
         // Get base name from defaultComponentName annotation or resolved class name

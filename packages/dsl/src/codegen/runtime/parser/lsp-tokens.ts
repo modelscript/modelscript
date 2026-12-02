@@ -2,6 +2,8 @@
 
 import { ChunkedUint32Array, createChunkedUint32Array } from "../core/array";
 import {
+  atomicChunkAlloc,
+  atomicChunkFree,
   FLAG_HAS_ERROR,
   FLAG_INVISIBLE,
   FLAG_IS_INSERTED,
@@ -17,10 +19,23 @@ import {
 } from "../arena";
 import { NODE_TYPE_ERROR } from "./engine";
 import {
+  currentScannerState,
   inputLength,
+  is_extra_token,
+  lexExtraToken,
+  lexLen,
+  lexPos,
   MAX_SYMBOL_ID,
+  MAX_TERMINAL_ID,
   peekChar,
   peekCharLen,
+  restoreLexerAuxState,
+  saveLexerAuxState,
+  setCurrentScannerState,
+  setLexLen,
+  setLexPos,
+  setSrcLexPos,
+  srcLexPos,
   type_semantic_data,
   type_semantics,
 } from "../parser";
@@ -40,7 +55,121 @@ import {
   t_lspTraverseStack,
 } from "./lsp-buffers";
 
-function emitSemanticTokensForNode(targetNode: u32, offset: u32, tokenTypeId: i32, bitmask: i32, inputLength: u32): void {
+function emitSemanticTokenSpan(offset: u32, cLen: u32, tokenTypeId: i32, bitmask: i32, rangeStart: u32, rangeEnd: u32): void {
+  if (cLen == 0 || offset >= inputLength) return;
+  if (cLen > inputLength || offset + cLen > inputLength || offset + cLen < offset) {
+    cLen = inputLength - offset;
+  }
+  if (offset + cLen <= rangeStart || offset >= rangeEnd) return;
+
+  let segStart: u32 = offset;
+  let segLen: u32 = 0;
+  let i: u32 = 0;
+  while (i < cLen) {
+    let c = peekChar(offset + i);
+    let chLen = peekCharLen(offset + i);
+    if (chLen == 0) chLen = 1;
+    if (c == 10 || c == 13) {
+      if (segLen > 0 && segStart + segLen > rangeStart && segStart < rangeEnd) {
+        t_lspBinaryBuffer.push(segStart);
+        t_lspBinaryBuffer.push(segLen);
+        t_lspBinaryBuffer.push(tokenTypeId);
+        t_lspBinaryBuffer.push(bitmask);
+      }
+      if (c == 13 && i + chLen < cLen && peekChar(offset + i + chLen) == 10) {
+        let nextLen = peekCharLen(offset + i + chLen);
+        i += chLen + (nextLen > 0 ? nextLen : 1);
+      } else {
+        i += chLen;
+      }
+      segStart = offset + i;
+      segLen = 0;
+    } else {
+      segLen += chLen;
+      i += chLen;
+    }
+  }
+  if (segLen > 0 && segStart + segLen > rangeStart && segStart < rangeEnd) {
+    t_lspBinaryBuffer.push(segStart);
+    t_lspBinaryBuffer.push(segLen);
+    t_lspBinaryBuffer.push(tokenTypeId);
+    t_lspBinaryBuffer.push(bitmask);
+  }
+}
+
+function emitExtraSemanticTokensInRange(gapStart: u32, gapEnd: u32, rangeStart: u32, rangeEnd: u32): void {
+  if (gapEnd <= gapStart || gapStart >= inputLength) return;
+  if (gapEnd > inputLength) gapEnd = inputLength;
+  if (gapEnd <= rangeStart || gapStart >= rangeEnd) return;
+
+  if (gapEnd - gapStart == 1) {
+    let ch = peekChar(gapStart);
+    if (ch == 32 || ch == 9 || ch == 10 || ch == 13) return;
+  }
+
+  let pos = gapStart;
+  while (pos < gapEnd) {
+    let tok = lexExtraToken(pos);
+    if (tok == -2) {
+      let tokStart = srcLexPos > pos ? srcLexPos : pos;
+      if (tokStart >= gapEnd || tokStart >= rangeEnd) break;
+      if (lexLen == 0) {
+        pos = tokStart + 1;
+        continue;
+      }
+      let tokEnd = tokStart + lexLen;
+      if (tokEnd > gapEnd) tokEnd = gapEnd;
+      if (tokEnd > rangeStart) {
+        emitSemanticTokenSpan(tokStart, tokEnd - tokStart, 9, 0, rangeStart, rangeEnd);
+      }
+      pos = tokEnd;
+      continue;
+    }
+    if (tok < 0 || tok > MAX_TERMINAL_ID || load<u8>(is_extra_token + tok) != 1) {
+      break;
+    }
+    let tokStart = srcLexPos > pos ? srcLexPos : pos;
+    if (tokStart >= gapEnd || tokStart >= rangeEnd) break;
+    if (lexLen == 0) {
+      pos = tokStart + 1;
+      continue;
+    }
+    let tokEnd = tokStart + lexLen;
+    if (tokEnd > gapEnd) tokEnd = gapEnd;
+
+    if (tokEnd > rangeStart) {
+      let semOffset: i32 = -1;
+      // @ts-ignore
+      if ((tok as i32) <= MAX_SYMBOL_ID) {
+        // @ts-ignore
+        semOffset = load<i32>(type_semantics + tok * 4);
+      }
+      if (semOffset != -1) {
+        let numSemantics = load<i32>(type_semantic_data + semOffset * 4);
+        for (let i = 0; i < numSemantics; i++) {
+          let base = semOffset + 1 + i * 4;
+          let childIdx = load<i32>(type_semantic_data + (base << 2));
+          if (childIdx == -1) {
+            let tokenTypeId = load<i32>(type_semantic_data + ((base + 2) << 2));
+            let bitmask = load<i32>(type_semantic_data + ((base + 3) << 2));
+            emitSemanticTokenSpan(tokStart, tokEnd - tokStart, tokenTypeId, bitmask, rangeStart, rangeEnd);
+          }
+        }
+      }
+    }
+    pos = tokEnd;
+  }
+}
+
+function emitSemanticTokensForNode(
+  targetNode: u32,
+  offset: u32,
+  tokenTypeId: i32,
+  bitmask: i32,
+  inputLength: u32,
+  rangeStart: u32,
+  rangeEnd: u32,
+): void {
   let flags = getNodeFlags(targetNode);
   if ((flags & FLAG_IS_INSERTED) != 0) return;
 
@@ -53,7 +182,10 @@ function emitSemanticTokensForNode(targetNode: u32, offset: u32, tokenTypeId: i3
       let cLen = getNodeByteLength(curr);
       if (idx > 0) currOffset += cPad;
       let start = currOffset;
-      emitSemanticTokensForNode(curr, start, tokenTypeId, bitmask, inputLength);
+      if (start >= rangeEnd) break;
+      if (start + cLen > rangeStart) {
+        emitSemanticTokensForNode(curr, start, tokenTypeId, bitmask, inputLength, rangeStart, rangeEnd);
+      }
       currOffset = start + cLen;
       idx++;
       curr = getNodeNextSibling(curr);
@@ -68,73 +200,51 @@ function emitSemanticTokensForNode(targetNode: u32, offset: u32, tokenTypeId: i3
     flags = getNodeFlags(targetNode);
     if ((flags & FLAG_IS_INSERTED) != 0) return;
     if ((flags & FLAG_IS_LIST) != 0) {
-      emitSemanticTokensForNode(targetNode, offset, tokenTypeId, bitmask, inputLength);
+      emitSemanticTokensForNode(targetNode, offset, tokenTypeId, bitmask, inputLength, rangeStart, rangeEnd);
       return;
     }
   }
 
   let cLen = getNodeByteLength(targetNode);
-  if (cLen > 0) {
-    if (offset > inputLength) return;
-    if (cLen > inputLength || offset + cLen > inputLength || offset + cLen < offset) {
-      cLen = inputLength - offset;
-    }
-
-    let segStart: u32 = offset;
-    let segLen: u32 = 0;
-    let i: u32 = 0;
-    while (i < cLen) {
-      let c = peekChar(offset + i);
-      let chLen = peekCharLen(offset + i);
-      if (chLen == 0) chLen = 1;
-      if (c == 10 || c == 13) {
-        if (segLen > 0) {
-          t_lspBinaryBuffer.push(segStart);
-          t_lspBinaryBuffer.push(segLen);
-          t_lspBinaryBuffer.push(tokenTypeId);
-          t_lspBinaryBuffer.push(bitmask);
-        }
-        if (c == 13 && i + chLen < cLen && peekChar(offset + i + chLen) == 10) {
-          let nextLen = peekCharLen(offset + i + chLen);
-          i += chLen + (nextLen > 0 ? nextLen : 1);
-        } else {
-          i += chLen;
-        }
-        segStart = offset + i;
-        segLen = 0;
-      } else {
-        segLen += chLen;
-        i += chLen;
-      }
-    }
-    if (segLen > 0) {
-      t_lspBinaryBuffer.push(segStart);
-      t_lspBinaryBuffer.push(segLen);
-      t_lspBinaryBuffer.push(tokenTypeId);
-      t_lspBinaryBuffer.push(bitmask);
-    }
+  if (cLen > 0 && offset + cLen > rangeStart && offset < rangeEnd) {
+    emitSemanticTokenSpan(offset, cLen, tokenTypeId, bitmask, rangeStart, rangeEnd);
   }
 }
 
 /**
- * Extracts and serializes Semantic Tokens for syntax highlighting.
+ * Extracts and serializes Semantic Tokens for syntax highlighting restricted to `[rangeStart, rangeEnd)`.
  * Operates purely on the unmanaged heap to format tokens strictly ordered by byte offset.
  * Uses static semantic maps (`type_semantics`) embedded by the code generator.
  * @returns The number of semantic token primitives inside `t_lspBinaryBuffer`.
  */
-export function lsp_semanticTokens_full(astRoot: u32): u32 {
+export function lsp_semanticTokens_range(astRoot: u32, rangeStart: u32, rangeEnd: u32): u32 {
   ensureLspBuffers();
 
-  if (astRoot == 0) {
+  if (rangeEnd > inputLength) rangeEnd = inputLength;
+  if (astRoot == 0 || rangeStart >= rangeEnd) {
     flushBinaryBuffer();
     return 0;
   }
   globalAstRoot = astRoot;
 
+  let savedLexPos = lexPos;
+  let savedSrcLexPos = srcLexPos;
+  let savedLexLen = lexLen;
+  let savedScannerState = currentScannerState;
+  let savedLexAux = saveLexerAuxState();
+
+  let rootStart = getNodeLeadingPad(astRoot);
+  let rootLen = getNodeByteLength(astRoot);
+  if (rootStart > 0 && rootStart > rangeStart) {
+    emitExtraSemanticTokensInRange(0, rootStart, rangeStart, rangeEnd);
+  }
+
   let stackTop: u32 = 0;
-  t_lspTraverseStack[stackTop] = astRoot;
-  t_lspOffsetStack[stackTop] = getNodeLeadingPad(astRoot);
-  stackTop++;
+  if (rootStart + rootLen > rangeStart && rootStart < rangeEnd) {
+    t_lspTraverseStack[stackTop] = astRoot;
+    t_lspOffsetStack[stackTop] = rootStart;
+    stackTop++;
+  }
 
   while (stackTop > 0) {
     stackTop--;
@@ -166,12 +276,14 @@ export function lsp_semanticTokens_full(astRoot: u32): u32 {
     if (semOffset != -1) {
       let numSemantics = load<i32>(type_semantic_data + semOffset * 4);
       for (let i = 0; i < numSemantics; i++) {
-        let childIdx = load<i32>(type_semantic_data + ((semOffset + 1 + i * 3) << 2));
-        let tokenTypeId = load<i32>(type_semantic_data + ((semOffset + 1 + i * 3 + 1) << 2));
-        let bitmask = load<i32>(type_semantic_data + ((semOffset + 1 + i * 3 + 2) << 2));
+        let base = semOffset + 1 + i * 4;
+        let childIdx = load<i32>(type_semantic_data + (base << 2));
+        let expectedSymId = load<i32>(type_semantic_data + ((base + 1) << 2));
+        let tokenTypeId = load<i32>(type_semantic_data + ((base + 2) << 2));
+        let bitmask = load<i32>(type_semantic_data + ((base + 3) << 2));
 
         if (childIdx == -1) {
-          emitSemanticTokensForNode(node, nodeStart, tokenTypeId, bitmask, inputLength);
+          emitSemanticTokensForNode(node, nodeStart, tokenTypeId, bitmask, inputLength, rangeStart, rangeEnd);
           continue;
         }
 
@@ -207,22 +319,15 @@ export function lsp_semanticTokens_full(astRoot: u32): u32 {
           child = getNodeNextSibling(child);
         }
 
-        if (targetChild != 0) {
-          emitSemanticTokensForNode(targetChild, childOffset, tokenTypeId, bitmask, inputLength);
+        if (targetChild != 0 && (expectedSymId == 0 || (getNodeType(targetChild) as i32) == expectedSymId)) {
+          emitSemanticTokensForNode(targetChild, childOffset, tokenTypeId, bitmask, inputLength, rangeStart, rangeEnd);
         }
       }
     }
 
     let child = getNodeFirstChild(node);
     if (child != 0) {
-      let childCount: u32 = 0;
-      let countChild = child;
-      while (countChild != 0) {
-        childCount++;
-        countChild = getNodeNextSibling(countChild);
-      }
-
-      ensureTraverseStack(stackTop + childCount);
+      let pushedCount: u32 = 0;
       let currOffset = nodeStart;
       let errorFlagBit: u32 = (isErrorNode || inError) ? 0x80000000 : 0;
       let currChildIdx: i32 = 0;
@@ -230,24 +335,68 @@ export function lsp_semanticTokens_full(astRoot: u32): u32 {
         let padVal = getNodePadding(child);
         let childByteLen = getNodeByteLength(child);
         if (currChildIdx > 0) {
+          if (padVal > 0 && currOffset < rangeEnd && currOffset + padVal > rangeStart) {
+            emitExtraSemanticTokensInRange(currOffset, currOffset + padVal, rangeStart, rangeEnd);
+          }
           currOffset += padVal;
         }
         let childStart = currOffset;
-        let slot = stackTop + (childCount - 1 - currChildIdx);
-        t_lspTraverseStack[slot] = child;
-        t_lspOffsetStack[slot] = childStart | errorFlagBit;
-        currOffset = childStart + childByteLen;
+        if (childStart >= rangeEnd) break;
+        let childEnd = childStart + childByteLen;
+        if (childEnd > rangeStart) {
+          ensureTraverseStack(stackTop + pushedCount + 1);
+          let slot = stackTop + pushedCount;
+          t_lspTraverseStack[slot] = child;
+          t_lspOffsetStack[slot] = childStart | errorFlagBit;
+          pushedCount++;
+        }
+        currOffset = childEnd;
         currChildIdx++;
         child = getNodeNextSibling(child);
       }
-      stackTop += childCount;
+      if (pushedCount > 1) {
+        let lo: u32 = stackTop;
+        let hi: u32 = stackTop + pushedCount - 1;
+        while (lo < hi) {
+          let tmpNode = t_lspTraverseStack[lo];
+          t_lspTraverseStack[lo] = t_lspTraverseStack[hi];
+          t_lspTraverseStack[hi] = tmpNode;
+          let tmpOff = t_lspOffsetStack[lo];
+          t_lspOffsetStack[lo] = t_lspOffsetStack[hi];
+          t_lspOffsetStack[hi] = tmpOff;
+          lo++;
+          hi--;
+        }
+      }
+      stackTop += pushedCount;
     }
   }
+
+  let trailingStart = rootStart + rootLen;
+  if (trailingStart >= rootStart && trailingStart < inputLength && trailingStart < rangeEnd && inputLength > rangeStart) {
+    emitExtraSemanticTokensInRange(trailingStart, inputLength, rangeStart, rangeEnd);
+  }
+
+  setLexPos(savedLexPos);
+  setSrcLexPos(savedSrcLexPos);
+  setLexLen(savedLexLen);
+  setCurrentScannerState(savedScannerState);
+  restoreLexerAuxState(savedLexAux);
 
   lsp_clearVisited();
   flushBinaryBuffer();
   sortSemanticTokens(changetype<usize>(t_lspFlatBinaryBuffer), t_lspBinaryBuffer.length / 4);
   return t_lspBinaryBuffer.length / 4;
+}
+
+/**
+ * Extracts and serializes Semantic Tokens for syntax highlighting.
+ * Operates purely on the unmanaged heap to format tokens strictly ordered by byte offset.
+ * Uses static semantic maps (`type_semantics`) embedded by the code generator.
+ * @returns The number of semantic token primitives inside `t_lspBinaryBuffer`.
+ */
+export function lsp_semanticTokens_full(astRoot: u32): u32 {
+  return lsp_semanticTokens_range(astRoot, 0, inputLength);
 }
 
 /**
@@ -264,66 +413,90 @@ export class SemanticTokenRecord {
     return changetype<SemanticTokenRecord>(flatPtr + (((index as usize) << 4)));
   }
 
-  @inline swapWith(other: SemanticTokenRecord): void {
-    let t0 = this.startByte;
-    let t1 = this.length;
-    let t2 = this.tokenType;
-    let t3 = this.modifiers;
-
+  @inline copyFrom(other: SemanticTokenRecord): void {
     this.startByte = other.startByte;
     this.length = other.length;
     this.tokenType = other.tokenType;
     this.modifiers = other.modifiers;
-
-    other.startByte = t0;
-    other.length = t1;
-    other.tokenType = t2;
-    other.modifiers = t3;
   }
 }
 
 function sortSemanticTokens(flatPtr: usize, numTokens: u32): void {
   if (numTokens <= 1) return;
 
-  let numI32 = numTokens as i32;
-  // Build max heap
-  for (let i: i32 = (numI32 >> 1) - 1; i >= 0; i--) {
-    heapifySemanticTokens(flatPtr, numTokens, i as u32);
+  // Stable insertion sort for small token arrays
+  if (numTokens <= 32) {
+    for (let i: u32 = 1; i < numTokens; i++) {
+      let keyRec = SemanticTokenRecord.at(flatPtr, i);
+      let k0 = keyRec.startByte;
+      let k1 = keyRec.length;
+      let k2 = keyRec.tokenType;
+      let k3 = keyRec.modifiers;
+      let j: i32 = (i as i32) - 1;
+      while (j >= 0) {
+        let prev = SemanticTokenRecord.at(flatPtr, j as u32);
+        if (prev.startByte <= k0) break;
+        SemanticTokenRecord.at(flatPtr, (j + 1) as u32).copyFrom(prev);
+        j--;
+      }
+      let dst = SemanticTokenRecord.at(flatPtr, (j + 1) as u32);
+      dst.startByte = k0;
+      dst.length = k1;
+      dst.tokenType = k2;
+      dst.modifiers = k3;
+    }
+    return;
   }
 
-  // Extract elements from heap one by one
-  for (let i = numTokens - 1; i > 0; i--) {
-    SemanticTokenRecord.at(flatPtr, 0).swapWith(SemanticTokenRecord.at(flatPtr, i));
-    heapifySemanticTokens(flatPtr, i, 0);
+  // Stable bottom-up merge sort preserving outer-node priority on equal startByte
+  let byteCount: usize = (numTokens as usize) << 4;
+  let tmpPtr = atomicChunkAlloc(byteCount as u32);
+  if (tmpPtr == 0) return;
+
+  let src: usize = flatPtr;
+  let dst: usize = tmpPtr as usize;
+  let width: u32 = 1;
+  while (width < numTokens) {
+    let i: u32 = 0;
+    while (i < numTokens) {
+      let left = i;
+      let mid = i + width;
+      if (mid > numTokens) mid = numTokens;
+      let right = i + (width << 1);
+      if (right > numTokens) right = numTokens;
+
+      let l = left;
+      let r = mid;
+      let k = left;
+      while (l < mid && r < right) {
+        let recL = SemanticTokenRecord.at(src, l);
+        let recR = SemanticTokenRecord.at(src, r);
+        if (recL.startByte <= recR.startByte) {
+          SemanticTokenRecord.at(dst, k++).copyFrom(recL);
+          l++;
+        } else {
+          SemanticTokenRecord.at(dst, k++).copyFrom(recR);
+          r++;
+        }
+      }
+      while (l < mid) {
+        SemanticTokenRecord.at(dst, k++).copyFrom(SemanticTokenRecord.at(src, l++));
+      }
+      while (r < right) {
+        SemanticTokenRecord.at(dst, k++).copyFrom(SemanticTokenRecord.at(src, r++));
+      }
+      i += width << 1;
+    }
+    let swap: usize = src;
+    src = dst;
+    dst = swap;
+    width <<= 1;
   }
-}
 
-function heapifySemanticTokens(flatPtr: usize, n: u32, i: u32): void {
-  let curr = i;
-  while (true) {
-    let largest = curr;
-    let left = (curr << 1) + 1;
-    let right = (curr << 1) + 2;
-
-    if (left < n) {
-      let recL = SemanticTokenRecord.at(flatPtr, left);
-      let recLargest = SemanticTokenRecord.at(flatPtr, largest);
-      if (recL.startByte > recLargest.startByte) largest = left;
-    }
-
-    if (right < n) {
-      let recR = SemanticTokenRecord.at(flatPtr, right);
-      let recLargest = SemanticTokenRecord.at(flatPtr, largest);
-      if (recR.startByte > recLargest.startByte) largest = right;
-    }
-
-    if (largest != curr) {
-      SemanticTokenRecord.at(flatPtr, curr).swapWith(SemanticTokenRecord.at(flatPtr, largest));
-      curr = largest;
-    } else {
-      break;
-    }
+  if (src != flatPtr) {
+    memory.copy(flatPtr, src, byteCount);
   }
+  atomicChunkFree(tmpPtr);
 }
 
 

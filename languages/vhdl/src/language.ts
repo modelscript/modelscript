@@ -362,14 +362,24 @@ export const vhdlLanguage = language({
       seq(
         $["SimpleExpr"]!,
         repeat(
-          seq(choice("and", "or", "nand", "nor", "xor", "xnor", "=", "/=", "<", "<=", ">", ">="), $["SimpleExpr"]!),
+          seq(
+            choice(
+              semanticToken("keyword", choice("and", "or", "nand", "nor", "xor", "xnor")),
+              semanticToken("operator", choice("=", "/=", "<", "<=", ">", ">=")),
+            ),
+            $["SimpleExpr"]!,
+          ),
         ),
       ),
 
     SimpleExpr: ($) =>
-      seq($["_UnarySign"]!, $["PrimaryExpr"]!, repeat(seq(choice("+", "-", "&", "*", "/"), $["PrimaryExpr"]!))),
+      seq(
+        $["_UnarySign"]!,
+        $["PrimaryExpr"]!,
+        repeat(seq(semanticToken("operator", choice("+", "-", "&", "*", "/")), $["PrimaryExpr"]!)),
+      ),
 
-    _UnarySign: () => optional(choice("not", "-", "+")),
+    _UnarySign: () => optional(choice(semanticToken("keyword", "not"), semanticToken("operator", choice("-", "+")))),
 
     PrimaryExpr: ($) =>
       choice(
@@ -383,7 +393,7 @@ export const vhdlLanguage = language({
         $["Identifier"]!,
       ),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
     NumberLiteral: () => semanticToken("number", /\d+(?:\.\d+)?/),
     CharLiteral: () => semanticToken("string", /'[^']'/),
     BitStringLiteral: () => semanticToken("string", /[BbOoXx]?"[^"]*"/),

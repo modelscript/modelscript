@@ -1666,14 +1666,6 @@ self.onmessage = async (e) => {
     } else if (e.data.method === 'textDocument/semanticTokens/full' || e.data.method === 'textDocument/semanticTokens/range') {
         try {
             if (!lspFacade || !globalAstRoot) return self.postMessage({ jsonrpc: '2.0', id: e.data.id, result: null });
-            const t0 = performance.now();
-            const tokensArray = lspFacade.getSemanticTokens(globalAstRoot);
-            const t1 = performance.now();
-            
-            if (!tokensArray || tokensArray.length === 0) {
-                return self.postMessage({ jsonrpc: '2.0', id: e.data.id, result: null });
-            }
-            
             const lineStarts = lspFacade.getLineStarts();
             if (!lineStarts || lineStarts.length === 0) {
                 return self.postMessage({ jsonrpc: '2.0', id: e.data.id, result: null });
@@ -1681,19 +1673,35 @@ self.onmessage = async (e) => {
             
             let startOffset = 0;
             let endOffset = 0xFFFFFFFF;
-            const charMult = (lspFacade && typeof lspFacade.getInputEncoding === 'function' ? lspFacade.getInputEncoding() : 1) === 1 ? 2 : 1;
+            const isCharKernel = typeof lspFacade.isCharOffsetKernel === 'function' && lspFacade.isCharOffsetKernel();
+            const charMult = isCharKernel ? 1 : ((typeof lspFacade.getInputEncoding === 'function' ? lspFacade.getInputEncoding() : 1) === 1 ? 2 : 1);
 
-            if (e.data.method === 'textDocument/semanticTokens/range' && e.data.params.range) {
+            const isRangeReq = e.data.method === 'textDocument/semanticTokens/range' && e.data.params.range;
+            if (isRangeReq) {
                 const range = e.data.params.range;
                 startOffset = (range.start.line < lineStarts.length ? lineStarts[range.start.line] : 0) + range.start.character * charMult;
                 endOffset = (range.end.line < lineStarts.length ? lineStarts[range.end.line] : lineStarts[lineStarts.length - 1]) + range.end.character * charMult;
+            }
+
+            const hasNativeRange = isRangeReq
+                && typeof lspFacade.getSemanticTokensRange === 'function'
+                && (!lspFacade.exports || typeof lspFacade.exports.lsp_semanticTokens_range === 'function');
+            const t0 = performance.now();
+            const tokensArray = hasNativeRange
+                ? lspFacade.getSemanticTokensRange(globalAstRoot, Math.floor(startOffset / charMult), Math.floor(endOffset / charMult))
+                : lspFacade.getSemanticTokens(globalAstRoot);
+            const t1 = performance.now();
+            
+            if (!tokensArray || tokensArray.length === 0) {
+                return self.postMessage({ jsonrpc: '2.0', id: e.data.id, result: null });
             }
             
             const count = tokensArray.length / 4;
             const validIndices = [];
             for (let i = 0; i < count; i++) {
                 const offset = tokensArray[i * 4];
-                if (offset >= startOffset && offset <= endOffset) {
+                const length = tokensArray[i * 4 + 1];
+                if (offset + length > startOffset && offset < endOffset) {
                     validIndices.push(i);
                 }
             }

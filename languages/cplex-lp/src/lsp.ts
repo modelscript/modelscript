@@ -276,3 +276,182 @@ export function getCplexLpHover(
 
   return null;
 }
+
+// Standard ModelScript LSP SemanticTokensLegend indices:
+// 0:keyword, 1:type, 3:variable, 7:number, 8:operator, 9:comment, 12:property
+// Modifiers: 1 = declaration
+const SEM_KEYWORD = 0;
+const SEM_TYPE = 1;
+const SEM_VARIABLE = 3;
+const SEM_NUMBER = 7;
+const SEM_OPERATOR = 8;
+const SEM_COMMENT = 9;
+const SEM_PROPERTY = 12;
+const MOD_DECLARATION = 1;
+
+const SINGLE_KEYWORDS = new Set([
+  "minimize",
+  "minimise",
+  "minimum",
+  "min",
+  "maximize",
+  "maximise",
+  "maximum",
+  "max",
+  "st",
+  "s.t.",
+  "bounds",
+  "bound",
+  "generals",
+  "general",
+  "gen",
+  "binaries",
+  "binary",
+  "bin",
+  "semis",
+  "semi",
+  "sos",
+  "end",
+  "title",
+  "free",
+  "slb",
+  "sub",
+  "gin",
+  "int",
+  "leave",
+  "go",
+  "quit",
+]);
+
+const MULTI_WORD_KW_RE = /^(?:subject[ \t]+to|such[ \t]+that|semi-continuous)(?![A-Za-z0-9_.#$@%&~])/i;
+const ST_DOT_KW_RE = /^s\.t\.(?![A-Za-z0-9_.#$@%&~])/i;
+const SOS_TYPE_RE = /^s[12](?=[ \t]*::)/i;
+const INF_RE = /^(?:infinity|inf)(?![A-Za-z0-9_.#$@%&~])/i;
+const NUM_RE = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/;
+const OP_RE = /^(?:<=|>=|::|[<>=+\-*/^])/;
+const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_.#$@%&~]*/;
+const IDENT_CHAR_RE = /[A-Za-z0-9_.#$@%&~]/;
+
+/**
+ * Computes LSP semantic tokens (`[deltaLine, deltaChar, length, tokenType, tokenModifiers]`)
+ * for CPLEX LP and LINDO documents (`.lp`, `.ltx`, `.lindo`).
+ */
+export function getCplexLpSemanticTokens(content: string): number[] {
+  if (!content) return [];
+
+  const rawTokens: { line: number; char: number; length: number; type: number; mod: number }[] = [];
+  const lines = content.split(/\r?\n/);
+
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx]!;
+    let col = 0;
+
+    while (col < line.length) {
+      const ch = line[col]!;
+      if (ch === " " || ch === "\t") {
+        col++;
+        continue;
+      }
+
+      if (ch === "\\" || ch === "!") {
+        rawTokens.push({
+          line: lineIdx,
+          char: col,
+          length: line.length - col,
+          type: SEM_COMMENT,
+          mod: 0,
+        });
+        break;
+      }
+
+      const rest = line.slice(col);
+      const isWordStart = col === 0 || !IDENT_CHAR_RE.test(line[col - 1]!);
+
+      if (isWordStart) {
+        const multiKw = rest.match(MULTI_WORD_KW_RE);
+        if (multiKw) {
+          const len = multiKw[0].length;
+          rawTokens.push({ line: lineIdx, char: col, length: len, type: SEM_KEYWORD, mod: 0 });
+          col += len;
+          continue;
+        }
+
+        const stDotKw = rest.match(ST_DOT_KW_RE);
+        if (stDotKw) {
+          const len = stDotKw[0].length;
+          rawTokens.push({ line: lineIdx, char: col, length: len, type: SEM_KEYWORD, mod: 0 });
+          col += len;
+          continue;
+        }
+
+        const sosType = rest.match(SOS_TYPE_RE);
+        if (sosType) {
+          const len = sosType[0].length;
+          rawTokens.push({ line: lineIdx, char: col, length: len, type: SEM_TYPE, mod: 0 });
+          col += len;
+          continue;
+        }
+      }
+
+      const numMatch = rest.match(NUM_RE);
+      if (numMatch) {
+        const len = numMatch[0].length;
+        rawTokens.push({ line: lineIdx, char: col, length: len, type: SEM_NUMBER, mod: 0 });
+        col += len;
+        continue;
+      }
+
+      const opMatch = rest.match(OP_RE);
+      if (opMatch) {
+        const len = opMatch[0].length;
+        rawTokens.push({ line: lineIdx, char: col, length: len, type: SEM_OPERATOR, mod: 0 });
+        col += len;
+        continue;
+      }
+
+      const identMatch = rest.match(IDENT_RE);
+      if (identMatch) {
+        const word = identMatch[0];
+        const lower = word.toLowerCase();
+        const afterIdent = rest.slice(word.length);
+
+        if (isWordStart && INF_RE.test(word)) {
+          rawTokens.push({ line: lineIdx, char: col, length: word.length, type: SEM_NUMBER, mod: 0 });
+        } else if (isWordStart && SINGLE_KEYWORDS.has(lower) && !/^[ \t]*(?:<=|>=|<|>|=)/.test(afterIdent)) {
+          rawTokens.push({ line: lineIdx, char: col, length: word.length, type: SEM_KEYWORD, mod: 0 });
+        } else if (/^[ \t]*:(?![:\d+-])/.test(afterIdent)) {
+          rawTokens.push({
+            line: lineIdx,
+            char: col,
+            length: word.length,
+            type: SEM_PROPERTY,
+            mod: MOD_DECLARATION,
+          });
+        } else {
+          rawTokens.push({ line: lineIdx, char: col, length: word.length, type: SEM_VARIABLE, mod: 0 });
+        }
+        col += word.length;
+        continue;
+      }
+
+      col++;
+    }
+  }
+
+  rawTokens.sort((a, b) => a.line - b.line || a.char - b.char);
+
+  const data: number[] = [];
+  let prevLine = 0;
+  let prevChar = 0;
+  for (const tok of rawTokens) {
+    if (tok.length <= 0) continue;
+    const deltaLine = tok.line - prevLine;
+    const deltaChar = deltaLine === 0 ? tok.char - prevChar : tok.char;
+    if (deltaLine < 0 || deltaChar < 0) continue;
+    data.push(deltaLine, deltaChar, tok.length, tok.type, tok.mod);
+    prevLine = tok.line;
+    prevChar = tok.char;
+  }
+
+  return data;
+}

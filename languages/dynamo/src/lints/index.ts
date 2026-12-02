@@ -6,7 +6,7 @@
 
 import { DynamoErrorCode } from "../errors.js";
 import { extractExprRefs } from "../parser/index.js";
-import type { DynamoEquation, DynamoModel } from "../types.js";
+import type { DynamoEquation, DynamoModel, DynamoSourceSpan } from "../types.js";
 
 export { DynamoErrorCode };
 
@@ -61,22 +61,56 @@ const BUILTIN_FUNCTIONS = new Set<string>([
   "POW",
 ]);
 
+const DEFAULT_SPAN: DynamoSourceSpan = { line: 1, column: 1, startOffset: 0, endOffset: 1 };
+
+function isNonEmptySpan(span: DynamoSourceSpan | undefined): span is DynamoSourceSpan {
+  return Boolean(span && span.endOffset > span.startOffset);
+}
+
+function ensureNonEmptySpan(span: DynamoSourceSpan): DynamoSourceSpan {
+  const line = Math.max(1, span.line);
+  const column = Math.max(1, span.column);
+  const startOffset = Math.max(0, span.startOffset);
+  const endOffset = Math.max(startOffset + 1, span.endOffset);
+  return { line, column, startOffset, endOffset };
+}
+
+function resolveSpan(span: DynamoSourceSpan | undefined, fallback: DynamoSourceSpan): DynamoSourceSpan {
+  return isNonEmptySpan(span) ? ensureNonEmptySpan(span) : ensureNonEmptySpan(fallback);
+}
+
+function resolveModelHeaderSpan(model: DynamoModel): DynamoSourceSpan {
+  const candidates: Array<DynamoSourceSpan | undefined> = [
+    model.notes[0]?.span,
+    model.equations[0]?.span,
+    model.prints[0]?.span,
+    model.plots[0]?.span,
+    model.runs[0]?.span,
+    model.errors[0]?.span,
+  ];
+  for (const candidate of candidates) {
+    if (isNonEmptySpan(candidate)) return ensureNonEmptySpan(candidate);
+  }
+  return DEFAULT_SPAN;
+}
+
 function makeDiag(
   entry: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
-  span: { line: number; column: number; startOffset: number; endOffset: number },
+  span: DynamoSourceSpan,
   symbol?: string,
 ): DynamoDiagnostic {
+  const resolved = ensureNonEmptySpan(span);
   return {
     code: entry.code,
     id: entry.id,
     rule: entry.rule,
     severity: entry.severity,
     message,
-    line: span.line,
-    column: span.column,
-    startOffset: span.startOffset,
-    endOffset: span.endOffset,
+    line: resolved.line,
+    column: resolved.column,
+    startOffset: resolved.startOffset,
+    endOffset: resolved.endOffset,
     symbol,
   };
 }
@@ -237,7 +271,7 @@ export function lintDynamo(model: DynamoModel): DynamoDiagnostic[] {
   }
 
   // 5. DYN4002: Non-positive SPEC DT / LENGTH
-  const specSpan = model.spec.span ?? { line: 1, column: 1, startOffset: 0, endOffset: 0 };
+  const specSpan = resolveSpan(model.spec.span, resolveModelHeaderSpan(model));
   if (model.spec.dt !== undefined && model.spec.dt <= 0) {
     diagnostics.push(
       makeDiag(

@@ -226,6 +226,8 @@ export class ValidationService {
   public reasonerDiagnosticsByUri = new Map<string, Diagnostic[]>();
   /** Cached polyglot digital thread diagnostics merged across verifyAll runs per document URI. */
   public digitalThreadDiagnosticsByUri = new Map<string, Diagnostic[]>();
+  /** Cached on-demand verifier diagnostics (e.g. M7101/M7102 from verifyAll) keyed by URI and source text. */
+  public verifierDiagnosticsByUri = new Map<string, { text: string; diagnostics: Diagnostic[] }>();
   /** Tracks last document text auto-verified by SysML v2 checkAutoVerify to prevent infinite re-verification loops. */
   public lastAutoVerifiedText = new Map<string, string>();
   /** Debounce timer for workspace/codeLens/refresh notifications after async proof/verification updates. */
@@ -503,6 +505,8 @@ export class ValidationService {
     this.reasonerDiagnosticsByUri.delete(eff);
     this.digitalThreadDiagnosticsByUri.delete(uri);
     this.digitalThreadDiagnosticsByUri.delete(eff);
+    this.verifierDiagnosticsByUri.delete(uri);
+    this.verifierDiagnosticsByUri.delete(eff);
     this.lastAutoVerifiedText.delete(uri);
     this.lastAutoVerifiedText.delete(eff);
     this.parsedSysmlReqsCache.delete(uri);
@@ -696,6 +700,7 @@ export class ValidationService {
       verificationDiagnosticsByUri: this.verificationDiagnosticsByUri,
       reasonerDiagnosticsByUri: this.reasonerDiagnosticsByUri,
       digitalThreadDiagnosticsByUri: this.digitalThreadDiagnosticsByUri,
+      verifierDiagnosticsByUri: this.verifierDiagnosticsByUri,
       isCascadeRevalidationActive: () => this.isCascadeRevalidationActive,
       clearRevalidationTimer: () => {
         if (this.revalidationTimer) {
@@ -888,6 +893,11 @@ export class ValidationService {
     }
 
     if (/\.psout($|\?|#)/i.test(uri)) {
+      this.connection.sendDiagnostics({ uri: textDocument.uri, diagnostics: [] });
+      return;
+    }
+
+    if (/(?:^|\/)package\.order($|\?|#)/i.test(uri) || /\.mos($|\?|#)/i.test(uri)) {
       this.connection.sendDiagnostics({ uri: textDocument.uri, diagnostics: [] });
       return;
     }
@@ -1598,6 +1608,29 @@ export class ValidationService {
 
   public mergeDigitalThreadDiagnostics(diagsByUri: Map<string, Diagnostic[]>): void {
     mergeDigitalThreadDiagnosticsImpl(this.getDigitalThreadContext(), diagsByUri);
+  }
+
+  /**
+   * Merges verifier diagnostics (e.g. M7101/M7102 from `modelscript/verifyAll`) into cached
+   * per-document diagnostics without clobbering existing syntax/semantic lints, then pushes
+   * updated diagnostics to the client.
+   */
+  public mergeVerifierDiagnostics(uri: string, text: string, diags: Diagnostic[]): void {
+    const existing = (this.lastSemanticDiagnostics.get(uri) || []).filter((d) => d.source !== "modelscript-verifier");
+    if (diags.length === 0) {
+      const hadPrev = this.verifierDiagnosticsByUri.has(uri);
+      this.verifierDiagnosticsByUri.delete(uri);
+      if (hadPrev) {
+        const base = this.applyDiagnosticFilters(existing);
+        this.lastSemanticDiagnostics.set(uri, base);
+        this.connection.sendDiagnostics({ uri, diagnostics: base });
+      }
+      return;
+    }
+    this.verifierDiagnosticsByUri.set(uri, { text, diagnostics: diags });
+    const merged = this.applyDiagnosticFilters(deduplicateAllDiagnostics([...existing, ...diags]));
+    this.lastSemanticDiagnostics.set(uri, merged);
+    this.connection.sendDiagnostics({ uri, diagnostics: merged });
   }
 
   private digitalThreadTimer: ReturnType<typeof setTimeout> | null = null;

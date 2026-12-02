@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { EDITOR_LANGUAGE_MAP, getDefaultLanguageView, getLanguageInfo } from "@modelscript/editor/workbench/constants";
+import { useFocusTrap } from "@modelscript/editor/workbench/hooks/useFocusTrap";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
 import { ModelScriptEditorLoadingScreen } from "@modelscript/editor/workbench/ModelScriptEditorLoadingScreen";
-import {
-  extractPrimaryModelicaClassName,
-  installDependency,
-  unloadAllMountedLibraries,
-} from "@modelscript/editor/workbench/util/lsp-bridge";
+import { extractPrimaryModelicaClassName, installDependency } from "@modelscript/editor/workbench/util/lsp-bridge";
 import { startLsp } from "@modelscript/editor/workbench/util/lsp-worker";
 import {
   buildEditorEmbedHtmlPage,
@@ -40,6 +37,7 @@ import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
 import {
   CreateNetworkRepoModal,
+  DEFAULT_EMPTY_MODELICA_CODE,
   EditorArea,
   FileConflictModal,
   HERO_EXAMPLES,
@@ -133,6 +131,73 @@ const TEMPLATE_ALIASES: Record<string, string> = {
   "modelica-orbital-satellite": "modelica-orbital-satellite",
 };
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatRelativeDraftAge(timestamp?: number): string | null {
+  if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const diffSec = Math.floor(Math.max(0, Date.now() - timestamp) / 1000);
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays}d ago`;
+}
+
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: unknown; code?: unknown };
+  return e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED" || e.code === 22;
+}
+
+interface SavedDraftRecord {
+  code: string;
+  title?: string;
+  lang?: string;
+  projectFiles?: Record<string, string>;
+  activeFile?: string;
+  timestamp?: number;
+}
+
+function readSavedDraft(): SavedDraftRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved =
+      localStorage.getItem("modelscript_modelscript_draft") || localStorage.getItem("modelscript_sketch_draft");
+    if (!saved) return null;
+    const parsed = JSON.parse(saved) as Partial<SavedDraftRecord>;
+    if (
+      parsed &&
+      typeof parsed.code === "string" &&
+      parsed.code.length > 0 &&
+      Date.now() - (typeof parsed.timestamp === "number" ? parsed.timestamp : 0) < 86_400_000
+    ) {
+      return {
+        code: parsed.code,
+        ...(typeof parsed.title === "string" && parsed.title ? { title: parsed.title } : {}),
+        ...(typeof parsed.lang === "string" && parsed.lang ? { lang: parsed.lang } : {}),
+        ...(parsed.projectFiles &&
+        typeof parsed.projectFiles === "object" &&
+        !Array.isArray(parsed.projectFiles) &&
+        Object.keys(parsed.projectFiles).length > 0
+          ? { projectFiles: parsed.projectFiles as Record<string, string> }
+          : {}),
+        ...(typeof parsed.activeFile === "string" ? { activeFile: parsed.activeFile } : {}),
+        ...(typeof parsed.timestamp === "number" ? { timestamp: parsed.timestamp } : {}),
+      };
+    }
+  } catch {}
+  return null;
+}
+
 function clearModelScriptEditorUrl(pathname: string): void {
   if (typeof window === "undefined") return;
   if (!window.location.search && !window.location.hash) return;
@@ -157,12 +222,17 @@ export const ModelScriptEditorPage: React.FC = () => {
   const { user } = useAuth();
   const { theme } = useTheme();
   const hasIde = useFeatureFlag("heavy_vscode_ide");
+  const hasMlArena = useFeatureFlag("ml_arena");
+  const hasVrRotunda = useFeatureFlag("vr_rotunda");
+  const hasModelScriptAi = useFeatureFlag("modelscript_ai");
 
   const modelParam = searchParams.get("model");
   const templateParam = searchParams.get("template");
   const sourceParam = searchParams.get("source");
   const fromArtifactParam = searchParams.get("fromArtifact");
   const modelscriptParam = searchParams.get("modelscript");
+  const restoreDraftParam = searchParams.get("restoreDraft") === "1";
+  const blankParam = searchParams.get("blank") === "1";
   const viewParam = searchParams.get("view");
   const subviewParam = searchParams.get("subview");
   const autoSimulateParam = searchParams.get("autoSimulate");
@@ -252,10 +322,20 @@ export const ModelScriptEditorPage: React.FC = () => {
       "modelica"
     : null;
 
-  const isInitialLaunchWithoutTarget = !hasInitialTarget && !langParam && !titleParam;
+  const isInitialLaunchWithoutTarget =
+    !hasInitialTarget && !langParam && !titleParam && !blankParam && !restoreDraftParam;
+  const initialSavedDraft = useMemo<SavedDraftRecord | null>(() => {
+    if (blankParam) return null;
+    if ((hasInitialTarget || langParam || titleParam) && !restoreDraftParam) return null;
+    return readSavedDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const initialTemplateKey = templateParam || modelParam;
   const initialHeroMatch = useMemo(() => {
-    if (!initialTemplateKey || initialHashPayload?.code) return null;
+    if (initialHashPayload?.code || blankParam || initialSavedDraft) return null;
+    if (!initialTemplateKey) {
+      return isInitialLaunchWithoutTarget ? (HERO_EXAMPLES[0] ?? null) : null;
+    }
     const normalizedKey = TEMPLATE_ALIASES[initialTemplateKey.toLowerCase()] || initialTemplateKey;
     return (
       HERO_EXAMPLES.find(
@@ -265,9 +345,9 @@ export const ModelScriptEditorPage: React.FC = () => {
           ex.title.toLowerCase().includes(initialTemplateKey.toLowerCase()),
       ) ?? null
     );
-  }, [initialTemplateKey, initialHashPayload?.code]);
+  }, [initialTemplateKey, initialHashPayload?.code, blankParam, initialSavedDraft, isInitialLaunchWithoutTarget]);
   const initialIndexMatch = useMemo(() => {
-    if (initialHeroMatch || !initialTemplateKey || initialHashPayload?.code) return null;
+    if (initialHeroMatch || !initialTemplateKey || initialHashPayload?.code || blankParam) return null;
     const normalizedKey = TEMPLATE_ALIASES[initialTemplateKey.toLowerCase()] || initialTemplateKey;
     return (
       EXAMPLE_INDEX_BY_ID.get(normalizedKey) ??
@@ -279,42 +359,57 @@ export const ModelScriptEditorPage: React.FC = () => {
       ) ??
       null
     );
-  }, [initialHeroMatch, initialTemplateKey, initialHashPayload?.code]);
+  }, [initialHeroMatch, initialTemplateKey, initialHashPayload?.code, blankParam]);
   const initialHeroResolved = useMemo(
     () => (initialHeroMatch ? resolveTemplateFiles(initialHeroMatch) : null),
     [initialHeroMatch],
   );
-  const defaultInitialCode =
-    initialHashPayload?.code ??
-    (initialHeroResolved
-      ? (initialHeroResolved.files[initialHeroResolved.activeFile] ?? initialHeroMatch?.code ?? "")
-      : "");
-  const defaultInitialTitle =
-    initialHashPayload?.title ||
-    titleParam ||
-    initialHeroMatch?.title ||
-    initialIndexMatch?.title ||
-    (hasInitialArtifactTarget ? "Loading Artifact…" : hasInitialTarget ? "" : "Untitled Workspace");
+  const defaultInitialCode = blankParam
+    ? DEFAULT_EMPTY_MODELICA_CODE
+    : (initialSavedDraft?.code ??
+      initialHashPayload?.code ??
+      (initialHeroResolved
+        ? (initialHeroResolved.files[initialHeroResolved.activeFile] ?? initialHeroMatch?.code ?? "")
+        : ""));
+  const defaultInitialTitle = blankParam
+    ? "Untitled Model"
+    : initialSavedDraft?.title ||
+      initialHashPayload?.title ||
+      titleParam ||
+      initialHeroMatch?.title ||
+      initialIndexMatch?.title ||
+      (hasInitialArtifactTarget ? "Loading Artifact…" : hasInitialTarget ? "" : "Untitled Model");
   const initialTemplateLang = initialHeroMatch?.lang ?? initialIndexMatch?.lang ?? null;
-  const defaultInitialLang = initialLangFromHash || langParam || initialTemplateLang || "modelica";
+  const defaultInitialLang = blankParam
+    ? "modelica"
+    : initialSavedDraft?.lang || initialLangFromHash || langParam || initialTemplateLang || "modelica";
 
   // Pre-spawn the LSP WebWorker as early as possible so it boots in parallel with Monaco & React.
   useEffect(() => {
     void startLsp(defaultInitialLang).catch(() => {});
   }, [defaultInitialLang]);
 
-  const [isLoadingArtifact, setIsLoadingArtifact] = useState<boolean>(hasInitialArtifactTarget);
+  const [isLoadingArtifact, setIsLoadingArtifact] = useState<boolean>(!blankParam && hasInitialArtifactTarget);
   const [currentCode, setCurrentCode] = useState<string>(defaultInitialCode);
   const [projectFiles, setProjectFiles] = useState<Record<string, string> | null>(
-    initialFilesFromHash ??
-      (initialHeroResolved && Object.keys(initialHeroResolved.files).length > 1 ? initialHeroResolved.files : null) ??
-      (isInitialLaunchWithoutTarget ? {} : null),
+    blankParam
+      ? { "model.mo": DEFAULT_EMPTY_MODELICA_CODE }
+      : initialSavedDraft?.projectFiles
+        ? { ...initialSavedDraft.projectFiles }
+        : (initialFilesFromHash ??
+          (initialHeroResolved && Object.keys(initialHeroResolved.files).length > 1
+            ? initialHeroResolved.files
+            : null)),
   );
   const [activeFile, setActiveFile] = useState<string | null>(
-    initialActiveFromHash ??
-      (initialHeroResolved && Object.keys(initialHeroResolved.files).length > 1
-        ? initialHeroResolved.activeFile
-        : null),
+    blankParam
+      ? "model.mo"
+      : (initialSavedDraft?.activeFile ??
+          (initialSavedDraft?.projectFiles ? (Object.keys(initialSavedDraft.projectFiles)[0] ?? null) : null) ??
+          initialActiveFromHash ??
+          (initialHeroResolved && Object.keys(initialHeroResolved.files).length > 1
+            ? initialHeroResolved.activeFile
+            : null)),
   );
   const [currentTitle, setCurrentTitle] = useState<string>(defaultInitialTitle);
   const [currentLang, setCurrentLang] = useState<string>(defaultInitialLang);
@@ -350,11 +445,72 @@ export const ModelScriptEditorPage: React.FC = () => {
     incomingActiveFile: string;
   } | null>(null);
   const baselineCodeRef = useRef<string>(defaultInitialCode);
+  const baselineFilesRef = useRef<Record<string, string>>(
+    blankParam
+      ? { "model.mo": DEFAULT_EMPTY_MODELICA_CODE }
+      : initialSavedDraft?.projectFiles
+        ? { ...initialSavedDraft.projectFiles }
+        : initialFilesFromHash
+          ? { ...initialFilesFromHash }
+          : initialHeroResolved
+            ? { ...initialHeroResolved.files }
+            : defaultInitialCode
+              ? { model: defaultInitialCode }
+              : {},
+  );
+  const resetDirtyBaseline = useCallback(
+    (files: Record<string, string> | null | undefined, nextActiveFile: string | null | undefined, code: string) => {
+      const activeContent = files && nextActiveFile && nextActiveFile in files ? (files[nextActiveFile] ?? code) : code;
+      baselineCodeRef.current = activeContent;
+      if (files && Object.keys(files).length > 0) {
+        baselineFilesRef.current = { ...files };
+      } else if (activeContent) {
+        baselineFilesRef.current = nextActiveFile ? { [nextActiveFile]: activeContent } : { model: activeContent };
+      } else {
+        baselineFilesRef.current = {};
+      }
+      setIsDirty(false);
+      setDirtyFiles([]);
+    },
+    [],
+  );
+  const templateActionTakenRef = useRef<boolean>(false);
+  const restoredDraftRef = useRef<boolean>(Boolean(initialSavedDraft));
+  const quotaToastShownRef = useRef<boolean>(false);
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState<{ title?: string; timestamp?: number } | null>(() =>
+    initialSavedDraft
+      ? {
+          title: initialSavedDraft.title,
+          timestamp: initialSavedDraft.timestamp,
+        }
+      : null,
+  );
+
+  const pendingExampleDialogRef = useRef<HTMLDivElement>(null);
+  const pendingExampleCancelRef = useRef<HTMLButtonElement>(null);
+  useFocusTrap({
+    isOpen: Boolean(pendingExample),
+    containerRef: pendingExampleDialogRef,
+    onEscape: () => setPendingExample(null),
+    initialFocusRef: pendingExampleCancelRef,
+  });
+
+  const pendingClearDialogRef = useRef<HTMLDivElement>(null);
+  const pendingClearCancelRef = useRef<HTMLButtonElement>(null);
+  useFocusTrap({
+    isOpen: pendingClearWorkspace,
+    containerRef: pendingClearDialogRef,
+    onEscape: () => {
+      setPendingClearWorkspace(false);
+      setOpenNewModelAfterClear(false);
+    },
+    initialFocusRef: pendingClearCancelRef,
+  });
 
   usePageTitle(currentTitle ? `${currentTitle} — ModelScript Editor` : "ModelScript Editor", { includeBrand: false });
   const [isShareModalOpen, setShareModalOpen] = useState(false);
-  const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(isInitialLaunchWithoutTarget);
-  const [isTemplateChoiceRequired, setIsTemplateChoiceRequired] = useState(isInitialLaunchWithoutTarget);
+  const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
+  const [isTemplateChoiceRequired, setIsTemplateChoiceRequired] = useState(false);
   const [loadingTemplateTitle, setLoadingTemplateTitle] = useState<string | null>(null);
   const [isCreateRepoModalOpen, setIsCreateRepoModalOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -394,38 +550,52 @@ export const ModelScriptEditorPage: React.FC = () => {
         });
         localStorage.setItem("modelscript_modelscript_draft", draftData);
         localStorage.setItem("modelscript_sketch_draft", draftData);
-      } catch {}
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [currentCode, currentTitle, currentLang, projectFiles, activeFile, isDirty]);
-
-  // Recover draft if opened cleanly without query parameters or initial target
-  useEffect(() => {
-    if (hasInitialTarget) return;
-    try {
-      const saved =
-        localStorage.getItem("modelscript_modelscript_draft") || localStorage.getItem("modelscript_sketch_draft");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.code && typeof parsed.code === "string" && Date.now() - (parsed.timestamp || 0) < 86_400_000) {
-          setCurrentCode(parsed.code);
-          baselineCodeRef.current = parsed.code;
-          if (parsed.title) setCurrentTitle(parsed.title);
-          if (parsed.lang) setCurrentLang(parsed.lang);
-          if (parsed.projectFiles && typeof parsed.projectFiles === "object") {
-            setProjectFiles(parsed.projectFiles as Record<string, string>);
-          }
-          if (typeof parsed.activeFile === "string") {
-            setActiveFile(parsed.activeFile);
-          }
-          setIsTemplatesModalOpen(false);
-          setIsTemplateChoiceRequired(false);
+        quotaToastShownRef.current = false;
+      } catch (err) {
+        if (isQuotaExceededError(err) && !quotaToastShownRef.current) {
+          quotaToastShownRef.current = true;
+          toast.warning(
+            "Local draft could not be autosaved because browser storage quota was exceeded.",
+            "Draft Autosave",
+          );
         }
       }
-    } catch {}
-  }, [hasInitialTarget]);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [currentCode, currentTitle, currentLang, projectFiles, activeFile, isDirty, toast]);
 
-  const hasHydratedFromUrlRef = useRef<boolean>(false);
+  const hasHydratedFromUrlRef = useRef<boolean>(Boolean(initialSavedDraft));
+
+  // Recover draft if opened cleanly without query parameters or when ?restoreDraft=1 is set
+  useEffect(() => {
+    if (blankParam) return;
+    if ((hasInitialTarget || langParam || titleParam) && !restoreDraftParam) return;
+    if (restoredDraftRef.current) {
+      if (restoreDraftParam) {
+        clearModelScriptEditorUrl(location.pathname);
+      }
+      return;
+    }
+    const parsed = readSavedDraft();
+    if (!parsed) return;
+    restoredDraftRef.current = true;
+    hasHydratedFromUrlRef.current = true;
+    const filesMap = parsed.projectFiles ?? null;
+    const nextActive = parsed.activeFile ?? (filesMap ? (Object.keys(filesMap)[0] ?? null) : null);
+    resetDirtyBaseline(filesMap, nextActive, parsed.code);
+    setCurrentCode(parsed.code);
+    if (parsed.title) setCurrentTitle(parsed.title);
+    if (parsed.lang) setCurrentLang(parsed.lang);
+    setProjectFiles(filesMap);
+    setActiveFile(nextActive);
+    setIsTemplatesModalOpen(false);
+    setIsTemplateChoiceRequired(false);
+    setRestoredDraftBanner({ title: parsed.title, timestamp: parsed.timestamp });
+    if (restoreDraftParam) {
+      clearModelScriptEditorUrl(location.pathname);
+    }
+  }, [hasInitialTarget, langParam, titleParam, restoreDraftParam, blankParam, location.pathname, resetDirtyBaseline]);
+
   const currentLangRef = useRef(currentLang);
   const payloadDiagramTypeRef = useRef(payload?.diagramType);
   useEffect(() => {
@@ -438,6 +608,28 @@ export const ModelScriptEditorPage: React.FC = () => {
   // Initialize from URL hash, query params, location.state, ?modelscript=<id>, or ?fromArtifact=<id>
   useEffect(() => {
     let cancelled = false;
+    if (blankParam) {
+      hasHydratedFromUrlRef.current = true;
+      resetDirtyBaseline({ "model.mo": DEFAULT_EMPTY_MODELICA_CODE }, "model.mo", DEFAULT_EMPTY_MODELICA_CODE);
+      setIsLoadingArtifact(false);
+      setProjectFiles({ "model.mo": DEFAULT_EMPTY_MODELICA_CODE });
+      setActiveFile("model.mo");
+      setCurrentCode(DEFAULT_EMPTY_MODELICA_CODE);
+      setCurrentTitle("Untitled Model");
+      setCurrentLang("modelica");
+      setPayload({
+        v: 1,
+        lang: "modelica",
+        code: DEFAULT_EMPTY_MODELICA_CODE,
+        title: "Untitled Model",
+      });
+      clearModelScriptEditorUrl(location.pathname);
+      return;
+    }
+    if (restoreDraftParam && restoredDraftRef.current) {
+      clearModelScriptEditorUrl(location.pathname);
+      return;
+    }
 
     const buildIdeRedirectUrl = (artifactId: string | number) => {
       const params = new URLSearchParams();
@@ -470,19 +662,15 @@ export const ModelScriptEditorPage: React.FC = () => {
           }
           const detectedLang = resolved.lang || langParam || "modelica";
           const resolvedTitle = resolved.title || titleParam || "Shared Engineering Model";
-          baselineCodeRef.current = resolved.code;
-          setIsDirty(false);
+          const nextFiles = resolved.files && Object.keys(resolved.files).length > 1 ? resolved.files : null;
+          const nextActive = nextFiles ? resolved.activeFile || Object.keys(resolved.files!)[0]! : null;
+          resetDirtyBaseline(nextFiles, nextActive, resolved.code);
           setIsLoadingArtifact(false);
           setCurrentCode(resolved.code);
           setCurrentTitle(resolvedTitle);
           setCurrentLang(detectedLang);
-          if (resolved.files && Object.keys(resolved.files).length > 1) {
-            setProjectFiles(resolved.files);
-            setActiveFile(resolved.activeFile || Object.keys(resolved.files)[0]!);
-          } else {
-            setProjectFiles(null);
-            setActiveFile(null);
-          }
+          setProjectFiles(nextFiles);
+          setActiveFile(nextActive);
           setPayload({
             ...resolved,
             lang: detectedLang,
@@ -530,19 +718,15 @@ export const ModelScriptEditorPage: React.FC = () => {
               const [fileName, fileCode] = preferred;
               const detectedLang = langParam || inferDialectFromFilename(fileName) || "modelica";
               const resolvedTitle = titleParam || `${parsed.name || pkgName} (${fileName})`;
-              baselineCodeRef.current = fileCode;
-              setIsDirty(false);
+              const nextFiles = entries.length > 1 ? files : null;
+              const nextActive = entries.length > 1 ? fileName : null;
+              resetDirtyBaseline(nextFiles, nextActive, fileCode);
               setIsLoadingArtifact(false);
               setCurrentCode(fileCode);
               setCurrentTitle(resolvedTitle);
               setCurrentLang(detectedLang);
-              if (entries.length > 1) {
-                setProjectFiles(files);
-                setActiveFile(fileName);
-              } else {
-                setProjectFiles(null);
-                setActiveFile(null);
-              }
+              setProjectFiles(nextFiles);
+              setActiveFile(nextActive);
               setPayload({
                 v: 1,
                 lang: detectedLang,
@@ -579,20 +763,16 @@ export const ModelScriptEditorPage: React.FC = () => {
               const resolvedTitle = titleParam || scratch.title || `Workspace #${memfsArtifactId}`;
               const detectedLang =
                 langParam || scratch.language || inferDialectFromFilename(firstFileName || resolvedTitle) || "modelica";
+              const nextFiles = scratchFiles && Object.keys(scratchFiles).length > 1 ? scratchFiles : null;
+              const nextActive = nextFiles ? firstFileName! : null;
               setResolvedFromArtifact(memfsArtifactId);
-              baselineCodeRef.current = firstFile;
-              setIsDirty(false);
+              resetDirtyBaseline(nextFiles, nextActive, firstFile);
               setIsLoadingArtifact(false);
               setCurrentCode(firstFile);
               setCurrentTitle(resolvedTitle);
               setCurrentLang(detectedLang);
-              if (scratchFiles && Object.keys(scratchFiles).length > 1) {
-                setProjectFiles(scratchFiles);
-                setActiveFile(firstFileName!);
-              } else {
-                setProjectFiles(null);
-                setActiveFile(null);
-              }
+              setProjectFiles(nextFiles);
+              setActiveFile(nextActive);
               setPayload({
                 v: 1,
                 lang: detectedLang,
@@ -635,16 +815,12 @@ export const ModelScriptEditorPage: React.FC = () => {
         if (p.code) {
           const detectedLang =
             p.lang || langParam || inferDialectFromFilename(p.activeFile || p.title || titleParam) || "modelica";
-          baselineCodeRef.current = p.code;
-          setIsDirty(false);
+          const nextFiles = p.files && typeof p.files === "object" && Object.keys(p.files).length > 1 ? p.files : null;
+          const nextActive = nextFiles ? p.activeFile || Object.keys(p.files!)[0]! : null;
+          resetDirtyBaseline(nextFiles, nextActive, p.code);
           setIsLoadingArtifact(false);
-          if (p.files && typeof p.files === "object" && Object.keys(p.files).length > 1) {
-            setProjectFiles(p.files);
-            setActiveFile(p.activeFile || Object.keys(p.files)[0]!);
-          } else {
-            setProjectFiles(null);
-            setActiveFile(null);
-          }
+          setProjectFiles(nextFiles);
+          setActiveFile(nextActive);
           setPayload({ ...p, lang: detectedLang, ...(viewParam && !p.view ? { view: viewParam } : {}) });
           setCurrentCode(p.code);
           setCurrentLang(detectedLang);
@@ -674,9 +850,10 @@ export const ModelScriptEditorPage: React.FC = () => {
     if (sourceParam) {
       const title = titleParam || "Custom Model";
       const detectedLang = langParam || inferDialectFromFilename(title) || "modelica";
-      baselineCodeRef.current = sourceParam;
-      setIsDirty(false);
+      resetDirtyBaseline(null, null, sourceParam);
       setIsLoadingArtifact(false);
+      setProjectFiles(null);
+      setActiveFile(null);
       setCurrentCode(sourceParam);
       setCurrentTitle(title);
       setCurrentLang(detectedLang);
@@ -705,9 +882,10 @@ export const ModelScriptEditorPage: React.FC = () => {
       if (navState.artifactId && !fromArtifactParam) {
         setResolvedFromArtifact(String(navState.artifactId));
       }
-      baselineCodeRef.current = navState.code;
-      setIsDirty(false);
+      resetDirtyBaseline(null, null, navState.code);
       setIsLoadingArtifact(false);
+      setProjectFiles(null);
+      setActiveFile(null);
       setCurrentCode(navState.code);
       setCurrentTitle(title);
       setCurrentLang(detectedLang);
@@ -733,6 +911,9 @@ export const ModelScriptEditorPage: React.FC = () => {
           const art = (res?.artifactView || res) as ArtifactViewRecord | undefined;
           if (!art) {
             toast.error("Failed to load model into ModelScript Editor");
+            if (HERO_EXAMPLES[0]) {
+              resetDirtyBaseline(null, null, HERO_EXAMPLES[0].code);
+            }
             setCurrentCode((prev) => prev || HERO_EXAMPLES[0]!.code);
             setCurrentTitle((prev) => (prev === "Loading Artifact…" ? HERO_EXAMPLES[0]!.title : prev));
             return;
@@ -797,18 +978,14 @@ export const ModelScriptEditorPage: React.FC = () => {
             (resolvedActiveFile ? inferDialectFromFilename(resolvedActiveFile) : null) ||
             inferDialectFromArtifact(art, resolvedTitle);
 
+          const nextFiles = filesMap && Object.keys(filesMap).length > 1 ? filesMap : null;
+          const nextActive = nextFiles ? resolvedActiveFile || Object.keys(filesMap!)[0]! : null;
           setCurrentTitle(resolvedTitle);
           setCurrentLang(detectedLang);
-          if (filesMap && Object.keys(filesMap).length > 1) {
-            setProjectFiles(filesMap);
-            setActiveFile(resolvedActiveFile || Object.keys(filesMap)[0]!);
-          } else {
-            setProjectFiles(null);
-            setActiveFile(null);
-          }
+          setProjectFiles(nextFiles);
+          setActiveFile(nextActive);
           if (code) {
-            baselineCodeRef.current = code;
-            setIsDirty(false);
+            resetDirtyBaseline(nextFiles, nextActive, code);
             setCurrentCode(code);
             const isMulti = Boolean(filesMap && Object.keys(filesMap).length > 1);
             const rawDeps = cfg.dependencies || (art as ArtifactViewRecord & { dependencies?: unknown }).dependencies;
@@ -873,8 +1050,7 @@ export const ModelScriptEditorPage: React.FC = () => {
             clearModelScriptEditorUrl(location.pathname);
           } else {
             const fallbackCode = getLanguageInfo(detectedLang)?.defaultCode || HERO_EXAMPLES[0]!.code;
-            baselineCodeRef.current = fallbackCode;
-            setIsDirty(false);
+            resetDirtyBaseline(nextFiles, nextActive, fallbackCode);
             setCurrentCode(fallbackCode);
             setPayload((prev) => ({
               ...(prev || { v: 1 }),
@@ -887,6 +1063,9 @@ export const ModelScriptEditorPage: React.FC = () => {
           console.warn("[ModelScriptEditorPage] Failed to load artifact from ?fromArtifact=", effectiveArtifactId, err);
           if (!cancelled) {
             toast.error("Failed to load model into ModelScript Editor");
+            if (HERO_EXAMPLES[0]) {
+              resetDirtyBaseline(null, null, HERO_EXAMPLES[0].code);
+            }
             setCurrentCode((prev) => prev || HERO_EXAMPLES[0]!.code);
             setCurrentTitle((prev) => (prev === "Loading Artifact…" ? HERO_EXAMPLES[0]!.title : prev));
           }
@@ -928,8 +1107,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         const nextFiles = match.files ? { ...match.files } : null;
         const nextActive = nextFiles ? (match.activeFile ?? Object.keys(nextFiles)[0] ?? null) : null;
         const initialCode = nextFiles && nextActive ? (nextFiles[nextActive] ?? match.code) : match.code;
-        baselineCodeRef.current = initialCode;
-        setIsDirty(false);
+        resetDirtyBaseline(nextFiles, nextActive, initialCode);
         setProjectFiles(nextFiles);
         setActiveFile(nextActive);
         setCurrentCode(initialCode);
@@ -985,8 +1163,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         langInfo?.defaultCode;
       const nextTitle = titleParam || matchingExample?.title || langOpt?.label || langInfo?.name;
       if (nextCode) {
-        baselineCodeRef.current = nextCode;
-        setIsDirty(false);
+        resetDirtyBaseline(initialFiles, initialActive, nextCode);
         setProjectFiles(initialFiles);
         setActiveFile(initialActive);
         setCurrentCode(nextCode);
@@ -1003,20 +1180,29 @@ export const ModelScriptEditorPage: React.FC = () => {
       }
     } else if (titleParam) {
       setCurrentTitle(titleParam);
-    } else if (!hasInitialTarget && !hasHydratedFromUrlRef.current) {
+    } else if (!hasInitialTarget && !hasHydratedFromUrlRef.current && !restoredDraftRef.current) {
       hasHydratedFromUrlRef.current = true;
-      baselineCodeRef.current = "";
-      setIsDirty(false);
-      setProjectFiles({});
-      setActiveFile(null);
-      setCurrentCode("");
-      setCurrentTitle("Untitled Workspace");
-      setPayload({
-        v: 1,
-        lang: currentLangRef.current,
-        code: "",
-        title: "Untitled Workspace",
-      });
+      if (HERO_EXAMPLES[0]) {
+        const ex = HERO_EXAMPLES[0];
+        const nextFiles = ex.files ? { ...ex.files } : null;
+        const nextActive = nextFiles ? (ex.activeFile ?? Object.keys(nextFiles)[0] ?? null) : null;
+        const initialCode = nextFiles && nextActive ? (nextFiles[nextActive] ?? ex.code) : ex.code;
+        resetDirtyBaseline(nextFiles, nextActive, initialCode);
+        setProjectFiles(nextFiles);
+        setActiveFile(nextActive);
+        setCurrentCode(initialCode);
+        setCurrentTitle(ex.title);
+        setCurrentLang(ex.lang);
+        setPayload({
+          v: 1,
+          lang: ex.lang,
+          code: initialCode,
+          title: ex.title,
+          ...(nextFiles
+            ? { files: nextFiles, activeFile: nextActive ?? undefined, isMultiFile: Object.keys(nextFiles).length > 1 }
+            : {}),
+        });
+      }
     }
 
     clearModelScriptEditorUrl(location.pathname);
@@ -1034,6 +1220,8 @@ export const ModelScriptEditorPage: React.FC = () => {
     sourceParam,
     fromArtifactParam,
     modelscriptParam,
+    restoreDraftParam,
+    blankParam,
     viewParam,
     langParam,
     titleParam,
@@ -1045,6 +1233,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     hasIde,
     navigate,
     toast,
+    resetDirtyBaseline,
   ]);
 
   useEffect(() => {
@@ -1055,14 +1244,13 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const applySelectedExample = (ex: HeroExample) => {
     const nextFiles = ex.files ? { ...ex.files } : null;
-    const nextActiveFile = nextFiles ? (ex.activeFile ?? Object.keys(nextFiles)[0] ?? null) : null;
-    const initialCode = nextFiles && nextActiveFile ? (nextFiles[nextActiveFile] ?? ex.code) : ex.code;
+    const nextActive = nextFiles ? (ex.activeFile ?? Object.keys(nextFiles)[0] ?? null) : null;
+    const initialCode = nextFiles && nextActive ? (nextFiles[nextActive] ?? ex.code) : ex.code;
 
-    baselineCodeRef.current = initialCode;
-    setIsDirty(false);
+    resetDirtyBaseline(nextFiles, nextActive, initialCode);
     setSimulationResetKey((k) => k + 1);
     setProjectFiles(nextFiles);
-    setActiveFile(nextActiveFile);
+    setActiveFile(nextActive);
     setCurrentCode(initialCode);
     setCurrentTitle(ex.title);
     if (ex.lang !== currentLang) {
@@ -1079,7 +1267,7 @@ export const ModelScriptEditorPage: React.FC = () => {
       ...(nextFiles
         ? {
             files: nextFiles,
-            activeFile: nextActiveFile ?? undefined,
+            activeFile: nextActive ?? undefined,
             isMultiFile: Object.keys(nextFiles).length > 1,
           }
         : {}),
@@ -1218,14 +1406,19 @@ export const ModelScriptEditorPage: React.FC = () => {
     if (format === "html-page") {
       return buildEditorEmbedHtmlPage({ embedSrc, title: currentTitle });
     }
+    const safeEmbedJsSrc = escapeHtmlAttr(`${window.location.origin}/static/embed.js`);
+    const safeEmbedSrc = escapeHtmlAttr(embedSrc);
+    const safeTitle = escapeHtmlAttr(currentTitle || "ModelScript Interactive Embed");
+    const safeDialect = escapeHtmlAttr(currentLang);
+    const safeView = escapeHtmlAttr(payload?.view || "diagram");
     if (format === "modelscript-tag") {
-      return `<script type="module" src="${window.location.origin}/static/embed.js"></script>\n<modelscript-editor src="${embedSrc}" height="500px" theme="dark"></modelscript-editor>`;
+      return `<script type="module" src="${safeEmbedJsSrc}"></script>\n<modelscript-editor src="${safeEmbedSrc}" title="${safeTitle}" height="500px" theme="dark"></modelscript-editor>`;
     }
     if (format === "custom-tag") {
-      const anchorAttr = payload?.anchor?.elementId ? ` anchor="${payload.anchor.elementId}"` : "";
-      return `<script type="module" src="${window.location.origin}/static/embed.js"></script>\n<modelscript-viewer dialect="${currentLang}" view="${payload?.view || "diagram"}"${anchorAttr}>\n${currentCode}\n</modelscript-viewer>`;
+      const anchorAttr = payload?.anchor?.elementId ? ` anchor="${escapeHtmlAttr(payload.anchor.elementId)}"` : "";
+      return `<script type="module" src="${safeEmbedJsSrc}"></script>\n<modelscript-viewer src="${safeEmbedSrc}" dialect="${safeDialect}" view="${safeView}" title="${safeTitle}"${anchorAttr}></modelscript-viewer>`;
     }
-    return `<iframe src="${embedSrc}" width="100%" height="600" frameborder="0" allow="clipboard-write"></iframe>`;
+    return `<iframe src="${safeEmbedSrc}" title="${safeTitle}" width="100%" height="600" frameborder="0" allow="clipboard-write"></iframe>`;
   };
 
   const getMarkdownBadge = () => {
@@ -1327,7 +1520,12 @@ export const ModelScriptEditorPage: React.FC = () => {
       });
       if (created?.id) {
         setResolvedFromArtifact(String(created.id));
-        setIsDirty(false);
+        const savedFiles =
+          projectFiles && Object.keys(projectFiles).length > 0
+            ? { ...projectFiles, ...(activeFile ? { [activeFile]: currentCode } : {}) }
+            : null;
+        const savedActive = activeFile ?? `model.${getLanguageInfo(currentLang).ext || "mo"}`;
+        resetDirtyBaseline(savedFiles, savedActive, currentCode);
         toast.toast({
           type: "success",
           title: "Saved to ModelScript",
@@ -1400,8 +1598,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     const nextFiles = loadedFiles && Object.keys(loadedFiles).length > 0 ? { ...loadedFiles } : null;
     const nextActive = nextFiles ? (loadedActiveFile ?? Object.keys(nextFiles)[0] ?? null) : null;
     const resolvedCode = nextFiles && nextActive ? (nextFiles[nextActive] ?? loadedCode) : loadedCode;
-    baselineCodeRef.current = resolvedCode;
-    setIsDirty(false);
+    resetDirtyBaseline(nextFiles, nextActive, resolvedCode);
     setProjectFiles(nextFiles);
     setActiveFile(nextActive);
     if (nextLang !== currentLang) {
@@ -1423,10 +1620,15 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const handleCodeChange = (nextCode: string) => {
     const targetFile = activeFile ?? defaultSingleFileName;
-    if (nextCode !== currentCode && nextCode !== baselineCodeRef.current) {
+    const normalizeEol = (s: string) => s.replace(/\r\n/g, "\n");
+    const fileBaseline = baselineFilesRef.current[targetFile] ?? baselineCodeRef.current;
+    const normNext = normalizeEol(nextCode);
+    const normCurrent = normalizeEol(currentCode);
+    const normBaseline = normalizeEol(fileBaseline);
+    if (normNext !== normCurrent && normNext !== normBaseline) {
       setIsDirty(true);
       setDirtyFiles((prev) => (prev.includes(targetFile) ? prev : [...prev, targetFile]));
-    } else if (nextCode === baselineCodeRef.current) {
+    } else if (normNext === normBaseline) {
       setDirtyFiles((prev) => {
         const next = prev.filter((f) => f !== targetFile);
         if (next.length === 0) setIsDirty(false);
@@ -1444,6 +1646,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     const updatedFiles = activeFile ? { ...projectFiles, [activeFile]: currentCode } : projectFiles;
     const nextCode = updatedFiles[fileName] || "";
     const nextDialect = inferDialectFromFilename(fileName) || currentLang;
+    baselineCodeRef.current = baselineFilesRef.current[fileName] ?? nextCode;
     setProjectFiles(updatedFiles);
     setActiveFile(fileName);
     setCurrentCode(nextCode);
@@ -1537,8 +1740,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   };
 
   const applyClearWorkspace = () => {
-    baselineCodeRef.current = "";
-    setIsDirty(false);
+    resetDirtyBaseline(null, null, "");
     setProjectFiles({});
     setActiveFile(null);
     setCurrentCode("");
@@ -1550,25 +1752,16 @@ export const ModelScriptEditorPage: React.FC = () => {
       title: "Untitled Workspace",
     });
     clearModelScriptEditorUrl(location.pathname);
-    void unloadAllMountedLibraries();
-  };
-
-  const isWorkspaceNonBlank = () => {
-    if (currentCode.trim().length > 0) return true;
-    if (projectFiles) {
-      return Object.values(projectFiles).some((content) => content.trim().length > 0);
-    }
-    return false;
   };
 
   const handleBrandClick = () => {
-    if (isWorkspaceNonBlank()) {
+    if (isDirty) {
       setOpenNewModelAfterClear(true);
       setPendingClearWorkspace(true);
       return;
     }
-    applyClearWorkspace();
-    setIsTemplateChoiceRequired(true);
+    templateActionTakenRef.current = false;
+    setIsTemplateChoiceRequired(false);
     setIsTemplatesModalOpen(true);
   };
 
@@ -1579,6 +1772,7 @@ export const ModelScriptEditorPage: React.FC = () => {
     templateLang: string,
     templateTitle: string,
   ) => {
+    const isInitialEmptyLoad = Object.keys(baseFiles).length === 0;
     const mergedFiles = { ...baseFiles, ...addedFiles };
     const nextCode = mergedFiles[nextActiveFile] ?? "";
     const resolvedLang = inferDialectFromFilename(nextActiveFile) || templateLang || currentLang;
@@ -1586,8 +1780,11 @@ export const ModelScriptEditorPage: React.FC = () => {
     setActiveFile(nextActiveFile);
     setCurrentCode(nextCode);
     setSimulationResetKey((k) => k + 1);
-    if (Object.keys(baseFiles).length === 0) {
+    if (isInitialEmptyLoad) {
+      resetDirtyBaseline(mergedFiles, nextActiveFile, nextCode);
       setCurrentTitle(templateTitle);
+    } else {
+      setIsDirty(true);
     }
     if (resolvedLang !== currentLang) {
       const nextDefault = getDefaultLanguageView(getLanguageInfo(resolvedLang));
@@ -1595,10 +1792,10 @@ export const ModelScriptEditorPage: React.FC = () => {
       setIsSplit(nextDefault.isSplit);
     }
     setCurrentLang(resolvedLang);
-    setIsDirty(true);
   };
 
   const handleAddModelFromTemplate = (ex: HeroExample) => {
+    templateActionTakenRef.current = true;
     if (EXAMPLE_INDEX_BY_ID.has(ex.id) && (ex.fileCount ?? 1) > 1 && !ex.files) {
       setLoadingTemplateTitle(ex.title);
       void loadExampleById(ex.id)
@@ -1659,7 +1856,9 @@ export const ModelScriptEditorPage: React.FC = () => {
   });
   const [currentView, setCurrentView] = useState<ModelScriptEditorView>(() => {
     if (viewParam === "code") return "code";
-    if (viewParam === "studio" || subviewParam === "studio" || trainingStudioParams.isTrainingStudio) return "studio";
+    if ((viewParam === "studio" || subviewParam === "studio" || trainingStudioParams.isTrainingStudio) && hasMlArena) {
+      return "studio";
+    }
     if (viewParam === "simulation" || subviewParam === "simulation") return "simulation";
     if (viewParam === "3d" || subviewParam === "3d") return "3d";
     if (viewParam === "inspector" || subviewParam === "inspector") return "inspector";
@@ -1673,11 +1872,21 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   useEffect(() => {
     if (trainingStudioParams.isTrainingStudio) {
-      setCurrentView("studio");
+      if (hasMlArena) {
+        setCurrentView("studio");
+      }
       setShowHypergraphOverlay(true);
     }
-  }, [trainingStudioParams.isTrainingStudio]);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  }, [trainingStudioParams.isTrainingStudio, hasMlArena]);
+
+  useEffect(() => {
+    if (!hasModelScriptAi && isAiOpen) {
+      setIsAiOpen(false);
+    }
+  }, [hasModelScriptAi, isAiOpen]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true,
+  );
 
   useEffect(() => {
     const handleSidebarChange = (e: Event) => {
@@ -1720,9 +1929,16 @@ export const ModelScriptEditorPage: React.FC = () => {
     isNarrowForHorizontal && hasEnoughVerticalSpace ? "vertical" : "horizontal";
 
   const [isVrMode, setIsVrMode] = useState<boolean>(() => {
+    if (!hasVrRotunda) return false;
     const vrParam = searchParams.get("vr");
     return vrParam === "1" || vrParam === "true";
   });
+
+  useEffect(() => {
+    if (!hasVrRotunda && isVrMode) {
+      setIsVrMode(false);
+    }
+  }, [hasVrRotunda, isVrMode]);
 
   const handleToggleSplit = useCallback(() => {
     if (currentView === "code" || !canSplit) return;
@@ -1730,6 +1946,7 @@ export const ModelScriptEditorPage: React.FC = () => {
   }, [currentView, canSplit]);
 
   const handleToggleVrMode = useCallback(() => {
+    if (!hasVrRotunda) return;
     setIsVrMode((prev) => {
       const next = !prev;
       if (typeof window !== "undefined") {
@@ -1747,7 +1964,7 @@ export const ModelScriptEditorPage: React.FC = () => {
       }
       return next;
     });
-  }, [setIsVrMode]);
+  }, [hasVrRotunda, setIsVrMode]);
   const [simulateTriggerCount, setSimulateTriggerCount] = useState<number>(() => (autoSimulateParam === "1" ? 1 : 0));
   const [simulationResetKey, setSimulationResetKey] = useState<number>(0);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -1763,8 +1980,12 @@ export const ModelScriptEditorPage: React.FC = () => {
   }, [autoSimulateParam, currentCode]);
 
   const compilerDiagnostics = useMemo(() => {
+    const activeLower = (activeFile ?? "").toLowerCase();
+    if (activeLower === "package.order" || activeLower.endsWith("/package.order") || activeLower.endsWith(".mos")) {
+      return [];
+    }
     return analyzeSnippetDiagnostics(currentCode, currentLang);
-  }, [currentCode, currentLang]);
+  }, [activeFile, currentCode, currentLang]);
 
   const compilerErrorCount = useMemo(() => {
     return compilerDiagnostics.filter((d) => d.severity === "error").length;
@@ -1794,6 +2015,7 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const handleViewChange = useCallback(
     (nextView: "diagram" | "code" | "split" | "simulation" | "3d" | "inspector" | "studio") => {
+      if (nextView === "studio" && !hasMlArena) return;
       if (nextView === "split") {
         handleToggleSplit();
         return;
@@ -1804,19 +2026,20 @@ export const ModelScriptEditorPage: React.FC = () => {
       if (nextView === "simulation" && !langInfo.supportsSimulation) return;
       handleActiveViewChange(nextView);
     },
-    [currentLang, handleActiveViewChange, handleToggleSplit],
+    [currentLang, handleActiveViewChange, handleToggleSplit, hasMlArena],
   );
 
   useEffect(() => {
     const langInfo = getLanguageInfo(currentLang);
     const isUnsupported =
+      (currentView === "studio" && !hasMlArena) ||
       (currentView === "diagram" && !langInfo.supportsDiagram) ||
       (currentView === "3d" && !langInfo.supports3d) ||
       (currentView === "simulation" && !langInfo.supportsSimulation);
     if (!isUnsupported) return;
     const fallback = getDefaultLanguageView(langInfo).view;
     handleActiveViewChange(fallback);
-  }, [currentLang, currentView, handleActiveViewChange]);
+  }, [currentLang, currentView, handleActiveViewChange, hasMlArena]);
 
   const handleRunSimulation = useCallback(() => {
     if (!getLanguageInfo(currentLang).supportsSimulation) return;
@@ -1839,8 +2062,8 @@ export const ModelScriptEditorPage: React.FC = () => {
           target.classList.contains("inputarea") ||
           Boolean(target.closest(".monaco-editor")));
 
-      // F5 or Shift+Enter to run simulation
-      if (e.key === "F5" || (e.shiftKey && e.key === "Enter" && !isInputFocused)) {
+      // F5 or Shift+Enter to run simulation (only when not typing in an input/Monaco)
+      if ((e.key === "F5" || (e.shiftKey && e.key === "Enter")) && !isInputFocused) {
         e.preventDefault();
         handleRunSimulation();
         return;
@@ -1853,15 +2076,16 @@ export const ModelScriptEditorPage: React.FC = () => {
         return;
       }
 
-      // Ctrl+O / Cmd+O to open template gallery
-      if ((e.ctrlKey || e.metaKey) && (e.key === "o" || e.key === "O")) {
+      // Ctrl+O / Cmd+O (without Shift) to open template gallery
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "o" || e.key === "O")) {
         e.preventDefault();
+        templateActionTakenRef.current = false;
         setIsTemplatesModalOpen(true);
         return;
       }
 
-      // Alt+1..6 / Option+1..6 for workbench views
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      // Alt+1..7 / Option+1..7 for workbench views (skip when typing in inputs/Monaco so macOS Option chars work)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !isInputFocused) {
         if (e.key === "1") {
           e.preventDefault();
           handleViewChange("diagram");
@@ -1880,13 +2104,13 @@ export const ModelScriptEditorPage: React.FC = () => {
         } else if (e.key === "6") {
           e.preventDefault();
           handleViewChange("split");
-        } else if (e.key === "7") {
+        } else if (e.key === "7" && hasMlArena) {
           e.preventDefault();
           handleViewChange("studio");
-        } else if (e.code === "KeyA" || e.key.toLowerCase() === "a") {
+        } else if ((e.code === "KeyA" || e.key.toLowerCase() === "a") && hasModelScriptAi) {
           e.preventDefault();
           setIsAiOpen((prev) => !prev);
-        } else if (e.code === "KeyV" || e.key.toLowerCase() === "v") {
+        } else if ((e.code === "KeyV" || e.key.toLowerCase() === "v") && hasVrRotunda) {
           e.preventDefault();
           handleToggleVrMode();
         }
@@ -1895,7 +2119,15 @@ export const ModelScriptEditorPage: React.FC = () => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleRunSimulation, handleToggleSidebar, handleToggleVrMode, handleViewChange]);
+  }, [
+    handleRunSimulation,
+    handleToggleSidebar,
+    handleToggleVrMode,
+    handleViewChange,
+    hasMlArena,
+    hasModelScriptAi,
+    hasVrRotunda,
+  ]);
 
   const handleParametersChange = (nextParams: Record<string, number>) => {
     setPayload((prev) => {
@@ -1920,6 +2152,7 @@ export const ModelScriptEditorPage: React.FC = () => {
         : "Post";
 
   const isStandaloneModelScript = useMemo(() => isModelScriptOrgHost(), []);
+  const restoredDraftAge = restoredDraftBanner ? formatRelativeDraftAge(restoredDraftBanner.timestamp) : null;
 
   return (
     <ModelScriptEditorContainer>
@@ -1938,12 +2171,14 @@ export const ModelScriptEditorPage: React.FC = () => {
         canSplit={canSplit}
         splitOrientation={splitOrientation}
         onToggleSplit={handleToggleSplit}
-        isVrMode={isVrMode}
+        isVrMode={hasVrRotunda && isVrMode}
         onToggleVrMode={handleToggleVrMode}
         showHypergraphOverlay={showHypergraphOverlay}
         onToggleHypergraphOverlay={() => setShowHypergraphOverlay((v) => !v)}
-        isAiOpen={isAiOpen}
-        onToggleAi={() => setIsAiOpen((v) => !v)}
+        isAiOpen={hasModelScriptAi && isAiOpen}
+        onToggleAi={() => {
+          if (hasModelScriptAi) setIsAiOpen((v) => !v);
+        }}
         isDirty={isDirty}
         isSimulating={isSimulating}
         runStatus={{
@@ -2074,6 +2309,106 @@ export const ModelScriptEditorPage: React.FC = () => {
         </div>
       )}
 
+      {restoredDraftBanner && (
+        <div
+          data-testid="restored-draft-banner"
+          role="status"
+          style={{
+            position: "fixed",
+            top: "68px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: "var(--ms-z-dock, 45)" as unknown as React.CSSProperties["zIndex"],
+            maxWidth: "min(560px, calc(100vw - 24px))",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            padding: "6px 12px",
+            border: "1px solid var(--color-border-default)",
+            borderRadius: "10px",
+            background: "var(--ms-bg-elv, var(--color-canvas-subtle))",
+            boxShadow: "0 8px 24px rgba(15, 23, 42, 0.16)",
+            fontSize: "12px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "nowrap", minWidth: 0 }}>
+            <span style={{ fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>Restored unsaved draft</span>
+            {restoredDraftBanner.title && (
+              <span
+                title={restoredDraftBanner.title}
+                style={{
+                  color: "var(--color-fg-muted)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  maxWidth: "160px",
+                  minWidth: 0,
+                }}
+              >
+                ({restoredDraftBanner.title})
+              </span>
+            )}
+            {restoredDraftAge && (
+              <span style={{ color: "var(--color-fg-muted)", whiteSpace: "nowrap", flexShrink: 0 }}>
+                {restoredDraftAge}
+              </span>
+            )}
+            <span aria-hidden="true" style={{ color: "var(--color-fg-muted)", flexShrink: 0 }}>
+              ·
+            </span>
+            <button
+              type="button"
+              data-testid="restored-draft-discard"
+              onClick={() => {
+                try {
+                  localStorage.removeItem("modelscript_modelscript_draft");
+                  localStorage.removeItem("modelscript_sketch_draft");
+                } catch {}
+                setRestoredDraftBanner(null);
+                restoredDraftRef.current = false;
+                if (HERO_EXAMPLES[0]) {
+                  applySelectedExample(HERO_EXAMPLES[0]);
+                } else {
+                  resetDirtyBaseline(
+                    { "model.mo": DEFAULT_EMPTY_MODELICA_CODE },
+                    "model.mo",
+                    DEFAULT_EMPTY_MODELICA_CODE,
+                  );
+                  setProjectFiles({ "model.mo": DEFAULT_EMPTY_MODELICA_CODE });
+                  setActiveFile("model.mo");
+                  setCurrentCode(DEFAULT_EMPTY_MODELICA_CODE);
+                  setCurrentTitle("Untitled Model");
+                }
+              }}
+              style={{
+                border: "none",
+                background: "transparent",
+                padding: 0,
+                color: "var(--color-danger-fg, #cf222e)",
+                fontWeight: 600,
+                cursor: "pointer",
+                textDecoration: "underline",
+                fontSize: "12px",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              Discard
+            </button>
+          </div>
+          <Button
+            size="small"
+            variant="invisible"
+            aria-label="Dismiss restored draft banner"
+            onClick={() => setRestoredDraftBanner(null)}
+            style={{ flexShrink: 0 }}
+          >
+            ×
+          </Button>
+        </div>
+      )}
+
       <EditorArea>
         {isLoadingArtifact ? (
           <ModelScriptEditorLoadingScreen
@@ -2123,16 +2458,7 @@ export const ModelScriptEditorPage: React.FC = () => {
                   <Button
                     variant="primary"
                     onClick={() => {
-                      try {
-                        const saved =
-                          localStorage.getItem("modelscript_modelscript_draft") ||
-                          localStorage.getItem("modelscript_sketch_draft");
-                        if (saved) {
-                          const parsed = JSON.parse(saved);
-                          if (parsed?.code) setCurrentCode(parsed.code);
-                        }
-                      } catch {}
-                      window.location.reload();
+                      window.location.assign("/editor?restoreDraft=1");
                     }}
                   >
                     Recover Draft & Reload
@@ -2144,8 +2470,7 @@ export const ModelScriptEditorPage: React.FC = () => {
                         localStorage.removeItem("modelscript_modelscript_draft");
                         localStorage.removeItem("modelscript_sketch_draft");
                       } catch {}
-                      applySelectedExample(HERO_EXAMPLES[0]!);
-                      window.location.reload();
+                      window.location.assign("/editor?blank=1");
                     }}
                   >
                     Reset to Blank Model
@@ -2164,6 +2489,7 @@ export const ModelScriptEditorPage: React.FC = () => {
               onSelectProjectFile={handleSwitchProjectFile}
               onAddProjectFile={handleAddProjectFile}
               onOpenNewModelModal={() => {
+                templateActionTakenRef.current = false;
                 setIsTemplateChoiceRequired(false);
                 setIsTemplatesModalOpen(true);
               }}
@@ -2171,6 +2497,8 @@ export const ModelScriptEditorPage: React.FC = () => {
               onRenameProjectFile={handleRenameProjectFile}
               onMoveProjectFile={handleMoveProjectFile}
               onUpdateProjectFile={(fileName, nextContent) => {
+                const currentBase = projectFiles ?? { [activeFile ?? defaultSingleFileName]: currentCode };
+                if (currentBase[fileName] === nextContent) return;
                 setProjectFiles((prev) => {
                   const base = prev ?? { [activeFile ?? defaultSingleFileName]: currentCode };
                   if (base[fileName] === nextContent) return prev;
@@ -2179,8 +2507,12 @@ export const ModelScriptEditorPage: React.FC = () => {
                 if (!activeFile) {
                   setActiveFile(defaultSingleFileName);
                 }
-                setIsDirty(true);
-                setDirtyFiles((prev) => (prev.includes(fileName) ? prev : [...prev, fileName]));
+                const isSidecar = fileName.toLowerCase().endsWith(".layout");
+                const matchesBaseline = baselineFilesRef.current[fileName] === nextContent;
+                if (!isSidecar && !matchesBaseline) {
+                  setIsDirty(true);
+                  setDirtyFiles((prev) => (prev.includes(fileName) ? prev : [...prev, fileName]));
+                }
               }}
               embed={false}
               hideFloatingDock={true}
@@ -2192,13 +2524,17 @@ export const ModelScriptEditorPage: React.FC = () => {
               onViewChange={handleViewChange}
               onToggleSplit={handleToggleSplit}
               colorMode={theme === "dark" ? "dark" : "light"}
-              isVrMode={isVrMode}
-              onVrModeChange={setIsVrMode}
+              isVrMode={hasVrRotunda && isVrMode}
+              onVrModeChange={(next) => {
+                if (hasVrRotunda) setIsVrMode(next);
+              }}
               defaultShowHypergraphOverlay={trainingStudioParams.isTrainingStudio}
               showHypergraphOverlay={showHypergraphOverlay}
               onShowHypergraphOverlayChange={setShowHypergraphOverlay}
-              isAiOpen={isAiOpen}
-              onAiOpenChange={setIsAiOpen}
+              isAiOpen={hasModelScriptAi && isAiOpen}
+              onAiOpenChange={(next) => {
+                if (hasModelScriptAi) setIsAiOpen(next);
+              }}
               trainingStudioContext={trainingStudioParams}
               splitOrientation={splitOrientation === "vertical" ? "rows" : "columns"}
               initialVisualizerSubview={
@@ -2266,6 +2602,8 @@ export const ModelScriptEditorPage: React.FC = () => {
           onClick={() => setPendingExample(null)}
         >
           <div
+            ref={pendingExampleDialogRef}
+            tabIndex={-1}
             style={{
               width: "100%",
               maxWidth: 420,
@@ -2286,7 +2624,12 @@ export const ModelScriptEditorPage: React.FC = () => {
               {`Discard unsaved changes and load '${pendingExample.title}'?`}
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <Button size="small" variant="default" onClick={() => setPendingExample(null)}>
+              <Button
+                ref={pendingExampleCancelRef}
+                size="small"
+                variant="default"
+                onClick={() => setPendingExample(null)}
+              >
                 Cancel
               </Button>
               <Button
@@ -2326,6 +2669,8 @@ export const ModelScriptEditorPage: React.FC = () => {
           }}
         >
           <div
+            ref={pendingClearDialogRef}
+            tabIndex={-1}
             style={{
               width: "100%",
               maxWidth: 420,
@@ -2347,6 +2692,7 @@ export const ModelScriptEditorPage: React.FC = () => {
             </p>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <Button
+                ref={pendingClearCancelRef}
                 size="small"
                 variant="default"
                 onClick={() => {
@@ -2365,7 +2711,8 @@ export const ModelScriptEditorPage: React.FC = () => {
                   setOpenNewModelAfterClear(false);
                   applyClearWorkspace();
                   if (shouldOpenNewModel) {
-                    setIsTemplateChoiceRequired(true);
+                    templateActionTakenRef.current = false;
+                    setIsTemplateChoiceRequired(false);
                     setIsTemplatesModalOpen(true);
                   }
                 }}
@@ -2408,9 +2755,20 @@ export const ModelScriptEditorPage: React.FC = () => {
         onClose={() => {
           setIsTemplatesModalOpen(false);
           setIsTemplateChoiceRequired(false);
+          if (templateActionTakenRef.current) {
+            templateActionTakenRef.current = false;
+            return;
+          }
+          const hasContent =
+            currentCode.trim().length > 0 ||
+            (projectFiles !== null && Object.values(projectFiles).some((v) => v.trim().length > 0));
+          if (!hasContent && HERO_EXAMPLES[0]) {
+            applySelectedExample(HERO_EXAMPLES[0]);
+          }
         }}
         onSelectTemplate={handleAddModelFromTemplate}
         onSelectPendingTemplate={async (title, loadTemplate) => {
+          templateActionTakenRef.current = true;
           setLoadingTemplateTitle(title);
           try {
             const loaded = await loadTemplate();

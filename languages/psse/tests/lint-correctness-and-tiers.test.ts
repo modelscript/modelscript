@@ -213,7 +213,29 @@ LINE 2
 Q
 `;
     const soa = parseRawToSoa(raw);
-    const soaCodes = new Set(lintPsseSoa(soa).map((d) => d.code));
+    const soaDiagsNoText = lintPsseSoa(soa);
+    for (const d of soaDiagsNoText) {
+      assert.ok(d.endOffset > d.startOffset, `${d.code} must have endOffset > startOffset`);
+      assert.ok((d.line ?? 0) >= 1 && (d.column ?? 0) >= 1, `${d.code} must have 1-based line/column`);
+    }
+    const soaDiagsWithText = lintPsseSoa(soa, raw);
+    for (const d of soaDiagsWithText) {
+      assert.ok(d.endOffset > d.startOffset, `${d.code} with sourceText must have endOffset > startOffset`);
+      assert.ok((d.line ?? 0) >= 1 && (d.column ?? 0) >= 1);
+    }
+    assert.equal(soaDiagsWithText.find((d) => d.code === "P2004")?.line, 5, "P2004 should point to bus 2 line 5");
+    assert.equal(
+      soaDiagsWithText.find((d) => d.code === "P2001")?.line,
+      6,
+      "P2001 should point to isolated bus 3 line 6",
+    );
+    assert.equal(soaDiagsWithText.find((d) => d.code === "P3001")?.line, 12, "P3001 should point to gen 1 line 12");
+    assert.equal(
+      soaDiagsWithText.find((d) => d.code === "P4004")?.line,
+      14,
+      "P4004 should point to branch 1-2 line 14",
+    );
+    const soaCodes = new Set(soaDiagsNoText.map((d) => d.code));
     for (const expected of ["P1002", "P2001", "P2004", "P3001", "P4004", "P6001"]) {
       assert.ok(
         soaCodes.has(expected),

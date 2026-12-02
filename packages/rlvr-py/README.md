@@ -221,7 +221,7 @@ DRY_RUN=1 ENV_ID="modelscript/modelica-pid-control@1.0.0" bash scripts/rlvr/laun
 
 ## Running the Pure-Python GRPO Smoke Trainer
 
-`examples/grpo_smoke_train.py` runs a zero-dependency (no GPU / no PyTorch) GRPO policy-gradient loop over `(Kp, Ki, Kff)` controller gains against `packages/examples/rlvr-buck-controller`, evaluating each group in parallel via `DaemonManager` + `RolloutPool` and exporting the final group trace in `.jsonl` format for `ModelScriptRlvrSandboxPanel`:
+`examples/grpo_smoke_train.py` runs a zero-dependency (no GPU / no PyTorch) GRPO policy-gradient loop over `(Kp, Ki, Kff)` controller gains against `packages/examples/rlvr-buck-controller`, evaluating each group in parallel via `DaemonManager` + `RolloutPool` and exporting the final group trace to `rollouts.jsonl`:
 
 ```bash
 python3 packages/rlvr-py/examples/grpo_smoke_train.py \
@@ -230,7 +230,7 @@ python3 packages/rlvr-py/examples/grpo_smoke_train.py \
   --trace-out rollouts.jsonl
 ```
 
-Load `rollouts.jsonl` directly in the ModelScript Editor (`ModelScriptRlvrSandboxPanel` → **Import JSONL**) to inspect per-candidate waveforms, 4-gate STL verdicts, and policy gains.
+Inspect `rollouts.jsonl` (each line records the candidate gains, 4-gate STL verdicts, and composite reward) or load the winning `Controller.mo` in the ModelScript Editor to verify it in the **RLVR Sandbox** panel.
 
 ## Standalone Wheel Daemon Bundling
 

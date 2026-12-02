@@ -13,10 +13,13 @@ import { NavList, useTheme } from "@primer/react";
 import DOMPurify from "dompurify";
 import React from "react";
 import { getKindBadgeStyle } from "../internal/kind-badge";
+import { findDiagramNodeForCadPart } from "./util/cad-part-matching";
 import type { Translations } from "./util/i18n";
 import { LanguageIcon } from "./util/language-icons";
 import { getClassIcon, globalClassIconCache, type DiagramNode } from "./util/lsp-bridge";
 import { invertSvgColors, normalizeSvgForIcon } from "./util/x6";
+
+export { findDiagramNodeForCadPart };
 
 interface ComponentListProps {
   components: DiagramNode[] | null;
@@ -315,6 +318,62 @@ export const ComponentIcon = React.memo(function ComponentIcon(props: ComponentI
   );
 });
 
+export interface CadPartIconProps {
+  partName: string;
+  displayName?: string | undefined;
+  nodes: readonly DiagramNode[] | null | undefined;
+  language?: string | null | undefined;
+  uri?: string | undefined;
+  darkMode?: boolean | undefined;
+  size?: number | undefined;
+}
+
+/**
+ * Renders the diagram/class SVG icon for a 3D part when matched to a diagram node,
+ * falling back to the active language's component glyph for CAD-only parts.
+ */
+export const CadPartIcon = React.memo(function CadPartIcon({
+  partName,
+  displayName,
+  nodes,
+  language,
+  uri,
+  darkMode = false,
+  size = 16,
+}: CadPartIconProps) {
+  const matched = React.useMemo(
+    () => findDiagramNodeForCadPart(partName, nodes, displayName),
+    [partName, nodes, displayName],
+  );
+
+  if (matched) {
+    const rawClassName = matched.properties?.className;
+    const rawKind = matched.properties?.classKind || rawClassName || "component";
+    return (
+      <ComponentIcon
+        iconSvg={matched.properties?.iconSvg}
+        className={rawClassName}
+        kind={rawKind}
+        darkMode={darkMode}
+        uri={uri}
+        language={language}
+        size={size}
+      />
+    );
+  }
+
+  return (
+    <LanguageIcon
+      language={language}
+      uri={uri}
+      className={partName}
+      variant="component"
+      size={size}
+      darkMode={darkMode}
+    />
+  );
+});
+
 const ComponentList = React.memo(function ComponentList(props: ComponentListProps) {
   const { components, onSelect, onHighlight, selectedName } = props;
   const { colorMode, resolvedColorMode } = useTheme();
@@ -365,7 +424,7 @@ const ComponentList = React.memo(function ComponentList(props: ComponentListProp
           {props.translations?.noComponents ?? "No schematic components"}
         </span>
         <span style={{ fontSize: 11, opacity: 0.78, lineHeight: 1.4 }}>
-          Drag from Libraries above or switch to Split view
+          Drag from Libraries below or switch to Split view
         </span>
       </div>
     );
@@ -439,8 +498,9 @@ const ComponentList = React.memo(function ComponentList(props: ComponentListProp
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
-                  fontWeight: 600,
-                  fontSize: 12.5,
+                  fontFamily: "var(--ms-font-mono, monospace)",
+                  fontWeight: selectedName === component.id ? 600 : 500,
+                  fontSize: 11.5,
                   color: "var(--ms-text-1, var(--color-fg-default))",
                 }}
                 title={component.id ?? undefined}

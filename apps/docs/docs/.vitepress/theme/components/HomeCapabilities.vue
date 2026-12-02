@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
+import { ref } from "vue";
 import type { IconName } from "../data/icons";
 import { type Tone, toneStyle } from "../data/tones";
 import MsIcon from "./MsIcon.vue";
@@ -23,8 +24,8 @@ const capabilities: Capability[] = [
     icon: "code",
     tone: ["indigo", "amber"],
     badge: "SPPF · WASM",
-    title: "Incremental GLR parsing",
-    body: "A native WebAssembly GLR parser generator with incremental reparsing, fast enough to run on every keystroke in the IDE.",
+    title: "Keystroke-speed parsing",
+    body: "Incremental WebAssembly GLR parsing updates only edited spans, keeping IDE feedback responsive on large models.",
     link: "/architecture/glr-parser",
   },
   {
@@ -32,8 +33,8 @@ const capabilities: Capability[] = [
     icon: "database",
     tone: ["cyan", "amber"],
     badge: "Memoized DAG",
-    title: "Salsa query engine",
-    body: "Memoized, dependency-tracked semantic queries recompute only what changed across multi-file workspaces.",
+    title: "Incremental workspace checks",
+    body: "Dependency-tracked Salsa queries cache semantic results and recompute only what changed across multi-file projects.",
     link: "/architecture/salsa-queries",
   },
   {
@@ -41,8 +42,8 @@ const capabilities: Capability[] = [
     icon: "cube",
     tone: ["teal", "indigo"],
     badge: "SoA Linear Memory",
-    title: "Arena DAE flattening",
-    body: "Hierarchical models are lowered straight into a struct-of-arrays DAE arena in linear memory, with no intermediate AST.",
+    title: "Zero-overhead model flattening",
+    body: "Hierarchical systems lower directly into a flat struct-of-arrays DAE arena in linear memory, without AST allocations.",
     link: "/architecture/dae-arena",
   },
   {
@@ -50,8 +51,8 @@ const capabilities: Capability[] = [
     icon: "activity",
     tone: ["indigo", "amber"],
     badge: "BLT · Tearing · IDA",
-    title: "Structural analysis & solvers",
-    body: "Pantelides index reduction, Tarjan BLT, and Cellier–Elmqvist tearing, plus SUNDIALS, BDF, and Rosenbrock integrators.",
+    title: "Stiff DAE & hybrid solvers",
+    body: "Automatic index reduction, BLT partitioning, and tearing feed SUNDIALS, BDF, and Rosenbrock integrators.",
     link: "/algorithms/pantelides",
   },
   {
@@ -59,8 +60,8 @@ const capabilities: Capability[] = [
     icon: "target",
     tone: ["teal", "amber"],
     badge: "Collocation · NLP",
-    title: "Optimization",
-    body: "Direct collocation for optimal control and parameter estimation, with bounds, constraints, and custom objectives.",
+    title: "Optimal control & calibration",
+    body: "Direct collocation fits parameters and solves constrained optimal control problems with custom objectives.",
     link: "/algorithms/optimization",
   },
   {
@@ -68,8 +69,8 @@ const capabilities: Capability[] = [
     icon: "link",
     tone: ["indigo", "cyan"],
     badge: "Bi-directional Sync",
-    title: "Triple graph grammars",
-    body: "Bidirectional synchronization links SysML v2, Modelica, STEP, and domain formats into one hypergraph.",
+    title: "Live cross-format sync",
+    body: "Triple graph grammars keep SysML v2, Modelica, STEP, and domain models consistent across one shared hypergraph.",
     link: "/architecture/tgg",
   },
   {
@@ -77,8 +78,8 @@ const capabilities: Capability[] = [
     icon: "shield",
     tone: ["emerald", "rose"],
     badge: "SMT · CHC / IC3",
-    title: "Formal verification",
-    body: "Nelson–Oppen theory combination, CHC/IC3, and abstract interpretation prove properties of hybrid systems.",
+    title: "Automated safety proofs",
+    body: "SMT theory combination, CHC/IC3, and abstract interpretation prove safety invariants on hybrid systems.",
     link: "/algorithms/verification-chc",
   },
   {
@@ -86,11 +87,15 @@ const capabilities: Capability[] = [
     icon: "gauge",
     tone: ["violet", "amber"],
     badge: "Deterministic Δt",
-    title: "SIL & real-time HIL",
-    body: "Deterministic WebAssembly runtimes for software-in-the-loop and hardware-in-the-loop execution.",
+    title: "Deterministic SIL & HIL",
+    body: "Fixed-step WebAssembly runtimes execute predictably for software-in-the-loop and hardware-in-the-loop rigs.",
     link: "/architecture/hil-wasm-runtime",
   },
 ];
+
+/** First row stays visible; the rest expands on demand to keep the homepage scannable. */
+const INITIAL_VISIBLE = 4;
+const showAll = ref(false);
 
 /* ── BLT schematic: one sparse incidence pattern, shown scrambled and then BLT-permuted ── */
 /** (equation, variable) incidences in BLT order: blocks {0}, {1,2,3}, {4,5}; column 3 is the tearing variable. */
@@ -153,7 +158,14 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
       </header>
 
       <div class="caps-grid">
-        <a v-for="c in capabilities" :key="c.title" :href="c.link" class="cap" :style="toneStyle(c.tone)">
+        <a
+          v-for="(c, i) in capabilities"
+          v-show="showAll || i < INITIAL_VISIBLE"
+          :key="c.title"
+          :href="c.link"
+          class="cap"
+          :style="toneStyle(c.tone)"
+        >
           <div class="ms-schematic cap-schematic" aria-hidden="true">
             <svg viewBox="0 0 240 110" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
               <!-- 1. Incremental GLR: edit re-parses one region; reused subtree stays; SPPF packs 2 derivations -->
@@ -369,6 +381,15 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
       </div>
 
       <div class="caps-links">
+        <button
+          v-if="capabilities.length > INITIAL_VISIBLE"
+          type="button"
+          class="ms-btn ms-btn-ghost caps-more"
+          :aria-expanded="showAll"
+          @click="showAll = !showAll"
+        >
+          {{ showAll ? "Show fewer" : `Show all ${capabilities.length} techniques` }}
+        </button>
         <a href="/architecture/overview">Architecture overview <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
         <a href="/algorithms/overview">Algorithms catalog <MsIcon name="arrowRight" :size="14" :stroke="2" /></a>
         <a href="/modelscript-reference-manual.pdf" target="_blank" rel="noopener">
@@ -460,6 +481,7 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
 .caps-links {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 12px 32px;
   margin-top: 36px;
@@ -473,6 +495,10 @@ const meshKnots = knots.map((x) => ({ x, y: +stateY(x).toFixed(1) }));
   font-weight: var(--ms-fw-semibold);
   color: var(--vp-c-brand-1);
   text-decoration: none;
+}
+
+.caps-more {
+  min-height: 40px;
 }
 
 .caps-links a:hover {

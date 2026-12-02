@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Range, TextEdit } from "vscode-languageserver";
+import { Range, TextEdit } from "vscode-languageserver-types";
 import { Cst } from "../../../src-gen/bindings.js";
 import { isAsciiIdentContinue, isAsciiWhitespaceCode } from "../../flattener/expressions/index.js";
 import { offsetToPosition, scanModelicaClassLayout } from "../scanner.js";

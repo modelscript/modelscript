@@ -28,12 +28,22 @@ export function loadLanguageExample(slug: string): Promise<LanguageExampleItem |
   if (existing) return existing;
 
   const url = withBase(`/data/examples/${encodeURIComponent(slug)}.json`);
-  const promise = fetch(url)
+  const fetchInit =
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? { signal: AbortSignal.timeout(8000) }
+      : undefined;
+  const promise = fetch(url, fetchInit)
     .then(async (res) => {
-      if (!res.ok) return undefined;
+      if (!res.ok) {
+        exampleCache.delete(slug);
+        return undefined;
+      }
       return (await res.json()) as LanguageExampleItem;
     })
-    .catch(() => undefined);
+    .catch(() => {
+      exampleCache.delete(slug);
+      return undefined;
+    });
 
   exampleCache.set(slug, promise);
   return promise;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, optional, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import { choice, language, optional, repeat, semanticToken, seq, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerBnglToDae } from "./dae/bngl-to-dae.js";
 import { indexBnglDocument } from "./indexing.js";
 import { lintBngl } from "./lints/index.js";
@@ -243,7 +243,7 @@ export const bnglLanguage = language({
       seq(
         $["BeginKw"]!,
         $["ModelKw"]!,
-        optional($["Identifier"]!),
+        optional(semanticToken("class", $["Identifier"]!, ["declaration"])),
         repeat($["SectionBlock"]!),
         $["EndKw"]!,
         $["ModelKw"]!,
@@ -252,7 +252,7 @@ export const bnglLanguage = language({
     SectionBlock: ($) =>
       seq($["BeginKw"]!, $["SectionHeader"]!, repeat($["ExprToken"]!), $["EndKw"]!, optional($["SectionHeader"]!)),
 
-    ActionCall: ($) => seq($["Identifier"]!, $["ParenGroup"]!),
+    ActionCall: ($) => seq(semanticToken("function", $["Identifier"]!), $["ParenGroup"]!),
 
     ExprToken: ($) =>
       choice(
@@ -265,38 +265,41 @@ export const bnglLanguage = language({
         $["BraceGroup"]!,
         $["BracketGroup"]!,
         $["OperatorPunct"]!,
-        "@",
-        "%",
+        semanticToken("operator", "@"),
+        semanticToken("operator", "%"),
       ),
 
     ParenGroup: ($) => seq("(", repeat($["ExprToken"]!), ")"),
     BraceGroup: ($) => seq("{", repeat($["ExprToken"]!), "}"),
     BracketGroup: ($) => seq("[", repeat($["ExprToken"]!), "]"),
 
-    BeginKw: () => choice("begin", "BEGIN"),
-    EndKw: () => choice("end", "END"),
-    ModelKw: () => choice("model", "MODEL"),
+    BeginKw: () => semanticToken("keyword", choice("begin", "BEGIN")),
+    EndKw: () => semanticToken("keyword", choice("end", "END")),
+    ModelKw: () => semanticToken("keyword", choice("model", "MODEL")),
     SectionHeader: () =>
-      choice(
-        "parameters",
-        "compartments",
-        seq("molecule", "types"),
-        "molecule_types",
-        seq("seed", "species"),
-        "seed_species",
-        "species",
-        "observables",
-        "functions",
-        seq("reaction", "rules"),
-        "reaction_rules",
-        "actions",
+      semanticToken(
+        "keyword",
+        choice(
+          "parameters",
+          "compartments",
+          seq("molecule", "types"),
+          "molecule_types",
+          seq("seed", "species"),
+          "seed_species",
+          "species",
+          "observables",
+          "functions",
+          seq("reaction", "rules"),
+          "reaction_rules",
+          "actions",
+        ),
       ),
-    Arrow: () => /<->|->|=>/,
-    OperatorPunct: () => /[~!.?:,=+\-*/^<>]/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"|'[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*'/,
-    Comment: () => /#[^\r\n]*/,
+    Arrow: () => semanticToken("operator", /<->|->|=>/),
+    OperatorPunct: () => semanticToken("operator", /[~!.?:,=+\-*/^<>]/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*"|'[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*'/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 });
 

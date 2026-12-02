@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSdlLibrarySync } from "./catalog/library-package-adapter.js";
 import { SdlErrorCode } from "./errors.js";
 import { sdlIndexing } from "./indexing.js";
@@ -18,116 +18,140 @@ export const sdlLanguage = language({
   },
   errorCodes: SdlErrorCode,
 
-  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["Comment"]!)],
 
   rules: {
     Specification: ($) => repeat($["SystemDef"]!),
 
     SystemDef: ($) =>
       seq(
-        "SYSTEM",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "SYSTEM"),
+        field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
         ";",
         repeat(choice($["SignalDef"]!, $["ChannelDef"]!, $["BlockDef"]!)),
-        "ENDSYSTEM",
-        optional($["Identifier"]!),
+        semanticToken("keyword", "ENDSYSTEM"),
+        optional(semanticToken("namespace", $["Identifier"]!)),
         ";",
       ),
 
-    SignalDef: ($) => seq("SIGNAL", $["SignalItem"]!, repeat(seq(",", $["SignalItem"]!)), ";"),
+    SignalDef: ($) =>
+      seq(semanticToken("keyword", "SIGNAL"), $["SignalItem"]!, repeat(seq(",", $["SignalItem"]!)), ";"),
 
     SignalItem: ($) =>
       seq(
-        field("name", $["Identifier"]!),
-        optional(seq("(", $["Identifier"]!, repeat(seq(",", $["Identifier"]!)), ")")),
+        field("name", semanticToken("type", $["Identifier"]!, ["declaration"])),
+        optional(
+          seq(
+            "(",
+            semanticToken("type", $["Identifier"]!),
+            repeat(seq(",", semanticToken("type", $["Identifier"]!))),
+            ")",
+          ),
+        ),
       ),
 
     ChannelDef: ($) =>
       seq(
-        "CHANNEL",
-        field("name", $["Identifier"]!),
-        optional("NODELAY"),
+        semanticToken("keyword", "CHANNEL"),
+        field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        optional(semanticToken("keyword", "NODELAY")),
         repeat($["ChannelPath"]!),
-        "ENDCHANNEL",
-        optional($["Identifier"]!),
+        semanticToken("keyword", "ENDCHANNEL"),
+        optional(semanticToken("property", $["Identifier"]!)),
         ";",
       ),
 
     ChannelPath: ($) =>
       seq(
-        "FROM",
-        field("from", $["Identifier"]!),
-        "TO",
-        field("to", $["Identifier"]!),
-        "WITH",
-        $["Identifier"]!,
-        repeat(seq(",", $["Identifier"]!)),
+        semanticToken("keyword", "FROM"),
+        field("from", semanticToken("class", $["Identifier"]!)),
+        semanticToken("keyword", "TO"),
+        field("to", semanticToken("class", $["Identifier"]!)),
+        semanticToken("keyword", "WITH"),
+        semanticToken("type", $["Identifier"]!),
+        repeat(seq(",", semanticToken("type", $["Identifier"]!))),
         ";",
       ),
 
     BlockDef: ($) =>
       seq(
-        "BLOCK",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "BLOCK"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         ";",
         repeat(choice($["SignalDef"]!, $["SignalRouteDef"]!, $["ConnectDef"]!, $["ProcessDef"]!)),
-        "ENDBLOCK",
-        optional($["Identifier"]!),
+        semanticToken("keyword", "ENDBLOCK"),
+        optional(semanticToken("class", $["Identifier"]!)),
         ";",
       ),
 
-    SignalRouteDef: ($) => seq("SIGNALROUTE", field("name", $["Identifier"]!), repeat($["ChannelPath"]!)),
+    SignalRouteDef: ($) =>
+      seq(
+        semanticToken("keyword", "SIGNALROUTE"),
+        field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        repeat($["ChannelPath"]!),
+      ),
 
     ConnectDef: ($) =>
       seq(
-        "CONNECT",
-        field("channel", $["Identifier"]!),
-        "AND",
-        $["Identifier"]!,
-        repeat(seq(",", $["Identifier"]!)),
+        semanticToken("keyword", "CONNECT"),
+        field("channel", semanticToken("property", $["Identifier"]!)),
+        semanticToken("keyword", "AND"),
+        semanticToken("property", $["Identifier"]!),
+        repeat(seq(",", semanticToken("property", $["Identifier"]!))),
         ";",
       ),
 
     ProcessDef: ($) =>
       seq(
-        "PROCESS",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "PROCESS"),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         optional(seq("(", $["NumberLiteral"]!, optional(seq(",", $["NumberLiteral"]!)), ")")),
         ";",
         repeat(choice($["DclDef"]!, $["TimerDef"]!, $["StartDef"]!, $["StateDef"]!)),
-        "ENDPROCESS",
-        optional($["Identifier"]!),
+        semanticToken("keyword", "ENDPROCESS"),
+        optional(semanticToken("class", $["Identifier"]!)),
         ";",
       ),
 
     DclDef: ($) =>
       seq(
-        "DCL",
-        field("name", $["Identifier"]!),
-        repeat(seq(",", $["Identifier"]!)),
-        field("sort", $["Identifier"]!),
-        optional(seq(":=", $["Expr"]!)),
+        semanticToken("keyword", "DCL"),
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        repeat(seq(",", semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        field("sort", semanticToken("type", $["Identifier"]!)),
+        optional(seq(semanticToken("operator", ":="), $["Expr"]!)),
         ";",
       ),
 
-    TimerDef: ($) => seq("TIMER", field("name", $["Identifier"]!), repeat(seq(",", $["Identifier"]!)), ";"),
+    TimerDef: ($) =>
+      seq(
+        semanticToken("keyword", "TIMER"),
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        repeat(seq(",", semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+        ";",
+      ),
 
-    StartDef: ($) => seq("START", ";", $["Transition"]!),
+    StartDef: ($) => seq(semanticToken("keyword", "START"), ";", $["Transition"]!),
 
     StateDef: ($) =>
       seq(
-        "STATE",
-        field("name", choice($["Identifier"]!, "*")),
-        repeat(seq(",", $["Identifier"]!)),
+        semanticToken("keyword", "STATE"),
+        field(
+          "name",
+          choice(semanticToken("enumMember", $["Identifier"]!, ["declaration"]), semanticToken("operator", "*")),
+        ),
+        repeat(seq(",", semanticToken("enumMember", $["Identifier"]!, ["declaration"]))),
         ";",
         repeat($["InputDef"]!),
-        optional(seq("ENDSTATE", optional($["Identifier"]!), ";")),
+        optional(
+          seq(semanticToken("keyword", "ENDSTATE"), optional(semanticToken("enumMember", $["Identifier"]!)), ";"),
+        ),
       ),
 
     InputDef: ($) =>
       seq(
-        "INPUT",
-        field("signal", $["Identifier"]!),
+        semanticToken("keyword", "INPUT"),
+        field("signal", semanticToken("type", $["Identifier"]!)),
         optional(seq("(", $["Identifier"]!, repeat(seq(",", $["Identifier"]!)), ")")),
         ";",
         $["Transition"]!,
@@ -141,50 +165,89 @@ export const sdlLanguage = language({
 
     OutputAction: ($) =>
       seq(
-        "OUTPUT",
-        field("signal", $["Identifier"]!),
+        semanticToken("keyword", "OUTPUT"),
+        field("signal", semanticToken("type", $["Identifier"]!)),
         optional(seq("(", $["Expr"]!, repeat(seq(",", $["Expr"]!)), ")")),
-        optional(seq("TO", $["Identifier"]!)),
-        optional(seq("VIA", $["Identifier"]!)),
+        optional(seq(semanticToken("keyword", "TO"), $["Identifier"]!)),
+        optional(seq(semanticToken("keyword", "VIA"), semanticToken("property", $["Identifier"]!))),
         ";",
       ),
 
-    TaskAction: ($) => seq("TASK", $["Assignment"]!, repeat(seq(",", $["Assignment"]!)), ";"),
+    TaskAction: ($) => seq(semanticToken("keyword", "TASK"), $["Assignment"]!, repeat(seq(",", $["Assignment"]!)), ";"),
 
-    Assignment: ($) => seq(field("target", $["Identifier"]!), ":=", field("value", $["Expr"]!)),
+    Assignment: ($) =>
+      seq(field("target", $["Identifier"]!), semanticToken("operator", ":="), field("value", $["Expr"]!)),
 
-    SetAction: ($) => seq("SET", "(", $["Expr"]!, ",", field("timer", $["Identifier"]!), ")", ";"),
+    SetAction: ($) =>
+      seq(
+        semanticToken("keyword", "SET"),
+        "(",
+        $["Expr"]!,
+        ",",
+        field("timer", semanticToken("variable", $["Identifier"]!)),
+        ")",
+        ";",
+      ),
 
-    ResetAction: ($) => seq("RESET", "(", field("timer", $["Identifier"]!), ")", ";"),
+    ResetAction: ($) =>
+      seq(
+        semanticToken("keyword", "RESET"),
+        "(",
+        field("timer", semanticToken("variable", $["Identifier"]!)),
+        ")",
+        ";",
+      ),
 
-    DecisionAction: ($) => seq("DECISION", $["Expr"]!, ";", repeat($["DecisionBranch"]!), "ENDDECISION", ";"),
+    DecisionAction: ($) =>
+      seq(
+        semanticToken("keyword", "DECISION"),
+        $["Expr"]!,
+        ";",
+        repeat($["DecisionBranch"]!),
+        semanticToken("keyword", "ENDDECISION"),
+        ";",
+      ),
 
-    DecisionBranch: ($) => seq(choice(seq("(", $["Expr"]!, ")"), "ELSE"), ":", $["Transition"]!),
+    DecisionBranch: ($) =>
+      seq(choice(seq("(", $["Expr"]!, ")"), semanticToken("keyword", "ELSE")), ":", $["Transition"]!),
 
-    Terminator: ($) => choice(seq("NEXTSTATE", field("target", choice($["Identifier"]!, "-")), ";"), seq("STOP", ";")),
+    Terminator: ($) =>
+      choice(
+        seq(
+          semanticToken("keyword", "NEXTSTATE"),
+          field("target", choice(semanticToken("enumMember", $["Identifier"]!), semanticToken("operator", "-"))),
+          ";",
+        ),
+        seq(semanticToken("keyword", "STOP"), ";"),
+      ),
 
     Expr: ($) =>
       seq(
         $["Atom"]!,
-        repeat(seq(choice("+", "-", "*", "/", "MOD", "=", "/=", "<", "<=", ">", ">=", "AND", "OR"), $["Atom"]!)),
+        repeat(
+          seq(
+            semanticToken("operator", choice("+", "-", "*", "/", "MOD", "=", "/=", "<", "<=", ">", ">=", "AND", "OR")),
+            $["Atom"]!,
+          ),
+        ),
       ),
 
     Atom: ($) =>
       choice(
         $["NumberLiteral"]!,
         $["StringLiteral"]!,
-        "NOW",
-        "TRUE",
-        "FALSE",
-        seq("NOT", $["Atom"]!),
+        semanticToken("keyword", "NOW"),
+        semanticToken("keyword", "TRUE"),
+        semanticToken("keyword", "FALSE"),
+        seq(semanticToken("operator", "NOT"), $["Atom"]!),
         seq("(", $["Expr"]!, ")"),
         $["Identifier"]!,
       ),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /'[^']*'|"[^"]*"/,
-    Comment: () => /\/\*([^*]|\*+[^*/])*\*+\//,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    Comment: () => semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
   },
 });
 

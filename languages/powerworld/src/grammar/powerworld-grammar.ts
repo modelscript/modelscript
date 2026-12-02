@@ -25,7 +25,7 @@ export const powerworldGrammar = language({
       seq(
         semanticToken("keyword", choice("DATA", "data")),
         "(",
-        field("objectType", $.Identifier),
+        semanticToken("type", field("objectType", $.Identifier)),
         ",",
         "[",
         optional(seq($.FieldName, repeat(seq(",", $.FieldName)))),
@@ -37,7 +37,7 @@ export const powerworldGrammar = language({
         "}",
       ),
 
-    FieldName: ($) => choice($.Identifier, $.StringLiteral),
+    FieldName: ($) => choice(semanticToken("property", $.Identifier), $.StringLiteral),
 
     _DataValue: ($) => choice($.StringLiteral, $.NumberLiteral, $.Identifier),
 
@@ -46,7 +46,7 @@ export const powerworldGrammar = language({
     ScriptBlock: ($) =>
       seq(
         semanticToken("keyword", choice("SCRIPT", "script")),
-        optional(field("scriptName", $.Identifier)),
+        optional(semanticToken("function", field("scriptName", $.Identifier), ["declaration"])),
         "{",
         repeat($.ScriptStatement),
         "}",
@@ -54,18 +54,18 @@ export const powerworldGrammar = language({
 
     ScriptStatement: ($) =>
       seq(
-        field("command", $.Identifier),
+        semanticToken("function", field("command", $.Identifier)),
         optional(seq("(", optional(seq($.ScriptArg, repeat(seq(",", $.ScriptArg)))), ")")),
         ";",
       ),
 
     ScriptArg: ($) => choice($.StringLiteral, $.NumberLiteral, $.Identifier),
 
-    NumberLiteral: () => /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.:-]*/,
+    NumberLiteral: () => semanticToken("number", /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.:-]*/),
 
-    LineComment: () => /\/\/[^\n]*/,
-    BlockComment: () => /\/\*([^*]|\*+[^*/])*\*+\//,
+    LineComment: () => semanticToken("comment", /\/\/[^\n]*/),
+    BlockComment: () => semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
   },
 });

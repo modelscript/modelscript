@@ -62,7 +62,6 @@ import {
   validateSimpack,
 } from "@modelscript/simpack";
 import {
-  computeUrdfSemanticTokensData,
   extractUrdfTheoryConstraints,
   formatUrdfDocument,
   getUrdfCodeActions,
@@ -205,7 +204,6 @@ export function registerMultibodyRoboticsPlugins(workspaceManager?: WorkspaceMan
         ) as unknown as import("vscode-languageserver").CodeAction[],
       inlayHints: (doc: DocInput, range?: import("vscode-languageserver").Range) =>
         getUrdfInlayHints(docText(doc), range) as unknown as import("vscode-languageserver").InlayHint[],
-      semanticTokens: (doc: DocInput) => computeUrdfSemanticTokensData(docText(doc)),
     },
     handlers: {
       "modelscript/getCadComponents": async (context: CadHandlerContext, params: CadHandlerParams) => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInArinc429LibrarySync } from "./catalog/library-package-adapter.js";
 import { Arinc429ErrorCode } from "./errors.js";
 import { arinc429Indexing } from "./indexing.js";
@@ -41,43 +41,59 @@ export const arinc429Language = language({
     Document: ($) =>
       repeat(choice($["BusDecl"]!, $["RateDecl"]!, $["LabelDecl"]!, $["FrameDecl"]!, $["WordDecl"]!, $["Comment"]!)),
 
-    BusDecl: ($) => seq("BUS", field("name", $["Identifier"]!)),
+    BusDecl: ($) =>
+      seq(
+        semanticToken("keyword", "BUS"),
+        field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
+      ),
 
-    RateDecl: () => seq("RATE", field("rate", choice("HIGH", "LOW"))),
+    RateDecl: () =>
+      seq(semanticToken("keyword", "RATE"), field("rate", semanticToken("enumMember", choice("HIGH", "LOW")))),
 
     LabelDecl: ($) =>
       seq(
-        "LABEL",
+        semanticToken("keyword", "LABEL"),
         field("octal", $["OctalLabel"]!),
-        optional(field("name", $["Identifier"]!)),
+        optional(field("name", semanticToken("class", $["Identifier"]!, ["declaration"]))),
         repeat($["LabelAttr"]!),
       ),
 
     LabelAttr: ($) =>
       choice(
-        seq("ENCODING", field("encoding", choice("BNR", "BCD", "DISCRETE"))),
-        seq("SDI", field("sdi", $["NumberLiteral"]!)),
-        seq("RANGE", field("range", $["NumberLiteral"]!)),
-        seq("RESOLUTION", field("resolution", $["NumberLiteral"]!)),
-        seq("UNITS", field("units", choice($["Identifier"]!, $["StringLiteral"]!))),
-        seq("RATE", field("rateHz", $["NumberLiteral"]!)),
-        seq("EQUIPMENT", field("equipment", $["Identifier"]!)),
+        seq(
+          semanticToken("keyword", "ENCODING"),
+          field("encoding", semanticToken("enumMember", choice("BNR", "BCD", "DISCRETE"))),
+        ),
+        seq(semanticToken("keyword", "SDI"), field("sdi", $["NumberLiteral"]!)),
+        seq(semanticToken("keyword", "RANGE"), field("range", $["NumberLiteral"]!)),
+        seq(semanticToken("keyword", "RESOLUTION"), field("resolution", $["NumberLiteral"]!)),
+        seq(
+          semanticToken("keyword", "UNITS"),
+          field("units", choice(semanticToken("type", $["Identifier"]!), $["StringLiteral"]!)),
+        ),
+        seq(semanticToken("keyword", "RATE"), field("rateHz", $["NumberLiteral"]!)),
+        seq(semanticToken("keyword", "EQUIPMENT"), field("equipment", semanticToken("property", $["Identifier"]!))),
       ),
 
     FrameDecl: ($) =>
-      seq("FRAME", optional(field("timestamp", $["NumberLiteral"]!)), optional("WORD"), field("word", $["HexWord"]!)),
+      seq(
+        semanticToken("keyword", "FRAME"),
+        optional(field("timestamp", $["NumberLiteral"]!)),
+        optional(semanticToken("keyword", "WORD")),
+        field("word", $["HexWord"]!),
+      ),
 
-    WordDecl: ($) => seq("WORD", field("word", $["HexWord"]!)),
+    WordDecl: ($) => seq(semanticToken("keyword", "WORD"), field("word", $["HexWord"]!)),
 
-    HexWord: () => /0[xX][0-9a-fA-F]{1,8}/,
-    OctalLabel: () => /[0-7]{3}/,
-    NumberLiteral: () => /-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/,
-    StringLiteral: () => /"[^"]*"/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_/-]*/,
-    Comment: () => /#[^\r\n]*/,
+    HexWord: () => semanticToken("number", /0[xX][0-9a-fA-F]{1,8}/),
+    OctalLabel: () => semanticToken("number", /[0-7]{3}/),
+    NumberLiteral: () => semanticToken("number", /-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"]*"/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_/-]*/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 
-  extras: () => [/[ \t\r\n]+/, /#[^\r\n]*/],
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
 });
 
 registerBuiltInArinc429LibrarySync();

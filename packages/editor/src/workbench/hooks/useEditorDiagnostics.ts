@@ -19,6 +19,39 @@ export interface UseEditorDiagnosticsOptions {
   };
 }
 
+const LAYOUT_STORAGE_KEY = "modelscript.layout.v1";
+
+function readPersistedDiagnosticsHeight(): number {
+  if (typeof window === "undefined" || !window.localStorage) return 160;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return 160;
+    const parsed = JSON.parse(raw) as { diagnosticsPanelHeight?: unknown } | null;
+    const val = parsed?.diagnosticsPanelHeight;
+    if (typeof val === "number" && Number.isFinite(val)) {
+      return Math.max(100, Math.min(420, val));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 160;
+}
+
+function writePersistedDiagnosticsHeight(height: number): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    const current = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const safeCurrent = current && typeof current === "object" ? current : {};
+    window.localStorage.setItem(
+      LAYOUT_STORAGE_KEY,
+      JSON.stringify({ ...safeCurrent, diagnosticsPanelHeight: Math.round(height) }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function useEditorDiagnostics({
   documentUri,
   documentUriRef,
@@ -34,8 +67,12 @@ export function useEditorDiagnostics({
   const [onDemandMarkersByUri, setOnDemandMarkersByUri] = useState<Map<string, editor.IMarkerData[]>>(() => new Map());
   const [isRunningOnDemandLints, setIsRunningOnDemandLints] = useState(false);
   const [isDiagnosticsExpanded, setIsDiagnosticsExpanded] = useState(false);
-  const [diagnosticsPanelHeight, setDiagnosticsPanelHeight] = useState(160);
+  const [diagnosticsPanelHeight, setDiagnosticsPanelHeight] = useState<number>(() => readPersistedDiagnosticsHeight());
   const userToggledDiagnosticsRef = useRef(false);
+
+  useEffect(() => {
+    writePersistedDiagnosticsHeight(diagnosticsPanelHeight);
+  }, [diagnosticsPanelHeight]);
 
   const handleDiagnosticsChange = useCallback(
     (markers: editor.IMarkerData[], uri?: string) => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { choice, field, language, repeat, seq } from "../index.js";
+import { choice, field, language, repeat, semanticToken, seq } from "../index.js";
 
 /**
  * Lossless XML grammar used as the concrete-syntax layer for XML-based engineering formats
@@ -30,28 +30,30 @@ export const xmlGrammar = language({
         ),
       ),
 
-    TagHead: ($) => seq("<", field("name", $["XmlName"]!), repeat(field("attr", $["Attribute"]!))),
+    TagHead: ($) =>
+      seq("<", semanticToken("keyword", field("name", $["XmlName"]!)), repeat(field("attr", $["Attribute"]!))),
 
     EmptyTag: ($) => seq($["TagHead"]!, "/>"),
 
     StartTag: ($) => seq($["TagHead"]!, ">"),
 
-    CloseTag: ($) => seq("</", field("name", $["XmlName"]!), ">"),
+    CloseTag: ($) => seq("</", semanticToken("keyword", field("name", $["XmlName"]!)), ">"),
 
-    Attribute: ($) => seq(field("name", $["XmlName"]!), "=", field("value", $["AttrValue"]!)),
+    Attribute: ($) =>
+      seq(semanticToken("parameter", field("name", $["XmlName"]!)), "=", field("value", $["AttrValue"]!)),
 
     XmlName: () => /[A-Za-z_:][A-Za-z0-9_.:-]*/,
 
-    AttrValue: () => /"[^"<]*"|'[^'<]*'/,
+    AttrValue: () => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
 
     TextChunk: () => /[^<>"'=/\s]+/,
 
     Text: ($) => choice($["TextChunk"]!, $["XmlName"]!, $["AttrValue"]!, "=", ">", "/>", "/", '"', "'"),
 
-    CData: () => /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/,
+    CData: () => semanticToken("string", /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/),
 
-    COMMENT: () => /<!--[^-]*(-[^-]+)*-->/,
+    COMMENT: () => semanticToken("comment", /<!--[^-]*(-[^-]+)*-->/),
 
-    PROCESSING_INSTRUCTION: () => /<\?([^?]|\?[^>])*\?>/,
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([^?]|\?[^>])*\?>/),
   },
 });

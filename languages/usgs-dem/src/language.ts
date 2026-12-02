@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, repeat1, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInUsgsDemLibrarySync } from "./catalog/library-package-adapter.js";
 import { UsgsDemErrorCode } from "./errors.js";
 import { usgsDemIndexing } from "./indexing.js";
@@ -37,32 +37,42 @@ export const usgsDemLanguage = language({
 
   errorCodes: UsgsDemErrorCode,
 
-  extras: ($) => [/\s+/, $["Comment"]!],
+  extras: ($) => [/\s+/, semanticToken("comment", $["Comment"]!)],
 
   rules: {
     DemFile: ($) => choice($["FreeFormatDem"]!, $["FixedFormatDem"]!),
 
     FreeFormatDem: ($) => repeat1(choice($["TypeARecord"]!, $["TypeBRecord"]!, $["TypeCRecord"]!, $["Comment"]!)),
 
-    TypeARecord: ($) => seq("TYPE_A", optional(field("name", $["StringLiteral"]!)), repeat($["HeaderAttribute"]!)),
+    TypeARecord: ($) =>
+      seq(
+        semanticToken("keyword", "TYPE_A"),
+        optional(field("name", semanticToken("class", $["StringLiteral"]!, ["declaration"]))),
+        repeat($["HeaderAttribute"]!),
+      ),
 
     HeaderAttribute: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
       ),
 
-    TypeBRecord: ($) => seq("TYPE_B", repeat1($["NumberLiteral"]!), optional(seq(":", repeat($["NumberLiteral"]!)))),
+    TypeBRecord: ($) =>
+      seq(
+        semanticToken("keyword", "TYPE_B"),
+        repeat1($["NumberLiteral"]!),
+        optional(seq(semanticToken("operator", ":"), repeat($["NumberLiteral"]!))),
+      ),
 
-    TypeCRecord: ($) => seq("TYPE_C", repeat1($["NumberLiteral"]!)),
+    TypeCRecord: ($) => seq(semanticToken("keyword", "TYPE_C"), repeat1($["NumberLiteral"]!)),
 
     FixedFormatDem: ($) => repeat1(choice($["NumberLiteral"]!, $["Identifier"]!, $["StringLiteral"]!)),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:#.*|\/\/.*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:#.*|\/\/.*)/),
   },
 });
 

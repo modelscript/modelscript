@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { AnimationController } from "./animation-controller";
 import type { AssemblyVisibilityState } from "./assembly-visibility";
+import { computeOptimalCameraView } from "./auto-camera-framing";
 import { BarrierShellOverlay } from "./BarrierShellOverlay";
 import { BoundaryPicker, type BoundaryActionPayload } from "./BoundaryPicker";
 import type {
@@ -388,43 +389,31 @@ export function SceneContents({
   useEffect(() => {
     if (isInXr || tourPlaying) return;
     if (components.length === 0) return;
-    const sig = `${isPcbScene ? "pcb" : "cad"}:${components.length}:${Math.round(sceneBounds.radius * 2)}:${cameraResetTick}`;
+    const centerSig = sceneBounds.center.map((v) => v.toFixed(2)).join(",");
+    const sig = `${isPcbScene ? "pcb" : "cad"}:${components.length}:${sceneBounds.radius.toFixed(3)}:${centerSig}:${cameraResetTick}`;
     if (framedSignatureRef.current === sig) return;
     framedSignatureRef.current = sig;
 
-    const [cx, cy, cz] = sceneBounds.center;
-    const r = sceneBounds.radius;
-    const fovRad = ((camera instanceof THREE.PerspectiveCamera ? camera.fov : 50) * Math.PI) / 180;
-    const tanHalfFov = Math.tan(fovRad / 2);
-    const dirVec = isPcbScene ? new THREE.Vector3(0.18, 0.52, 0.96) : new THREE.Vector3(1.4, 1.15, 1.4);
-    const baseDist = isPcbScene ? r * 1.05 : r * Math.hypot(1.4, 1.15, 1.4);
-    let fitDist = baseDist;
-    if (size.width > 0 && size.height > 0 && tanHalfFov > 0) {
-      const visW = Math.max(120, size.width - (fitInsets?.left ?? 0) - (fitInsets?.right ?? 0));
-      const visH = Math.max(120, size.height - (fitInsets?.top ?? 0) - (fitInsets?.bottom ?? 0));
-      if (isPcbScene) {
-        // Fit horizontal PCB span tightly across visible width (`visW`) while ensuring vertical projected depth fits `visH`
-        const horizFit = (r / tanHalfFov) * (size.height / visW) * 0.92;
-        const vertFit = ((r * 0.52) / tanHalfFov) * (size.height / visH) * 1.08;
-        fitDist = Math.max(r * 0.85, horizFit, vertFit);
-      } else {
-        const minVis = Math.min(visW, visH);
-        fitDist = Math.max(baseDist, (r / tanHalfFov) * (size.height / minVis) * 1.15);
-      }
-    }
-    const dir = dirVec.normalize();
+    const view = computeOptimalCameraView(components, sceneBounds, {
+      width: size.width,
+      height: size.height,
+      fovDeg: camera instanceof THREE.PerspectiveCamera ? camera.fov : 50,
+      fitInsets,
+    });
+    const fitDist = view.distance;
+    const [tx, ty, tz] = view.target;
 
-    camera.near = Math.max(0.002, r * 0.002);
-    camera.far = Math.max(1000, r * 30, fitDist * 10);
-    camera.position.set(cx + dir.x * fitDist, cy + dir.y * fitDist, cz + dir.z * fitDist);
-    camera.lookAt(cx, cy, cz);
+    camera.near = view.near;
+    camera.far = Math.max(view.far, fitDist * 10);
+    camera.position.set(view.position[0], view.position[1], view.position[2]);
+    camera.lookAt(tx, ty, tz);
     camera.updateProjectionMatrix();
 
     if (controlsRef.current?.target) {
       isApplyingRemoteSyncRef.current = true;
       try {
         pendingZoomLogRef.current = 0;
-        controlsRef.current.target.set(cx, cy, cz);
+        controlsRef.current.target.set(tx, ty, tz);
         controlsRef.current.update();
       } finally {
         isApplyingRemoteSyncRef.current = false;
@@ -434,7 +423,7 @@ export function SceneContents({
   }, [
     isInXr,
     tourPlaying,
-    components.length,
+    components,
     sceneBounds,
     camera,
     size.width,

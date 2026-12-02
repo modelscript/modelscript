@@ -13,7 +13,6 @@ import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
 import modelicaLangFallback from "@modelscript/modelica/language";
 import modelscriptLangFallback from "@modelscript/modelscript/language";
 import {
-  computeOwl2SemanticTokensData,
   formatOwl2Document,
   getOwl2CodeActions,
   getOwl2FoldingRanges,
@@ -25,7 +24,6 @@ import { createOWL2QueryEngine } from "@modelscript/owl2/factory";
 import owl2LangFallback from "@modelscript/owl2/language";
 import type { QueryEngine } from "@modelscript/runtime";
 import {
-  computeScadSemanticTokensData,
   formatScadDocument,
   getScadCodeActions,
   getScadCodeLenses,
@@ -37,7 +35,6 @@ import {
 } from "@modelscript/scad";
 import scadLangFallback from "@modelscript/scad/language";
 import {
-  computeStepSemanticTokensData,
   formatStepDocument,
   getStepCodeActions,
   getStepCodeLenses,
@@ -1224,8 +1221,6 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
             ctx?.uri ?? docUri(doc),
             ctx as Parameters<typeof getStepCodeLenses>[2],
           ),
-        semanticTokens: (doc: DocInput, tree?: unknown) =>
-          computeStepSemanticTokensData(docText(doc), tree as Parameters<typeof computeStepSemanticTokensData>[1]),
       },
     },
     { queryEngineKey: "step" },
@@ -1279,12 +1274,6 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
               ]
             : [],
         }),
-        semanticTokens: (doc: DocInput, tree?: unknown) =>
-          computeOwl2SemanticTokensData(
-            docText(doc),
-            tree as Parameters<typeof computeOwl2SemanticTokensData>[1],
-            docUri(doc) || undefined,
-          ),
       },
     },
     { queryEngineKey: "owl2" },
@@ -1355,7 +1344,6 @@ export function registerCoreLanguagePlugins(options: CorePluginsOptions): void {
           diagnostics,
           docUri(doc) || undefined,
         ) as unknown as import("vscode-languageserver").CodeAction[],
-      semanticTokens: (doc: DocInput) => computeScadSemanticTokensData(docText(doc)),
       definition: (offset: number, text: string, uri?: string) =>
         getScadDefinition(text, offset, uri ?? "", workspaceManager.unifiedWorkspace),
       references: (offset: number, text: string, uri?: string) =>

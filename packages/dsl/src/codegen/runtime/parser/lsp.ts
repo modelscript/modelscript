@@ -34,6 +34,7 @@ import {
   stringArenaCapacity,
   S,
   evictDocumentArena,
+  getDocumentChunkCount,
   setAllocDocument,
   getAllocDocument,
 } from "../arena";
@@ -80,6 +81,7 @@ import {
   lsp_getSemanticTokensResultId,
   lsp_semanticTokens_delta,
   lsp_semanticTokens_full,
+  lsp_semanticTokens_range,
 } from "./lsp-tokens";
 import {
   lsp_applyDiagramEdits,
@@ -114,6 +116,7 @@ export {
   lsp_getSemanticTokensResultId,
   lsp_semanticTokens_delta,
   lsp_semanticTokens_full,
+  lsp_semanticTokens_range,
 } from "./lsp-tokens";
 export {
   lsp_applyDiagramEdits,
@@ -203,6 +206,10 @@ export function lsp_evictDocumentAst(fileId: u32): void {
   evictDocumentArena(fileId);
   clearNodeOffsetCache();
   lsp_invalidateCache();
+}
+
+export function lsp_getDocumentChunkCount(fileId: u32): u32 {
+  return getDocumentChunkCount(fileId);
 }
 
 export function lsp_clearDocuments(): void {

@@ -214,18 +214,129 @@ const SUPPORTED_REHYDRATION_LANGUAGES = new Set([
   "opendss",
 ]);
 
+export interface RehydrateEmbedsOptions {
+  embedOrigin?: string | undefined;
+  view?: string | undefined;
+  /** Lazily upgrade offscreen embeds on scroll/click via IntersectionObserver (default: true) */
+  lazy?: boolean | undefined;
+  /** IntersectionObserver rootMargin when lazy rehydration is active (default: "200px 0px") */
+  rootMargin?: string | undefined;
+  /** Render zero-iframe poster preview cards that only mount an iframe when clicked */
+  clickToActivate?: boolean | undefined;
+}
+
+function createCodeViewerElement(
+  el: HTMLElement,
+  dialect: string,
+  code: string,
+  options?: RehydrateEmbedsOptions,
+): HTMLElement {
+  const viewer = document.createElement("modelscript-editor");
+  viewer.setAttribute("dialect", dialect);
+  viewer.setAttribute("view", el.getAttribute("data-view") || options?.view || "diagram");
+  viewer.setAttribute("code", code);
+  if (options?.embedOrigin) {
+    viewer.setAttribute("origin", options.embedOrigin);
+  }
+  const title = el.getAttribute("data-title") || el.getAttribute("title");
+  if (title) viewer.setAttribute("title", title);
+  const anchor = el.getAttribute("data-anchor");
+  if (anchor) viewer.setAttribute("anchor", anchor);
+  if (options?.clickToActivate || el.hasAttribute("data-poster")) {
+    viewer.setAttribute("poster", el.getAttribute("data-poster") || "");
+  }
+  return viewer;
+}
+
+function createSvgViewerElement(
+  svg: Element,
+  code: string,
+  snippetId: string,
+  artifactId: string,
+  options?: RehydrateEmbedsOptions,
+  skipPoster = false,
+): HTMLElement {
+  const viewer = document.createElement("modelscript-editor");
+  viewer.setAttribute("dialect", svg.getAttribute("data-dialect") || "modelica");
+  viewer.setAttribute("view", svg.getAttribute("data-view") || options?.view || "diagram");
+  if (code) viewer.setAttribute("code", code);
+  if (snippetId) viewer.setAttribute("snippet-id", snippetId);
+  if (artifactId) viewer.setAttribute("artifact-id", artifactId);
+  if (options?.embedOrigin) {
+    viewer.setAttribute("origin", options.embedOrigin);
+  }
+  const title = svg.getAttribute("data-title") || svg.getAttribute("title");
+  if (title) viewer.setAttribute("title", title);
+  if (!skipPoster && (options?.clickToActivate || svg.hasAttribute("data-poster"))) {
+    viewer.setAttribute("poster", svg.getAttribute("data-poster") || "");
+  }
+  return viewer;
+}
+
+function mountSvgOverlayPoster(
+  svg: Element,
+  code: string,
+  snippetId: string,
+  artifactId: string,
+  options?: RehydrateEmbedsOptions,
+): void {
+  const wrapper = document.createElement("div");
+  wrapper.className = "ms-embed-svg-poster";
+  wrapper.style.position = "relative";
+  wrapper.style.display = "inline-block";
+  wrapper.style.width = "100%";
+
+  const title = svg.getAttribute("data-title") || svg.getAttribute("title") || "Interactive Engineering Model";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ms-embed-poster-btn";
+  button.textContent = "▶ Run Interactive Model";
+  button.setAttribute("aria-label", `Run interactive model: ${title}`);
+  button.style.position = "absolute";
+  button.style.bottom = "12px";
+  button.style.right = "12px";
+  button.style.zIndex = "10";
+  button.style.padding = "8px 16px";
+  button.style.borderRadius = "999px";
+  button.style.border = "1px solid rgba(34, 211, 238, 0.5)";
+  button.style.background = "#0e7490";
+  button.style.color = "#ffffff";
+  button.style.fontSize = "13px";
+  button.style.fontWeight = "600";
+  button.style.cursor = "pointer";
+  button.style.boxShadow = "0 6px 18px rgba(14, 116, 144, 0.35)";
+
+  svg.replaceWith(wrapper);
+  wrapper.appendChild(svg);
+  wrapper.appendChild(button);
+
+  let activated = false;
+  const activate = (ev?: { stopPropagation?: () => void }) => {
+    ev?.stopPropagation?.();
+    if (activated) return;
+    activated = true;
+    const viewer = createSvgViewerElement(svg, code, snippetId, artifactId, options, true);
+    wrapper.replaceWith(viewer);
+  };
+
+  button.addEventListener("click", activate);
+  wrapper.addEventListener("click", activate);
+}
+
 /**
  * Progressive-enhancement DOM rehydration helper for intranet documentation & wikis.
  * Scans a DOM subtree for static `<pre><code class="language-modelica">...</code></pre>` blocks
  * or `<svg data-modelscript-embed>` placeholders and upgrades them into interactive `<modelscript-editor>` elements.
+ * When `IntersectionObserver` is available (and `lazy !== false`), embeds upgrade lazily on scroll or click.
  */
-export function rehydrateEmbeds(root?: ParentNode, options?: { embedOrigin?: string; view?: string }): number {
+export function rehydrateEmbeds(root?: ParentNode, options?: RehydrateEmbedsOptions): number {
   const targetRoot = root ?? (typeof document !== "undefined" ? document : null);
   if (!targetRoot || typeof document === "undefined") return 0;
 
-  let upgraded = 0;
+  const candidates: Array<{ target: Element; upgrade: () => void }> = [];
+  const seenTargets = new Set<Element>();
 
-  // 1. Upgrade <pre><code class="language-<dialect>"> blocks with data-modelscript-editor or matching dialect
+  // 1. Collect <pre><code class="language-<dialect>"> blocks with data-modelscript-editor or matching dialect
   const codeNodes = Array.from(
     targetRoot.querySelectorAll("pre > code[class*='language-'], [data-modelscript-editor]"),
   );
@@ -244,41 +355,81 @@ export function rehydrateEmbeds(root?: ParentNode, options?: { embedOrigin?: str
     const code = el.getAttribute("data-code") || el.textContent?.trim() || "";
     if (!code) continue;
 
-    const viewer = document.createElement("modelscript-editor");
-    viewer.setAttribute("dialect", dialect);
-    viewer.setAttribute("view", el.getAttribute("data-view") || options?.view || "diagram");
-    viewer.setAttribute("code", code);
-    if (options?.embedOrigin) {
-      viewer.setAttribute("origin", options.embedOrigin);
-    }
-    const anchor = el.getAttribute("data-anchor");
-    if (anchor) viewer.setAttribute("anchor", anchor);
-
     const replaceTarget = el.parentElement?.tagName === "PRE" ? el.parentElement : el;
-    replaceTarget.replaceWith(viewer);
-    upgraded++;
+    if (seenTargets.has(replaceTarget)) continue;
+    seenTargets.add(replaceTarget);
+
+    candidates.push({
+      target: replaceTarget,
+      upgrade: () => {
+        const viewer = createCodeViewerElement(el, dialect, code, options);
+        replaceTarget.replaceWith(viewer);
+      },
+    });
   }
 
-  // 2. Upgrade static <svg data-modelscript-embed> diagrams
+  // 2. Collect static <svg data-modelscript-embed> diagrams
   const svgNodes = Array.from(targetRoot.querySelectorAll("svg[data-modelscript-embed]"));
   for (const svg of svgNodes) {
     const code = svg.getAttribute("data-code") || "";
     const snippetId = svg.getAttribute("data-snippet-id") || "";
     const artifactId = svg.getAttribute("data-artifact-id") || "";
     if (!code && !snippetId && !artifactId) continue;
+    if (seenTargets.has(svg)) continue;
+    seenTargets.add(svg);
 
-    const viewer = document.createElement("modelscript-editor");
-    viewer.setAttribute("dialect", svg.getAttribute("data-dialect") || "modelica");
-    viewer.setAttribute("view", svg.getAttribute("data-view") || options?.view || "diagram");
-    if (code) viewer.setAttribute("code", code);
-    if (snippetId) viewer.setAttribute("snippet-id", snippetId);
-    if (artifactId) viewer.setAttribute("artifact-id", artifactId);
-    if (options?.embedOrigin) {
-      viewer.setAttribute("origin", options.embedOrigin);
-    }
-    svg.replaceWith(viewer);
-    upgraded++;
+    candidates.push({
+      target: svg,
+      upgrade: () => {
+        if (options?.clickToActivate) {
+          mountSvgOverlayPoster(svg, code, snippetId, artifactId, options);
+          return;
+        }
+        const viewer = createSvgViewerElement(svg, code, snippetId, artifactId, options);
+        svg.replaceWith(viewer);
+      },
+    });
   }
 
-  return upgraded;
+  if (candidates.length === 0) return 0;
+
+  if (options?.clickToActivate || options?.lazy === false || typeof IntersectionObserver === "undefined") {
+    for (const candidate of candidates) {
+      candidate.upgrade();
+    }
+    return candidates.length;
+  }
+
+  const pending = new Map<Element, { upgrade: () => void; onClick: () => void }>();
+  const triggerUpgrade = (target: Element) => {
+    const entry = pending.get(target);
+    if (!entry) return;
+    pending.delete(target);
+    observer.unobserve(target);
+    target.removeEventListener("click", entry.onClick);
+    entry.upgrade();
+    if (pending.size === 0) {
+      observer.disconnect();
+    }
+  };
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          triggerUpgrade(entry.target);
+        }
+      }
+    },
+    { rootMargin: options?.rootMargin ?? "200px 0px" },
+  );
+
+  for (const candidate of candidates) {
+    const onClick = () => triggerUpgrade(candidate.target);
+    pending.set(candidate.target, { upgrade: candidate.upgrade, onClick });
+    candidate.target.addEventListener("click", onClick, { once: true });
+    observer.observe(candidate.target);
+  }
+
+  return candidates.length;
 }

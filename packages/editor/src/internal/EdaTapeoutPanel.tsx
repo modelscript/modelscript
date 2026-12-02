@@ -736,7 +736,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 justifyContent: "center",
                 padding: 12,
                 borderRadius: 8,
-                background: "#0b1120",
+                background: isDark ? "var(--ms-bg-canvas, #0b1120)" : "var(--ms-bg-elv, #f8fafc)",
                 border: `1px solid ${borderCol}`,
               }}
             >

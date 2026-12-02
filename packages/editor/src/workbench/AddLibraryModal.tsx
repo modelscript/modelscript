@@ -28,10 +28,11 @@ import {
 } from "@primer/octicons-react";
 import { Button, IconButton, SegmentedControl, useTheme } from "@primer/react";
 import DOMPurify from "dompurify";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDropzone } from "react-dropzone";
 import { useEditorToast as useToast } from "../host";
+import { useFocusTrap } from "./hooks/useFocusTrap";
 import { startPlacement } from "./placement";
 import { publishCstWorkerForeignSymbols } from "./util/cst-edit-client";
 import type { Translations } from "./util/i18n";
@@ -268,9 +269,24 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
   const [isImporting, setIsImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const scrollViewportRef = useRef<HTMLDivElement | null>(null);
   const attemptedIconFqnsRef = useRef<Set<string>>(new Set());
+
+  useFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    onEscape: () => {
+      if (inspectedComponent) {
+        setInspectedComponent(null);
+      } else {
+        onDismiss();
+      }
+    },
+    initialFocusRef: searchInputRef,
+  });
 
   const syncMountedState = useCallback(async (): Promise<number> => {
     const [res, catalog] = await Promise.all([getMountedLibraries(), getComponentCatalog()]);
@@ -442,22 +458,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
     }
   }, [searchQuery, selectedDomain, packageFilter, subpackageFilter, mountedOnlyFilter, viewMode]);
 
-  // Escape key closes modal
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        if (inspectedComponent) {
-          setInspectedComponent(null);
-        } else {
-          onDismiss();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, inspectedComponent, onDismiss]);
+  // Escape handling is provided by useFocusTrap above
 
   // Live workspace class search fusion when user types >= 2 chars
   useEffect(() => {
@@ -1010,9 +1011,6 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
 
   return createPortal(
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Component and Library Hub"
       data-testid="add-library-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onDismiss();
@@ -1032,6 +1030,11 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         style={{
           width: "100%",
           maxWidth: 1080,
@@ -1044,6 +1047,7 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          outline: "none",
           fontFamily: "var(--ms-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif)",
         }}
       >
@@ -1078,9 +1082,9 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
               <PackageIcon size={16} />
             </div>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 650, lineHeight: 1.2 }}>
+              <h2 id={titleId} style={{ margin: 0, fontSize: 15, fontWeight: 650, lineHeight: 1.2 }}>
                 {initialViewMode === "components" ? "Add Component" : "Add Library"}
-              </div>
+              </h2>
               <div style={{ fontSize: 11.5, color: palette.muted }}>
                 {initialViewMode === "components"
                   ? "Drag or place schematic components"

@@ -276,7 +276,7 @@ export interface EditorHostAdapter {
   theme: "dark" | "light";
   /** Optional theme toggle callback. */
   toggleTheme?: (() => void) | undefined;
-  /** Feature flag check (defaults to `true` in standalone mode). */
+  /** Feature flag check (defaults to `true` for core/alpha/beta flags and fail-closed `false` for experimental/pre-alpha flags in standalone mode). */
   isFeatureEnabled?: ((flag: string | readonly string[]) => boolean) | undefined;
   /** Raw feature flags map. */
   featureFlags?: Record<string, boolean> | undefined;
@@ -336,9 +336,77 @@ const DEFAULT_PREFERENCES: EditorModelingPreferences = {
   autoSimulate: false,
 };
 
+const FAIL_CLOSED_EXPERIMENTAL_FLAGS: ReadonlySet<string> = new Set([
+  "ml_arena",
+  "vr_rotunda",
+  "modelscript_ai",
+  "editor_labs",
+  "digital_thread_explorer",
+  "inspector_rtm_contracts",
+  "cad_variable_bindings",
+]);
+
+export function isEnableAllFlagsEnvActive(): boolean {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | boolean | undefined> }).env;
+    const raw = metaEnv?.["VITE_ENABLE_ALL_FEATURE_FLAGS"];
+    if (typeof raw === "boolean") return raw;
+    const val = typeof raw === "string" ? raw.toLowerCase().trim() : "";
+    return val === "true" || val === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function isDevFeatureFlagOverrideMode(): boolean {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+    return Boolean(metaEnv?.DEV);
+  } catch {
+    return false;
+  }
+}
+
+export function readBrowserFlagOverride(flagKey: string): boolean | undefined {
+  if (!isDevFeatureFlagOverrideMode()) return undefined;
+  if (typeof window === "undefined") return undefined;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlVal = params.get(`ff_${flagKey}`);
+    if (urlVal !== null) return urlVal === "1" || urlVal.toLowerCase() === "true";
+    const stored = window.localStorage?.getItem(`ff_${flagKey}`);
+    if (stored !== null) return stored === "1" || stored.toLowerCase() === "true";
+  } catch {
+    // ignore storage errors
+  }
+  return undefined;
+}
+
+let preAlphaFlagKeysCache: ReadonlySet<string> | null = null;
+function getPreAlphaFlagKeys(): ReadonlySet<string> {
+  if (!preAlphaFlagKeysCache) {
+    preAlphaFlagKeysCache = new Set(Array.from(PRE_ALPHA_LANGUAGE_IDS, (id) => getLanguageFlagKey(id)));
+  }
+  return preAlphaFlagKeysCache;
+}
+
+function isDefaultHostFlagEnabled(flag: string | readonly string[]): boolean {
+  if (Array.isArray(flag)) {
+    return (flag as readonly string[]).some((k) => isDefaultHostFlagEnabled(k));
+  }
+  const key = flag as string;
+  if (FAIL_CLOSED_EXPERIMENTAL_FLAGS.has(key)) {
+    return isEnableAllFlagsEnvActive();
+  }
+  if (key === "lang_modelscript" || getPreAlphaFlagKeys().has(key)) {
+    return isEnableAllFlagsEnvActive();
+  }
+  return true;
+}
+
 const DEFAULT_HOST: EditorHostAdapter = {
   theme: "dark",
-  isFeatureEnabled: () => true,
+  isFeatureEnabled: isDefaultHostFlagEnabled,
   featureFlags: {},
   capabilities: DEFAULT_CAPABILITIES,
   modelingPreferences: DEFAULT_PREFERENCES,
@@ -407,7 +475,7 @@ export function useEditorHost(): EditorHostAdapter {
 export function useEditorFeatureFlag(flag: string | readonly string[]): boolean {
   const host = useEditorHost();
   if (host.isFeatureEnabled) return host.isFeatureEnabled(flag);
-  return true;
+  return isDefaultHostFlagEnabled(flag);
 }
 
 /** Convenience hook for reading capabilities via `EditorHostContext`. */
@@ -464,101 +532,237 @@ export function useEditorToast(): {
 }
 
 export const POLYGLOT_LANGUAGE_IDS = [
+  "acsl",
+  "adams",
+  "ampl",
+  "antimony",
+  "apdl",
+  "apt",
+  "arinc429",
+  "asam-osi",
+  "asm",
+  "asn1",
+  "aspen",
+  "atopile",
+  "atp",
+  "automationml",
+  "autosar",
+  "bngl",
+  "bufr",
+  "c",
+  "c37118",
+  "can-dbc",
+  "cantera",
+  "ccsds",
+  "cea",
+  "cellml",
+  "cfd",
+  "cgmes",
+  "chemkin",
+  "cif",
+  "comtrade",
+  "cplex-lp",
+  "csmp",
+  "csv",
+  "cyme",
+  "datcom",
+  "dicom-rt",
+  "dnp3",
+  "doe2",
+  "dxf",
+  "dynamo",
+  "easy5",
+  "eclipse",
+  "edif",
+  "endf6",
+  "energyplus",
+  "epanet",
+  "esl",
+  "esterel",
+  "fea",
+  "febio",
+  "fiber",
+  "fits",
+  "fortran",
+  "gams",
+  "gaussian",
+  "gcode",
+  "gdsii",
+  "genbank",
+  "gensys",
+  "gerber",
+  "gproms",
+  "gpss",
+  "grib",
+  "gridlabd",
+  "gtfs",
+  "gtsuite",
+  "hdf4",
+  "hec-hms",
+  "hec-ras",
+  "hec1",
+  "hec2",
+  "ibis",
+  "iec104",
+  "ieee-cdf",
+  "iges",
+  "igtl",
+  "ihex",
+  "irig106",
+  "iucr-cif",
+  "jcamp-dx",
+  "jedec",
+  "jsbsim",
+  "kicad",
+  "landgem",
+  "las",
+  "lps",
+  "lsdyna",
+  "lustre",
+  "magicdraw",
+  "matpower",
+  "mcap",
+  "mcnp",
+  "mdf4",
+  "melcor",
+  "mlxtran",
   "modelica",
   "modelscript",
-  "sysml2",
-  "step",
-  "owl2",
-  "scad",
-  "pscad",
-  "spice",
-  "fea",
-  "cfd",
-  "ssp",
-  "psse",
-  "gensys",
-  "simpack",
-  "verilog-a",
-  "c",
-  "fortran",
-  "plcopen",
-  "autosar",
-  "simulink",
-  "reqif",
-  "magicdraw",
-  "ccsds",
-  "opendrive",
-  "openscenario",
-  "urdf",
-  "adams",
-  "sima",
-  "olga",
-  "lps",
-  "epanet",
-  "swmm",
-  "gtsuite",
-  "easy5",
-  "rocets",
-  "relap5",
-  "energyplus",
-  "aspen",
-  "eclipse",
-  "sbml",
-  "jsbsim",
-  "touchstone",
-  "ibis",
-  "opendss",
-  "csv",
-  "oscal",
-  "qif",
-  "automationml",
-  "three-mf",
-  "gproms",
-  "cantera",
-  "phreeqc",
-  "smiles",
-  "antimony",
-  "bngl",
-  "cellml",
-  "sedml",
-  "sbol",
-  "genbank",
-  "pdb",
-  "nmtran",
-  "opensim",
-  "febio",
-  "dicom-rt",
+  "modflow",
+  "molfile",
+  "mps",
+  "nasa-cdf",
+  "nec2",
+  "netcdf",
   "nifti",
-  "topas",
-  "igtl",
-  "usd",
-  "ampl",
-  "gtfs",
+  "nmea0183",
+  "nmodl",
+  "nmtran",
+  "obj",
+  "ocpp",
+  "olga",
+  "oneliner",
+  "openadr",
+  "opendrive",
+  "opendss",
+  "openscenario",
+  "opensim",
+  "optical",
+  "oscal",
+  "owl2",
+  "pdb",
+  "phreeqc",
+  "plcopen",
+  "plot3d",
+  "plscadd",
   "powerfactory",
+  "powerworld",
+  "pscad",
   "pslf",
-  "cgmes",
+  "psse",
+  "pypsa",
+  "qif",
+  "ran",
+  "relap5",
+  "reqif",
+  "rinex",
+  "rocets",
+  "rtds",
+  "sbml",
+  "sbol",
+  "scad",
+  "scale",
+  "scl",
+  "sdl",
+  "sedml",
+  "segy",
+  "sel",
+  "sima",
+  "simpack",
+  "simscript",
+  "simulink",
+  "sinda",
+  "slam",
+  "smiles",
+  "sparql",
+  "spice",
+  "srec",
+  "ssp",
+  "step",
+  "stl",
+  "swmm",
+  "sysml2",
+  "three-mf",
+  "topas",
+  "touchstone",
+  "tough",
+  "trasys",
+  "trnsys",
+  "twentysim",
+  "urdf",
+  "usd",
+  "usgs-dem",
+  "verilog",
+  "verilog-a",
+  "vhdl",
+  "waterml",
+] as const;
+
+/**
+ * Language IDs currently classified as `pre-alpha` in `languages/*\/package.json#modelscript.tier`
+ * and `ALL_EDITOR_LANGUAGES` (hidden by default unless `lang_<id>` or `editor_labs` is enabled).
+ */
+export const PRE_ALPHA_LANGUAGE_IDS: ReadonlySet<string> = new Set([
+  "antimony",
+  "aspen",
+  "automationml",
+  "autosar",
+  "bngl",
+  "c37118",
+  "cellml",
+  "cfd",
+  "cyme",
+  "dicom-rt",
+  "dnp3",
+  "eclipse",
+  "fea",
+  "febio",
+  "fortran",
+  "genbank",
+  "gproms",
+  "gridlabd",
+  "gtfs",
+  "hec-ras",
+  "iec104",
+  "igtl",
+  "landgem",
+  "las",
+  "matpower",
+  "modflow",
+  "nifti",
   "ocpp",
   "openadr",
-  "tough",
-  "matpower",
-  "comtrade",
-  "scl",
-  "atp",
-  "dnp3",
-  "oneliner",
-  "sel",
+  "opendss",
+  "opensim",
   "optical",
+  "oscal",
+  "pdb",
+  "phreeqc",
+  "plcopen",
+  "plscadd",
+  "powerworld",
+  "pypsa",
   "ran",
-  "fiber",
-  "hec-ras",
-  "modflow",
-  "landgem",
-  "hec-hms",
-  "waterml",
-  "asm",
-  "mlxtran",
-  "nmodl",
-] as const;
+  "rtds",
+  "sbml",
+  "sbol",
+  "sedml",
+  "sima",
+  "sparql",
+  "three-mf",
+  "topas",
+  "verilog-a",
+]);
 
 export function getLanguageFlagKey(langId: string): string {
   const normalized = langId
@@ -569,8 +773,16 @@ export function getLanguageFlagKey(langId: string): string {
 }
 
 export function isLanguageEnabledInFlags(langId: string, isEnabledFn?: (key: string) => boolean): boolean {
-  const key = getLanguageFlagKey(langId);
-  const check = isEnabledFn ?? ((k: string) => k !== "lang_modelscript");
+  const normalizedId = langId.trim().toLowerCase();
+  const key = getLanguageFlagKey(normalizedId);
+  const check =
+    isEnabledFn ??
+    ((k: string) =>
+      isEnableAllFlagsEnvActive() ||
+      (k !== "lang_modelscript" && k !== "editor_labs" && !PRE_ALPHA_LANGUAGE_IDS.has(normalizedId)));
+  if (PRE_ALPHA_LANGUAGE_IDS.has(normalizedId)) {
+    return check(key) || check("editor_labs") || (!isEnabledFn && isEnableAllFlagsEnvActive());
+  }
   return check(key);
 }
 
@@ -582,6 +794,6 @@ export function useEditorFeatureFlags(): {
   const host = useEditorHost();
   return {
     flags: host.featureFlags ?? {},
-    isEnabled: (key: string) => (host.isFeatureEnabled ? host.isFeatureEnabled(key) : true),
+    isEnabled: (key: string) => (host.isFeatureEnabled ? host.isFeatureEnabled(key) : isDefaultHostFlagEnabled(key)),
   };
 }

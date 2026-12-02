@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { registerBuiltInHec2LibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerHec2ToDae } from "./dae/hec2-to-dae.js";
 import { Hec2ErrorCode } from "./errors.js";
@@ -43,30 +52,32 @@ export const hec2Language = language({
 
     TitleCard: ($) =>
       seq(
-        field("code", choice("T1", "T2", "T3")),
-        repeat(choice($["Identifier"]!, $["NumberLiteral"]!, $["Punctuation"]!)),
+        field("code", semanticToken("keyword", choice("T1", "T2", "T3"))),
+        repeat(choice(semanticToken("string", $["Identifier"]!), $["NumberLiteral"]!, $["Punctuation"]!)),
       ),
 
-    JobCard: ($) => seq(field("code", choice("J1", "J2", "J3", "J4", "J5", "J6")), repeat($["FieldItem"]!)),
+    JobCard: ($) =>
+      seq(field("code", semanticToken("keyword", choice("J1", "J2", "J3", "J4", "J5", "J6"))), repeat($["FieldItem"]!)),
 
-    ManningCard: ($) => seq(field("code", choice("NC", "NH", "NV")), repeat($["FieldItem"]!)),
+    ManningCard: ($) => seq(field("code", semanticToken("keyword", choice("NC", "NH", "NV"))), repeat($["FieldItem"]!)),
 
-    DischargeCard: ($) => seq(field("code", "QT"), repeat($["FieldItem"]!)),
+    DischargeCard: ($) => seq(field("code", semanticToken("keyword", "QT")), repeat($["FieldItem"]!)),
 
-    CrossSectionCard: ($) => seq(field("code", choice("X1", "X2", "X3", "X4", "X5")), repeat($["FieldItem"]!)),
+    CrossSectionCard: ($) =>
+      seq(field("code", semanticToken("keyword", choice("X1", "X2", "X3", "X4", "X5"))), repeat($["FieldItem"]!)),
 
-    GroundProfileCard: ($) => seq(field("code", "GR"), repeat($["FieldItem"]!)),
+    GroundProfileCard: ($) => seq(field("code", semanticToken("keyword", "GR")), repeat($["FieldItem"]!)),
 
-    BridgeCard: ($) => seq(field("code", choice("SB", "BT", "CI")), repeat($["FieldItem"]!)),
+    BridgeCard: ($) => seq(field("code", semanticToken("keyword", choice("SB", "BT", "CI"))), repeat($["FieldItem"]!)),
 
-    EndCard: () => field("code", choice("EJ", "ER")),
+    EndCard: () => field("code", semanticToken("keyword", choice("EJ", "ER"))),
 
-    FieldItem: ($) => seq(optional(","), $["NumberLiteral"]!),
+    FieldItem: ($) => seq(optional(semanticToken("operator", ",")), $["NumberLiteral"]!),
 
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_/-]*/,
-    Punctuation: () => /[,:;=()]+/,
-    CommentCard: () => /(?:C [^\r\n]*|\*[^\r\n]*|![^\r\n]*)/,
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_/-]*/),
+    Punctuation: () => semanticToken("operator", /[,:;=()]+/),
+    CommentCard: () => semanticToken("comment", /(?:C [^\r\n]*|\*[^\r\n]*|![^\r\n]*)/),
   },
 
   actions: [

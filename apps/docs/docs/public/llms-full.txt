@@ -20,7 +20,7 @@ Welcome to **ModelScript**, the open-core **computable digital thread** platform
 
 ## What is the Computable Digital Thread?
 
-Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **173 documented engineering formats** (**0 Beta, 124 Alpha, 49 Pre-Alpha**) spanning **12 industry verticals**:
+Modern cyber-physical systems — from electric vehicles, utility power grids, and satellites to surgical robots, proton therapy nozzles, and subsea flowlines — require tight coordination across **173 documented engineering formats** (**0 Beta, 19 Alpha, 154 Pre-Alpha**) spanning **12 industry verticals**:
 
 - **System Architecture, Requirements, Security & Ontologies** (`SysML v2`, `KerML`, `ReqIF`, `NIST OSCAL`, `OSLC 3.0`, `OWL2`, `AAS / DDP`)
 - **Multi-Domain Acausal, Optimization & Block-Diagram Simulation** (`Modelica 3.x`, `ModelScript .msx`, `AMPL`, `MATLAB Simulink`, `EASY5`, `FMI 2.0/3.0 FMU`, `SSP 1.0/2.0`)
@@ -59,7 +59,7 @@ flowchart LR
 
 ## Core Pillars of ModelScript
 
-### 1. Code-First Engineering Across 173 Documented Formats (0 Beta, 124 Alpha, 49 Pre-Alpha)
+### 1. Code-First Engineering Across 173 Documented Formats (0 Beta, 19 Alpha, 154 Pre-Alpha)
 
 Every model, schematic, requirement, netlist, and mesh configuration lives as clean text in Git. Engineers diff, review, merge, and gate physical hardware designs using standard pull requests, SARIF code scanning, and reproducible CI/CD pipelines.
 
@@ -100,7 +100,7 @@ A single background worker pool (`@modelscript/lsp`) indexes polyglot workspaces
 
 ### 6. AI-Native Closed-Loop Engineering (`@modelscript/mcp`)
 
-Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **145 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
+Large language models struggle with physical engineering when left to guess differential equations in free text. `@modelscript/mcp` exposes **191 static deterministic compiler, simulation, CAD, ECAD, TGG, ALM, MagicDraw, grid/water/telecom, UQ, and formal verification tools** over the Model Context Protocol (MCP). AI agents iteratively draft code, run `modelica_lint`, integrate stiff DAEs with `modelica_simulate`, falsify requirements, and calibrate parameters via `modelica_diff_calibrate` until every formal proof passes.
 
 ---
 
@@ -168,7 +168,7 @@ The extension bundles the native WebAssembly Language Server (`@modelscript/lsp`
 
 ### 4. AI Coding Assistants & MCP Server (`@modelscript/mcp`)
 
-Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **145 static deterministic engineering tools** over the Model Context Protocol:
+Connect AI agents (Claude Code, Claude Desktop, Cursor, Windsurf, or custom orchestrators) to ModelScript's **191 static deterministic engineering tools** over the Model Context Protocol:
 
 ```bash
 # Register @modelscript/mcp in Claude Code with a single command
@@ -487,7 +487,7 @@ CANONICAL URL: https://modelscript.org/guide/ai-agents
 
 Large language models excel at generating structure and exploring design spaces, but when asked to write differential equations, power-grid topologies, or safety-critical requirements in free text, they frequently hallucinate mismatched units, structurally singular DAEs, or violated physical conservation laws.
 
-ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **145 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
+ModelScript closes this loop through **`@modelscript/mcp`** — a deterministic **Model Context Protocol (MCP)** server exposing **191 static polyglot compilation, simulation, CAD, ECAD, TGG, ALM, MagicDraw, power grid, municipal water, telecom, UQ, and formal verification tools** (plus declarative language extensions via `PolyglotMcpHost`). Instead of guessing physics, an AI agent iteratively compiles, simulates, verifies, and calibrates models against mathematical solvers until every requirement proof passes.
 
 ---
 
@@ -517,7 +517,7 @@ Or add it directly from your terminal via the VS Code CLI:
 code --add-mcp '{"name":"modelscript","command":"npx","args":["-y","@modelscript/mcp"]}'
 ```
 
-Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 145 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
+Installing the official **ModelScript VS Code Extension** (`ext install modelscript.modelscript`) also registers all 191 tools natively into `vscode.lm.registerTool`, unlocking the **`@modelscript`** GitHub Copilot Chat participant (`/explain`, `/fix`, `/simulate`, `/verify`, `/optimize`, `/diagram`) and the dedicated **ModelScript AI** sidebar panel.
 
 ### Claude Code (`stdio`)
 
@@ -573,7 +573,7 @@ When prompting an LLM outside of MCP (or seeding system prompts for custom agent
 ```mermaid
 sequenceDiagram
     participant Agent as AI Agent (Claude / Cursor)
-    participant MCP as @modelscript/mcp (145 Tools)
+    participant MCP as @modelscript/mcp (191 Tools)
     participant Core as WASM GLR + Salsa + DAE Arena
     participant Verify as 22 Theory Oracles & Solvers
 
@@ -704,7 +704,7 @@ Use these prompt templates with Claude Code or Cursor when working in a ModelScr
 
 ## Next Steps
 
-- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 145 static MCP tools, IDE copilot tiers, and autonomous social bots.
+- **[MCP Server & IDE Workbench Reference](../reference/mcp-and-ide.md)** — Full schema reference for all 191 static MCP tools, IDE copilot tiers, and autonomous social bots.
 - **[CI/CD & GitHub Actions](./ci-cd.md)** — Automate headless linting, SARIF verification, visual PR diffs, and DHF compliance dossiers on every commit.
 
 ================================================================================
@@ -1616,7 +1616,7 @@ msx dhf audit release_v1.dhf.md
 Enterprise teams can connect cloud AI agents and internal copilot orchestrators directly to the Hub's **Hosted Model Context Protocol (MCP) Gateway**:
 
 - **`GET /api/v1/mcp/sse`**: Authenticates via Bearer token (`JWT` or `ms_bot_*`) and opens a server-sent events transport session.
-- **`POST /api/v1/mcp/messages`**: Dispatches any of the [145 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
+- **`POST /api/v1/mcp/messages`**: Dispatches any of the [191 static MCP engineering tools](../reference/mcp-and-ide.md) inside sandboxed worker isolates with automatic compute credit metering and full audit-ledger logging of every AI tool invocation.
 
 ---
 
@@ -2716,7 +2716,7 @@ ModelScript is built on a **data-oriented, WebAssembly-first compiler architectu
 
 ```mermaid
 flowchart TB
-    subgraph Languages["Polyglot Source Languages (173 Documented Formats — 0 Beta, 124 Alpha, 49 Pre-Alpha)"]
+    subgraph Languages["Polyglot Source Languages (173 Documented Formats — 0 Beta, 19 Alpha, 154 Pre-Alpha)"]
         direction TB
         MO[".mo (Modelica 3.x) / .mod (AMPL)"]
         SYS[".sysml / .kerml / .reqif / .oscal.json"]
@@ -2812,7 +2812,7 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/exchange`       | `packages/exchange`       | FMI 2.0/3.0 FMU import/export, SSP 1.0/2.0 container toolkit, Co-Simulation Master Orchestrator, MISRA-C / Q8.24 fixed-point firmware synthesizer, WebSerial HIL                                                                                                                                                            |
 | `@modelscript/scada`          | `packages/scada`          | Dual-Mode Electric Verified Cognitive SCADA — persistent ISA-95 UNS, zero-touch Auto-SCADA compiler, formal safety shield, ISA-18.2 alarms, IEC 61850/DNP3/OPC-UA/Sparkplug-B drivers, and air-gapped Zonotope copilot                                                                                                      |
 | `@modelscript/lsp`            | `packages/lsp`            | Multi-language LSP server across all 173 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                                                                                                                                             |
-| `@modelscript/mcp`            | `packages/mcp`            | Unified Model Context Protocol server exposing 145 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                                                                                                                            |
+| `@modelscript/mcp`            | `packages/mcp`            | Unified Model Context Protocol server exposing 191 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                                                                                                                            |
 | `@modelscript/rlvr-core`      | `packages/rlvr-core`      | Verifiable RLVR environment runtime, multi-gate engineering rubrics, and procedural starter workspaces                                                                                                                                                                                                                      |
 | `modelscript-rlvr`            | `packages/rlvr-py`        | Python-first RLVR SDK (HTTP/UDS client, GRPO `RolloutPool`, and Gymnasium/verifiers adapters)                                                                                                                                                                                                                               |
 | `@modelscript/webgpu-slm`     | `packages/webgpu-slm`     | AssemblyScript WASM & WebGPU Small Language Model trainer, GGUF/Ollama exporter, and wllama runner                                                                                                                                                                                                                          |
@@ -2865,7 +2865,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` (173 documented domain formats across `Beta` [0], `Alpha` [124], and `Pre-Alpha` [49] tiers) and `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk-sky130,pdk-gf180mcu,pdk-ihp-sg13g2,diagram,exchange,lsp,mcp,rlvr-core,rlvr-py,webgpu-slm,ml-trainer,sdk}`.
+- **Directories:** `languages/*` (173 documented domain formats across `Beta` [0], `Alpha` [19], and `Pre-Alpha` [154] tiers) and `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk-sky130,pdk-gf180mcu,pdk-ihp-sg13g2,diagram,exchange,lsp,mcp,rlvr-core,rlvr-py,webgpu-slm,ml-trainer,sdk}`.
 - **Rule:** Pure computation, formal theory, parsers, PDK manifests, RLVR rubrics, ML kernels, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
 - **Independence:** Can be compiled and embedded in any JavaScript, Node.js, Python, WebAssembly, or native runtime.
 
@@ -6291,7 +6291,7 @@ When `--daemon` is passed, `msx` connects to the local Unix domain socket (`~/.m
 
 ## Complete Command Reference by Category
 
-The `msx` CLI registers **180 commands** organized across **173 documented engineering formats** (0 Beta, 124 Alpha, 49 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
+The `msx` CLI registers **180 commands** organized across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
 
 ### 1. Compilation, Simulation & Optimization
 
@@ -6512,7 +6512,7 @@ CANONICAL URL: https://modelscript.org/cli/commands
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **180 registered commands** across **173 documented engineering formats** (0 Beta, 124 Alpha, 49 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **180 registered commands** across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -9682,13 +9682,13 @@ ModelScript is not a single-language compiler—it is a **polyglot systems engin
 
 ## Language Maturity Tiers
 
-Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **124 Alpha**, **49 Pre-Alpha** across **174 total workspace packages**):
+Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **19 Alpha**, **154 Pre-Alpha** across **174 total workspace packages**):
 
 | Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | :------------ | :---------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Beta**      |   `Beta`    | Production-ready (**0 visible documented formats**) requiring external conformance certification (`modelscript.betaCertified: true`), $\ge 100$ test files, $\ge 500$ test cases, Ahead-of-Time WASM GLR parser, static domain linter, and `DAEBuilder` / solver lowering.                                                                                                                                                                                                                            |
-| **Alpha**     |   `Alpha`   | Domain-complete (**124 documented formats**, including Modelica, SysML v2, ReqIF, SSP, Simulink, STEP, OpenSCAD, KiCad, Atopile, PSCAD, PSS/E, DIgSILENT PowerFactory, OLGA, RELAP5, SPICE, URDF, ADAMS, EPANET, SWMM, Cantera, 20-sim, and more) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, and $\ge 8$ unit and integration test suites (`audit-language-maturity.ts`).                                                   |
-| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**49 documented formats**, including OpenDSS, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, Fortran, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha pillar completion. |
+| **Alpha**     |   `Alpha`   | Domain-complete (**19 documented formats**: Modelica, SysML v2, KiCad, OWL 2, Verilog, PSS/E, PSCAD, C, Fortran, AMPL, OLGA, OpenSCAD, GDSII, URDF, STEP, SPICE, USD, QIF, and ReqIF) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, $\ge 10\text{k}$ LOC implementation depth (or curated priority coverage), and $\ge 8$–$10$ unit and integration test suites (`audit-language-maturity.ts`). |
+| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**154 documented formats**, including Simulink, VHDL, SSP, ModelScript, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
 
 ---
 
@@ -9708,9 +9708,9 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | AMPL | `alpha` | `.mod, .dat, .run, .nl, .mps` | Mathematical programming & optimization (LP, MILP, NLP) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SysML v2 / KerML | `alpha` | `.sysml` | Systems architecture & requirements | ✓ | ✓ | — | ✓ | ✓ |
 | ReqIF | `alpha` | `.reqif` | Requirements interchange & contract entailment | ✓ | ✓ | — | — | ✓ |
-| MagicDraw / Cameo | `alpha` | `.mdzip` | SysML 1.x / UML 2.x archive inspection, diagrams & SysML v2 migration | ✓ | ✓ | ✓ | — | ✓ |
+| MagicDraw / Cameo | `pre-alpha` | `.mdzip` | SysML 1.x / UML 2.x archive inspection, diagrams & SysML v2 migration | ✓ | ✓ | ✓ | — | ✓ |
 | NIST OSCAL | `pre-alpha` | `.oscal.json` | Cyber-physical security controls & SP 800-53 assessment | ✓ | ✓ | — | — | ✓ |
-| SSP | `alpha` | `.ssp` | FMU system structure & parameterization | ✓ | ✓ | ✓ | — | ✓ |
+| SSP | `pre-alpha` | `.ssp` | FMU system structure & parameterization | ✓ | ✓ | ✓ | — | ✓ |
 | OWL2 | `alpha` | `.owl` | Ontologies & description-logic reasoning | ✓ | ✓ | — | — | ✓ |
 | SPARQL 1.1 | `pre-alpha` | `.rq, .sparql` | RDF knowledge-graph & digital-thread semantic queries | ✓ | ✓ | — | — | — |
 | STEP (ISO 10303) | `alpha` | `.step` | B-Rep CAD assemblies & AP242 PMI | ✓ | ✓ | — | — | ✓ |
@@ -9719,42 +9719,42 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | CFD (SU2 / OpenFOAM) | `pre-alpha` | `.su2` | Computational fluid dynamics meshes | ✓ | ✓ | ✓ | ✓ | ✓ |
 | FEA (CalculiX / Abaqus / NASTRAN) | `pre-alpha` | `.inp` | Finite-element structural analysis | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenUSD | `alpha` | `.usd / .usda / .usdz` | Universal Scene Description 3D stages & UsdPhysics digital twins | ✓ | ✓ | ✓ | — | ✓ |
-| CSV | `alpha` | `.csv` | Time-series & sensor logs | ✓ | ✓ | — | — | ✓ |
+| CSV | `pre-alpha` | `.csv` | Time-series & sensor logs | ✓ | ✓ | — | — | ✓ |
 | C | `alpha` | `.c` | Numerical & embedded C integration | ✓ | ✓ | ✓ | — | ✓ |
-| Fortran | `pre-alpha` | `.f90` | Legacy scientific subroutines | ✓ | ✓ | ✓ | — | — |
-| JSBSim | `alpha` | `.xml` | 6-DOF flight dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
-| NASA ROCETS | `alpha` | `.roc` | Liquid rocket engine transients | ✓ | ✓ | ✓ | ✓ | ✓ |
-| CCSDS | `alpha` | `.xtce` | Astrodynamics & spacecraft telemetry | ✓ | ✓ | ✓ | ✓ | ✓ |
-| EASY5 | `alpha` | `.ez5` | Dynamic simulation & linear control | ✓ | ✓ | ✓ | — | ✓ |
-| 20-sim | `alpha` | `.emx` | Multi-domain Bond Graphs & SIDOPS simulation | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Fortran | `alpha` | `.f90` | Legacy scientific subroutines | ✓ | ✓ | ✓ | — | — |
+| JSBSim | `pre-alpha` | `.xml` | 6-DOF flight dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| NASA ROCETS | `pre-alpha` | `.roc` | Liquid rocket engine transients | ✓ | ✓ | ✓ | ✓ | ✓ |
+| CCSDS | `pre-alpha` | `.xtce` | Astrodynamics & spacecraft telemetry | ✓ | ✓ | ✓ | ✓ | ✓ |
+| EASY5 | `pre-alpha` | `.ez5` | Dynamic simulation & linear control | ✓ | ✓ | ✓ | — | ✓ |
+| 20-sim | `pre-alpha` | `.emx` | Multi-domain Bond Graphs & SIDOPS simulation | ✓ | ✓ | ✓ | ✓ | ✓ |
 | AUTOSAR | `pre-alpha` | `.arxml` | Classic & Adaptive software architecture | ✓ | ✓ | ✓ | ✓ | ✓ |
-| MATLAB Simulink | `alpha` | `.slx` | Block diagrams & control systems | ✓ | ✓ | ✓ | — | ✓ |
-| GT-SUITE | `alpha` | `.gtm` | Engine, powertrain & thermal flow | ✓ | ✓ | ✓ | ✓ | ✓ |
-| ASAM OpenDRIVE | `alpha` | `.xodr` | Road network geometry | ✓ | ✓ | ✓ | — | ✓ |
-| ASAM OpenSCENARIO | `alpha` | `.xosc` | Driving scenarios & RSS safety margins | ✓ | ✓ | ✓ | ✓ | ✓ |
-| ASAM OSI | `alpha` | `.osi, .json` | Open Simulation Interface sensor & ground-truth streams | ✓ | ✓ | ✓ | — | — |
-| CAN DBC | `alpha` | `.dbc` | CAN & CAN-FD bus frames, signals & DAE lowering | ✓ | ✓ | ✓ | — | — |
-| MCAP | `alpha` | `.mcap` | ROS 2 bag binary logs, CDR decoding & STL monitoring | ✓ | ✓ | ✓ | — | — |
-| ASAM MDF4 | `alpha` | `.mf4, .mdf` | Automotive measurement logs, CAN decoding & STL/DAE | ✓ | ✓ | ✓ | — | — |
+| MATLAB Simulink | `pre-alpha` | `.slx` | Block diagrams & control systems | ✓ | ✓ | ✓ | — | ✓ |
+| GT-SUITE | `pre-alpha` | `.gtm` | Engine, powertrain & thermal flow | ✓ | ✓ | ✓ | ✓ | ✓ |
+| ASAM OpenDRIVE | `pre-alpha` | `.xodr` | Road network geometry | ✓ | ✓ | ✓ | — | ✓ |
+| ASAM OpenSCENARIO | `pre-alpha` | `.xosc` | Driving scenarios & RSS safety margins | ✓ | ✓ | ✓ | ✓ | ✓ |
+| ASAM OSI | `pre-alpha` | `.osi, .json` | Open Simulation Interface sensor & ground-truth streams | ✓ | ✓ | ✓ | — | — |
+| CAN DBC | `pre-alpha` | `.dbc` | CAN & CAN-FD bus frames, signals & DAE lowering | ✓ | ✓ | ✓ | — | — |
+| MCAP | `pre-alpha` | `.mcap` | ROS 2 bag binary logs, CDR decoding & STL monitoring | ✓ | ✓ | ✓ | — | — |
+| ASAM MDF4 | `pre-alpha` | `.mf4, .mdf` | Automotive measurement logs, CAN decoding & STL/DAE | ✓ | ✓ | ✓ | — | — |
 | GTFS | `pre-alpha` | `.gtfs, .zip` | Transit schedules & fleet electrification power | ✓ | ✓ | ✓ | ✓ | ✓ |
-| GENSYS | `alpha` | `.calc` | Railway vehicle dynamics & track | ✓ | ✓ | ✓ | ✓ | ✓ |
-| SIMPACK | `alpha` | `.spck` | Spatial multibody dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GENSYS | `pre-alpha` | `.calc` | Railway vehicle dynamics & track | ✓ | ✓ | ✓ | ✓ | ✓ |
+| SIMPACK | `pre-alpha` | `.spck` | Spatial multibody dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PSCAD / EMTDC | `alpha` | `.pscx` | Electromagnetic transients (EMT) | ✓ | ✓ | — | ✓ | ✓ |
 | PSS/E | `alpha` | `.raw, .dyr` | Transmission power flow & transient stability | ✓ | ✓ | ✓ | ✓ | ✓ |
-| DIgSILENT PowerFactory | `alpha` | `.dz, .pfd, .dsl` | Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT | ✓ | ✓ | ✓ | ✓ | ✓ |
-| GE Vernova PSLF | `alpha` | `.epc, .dyd` | WECC bulk transmission power flow & dynamic models | ✓ | ✓ | ✓ | ✓ | ✓ |
-| CIM / CGMES | `alpha` | `.xml, .rdf` | ENTSO-E IEC 61970 transmission grid exchange & topology | ✓ | ✓ | — | ✓ | ✓ |
+| DIgSILENT PowerFactory | `pre-alpha` | `.dz, .pfd, .dsl` | Node-breaker power flow, IEC 60909 short-circuit & RMS/EMT | ✓ | ✓ | ✓ | ✓ | ✓ |
+| GE Vernova PSLF | `pre-alpha` | `.epc, .dyd` | WECC bulk transmission power flow & dynamic models | ✓ | ✓ | ✓ | ✓ | ✓ |
+| CIM / CGMES | `pre-alpha` | `.xml, .rdf` | ENTSO-E IEC 61970 transmission grid exchange & topology | ✓ | ✓ | — | ✓ | ✓ |
 | OpenDSS | `pre-alpha` | `.dss` | Unbalanced distribution & DER hosting | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OCPP | `pre-alpha` | `.ocpp, .json` | EV smart charging & transformer load management | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenADR | `pre-alpha` | `.oadr, .xml, .json` | Automated demand response & peak shaving | ✓ | ✓ | ✓ | ✓ | ✓ |
-| LBNL TOUGH | `alpha` | `.tgh, .dat` | Geothermal reservoir & wellbore flashing thermodynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| LBNL TOUGH | `pre-alpha` | `.tgh, .dat` | Geothermal reservoir & wellbore flashing thermodynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | MATPOWER | `pre-alpha` | `.m` | Power flow & optimal power flow (OPF) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| IEEE COMTRADE | `alpha` | `.cfg, .dat, .cff` | Digital fault recorder & transient disturbance analysis | ✓ | ✓ | ✓ | — | — |
-| IEC 61850 SCL | `alpha` | `.scd, .cid, .ssd, .xml` | Substation automation, GOOSE & Sampled Values dataflow | ✓ | ✓ | ✓ | — | — |
-| ATP-EMTP | `alpha` | `.atp, .dat` | Electromagnetic transient program card decks | ✓ | ✓ | ✓ | ✓ | — |
+| IEEE COMTRADE | `pre-alpha` | `.cfg, .dat, .cff` | Digital fault recorder & transient disturbance analysis | ✓ | ✓ | ✓ | — | — |
+| IEC 61850 SCL | `pre-alpha` | `.scd, .cid, .ssd, .xml` | Substation automation, GOOSE & Sampled Values dataflow | ✓ | ✓ | ✓ | — | — |
+| ATP-EMTP | `pre-alpha` | `.atp, .dat` | Electromagnetic transient program card decks | ✓ | ✓ | ✓ | ✓ | — |
 | IEEE 1815 / DNP3 | `pre-alpha` | `.xml, .json, .dnp3` | Utility digital twin & SCADA deadband telemetry | ✓ | ✓ | ✓ | — | — |
-| ASPEN OneLiner / CAPE | `alpha` | `.olx, .dxt` | Short-circuit fault currents & TOC protection coordination | ✓ | ✓ | ✓ | — | — |
-| SEL Relay Settings | `alpha` | `.rdb, .rcf, .sel, .txt` | Schweitzer relay settings, SELogic & 50/51/21 protection | ✓ | ✓ | ✓ | — | — |
+| ASPEN OneLiner / CAPE | `pre-alpha` | `.olx, .dxt` | Short-circuit fault currents & TOC protection coordination | ✓ | ✓ | ✓ | — | — |
+| SEL Relay Settings | `pre-alpha` | `.rdb, .rcf, .sel, .txt` | Schweitzer relay settings, SELogic & 50/51/21 protection | ✓ | ✓ | ✓ | — | — |
 | IEEE C37.118 Synchrophasor | `pre-alpha` | `.c37118, .pmu` | Synchrophasor PMU streaming telemetry & wide-area monitoring | ✓ | ✓ | ✓ | — | — |
 | Eaton CYME | `pre-alpha` | `.sxst, .cyme` | Distribution network load flow, hosting capacity & protection | ✓ | ✓ | ✓ | — | — |
 | GridLAB-D | `pre-alpha` | `.glm` | Agent-based distribution grid & transactive energy simulation | ✓ | ✓ | ✓ | — | — |
@@ -9764,49 +9764,49 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | PyPSA | `pre-alpha` | `.pypsa, .pypsa.json` | Sector-coupled power & energy system capacity expansion | ✓ | ✓ | ✓ | — | — |
 | RTDS / RSCAD | `pre-alpha` | `.dft, .rtds` | Real-time digital simulator EMT drafts & HIL models | ✓ | ✓ | ✓ | — | — |
 | OLGA | `alpha` | `.opi, .genkey` | Transient multiphase flow assurance | ✓ | ✓ | ✓ | ✓ | ✓ |
-| PipelineStudio | `alpha` | `.lps` | Gas & liquid pipeline hydraulics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| PipelineStudio | `pre-alpha` | `.lps` | Gas & liquid pipeline hydraulics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ECLIPSE | `pre-alpha` | `.data` | Reservoir engineering | ✓ | ✓ | ✓ | ✓ | ✓ |
 | CWLS LAS Well Logs | `pre-alpha` | `.las` | Petrophysical wireline well-log curves & formation evaluation | ✓ | ✓ | — | ✓ | — |
-| RELAP5-3D | `alpha` | `.r5, .inp` | Reactor thermal-hydraulics & kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| RELAP5-3D | `pre-alpha` | `.r5, .inp` | Reactor thermal-hydraulics & kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SIMA / SIMO / RIFLEX | `pre-alpha` | `.sima` | Marine operations & riser dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SPICE | `alpha` | `.cir` | Analog circuit simulation | ✓ | ✓ | ✓ | ✓ | ✓ |
-| atopile | `alpha` | `.ato` | Code-first electronic hardware & PCB design | ✓ | ✓ | ✓ | — | — |
+| atopile | `pre-alpha` | `.ato` | Code-first electronic hardware & PCB design | ✓ | ✓ | ✓ | — | — |
 | KiCad ECAD | `alpha` | `.kicad_pcb, .kicad_sch, .kicad_sym, .kicad_mod` | PCB layouts, schematics, footprints & DRC/DFM verification | ✓ | ✓ | ✓ | — | ✓ |
 | Verilog-A / AMS | `pre-alpha` | `.va, .vams` | Analog compact device models | ✓ | ✓ | ✓ | — | ✓ |
-| IBIS | `alpha` | `.ibs` | I/O buffer behavioral models | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Touchstone | `alpha` | `.sNp` | RF & signal-integrity S-parameters | ✓ | ✓ | ✓ | ✓ | ✓ |
+| IBIS | `pre-alpha` | `.ibs` | I/O buffer behavioral models | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Touchstone | `pre-alpha` | `.sNp` | RF & signal-integrity S-parameters | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenROADM & Telcordia .sor | `pre-alpha` | `.sor` | OTDR trace analytics & DWDM transmission | ✓ | ✓ | ✓ | ✓ | ✓ |
 | NSMA WG16 & Planet Antenna | `pre-alpha` | `.adf, .pat` | Antenna 3D patterns, RF MPE safety & microwave links | ✓ | ✓ | ✓ | ✓ | ✓ |
-| TIA-598-D Outside Plant | `alpha` | `.geojson` | Fiber strand tracing, NESC pole loading & OTDR GIS fault location | ✓ | ✓ | ✓ | ✓ | ✓ |
+| TIA-598-D Outside Plant | `pre-alpha` | `.geojson` | Fiber strand tracing, NESC pole loading & OTDR GIS fault location | ✓ | ✓ | ✓ | ✓ | ✓ |
 | URDF / Xacro | `alpha` | `.urdf` | Robot kinematics & dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PLCopen / IEC 61131-3 | `pre-alpha` | `.st` | PLC control software | ✓ | ✓ | ✓ | ✓ | ✓ |
 | AutomationML (IEC 62714) | `pre-alpha` | `.aml` | CAEX mechatronic plant hierarchy & virtual commissioning | ✓ | ✓ | ✓ | — | ✓ |
-| MSC Adams | `alpha` | `.adm` | Mechanical system dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
-| EnergyPlus | `alpha` | `.idf` | Building energy & HVAC | ✓ | ✓ | ✓ | ✓ | ✓ |
-| EPANET | `alpha` | `.inp` | Pressurized water distribution | ✓ | ✓ | ✓ | ✓ | ✓ |
-| EPA SWMM | `alpha` | `.inp` | Stormwater & urban drainage | ✓ | ✓ | ✓ | ✓ | ✓ |
+| MSC Adams | `pre-alpha` | `.adm` | Mechanical system dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| EnergyPlus | `pre-alpha` | `.idf` | Building energy & HVAC | ✓ | ✓ | ✓ | ✓ | ✓ |
+| EPANET | `pre-alpha` | `.inp` | Pressurized water distribution | ✓ | ✓ | ✓ | ✓ | ✓ |
+| EPA SWMM | `pre-alpha` | `.inp` | Stormwater & urban drainage | ✓ | ✓ | ✓ | ✓ | ✓ |
 | USACE HEC-RAS | `pre-alpha` | `.g01, .g02, .rasgeo` | River basin & open-channel hydraulics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | USGS MODFLOW | `pre-alpha` | `.dis, .dis6, .npf, .wel` | Regional groundwater aquifers & 3D Darcy flow | ✓ | ✓ | ✓ | ✓ | ✓ |
 | EPA LandGEM | `pre-alpha` | `.landgem, .lfg, .biogas` | Solid waste methane decay & landfill biogas CHP | ✓ | ✓ | ✓ | ✓ | ✓ |
-| USACE HEC-HMS | `alpha` | `.basin, .hms` | Precipitation runoff, SCS-CN excess & Muskingum routing | ✓ | ✓ | ✓ | — | — |
-| OGC WaterML 2.0 | `alpha` | `.waterml, .wml2, .xml` | Streamflow telemetry & stage-discharge rating curves | ✓ | ✓ | ✓ | — | — |
-| IWA Activated Sludge Models | `alpha` | `.asm, .bsm, .wrrf` | Biokinetics, Petersen matrix & Takács clarifier settling | ✓ | ✓ | ✓ | — | — |
+| USACE HEC-HMS | `pre-alpha` | `.basin, .hms` | Precipitation runoff, SCS-CN excess & Muskingum routing | ✓ | ✓ | ✓ | — | — |
+| OGC WaterML 2.0 | `pre-alpha` | `.waterml, .wml2, .xml` | Streamflow telemetry & stage-discharge rating curves | ✓ | ✓ | ✓ | — | — |
+| IWA Activated Sludge Models | `pre-alpha` | `.asm, .bsm, .wrrf` | Biokinetics, Petersen matrix & Takács clarifier settling | ✓ | ✓ | ✓ | — | — |
 | Aspen Plus / HYSYS | `pre-alpha` | `.bkp` | Chemical process flowsheets | ✓ | ✓ | ✓ | ✓ | ✓ |
 | gPROMS / PML | `pre-alpha` | `.gproms` | Equation-oriented dynamic process & distributed PDEs | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Cantera | `alpha` | `.yaml` | Gas-phase chemical kinetics & NASA-7 thermochemistry | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Cantera | `pre-alpha` | `.yaml` | Gas-phase chemical kinetics & NASA-7 thermochemistry | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PHREEQC | `pre-alpha` | `.pqi` | Aqueous geochemistry, speciation & mineral saturation | ✓ | ✓ | ✓ | ✓ | ✓ |
-| SMILES / SDF | `alpha` | `.smi` | Molecular graph parsing & Joback property estimation | ✓ | ✓ | ✓ | ✓ | ✓ |
+| SMILES / SDF | `pre-alpha` | `.smi` | Molecular graph parsing & Joback property estimation | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SBML | `pre-alpha` | `.sbml` | Biochemical reaction networks | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Antimony | `pre-alpha` | `.ant` | Modular human-readable systems biology models | ✓ | ✓ | ✓ | ✓ | ✓ |
 | BioNetGen (BNGL) | `pre-alpha` | `.bngl` | Rule-based multiprotein signaling & reaction expansion | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SBOL3 | `pre-alpha` | `.sbol` | Synthetic biology genetic circuits & Hill kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | SED-ML | `pre-alpha` | `.sedml` | COMBINE reproducible simulation experiment protocols | ✓ | ✓ | ✓ | ✓ | ✓ |
-| NMTRAN (NONMEM) | `alpha` | `.ctl` | Clinical PK/PD compartmental dosing & exposure | ✓ | ✓ | ✓ | ✓ | ✓ |
-| MLXTRAN (Monolix) | `alpha` | `.mlxtran` | Monolix PK/PD longitudinal & compartmental models | ✓ | ✓ | ✓ | ✓ | ✓ |
+| NMTRAN (NONMEM) | `pre-alpha` | `.ctl` | Clinical PK/PD compartmental dosing & exposure | ✓ | ✓ | ✓ | ✓ | ✓ |
+| MLXTRAN (Monolix) | `pre-alpha` | `.mlxtran` | Monolix PK/PD longitudinal & compartmental models | ✓ | ✓ | ✓ | ✓ | ✓ |
 | PDB / mmCIF | `pre-alpha` | `.pdb` | 3D protein structures, Ramachandran & GNM dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | GenBank / FASTA | `pre-alpha` | `.gb` | Annotated nucleotide sequences, ORFs & restriction maps | ✓ | ✓ | ✓ | ✓ | ✓ |
 | CellML | `pre-alpha` | `.cellml` | Cellular electrophysiology & Physiome ODE models | ✓ | ✓ | ✓ | ✓ | ✓ |
-| NMODL (NEURON) | `alpha` | `.mod` | NEURON ion-channel & Hodgkin-Huxley membrane kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
+| NMODL (NEURON) | `pre-alpha` | `.mod` | NEURON ion-channel & Hodgkin-Huxley membrane kinetics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenSim | `pre-alpha` | `.osim` | Musculoskeletal multibody & Hill-type muscle dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | FEBio / SOFA | `pre-alpha` | `.feb` | Hyperelastic soft-tissue biomechanics & surgical scenes | ✓ | ✓ | ✓ | ✓ | ✓ |
 | DICOM-RT | `pre-alpha` | `.rtplan` | Clinical radiotherapy plans, DVH metrics & BED/EQD2 | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -9814,69 +9814,69 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | NIfTI / NRRD | `pre-alpha` | `.nii` | Volumetric medical imaging, RAS affines & iso-surfacing | ✓ | ✓ | ✓ | — | ✓ |
 | 3MF Medical | `pre-alpha` | `.3mf` | Patient-specific 3D-printed cutting guides & implants | ✓ | ✓ | ✓ | — | ✓ |
 | OpenIGTLink / PLUS | `pre-alpha` | `.igtl` | Image-guided surgical tracking, pivot calibration & TRE | ✓ | ✓ | ✓ | — | ✓ |
-| ACSL | `alpha` | `.csl` | Advanced Continuous Simulation Language (1975) ODE/hybrid solver | ✓ | ✓ | ✓ | ✓ | — |
-| CSMP / CSSL-67 | `alpha` | `.csmp` | IBM System/360 continuous ODE modeling & topological sorting | ✓ | ✓ | ✓ | ✓ | — |
-| DYNAMO | `alpha` | `.dyn` | MIT System Dynamics stock-flow & feedback modeling | ✓ | ✓ | ✓ | ✓ | — |
-| ESL | `alpha` | `.esl` | European Space Agency hybrid continuous/discrete simulation | ✓ | ✓ | ✓ | ✓ | — |
-| GPSS | `alpha` | `.gps` | IBM General Purpose Simulation System transaction-flow DES | ✓ | ✓ | ✓ | ✓ | — |
-| SIMSCRIPT II.5 | `alpha` | `.sim` | RAND process/entity/resource discrete-event simulation | ✓ | ✓ | ✓ | ✓ | — |
-| SLAM II | `alpha` | `.slam` | Combined discrete-event network & continuous ODE simulation | ✓ | ✓ | ✓ | ✓ | — |
-| VHDL (IEEE 1076) | `alpha` | `.vhd` | IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation | ✓ | ✓ | ✓ | ✓ | — |
+| ACSL | `pre-alpha` | `.csl` | Advanced Continuous Simulation Language (1975) ODE/hybrid solver | ✓ | ✓ | ✓ | ✓ | — |
+| CSMP / CSSL-67 | `pre-alpha` | `.csmp` | IBM System/360 continuous ODE modeling & topological sorting | ✓ | ✓ | ✓ | ✓ | — |
+| DYNAMO | `pre-alpha` | `.dyn` | MIT System Dynamics stock-flow & feedback modeling | ✓ | ✓ | ✓ | ✓ | — |
+| ESL | `pre-alpha` | `.esl` | European Space Agency hybrid continuous/discrete simulation | ✓ | ✓ | ✓ | ✓ | — |
+| GPSS | `pre-alpha` | `.gps` | IBM General Purpose Simulation System transaction-flow DES | ✓ | ✓ | ✓ | ✓ | — |
+| SIMSCRIPT II.5 | `pre-alpha` | `.sim` | RAND process/entity/resource discrete-event simulation | ✓ | ✓ | ✓ | ✓ | — |
+| SLAM II | `pre-alpha` | `.slam` | Combined discrete-event network & continuous ODE simulation | ✓ | ✓ | ✓ | ✓ | — |
+| VHDL (IEEE 1076) | `pre-alpha` | `.vhd` | IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation | ✓ | ✓ | ✓ | ✓ | — |
 | Verilog (IEEE 1364) | `alpha` | `.v` | IEEE 1364 4-state event-driven RTL & gate-level simulation | ✓ | ✓ | ✓ | ✓ | — |
-| Lustre | `alpha` | `.lus` | Synchronous dataflow, clock calculus & formal observers | ✓ | ✓ | ✓ | ✓ | — |
-| Esterel | `alpha` | `.strl` | Synchronous imperative reactive systems & constructive semantics | ✓ | ✓ | ✓ | ✓ | — |
-| SDL-88 | `alpha` | `.sdl` | ITU-T Z.100 communicating Extended Finite State Machines | ✓ | ✓ | ✓ | ✓ | — |
-| EDIF 2.0.0 | `alpha` | `.edf` | Electronic Design Interchange Format hierarchical netlists | ✓ | ✓ | ✓ | ✓ | — |
+| Lustre | `pre-alpha` | `.lus` | Synchronous dataflow, clock calculus & formal observers | ✓ | ✓ | ✓ | ✓ | — |
+| Esterel | `pre-alpha` | `.strl` | Synchronous imperative reactive systems & constructive semantics | ✓ | ✓ | ✓ | ✓ | — |
+| SDL-88 | `pre-alpha` | `.sdl` | ITU-T Z.100 communicating Extended Finite State Machines | ✓ | ✓ | ✓ | ✓ | — |
+| EDIF 2.0.0 | `pre-alpha` | `.edf` | Electronic Design Interchange Format hierarchical netlists | ✓ | ✓ | ✓ | ✓ | — |
 | GDSII | `alpha` | `.gds` | Calma GDSII binary stream & GDT IC mask layout & DRC | ✓ | ✓ | ✓ | — | — |
-| CIF 2.0 | `alpha` | `.cif` | Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC | ✓ | ✓ | ✓ | — | — |
-| Gerber RS-274-D/X | `alpha` | `.gbr` | PCB photoplotter aperture/arc/region geometry & IPC-2221 DFM | ✓ | ✓ | ✓ | — | — |
-| MCNP | `alpha` | `.mcnp` | Los Alamos Monte Carlo N-Particle CSG & k_eff transport | ✓ | ✓ | ✓ | ✓ | — |
-| MELCOR | `alpha` | `.mel` | Sandia severe accident thermal-hydraulics & core degradation | ✓ | ✓ | ✓ | ✓ | — |
-| SCALE / KENO / ORIGEN | `alpha` | `.scale` | ORNL Bateman isotope depletion & KENO criticality geometry | ✓ | ✓ | ✓ | ✓ | — |
-| SINDA / FLUINT | `alpha` | `.sin` | NASA lumped-parameter thermal RC & radiation network solver | ✓ | ✓ | ✓ | ✓ | — |
-| TRASYS | `alpha` | `.tra` | NASA radiative view-factor & orbital solar/albedo/IR flux | ✓ | ✓ | ✓ | ✓ | — |
-| NEC-2 | `alpha` | `.nec` | LLNL thin-wire Method-of-Moments antenna impedance & gain | ✓ | ✓ | ✓ | ✓ | — |
-| USAF Digital DATCOM | `alpha` | `.dcm` | Semi-empirical aircraft stability & control derivatives | ✓ | ✓ | ✓ | ✓ | — |
-| NASA CEA | `alpha` | `.cea` | Gibbs free-energy chemical equilibrium & rocket Isp solver | ✓ | ✓ | ✓ | ✓ | — |
-| GAMS | `alpha` | `.gms` | General Algebraic Modeling System LP/MILP/NLP optimization | ✓ | ✓ | ✓ | ✓ | — |
-| IBM MPS | `alpha` | `.mps` | Fixed & free Mathematical Programming System LP/MILP/QP | ✓ | ✓ | ✓ | ✓ | — |
-| CPLEX LP / LINDO | `alpha` | `.lp` | Algebraic LP/MILP/QP optimization & simplex/B&B solver | ✓ | ✓ | ✓ | ✓ | — |
-| IGES 5.3 | `alpha` | `.igs` | Initial Graphics Exchange Specification NURBS & B-Rep CAD | ✓ | ✓ | — | — | — |
-| AutoCAD DXF | `alpha` | `.dxf` | Drawing Exchange Format 2D/3D CAD entities & INSERT blocks | ✓ | ✓ | — | — | — |
-| G-code / RS-274 | `alpha` | `.gcode` | ISO 6983 CNC toolpath kinematics, canned cycles & cycle time | ✓ | ✓ | ✓ | — | — |
-| APT (ISO 4342) | `alpha` | `.apt` | Automatically Programmed Tools analytic CLDATA toolpath solver | ✓ | ✓ | ✓ | — | — |
-| LS-DYNA / DYNA3D | `alpha` | `.k` | Explicit dynamics finite-element keyword deck & CFL solver | ✓ | ✓ | ✓ | ✓ | — |
-| ANSYS APDL | `alpha` | `.apdl` | Parametric Design Language macro expander & static/modal FEA | ✓ | ✓ | ✓ | ✓ | — |
-| NASA PLOT3D | `alpha` | `.xyz` | Multi-block structured CFD grid & conservative solution format | ✓ | ✓ | ✓ | ✓ | — |
-| TRNSYS | `alpha` | `.dck` | Transient solar, thermal storage & building component decks | ✓ | ✓ | ✓ | ✓ | — |
-| DOE-2 BDL | `alpha` | `.bdl` | LBNL Building Description Language envelope & HVAC load solver | ✓ | ✓ | ✓ | ✓ | — |
-| CHEMKIN | `alpha` | `.ck` | Sandia gas-phase chemical kinetics & NASA-7 combustion solver | ✓ | ✓ | ✓ | ✓ | — |
-| MDL Molfile / SDF | `alpha` | `.mol` | V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy | ✓ | ✓ | ✓ | ✓ | — |
-| Gaussian Input | `alpha` | `.gjf` | Quantum chemistry input, NeRF Z-matrix & vibrational modes | ✓ | ✓ | ✓ | ✓ | — |
-| IEEE CDF & BPA IPF | `alpha` | `.cdf` | IEEE Common Data Format AC Newton-Raphson power flow | ✓ | ✓ | ✓ | ✓ | — |
-| USACE HEC-1 | `alpha` | `.hc1` | Flood hydrograph SCS CN, unit hydrograph & Muskingum routing | ✓ | ✓ | ✓ | ✓ | — |
-| USACE HEC-2 | `alpha` | `.hc2` | 1D Standard Step open-channel water surface profile solver | ✓ | ✓ | ✓ | ✓ | — |
-| SEG-Y | `alpha` | `.sgy` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver | ✓ | ✓ | ✓ | ✓ | — |
-| FITS 4.0 | `alpha` | `.fits` | NASA/IAU Flexible Image Transport System HDU & WCS astrometry | ✓ | ✓ | ✓ | ✓ | — |
-| NetCDF Classic / CDL | `alpha` | `.cdl` | Unidata self-describing scientific arrays, CF linting & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NASA CDF | `alpha` | `.skt` | Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer | ✓ | ✓ | ✓ | ✓ | — |
-| WMO GRIB Ed. 1 | `alpha` | `.grb` | Gridded binary meteorology, geostrophic wind & geographic heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| WMO BUFR | `alpha` | `.bufr` | Table-driven synoptic weather bit-streams & upper-air sounding viewer | ✓ | ✓ | ✓ | ✓ | — |
-| USGS DEM | `alpha` | `.dem` | Digital Elevation Model slope/aspect, D8 flow & topographic map viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NCSA HDF4 | `alpha` | `.hdf` | Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ARINC 429 | `alpha` | `.a429` | Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer | ✓ | ✓ | ✓ | ✓ | — |
-| NMEA 0183 | `alpha` | `.nmea` | Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
-| RINEX v2 | `alpha` | `.obs` | GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
-| IRIG 106 / TMATS | `alpha` | `.tmats` | Flight-test PCM telemetry commutator & major/minor frame grid viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ENDF-6 | `alpha` | `.endf` | Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot | ✓ | ✓ | ✓ | ✓ | — |
-| JCAMP-DX | `alpha` | `.jdx` | IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer | ✓ | ✓ | ✓ | ✓ | — |
-| IUCr Crystallographic CIF | `alpha` | `.mcif` | STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer | ✓ | ✓ | ✓ | ✓ | — |
-| 3D Systems STL | `alpha` | `.stl` | ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Wavefront OBJ / MTL | `alpha` | `.obj` | 3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Intel HEX | `alpha` | `.hex` | I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
-| Motorola S-Record | `alpha` | `.srec` | Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
-| JEDEC JESD3 | `alpha` | `.jed` | PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer | ✓ | ✓ | ✓ | ✓ | — |
-| ASN.1 (X.208 / X.680) | `alpha` | `.asn1` | ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer | ✓ | ✓ | ✓ | ✓ | — |
+| CIF 2.0 | `pre-alpha` | `.cif` | Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC | ✓ | ✓ | ✓ | — | — |
+| Gerber RS-274-D/X | `pre-alpha` | `.gbr` | PCB photoplotter aperture/arc/region geometry & IPC-2221 DFM | ✓ | ✓ | ✓ | — | — |
+| MCNP | `pre-alpha` | `.mcnp` | Los Alamos Monte Carlo N-Particle CSG & k_eff transport | ✓ | ✓ | ✓ | ✓ | — |
+| MELCOR | `pre-alpha` | `.mel` | Sandia severe accident thermal-hydraulics & core degradation | ✓ | ✓ | ✓ | ✓ | — |
+| SCALE / KENO / ORIGEN | `pre-alpha` | `.scale` | ORNL Bateman isotope depletion & KENO criticality geometry | ✓ | ✓ | ✓ | ✓ | — |
+| SINDA / FLUINT | `pre-alpha` | `.sin` | NASA lumped-parameter thermal RC & radiation network solver | ✓ | ✓ | ✓ | ✓ | — |
+| TRASYS | `pre-alpha` | `.tra` | NASA radiative view-factor & orbital solar/albedo/IR flux | ✓ | ✓ | ✓ | ✓ | — |
+| NEC-2 | `pre-alpha` | `.nec` | LLNL thin-wire Method-of-Moments antenna impedance & gain | ✓ | ✓ | ✓ | ✓ | — |
+| USAF Digital DATCOM | `pre-alpha` | `.dcm` | Semi-empirical aircraft stability & control derivatives | ✓ | ✓ | ✓ | ✓ | — |
+| NASA CEA | `pre-alpha` | `.cea` | Gibbs free-energy chemical equilibrium & rocket Isp solver | ✓ | ✓ | ✓ | ✓ | — |
+| GAMS | `pre-alpha` | `.gms` | General Algebraic Modeling System LP/MILP/NLP optimization | ✓ | ✓ | ✓ | ✓ | — |
+| IBM MPS | `pre-alpha` | `.mps` | Fixed & free Mathematical Programming System LP/MILP/QP | ✓ | ✓ | ✓ | ✓ | — |
+| CPLEX LP / LINDO | `pre-alpha` | `.lp` | Algebraic LP/MILP/QP optimization & simplex/B&B solver | ✓ | ✓ | ✓ | ✓ | — |
+| IGES 5.3 | `pre-alpha` | `.igs` | Initial Graphics Exchange Specification NURBS & B-Rep CAD | ✓ | ✓ | — | — | — |
+| AutoCAD DXF | `pre-alpha` | `.dxf` | Drawing Exchange Format 2D/3D CAD entities & INSERT blocks | ✓ | ✓ | — | — | — |
+| G-code / RS-274 | `pre-alpha` | `.gcode` | ISO 6983 CNC toolpath kinematics, canned cycles & cycle time | ✓ | ✓ | ✓ | — | — |
+| APT (ISO 4342) | `pre-alpha` | `.apt` | Automatically Programmed Tools analytic CLDATA toolpath solver | ✓ | ✓ | ✓ | — | — |
+| LS-DYNA / DYNA3D | `pre-alpha` | `.k` | Explicit dynamics finite-element keyword deck & CFL solver | ✓ | ✓ | ✓ | ✓ | — |
+| ANSYS APDL | `pre-alpha` | `.apdl` | Parametric Design Language macro expander & static/modal FEA | ✓ | ✓ | ✓ | ✓ | — |
+| NASA PLOT3D | `pre-alpha` | `.xyz` | Multi-block structured CFD grid & conservative solution format | ✓ | ✓ | ✓ | ✓ | — |
+| TRNSYS | `pre-alpha` | `.dck` | Transient solar, thermal storage & building component decks | ✓ | ✓ | ✓ | ✓ | — |
+| DOE-2 BDL | `pre-alpha` | `.bdl` | LBNL Building Description Language envelope & HVAC load solver | ✓ | ✓ | ✓ | ✓ | — |
+| CHEMKIN | `pre-alpha` | `.ck` | Sandia gas-phase chemical kinetics & NASA-7 combustion solver | ✓ | ✓ | ✓ | ✓ | — |
+| MDL Molfile / SDF | `pre-alpha` | `.mol` | V2000/V3000/SDF molecular graphs, SSSR rings & UFF energy | ✓ | ✓ | ✓ | ✓ | — |
+| Gaussian Input | `pre-alpha` | `.gjf` | Quantum chemistry input, NeRF Z-matrix & vibrational modes | ✓ | ✓ | ✓ | ✓ | — |
+| IEEE CDF & BPA IPF | `pre-alpha` | `.cdf` | IEEE Common Data Format AC Newton-Raphson power flow | ✓ | ✓ | ✓ | ✓ | — |
+| USACE HEC-1 | `pre-alpha` | `.hc1` | Flood hydrograph SCS CN, unit hydrograph & Muskingum routing | ✓ | ✓ | ✓ | ✓ | — |
+| USACE HEC-2 | `pre-alpha` | `.hc2` | 1D Standard Step open-channel water surface profile solver | ✓ | ✓ | ✓ | ✓ | — |
+| SEG-Y | `pre-alpha` | `.sgy` | Geophysical seismic EBCDIC/IBM-float codec, NMO & FFT solver | ✓ | ✓ | ✓ | ✓ | — |
+| FITS 4.0 | `pre-alpha` | `.fits` | NASA/IAU Flexible Image Transport System HDU & WCS astrometry | ✓ | ✓ | ✓ | ✓ | — |
+| NetCDF Classic / CDL | `pre-alpha` | `.cdl` | Unidata self-describing scientific arrays, CF linting & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
+| NASA CDF | `pre-alpha` | `.skt` | Space-physics binary/skeleton telemetry, ISTP EPOCH & strip-chart viewer | ✓ | ✓ | ✓ | ✓ | — |
+| WMO GRIB Ed. 1 | `pre-alpha` | `.grb` | Gridded binary meteorology, geostrophic wind & geographic heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
+| WMO BUFR | `pre-alpha` | `.bufr` | Table-driven synoptic weather bit-streams & upper-air sounding viewer | ✓ | ✓ | ✓ | ✓ | — |
+| USGS DEM | `pre-alpha` | `.dem` | Digital Elevation Model slope/aspect, D8 flow & topographic map viewer | ✓ | ✓ | ✓ | ✓ | — |
+| NCSA HDF4 | `pre-alpha` | `.hdf` | Hierarchical Data Format v4 Vgroup/SDS binary codec & heatmap viewer | ✓ | ✓ | ✓ | ✓ | — |
+| ARINC 429 | `pre-alpha` | `.a429` | Commercial avionics 32-bit BNR/BCD bus codec & PFD instrument viewer | ✓ | ✓ | ✓ | ✓ | — |
+| NMEA 0183 | `pre-alpha` | `.nmea` | Marine/GPS ASCII telemetry, WGS-84 geodesy & track/skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
+| RINEX v2 | `pre-alpha` | `.obs` | GNSS OBS/NAV Keplerian ephemeris, 3D pseudorange fix & skyplot viewer | ✓ | ✓ | ✓ | ✓ | — |
+| IRIG 106 / TMATS | `pre-alpha` | `.tmats` | Flight-test PCM telemetry commutator & major/minor frame grid viewer | ✓ | ✓ | ✓ | ✓ | — |
+| ENDF-6 | `pre-alpha` | `.endf` | Evaluated nuclear cross-sections, Breit-Wigner resonances & log-log plot | ✓ | ✓ | ✓ | ✓ | — |
+| JCAMP-DX | `pre-alpha` | `.jdx` | IUPAC IR/NMR/MS ASDF/DIFDUP spectroscopy & interactive spectrum viewer | ✓ | ✓ | ✓ | ✓ | — |
+| IUCr Crystallographic CIF | `pre-alpha` | `.mcif` | STAR/CIF crystal structures, powder XRD simulator & 3D lattice viewer | ✓ | ✓ | ✓ | ✓ | — |
+| 3D Systems STL | `pre-alpha` | `.stl` | ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded viewer | ✓ | ✓ | ✓ | ✓ | — |
+| Wavefront OBJ / MTL | `pre-alpha` | `.obj` | 3D polygon meshes, MTL materials, CAD lowering & 3D shaded mesh viewer | ✓ | ✓ | ✓ | ✓ | — |
+| Intel HEX | `pre-alpha` | `.hex` | I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
+| Motorola S-Record | `pre-alpha` | `.srec` | Motorola S0–S9 firmware images, memory-region & hex/ASCII dump viewer | ✓ | ✓ | ✓ | ✓ | — |
+| JEDEC JESD3 | `pre-alpha` | `.jed` | PAL/GAL fuse-maps, Boolean SOP extractor & fuse-matrix grid viewer | ✓ | ✓ | ✓ | ✓ | — |
+| ASN.1 (X.208 / X.680) | `pre-alpha` | `.asn1` | ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer | ✓ | ✓ | ✓ | ✓ | — |
 
 ---
 
@@ -10959,7 +10959,7 @@ msx magicdraw render VehicleArchitecture.mdzip --diagramKind BDD -o architecture
 
 ## Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -11198,7 +11198,7 @@ msx cosim optimize PlantModel.ssp --params="kp:0.1:10.0,kd:0.01:1.0" --objective
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.09 ms (p95: 0.17 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.09 ms (p95: 0.17 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -12289,7 +12289,7 @@ msx simulate CircuitModel.mo --stop-time=1.0 --step-size=0.001 --format=csv -o s
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.08 ms (p95: 0.09 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.08 ms (p95: 0.09 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -12531,7 +12531,7 @@ const result = lowerFortranToDae(builder, source.split("\n"));
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.12 ms)
+Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.12 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -12675,7 +12675,7 @@ msx jsbsim to-modelica Cessna172Skyhawk.xml -o FlightMechanics.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.41 ms (p95: 0.60 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.41 ms (p95: 0.60 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -12886,7 +12886,7 @@ The `@modelscript/ide-client` package provides a dedicated dual-mode custom edit
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.63 ms (p95: 0.76 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.63 ms (p95: 0.76 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -12957,7 +12957,7 @@ CANONICAL URL: https://modelscript.org/languages/ccsds
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 1.55 ms (p95: 8.77 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 1.55 ms (p95: 8.77 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13243,7 +13243,7 @@ msx easy5 diagram controller.ez5 --out=schematic.svg
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.36 ms (p95: 0.63 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.36 ms (p95: 0.63 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13301,7 +13301,7 @@ msx twentysim to-modelica model.emx -o model.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.06 ms (p95: 0.15 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.06 ms (p95: 0.15 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13557,7 +13557,7 @@ console.log(`Variables: ${dae.varCount}, Equations: ${dae.eqCount}`);
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.13 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.13 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13681,7 +13681,7 @@ msx gtsuite to-sysml2 cases/Turbo4Cyl.gtm --out=Engine.sysml
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.03 ms (p95: 0.04 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.03 ms (p95: 0.04 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13758,7 +13758,7 @@ CANONICAL URL: https://modelscript.org/languages/opendrive
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.14 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.14 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13910,7 +13910,7 @@ msx openscenario to-modelica HighwayCutIn.xosc -o ScenarioSimulation.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.32 ms (p95: 0.47 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.32 ms (p95: 0.47 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -13986,7 +13986,7 @@ msx osi to-xosc GroundTruthTrace.osi --ego-name=Ego --out=Extracted.xosc
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.28 ms (p95: 0.45 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.28 ms (p95: 0.45 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -14007,9 +14007,9 @@ CANONICAL URL: https://modelscript.org/languages/can-dbc
 
 ## Supported Extensions & Standards
 
-| Extension | Format               | Description                                                            |
-| :-------- | :------------------- | :--------------------------------------------------------------------- |
-| `.dbc`    | Vector CAN / CAN-FD  | Network nodes (`BU_`), messages (`BO_`), signals (`SG_`), and `VAL_`   |
+| Extension | Format              | Description                                                          |
+| :-------- | :------------------ | :------------------------------------------------------------------- |
+| `.dbc`    | Vector CAN / CAN-FD | Network nodes (`BU_`), messages (`BO_`), signals (`SG_`), and `VAL_` |
 
 ---
 
@@ -14060,7 +14060,7 @@ msx dbc to-modelica PowertrainBus.dbc --out=PowertrainBus.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.18 ms (p95: 0.23 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.18 ms (p95: 0.23 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -14081,8 +14081,8 @@ CANONICAL URL: https://modelscript.org/languages/mcap
 
 ## Supported Extensions & Standards
 
-| Extension | Format               | Description                                                          |
-| :-------- | :------------------- | :------------------------------------------------------------------- |
+| Extension | Format               | Description                                                           |
+| :-------- | :------------------- | :-------------------------------------------------------------------- |
 | `.mcap`   | Foxglove / ROS 2 Bag | Indexed binary telemetry container with schemas, channels, and chunks |
 
 ---
@@ -14134,7 +14134,7 @@ msx mcap stl DriveRun.mcap --signal=/ego/speed --min=0 --max=35
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.12 ms (p95: 0.13 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.12 ms (p95: 0.13 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -14155,8 +14155,8 @@ CANONICAL URL: https://modelscript.org/languages/mdf4
 
 ## Supported Extensions & Standards
 
-| Extension     | Format           | Description                                                      |
-| :------------ | :--------------- | :--------------------------------------------------------------- |
+| Extension      | Format           | Description                                                         |
+| :------------- | :--------------- | :------------------------------------------------------------------ |
 | `.mf4`, `.mdf` | ASAM MDF 4.x/3.x | Binary measurement data blocks (`ID`, `HD`, `DG`, `CG`, `CN`, `DT`) |
 
 ---
@@ -14208,7 +14208,7 @@ msx mdf4 decode-can DynoSweep.mf4 --dbc=PowertrainBus.dbc
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.12 ms (p95: 0.13 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: 0.12 ms (p95: 0.13 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -14412,7 +14412,7 @@ AI agents interacting via the ModelScript MCP server have access to:
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.08 ms (p95: 0.10 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.08 ms (p95: 0.10 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -14513,7 +14513,7 @@ AI agents interacting via the ModelScript MCP server have access to:
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.05 ms (p95: 0.07 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.05 ms (p95: 0.07 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -15289,7 +15289,7 @@ msx powerfactory to-modelica grid.pfd --out=GridModel.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.04 ms (p95: 0.06 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.04 ms (p95: 0.06 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -15404,7 +15404,7 @@ msx pslf from-psse wecc_case.raw --dyr=wecc_case.dyr --out=wecc_case.epc
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.19 ms (p95: 0.52 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.19 ms (p95: 0.52 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -15639,7 +15639,7 @@ const modelicaSource = cgmesToModelica(model, { packageName: "EntsoeCorridor" })
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 12.38 ms (p95: 14.48 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 12.38 ms (p95: 14.48 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16055,7 +16055,7 @@ CANONICAL URL: https://modelscript.org/languages/tough
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 3.46 ms (p95: 4.01 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 3.46 ms (p95: 4.01 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16362,7 +16362,7 @@ msx comtrade to-dae fault_record.cfg
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.16 ms (p95: 0.19 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.16 ms (p95: 0.19 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16468,7 +16468,7 @@ msx scl to-dae substation.scd
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.07 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.07 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16567,7 +16567,7 @@ msx atp to-dae lightning_surge.atp
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.11 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.11 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16770,7 +16770,7 @@ msx oneliner to-dae utility_transmission.dxt
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.07 ms (p95: 0.07 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.07 ms (p95: 0.07 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -16874,7 +16874,7 @@ msx sel to-dae sel421_line_protection.txt
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.07 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.04 ms (p95: 0.07 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -18192,7 +18192,7 @@ msx lps sysml network.lps -o network.sysml
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.22 ms (p95: 0.23 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.22 ms (p95: 0.23 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -18526,7 +18526,7 @@ msx relap5 to-modelica PwrPrimaryLoop.i -o NuclearLoop.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.15 ms (p95: 0.16 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.15 ms (p95: 0.16 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -18877,7 +18877,7 @@ msx atopile to-ipc2581 power_stage.ato
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -19207,7 +19207,7 @@ msx ibis to-modelica Ddr4Driver.ibs -o Ddr4Buffer.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.15 ms (p95: 0.18 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.15 ms (p95: 0.18 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -19339,7 +19339,7 @@ msx touchstone to-modelica BandpassFilter.s2p -o FilterModel.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.11 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.11 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -19689,7 +19689,7 @@ msx fiber make-ready --prop-height=21
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.20 ms (p95: 0.23 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.20 ms (p95: 0.23 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -20103,7 +20103,7 @@ msx adams mobility ExcavatorMechanism.adm
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.42 ms (p95: 0.53 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.42 ms (p95: 0.53 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -20169,7 +20169,7 @@ CANONICAL URL: https://modelscript.org/languages/energyplus
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.09 ms (p95: 0.11 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.09 ms (p95: 0.11 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -20273,7 +20273,7 @@ CANONICAL URL: https://modelscript.org/languages/epanet
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 3.42 ms (p95: 9.78 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 3.42 ms (p95: 9.78 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -20456,7 +20456,7 @@ msx swmm to-modelica UrbanDrainage.inp -o StormwaterNetwork.mo
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 2.42 ms (p95: 3.22 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 2.42 ms (p95: 3.22 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -20914,7 +20914,7 @@ AI agents connect to `@modelscript/hec-hms` through dedicated MCP tools:
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 2.00 ms (p95: 2.86 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 2.00 ms (p95: 2.86 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -21021,7 +21021,7 @@ msx waterml to-dae usgs_gauge_01646500.xml
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.06 ms (p95: 0.10 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.06 ms (p95: 0.10 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -21122,7 +21122,7 @@ msx asm to-dae bsm1_plant.asm
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.13 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.11 ms (p95: 0.13 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -21520,7 +21520,7 @@ const modelicaSource = canteraToModelica(mech);
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.12 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.10 ms (p95: 0.12 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -21799,7 +21799,7 @@ const modelicaMedia = smilesToModelica(model);
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.02 ms (p95: 0.05 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.02 ms (p95: 0.05 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -22593,7 +22593,7 @@ NONMEM is a registered trademark of ICON plc. PsN and Pirana are trademarks or s
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.23 ms (p95: 0.26 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (2/2) | Parse Latency: 0.23 ms (p95: 0.26 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -22717,7 +22717,7 @@ Monolix® and Lixoft® are registered trademarks of Lixoft SAS / Simulations Plu
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.05 ms (p95: 0.13 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.05 ms (p95: 0.13 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -23237,7 +23237,7 @@ const modelicaCode = nmodlToModelica(doc);
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.10 ms (p95: 0.24 ms)
+Tier: `pre-alpha` | Pass Rate: 100% (3/3) | Parse Latency: 0.10 ms (p95: 0.24 ms)
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24124,7 +24124,7 @@ msx inspect model.csl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24188,7 +24188,7 @@ msx inspect model.csmp
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24244,7 +24244,7 @@ msx inspect model.dyn
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24300,7 +24300,7 @@ msx inspect model.esl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24366,7 +24366,7 @@ msx inspect model.gps
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24428,7 +24428,7 @@ msx inspect model.sim
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24491,7 +24491,7 @@ msx inspect model.slam
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24567,7 +24567,7 @@ msx inspect model.vhd
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24707,7 +24707,7 @@ msx inspect model.lus
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24804,7 +24804,7 @@ msx inspect model.strl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24873,7 +24873,7 @@ msx inspect model.sdl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -24972,7 +24972,7 @@ msx inspect model.edf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25112,7 +25112,7 @@ msx inspect model.cif
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25177,7 +25177,7 @@ msx inspect model.gbr
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25248,7 +25248,7 @@ msx inspect model.mcnp
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25345,7 +25345,7 @@ msx inspect model.mel
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25421,7 +25421,7 @@ msx inspect model.scale
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25489,7 +25489,7 @@ msx inspect model.sin
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25564,7 +25564,7 @@ msx inspect model.tra
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25631,7 +25631,7 @@ msx inspect model.nec
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25700,7 +25700,7 @@ msx inspect model.dcm
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25783,7 +25783,7 @@ msx inspect model.cea
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -25893,7 +25893,7 @@ msx inspect model.gms
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26001,7 +26001,7 @@ msx inspect model.mps
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26103,7 +26103,7 @@ msx inspect model.lp
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26191,7 +26191,7 @@ msx inspect model.igs
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26274,7 +26274,7 @@ msx inspect model.dxf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26337,7 +26337,7 @@ msx inspect model.gcode
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26411,7 +26411,7 @@ msx inspect model.apt
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26495,7 +26495,7 @@ msx inspect model.k
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26572,7 +26572,7 @@ msx inspect model.apdl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26637,7 +26637,7 @@ msx inspect model.xyz
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26701,7 +26701,7 @@ msx inspect model.dck
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26767,7 +26767,7 @@ msx inspect model.bdl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26839,7 +26839,7 @@ msx inspect model.ck
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26903,7 +26903,7 @@ msx inspect model.mol
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -26973,7 +26973,7 @@ msx inspect model.gjf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27048,7 +27048,7 @@ msx inspect model.cdf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27119,7 +27119,7 @@ msx inspect model.hc1
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27189,7 +27189,7 @@ msx inspect model.hc2
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27256,7 +27256,7 @@ msx inspect model.sgy
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27333,7 +27333,7 @@ msx inspect model.fits
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27437,7 +27437,7 @@ msx inspect sample.cdl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27599,7 +27599,7 @@ msx inspect sample.skt
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27727,7 +27727,7 @@ msx inspect sample.grb
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27823,7 +27823,7 @@ msx inspect sample.bufr
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -27918,7 +27918,7 @@ msx inspect sample.dem
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28020,7 +28020,7 @@ msx inspect sample.hdf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28155,7 +28155,7 @@ msx inspect sample.a429
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28266,7 +28266,7 @@ msx inspect sample.nmea
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28364,7 +28364,7 @@ msx inspect sample.obs
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28517,7 +28517,7 @@ msx inspect sample.tmats
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28619,7 +28619,7 @@ msx inspect sample.endf
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28709,7 +28709,7 @@ msx inspect sample.jdx
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28804,7 +28804,7 @@ msx inspect sample.mcif
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -28900,7 +28900,7 @@ msx inspect sample.stl
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -29015,7 +29015,7 @@ msx inspect sample.obj
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -29154,7 +29154,7 @@ msx inspect sample.hex
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -29239,7 +29239,7 @@ msx inspect sample.srec
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -29330,7 +29330,7 @@ msx inspect sample.jed
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -29452,7 +29452,7 @@ msx inspect sample.asn1
 
 ## Verification, Maturity & Benchmarks
 
-Tier: `alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
+Tier: `pre-alpha` | Pass Rate: 100% (1/1) | Parse Latency: N/A
 
 | Benchmark Case | Scale | Reference Oracle | Metric / Threshold | Measured | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: |
@@ -34371,9 +34371,9 @@ In browser workers and edge sandboxes (`packages/mcp/src/polyglot-server.ts`), `
 
 ---
 
-### 2. Complete Reference of All 145 Static MCP Tools
+### 2. Complete Reference of All 191 Static MCP Tools
 
-The canonical MCP server (`packages/mcp/src/tools.ts`, `tools/*.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, `uq-tools.ts`, `canvas-tools.ts`, and `advanced-algorithm-tools.ts`) registers **145 static engineering tools** grouped across twenty functional domains.
+The canonical MCP server (`packages/mcp/src/tools.ts`, `tools/*.ts`, `alm-tools.ts`, `magicdraw-tools.ts`, `uq-tools.ts`, `canvas-tools.ts`, and `advanced-algorithm-tools.ts`) registers **191 static engineering tools** grouped across twenty functional domains.
 
 Environment variables recognized by `@modelscript/mcp`:
 

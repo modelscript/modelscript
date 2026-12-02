@@ -3,24 +3,44 @@
 import type { Ieee2800ComplianceReport } from "@modelscript/pscad";
 import type { CursorState, ViewportRange } from "@modelscript/simulate/charts";
 import Papa from "papaparse";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorHost, useEditorTheme as useTheme } from "../host";
 import { downloadParquetFile } from "../internal/binary-export";
 import Spinner from "../internal/Spinner";
 import { SIMULATION_COLORS } from "./constants";
-import { Ieee2800VerificationCard } from "./simulation-results/components/Ieee2800VerificationCard";
 import { InteractiveLegend } from "./simulation-results/components/InteractiveLegend";
 import { MeasurementHud } from "./simulation-results/components/MeasurementHud";
-import { PscadInstrumentsPanel } from "./simulation-results/components/PscadInstrumentsPanel";
 import { SimulationToolbar } from "./simulation-results/components/SimulationToolbar";
 import { StatisticsDrawer } from "./simulation-results/components/StatisticsDrawer";
 import { TrajectoryChart } from "./simulation-results/components/TrajectoryChart";
 import type { SimulationResultsProps, VariableStatEntry } from "./simulation-results/types";
 import { loadInitialSnapshotFromJson } from "./util/initial-snapshot-store";
 
+const Ieee2800VerificationCard = lazy(() =>
+  import("./simulation-results/components/Ieee2800VerificationCard").then((m) => ({
+    default: m.Ieee2800VerificationCard,
+  })),
+);
+const PscadInstrumentsPanel = lazy(() =>
+  import("./simulation-results/components/PscadInstrumentsPanel").then((m) => ({
+    default: m.PscadInstrumentsPanel,
+  })),
+);
+
 export type { SimulationResultsProps };
 
+export interface PreviousSimulationResultContextValue {
+  previousSimulationResult: Record<string, number | string>[] | null;
+  comparePrevious?: boolean | undefined;
+  onToggleComparePrevious?: ((next: boolean) => void) | undefined;
+}
+
+export const PreviousSimulationResultContext = createContext<PreviousSimulationResultContextValue | null>(null);
+
 const BASELINE_SCOPE_PREFIX = "modelscript:simulation-baseline";
+const EMPTY_STRING_ARRAY: string[] = [];
+const EMPTY_CHART_DATA: Record<string, number | string>[] = [];
+const EMPTY_MIN_MAX_MAP: Record<string, { min: number; max: number }> = {};
 const POWER_DIALECTS = new Set([
   "pscad",
   "psse",
@@ -47,9 +67,20 @@ export function SimulationResults({
   xAxisLabel,
   modelName,
   onRetry,
+  previousSimulationResult,
   complianceReport,
   pscadExports,
-}: SimulationResultsProps & { modelName?: string | null | undefined; onRetry?: (() => void) | undefined }) {
+}: SimulationResultsProps & {
+  modelName?: string | null | undefined;
+  onRetry?: (() => void) | undefined;
+  previousSimulationResult?: Record<string, number | string>[] | null | undefined;
+}) {
+  const previousCtx = useContext(PreviousSimulationResultContext);
+  const effectivePreviousResult =
+    previousSimulationResult !== undefined ? previousSimulationResult : (previousCtx?.previousSimulationResult ?? null);
+  const [localComparePrevious, setLocalComparePrevious] = useState(false);
+  const comparePrevious = previousCtx?.comparePrevious ?? localComparePrevious;
+  const setComparePrevious = previousCtx?.onToggleComparePrevious ?? setLocalComparePrevious;
   const editorHost = useEditorHost();
   const { theme } = useTheme();
   const colorMode = propColorMode || (theme === "dark" ? "dark" : "light");
@@ -82,7 +113,7 @@ export function SimulationResults({
       const timeCol = headers.find((h) => h.toLowerCase() === "time") || headers[0]!;
       return headers.filter((h) => h !== timeCol);
     }
-    return [];
+    return EMPTY_STRING_ARRAY;
   }, [simulationVariables, data]);
 
   const selectedVariables = useMemo(() => {
@@ -158,9 +189,6 @@ export function SimulationResults({
 
     async function fetchResults() {
       try {
-        setLoading(true);
-        setError(null);
-
         if (externalError) {
           setError(externalError);
           setLoading(false);
@@ -168,6 +196,7 @@ export function SimulationResults({
         }
 
         if (localData) {
+          setError(null);
           if (localData.length > 0) {
             const headers = Object.keys(localData[0]!);
             const timeCol = headers.find((h) => h.toLowerCase() === "time") || headers[0]!;
@@ -182,7 +211,9 @@ export function SimulationResults({
               onVariablesLoadedRef.current?.(vars);
             }
             if (!propSelectedVariablesRef.current) {
-              setInternalSelectedVars(vars);
+              setInternalSelectedVars((prev) =>
+                prev.length === vars.length && prev.every((v, idx) => v === vars[idx]) ? prev : vars,
+              );
             }
 
             const chartData = localData.map((row) => {
@@ -202,11 +233,14 @@ export function SimulationResults({
             });
             setData(chartData);
           } else {
-            setData([]);
+            setData(EMPTY_CHART_DATA);
           }
           setLoading(false);
           return;
         }
+
+        setLoading(true);
+        setError(null);
 
         if (!jobId) {
           setError("No simulation job ID or local data provided.");
@@ -285,12 +319,13 @@ export function SimulationResults({
   }, [jobId, localData, externalError, simulationVariables, sweepResults]);
 
   const activeVariables = useMemo(() => {
-    return (selectedVariables || []).filter((v) => !hiddenVars.has(v));
+    const filtered = (selectedVariables || []).filter((v) => !hiddenVars.has(v));
+    return filtered.length > 0 ? filtered : EMPTY_STRING_ARRAY;
   }, [selectedVariables, hiddenVars]);
 
   // Compute normalized data when in normalized mode
   const { chartData, minMaxMap } = useMemo(() => {
-    if (!data.length) return { chartData: [], minMaxMap: {} };
+    if (!data.length) return { chartData: EMPTY_CHART_DATA, minMaxMap: EMPTY_MIN_MAX_MAP };
 
     const minMax: Record<string, { min: number; max: number }> = {};
     if (isNormalized) {
@@ -353,14 +388,34 @@ export function SimulationResults({
       return { chartData: normalized, minMaxMap: minMax };
     }
 
-    return { chartData: data, minMaxMap: minMax };
+    return { chartData: data, minMaxMap: EMPTY_MIN_MAX_MAP };
   }, [data, isNormalized, selectedVariables, sweepResults]);
 
-  // Merge up to 4 pinned runs into chartData if comparison is active (with linear interpolation for mismatched solver timestamps)
+  const hasPreviousResult = Boolean(effectivePreviousResult && effectivePreviousResult.length > 0);
+  const previousRunLabel = useMemo(
+    () => (pinnedRuns.some((r) => r.label === "Run #0") ? "Previous" : "Run #0"),
+    [pinnedRuns],
+  );
+  const previousRunEntry = useMemo(
+    () =>
+      comparePrevious && effectivePreviousResult && effectivePreviousResult.length > 0
+        ? { label: previousRunLabel, data: effectivePreviousResult }
+        : null,
+    [comparePrevious, effectivePreviousResult, previousRunLabel],
+  );
+
+  // Merge up to 4 pinned runs (plus optional previous ghost trace) into chartData if comparison is active
+  // (with linear interpolation for mismatched solver timestamps)
   const mergedChartData = useMemo(() => {
-    const runsToMerge =
-      pinnedRuns.length > 0 ? pinnedRuns : baselineData ? [{ label: "Baseline", data: baselineData }] : [];
-    if (!runsToMerge.length || !isComparingBaseline || !chartData.length) {
+    const baselineRuns = isComparingBaseline
+      ? pinnedRuns.length > 0
+        ? pinnedRuns
+        : baselineData
+          ? [{ label: "Baseline", data: baselineData }]
+          : []
+      : [];
+    const runsToMerge = previousRunEntry ? [...baselineRuns, previousRunEntry] : baselineRuns;
+    if (!runsToMerge.length || !chartData.length) {
       return chartData;
     }
 
@@ -437,7 +492,50 @@ export function SimulationResults({
       }
       return merged;
     });
-  }, [chartData, pinnedRuns, baselineData, isComparingBaseline, selectedVariables, isNormalized, minMaxMap]);
+  }, [
+    chartData,
+    pinnedRuns,
+    baselineData,
+    isComparingBaseline,
+    previousRunEntry,
+    selectedVariables,
+    isNormalized,
+    minMaxMap,
+  ]);
+
+  const effectiveCompareOverlay = isComparingBaseline || Boolean(previousRunEntry);
+  const pinnedRunLabelList = useMemo(
+    () => (pinnedRuns.length > 0 ? pinnedRuns.map((r) => r.label) : EMPTY_STRING_ARRAY),
+    [pinnedRuns],
+  );
+  const effectivePinnedRunLabels = useMemo(() => {
+    const labels = isComparingBaseline
+      ? pinnedRunLabelList.length > 0
+        ? pinnedRunLabelList
+        : baselineData
+          ? ["Baseline"]
+          : EMPTY_STRING_ARRAY
+      : EMPTY_STRING_ARRAY;
+    if (previousRunEntry) {
+      return [...labels, previousRunEntry.label];
+    }
+    return labels;
+  }, [isComparingBaseline, pinnedRunLabelList, baselineData, previousRunEntry]);
+
+  const previousDeltaSummary = useMemo(() => {
+    if (!comparePrevious || !effectivePreviousResult?.length || !data.length) return [];
+    const curLast = data[data.length - 1]!;
+    const prevLast = effectivePreviousResult[effectivePreviousResult.length - 1]!;
+    const items: { name: string; delta: number }[] = [];
+    for (const v of activeVariables.slice(0, 3)) {
+      const curVal = Number(curLast[v]);
+      const prevVal = Number(prevLast[v]);
+      if (Number.isFinite(curVal) && Number.isFinite(prevVal)) {
+        items.push({ name: v, delta: curVal - prevVal });
+      }
+    }
+    return items;
+  }, [comparePrevious, effectivePreviousResult, data, activeVariables]);
 
   const handlePinBaseline = () => {
     if (!data.length) return;
@@ -712,22 +810,34 @@ export function SimulationResults({
     if (!rtpPlaying) dispatchTimeScrub(null);
   };
 
-  const handleChartClick = (e: { activeLabel?: string | number | undefined } | null) => {
-    if (!e || e.activeLabel === undefined) return;
-    const t = Number(e.activeLabel);
-    if (isNaN(t)) return;
+  const dispatchTimeScrubRef = useRef(dispatchTimeScrub);
+  dispatchTimeScrubRef.current = dispatchTimeScrub;
 
-    dispatchTimeScrub(t);
-    if (!cursorMode) return;
+  const handleCanvasCursorUpdate = useCallback((cursors: CursorState) => {
+    if (cursors.c1 !== undefined) setCursor1Time(cursors.c1);
+    if (cursors.c2 !== undefined) setCursor2Time(cursors.c2);
+    dispatchTimeScrubRef.current(cursors.c2 ?? cursors.c1 ?? null);
+  }, []);
 
-    if (activeCursorPlacement === 1 || cursor1Time === null) {
-      setCursor1Time(t);
-      setActiveCursorPlacement(2);
-    } else {
-      setCursor2Time(t);
-      setActiveCursorPlacement(1);
-    }
-  };
+  const handleChartClick = useCallback(
+    (e: { activeLabel?: string | number | undefined } | null) => {
+      if (!e || e.activeLabel === undefined) return;
+      const t = Number(e.activeLabel);
+      if (isNaN(t)) return;
+
+      dispatchTimeScrubRef.current(t);
+      if (!cursorMode) return;
+
+      if (activeCursorPlacement === 1 || cursor1Time === null) {
+        setCursor1Time(t);
+        setActiveCursorPlacement(2);
+      } else {
+        setCursor2Time(t);
+        setActiveCursorPlacement(1);
+      }
+    },
+    [cursorMode, activeCursorPlacement, cursor1Time],
+  );
 
   const handleClearCursors = () => {
     setCursor1Time(null);
@@ -853,7 +963,7 @@ export function SimulationResults({
     }
   };
 
-  const toggleVariable = (v: string) => {
+  const toggleVariable = useCallback((v: string) => {
     setHiddenVars((prev) => {
       const next = new Set(prev);
       if (next.has(v)) {
@@ -863,7 +973,57 @@ export function SimulationResults({
       }
       return next;
     });
-  };
+  }, []);
+
+  const renderEngineMode = preferCanvas ? "canvas" : "auto";
+  const graphFrames = pscadExports?.graphFrames;
+  const matchedFrames = useMemo(() => {
+    if (!isMultiTrack || !graphFrames?.length) return [];
+    return graphFrames
+      .map((gf) => {
+        const curves = gf.curves.filter((c) => activeVariables.includes(c));
+        const frameDomain: [number | "auto", number | "auto"] | undefined =
+          gf.min !== undefined || gf.max !== undefined ? [gf.min ?? "auto", gf.max ?? "auto"] : undefined;
+        return { gf, curves, frameDomain };
+      })
+      .filter((entry) => entry.curves.length > 0);
+  }, [isMultiTrack, graphFrames, activeVariables]);
+
+  const multiTrackEntries = useMemo(() => {
+    if (!isMultiTrack || matchedFrames.length > 0) return [];
+    return activeVariables.slice(0, 12).map((v) => {
+      const colorIdx = selectedVariables.indexOf(v);
+      const trackColor = SIMULATION_COLORS[(colorIdx >= 0 ? colorIdx : 0) % SIMULATION_COLORS.length]!;
+      const matchingFrame = graphFrames?.find((gf) => gf.curves.includes(v));
+      const trackDomain: [number | "auto", number | "auto"] | undefined =
+        matchingFrame && (matchingFrame.min !== undefined || matchingFrame.max !== undefined)
+          ? [matchingFrame.min ?? "auto", matchingFrame.max ?? "auto"]
+          : undefined;
+      return {
+        v,
+        trackColor,
+        singleVarArray: [v],
+        singleColorArray: [trackColor],
+        trackDomain,
+      };
+    });
+  }, [isMultiTrack, matchedFrames.length, activeVariables, selectedVariables, graphFrames]);
+
+  const rightAxisVars = useMemo(() => {
+    if (isMultiTrack || !isDualY || activeVariables.length <= 1) return undefined;
+    const secondary = activeVariables.filter((v) => /^I_|(_i|_pu|freq|deg|mw|mvar|tap|Pe)$/i.test(v));
+    if (secondary.length > 0 && secondary.length < activeVariables.length) return secondary;
+    return activeVariables.slice(Math.ceil(activeVariables.length / 2));
+  }, [isMultiTrack, isDualY, activeVariables]);
+
+  const defaultYDomainOverride = useMemo<[number | "auto", number | "auto"] | undefined>(() => {
+    const firstFrame = graphFrames?.[0];
+    return firstFrame && (firstFrame.min !== undefined || firstFrame.max !== undefined)
+      ? [firstFrame.min ?? "auto", firstFrame.max ?? "auto"]
+      : undefined;
+  }, [graphFrames]);
+
+  const showStacked = isMultiTrack && (matchedFrames.length > 0 || activeVariables.length > 1);
 
   if (loading) {
     return (
@@ -903,7 +1063,7 @@ export function SimulationResults({
             fontSize: 13,
             textAlign: "center",
             maxWidth: 480,
-            fontFamily: "var(--font-mono, monospace)",
+            fontFamily: "var(--ms-font-mono, monospace)",
           }}
         >
           {error}
@@ -1034,7 +1194,7 @@ export function SimulationResults({
         useCanvas={preferCanvas}
         onToggleCanvas={() => setPreferCanvas((prev) => !prev)}
         isComparingBaseline={isComparingBaseline}
-        pinnedRunLabels={pinnedRuns.map((r) => r.label)}
+        pinnedRunLabels={pinnedRunLabelList}
         onPinBaseline={handlePinBaseline}
         onRemovePinnedRun={handleRemovePinnedRun}
         onClearBaseline={handleClearBaseline}
@@ -1071,6 +1231,91 @@ export function SimulationResults({
         onCopyClipboard={handleCopyClipboard}
         copied={copied}
       />
+
+      {hasPreviousResult && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            padding: "4px 8px",
+            borderRadius: 6,
+            border: "1px solid var(--borderColor-muted, var(--ms-border, rgba(128, 128, 128, 0.22)))",
+            background: comparePrevious
+              ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.08))"
+              : "var(--bgColor-muted, rgba(110, 118, 129, 0.06))",
+            fontSize: 11,
+            flexShrink: 0,
+          }}
+        >
+          <button
+            type="button"
+            aria-pressed={comparePrevious}
+            onClick={() => setComparePrevious(!comparePrevious)}
+            title="Overlay the previous simulation run as a dashed ghost trace"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "2px 8px",
+              borderRadius: 5,
+              border: comparePrevious
+                ? "1px solid var(--borderColor-accent-muted, var(--ms-brand, #0891b2))"
+                : "1px solid var(--borderColor-default, var(--ms-border, rgba(128, 128, 128, 0.3)))",
+              background: comparePrevious ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.16))" : "transparent",
+              color: comparePrevious
+                ? "var(--fgColor-accent, var(--ms-brand, #0891b2))"
+                : "var(--fgColor-default, inherit)",
+              fontWeight: 600,
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: 14,
+                height: 0,
+                borderTop: "2px dashed currentColor",
+                opacity: comparePrevious ? 0.9 : 0.65,
+              }}
+            />
+            <span>Compare previous</span>
+          </button>
+
+          {comparePrevious && (
+            <div
+              role="status"
+              aria-live="polite"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                color: "var(--fgColor-muted, var(--color-fg-muted))",
+                fontFamily: "var(--ms-font-mono, monospace)",
+              }}
+            >
+              <span>Ghost trace (dashed)</span>
+              {previousDeltaSummary.map((item) => {
+                const sign = item.delta >= 0 ? "+" : "";
+                const formatted =
+                  Math.abs(item.delta) > 0 && Math.abs(item.delta) < 1e-3
+                    ? item.delta.toExponential(2)
+                    : item.delta.toFixed(4);
+                return (
+                  <span key={item.name} title={`Final value delta (${item.name}): current - previous`}>
+                    {item.name}: Δ {sign}
+                    {formatted}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Scrollable Results Content (scrubbers, instruments, single/multi-track plots, stats) */}
       <div
@@ -1166,30 +1411,34 @@ export function SimulationResults({
 
         {showInstruments && data.length >= 4 && (
           <div style={{ flexShrink: 0 }}>
-            <PscadInstrumentsPanel
-              data={data}
-              variables={allVars}
-              colorMode={colorMode}
-              nominalFreqHz={pscadExports?.nominalFreqHz}
-              onClose={() => setShowInstruments(false)}
-            />
+            <Suspense fallback={null}>
+              <PscadInstrumentsPanel
+                data={data}
+                variables={allVars}
+                colorMode={colorMode}
+                nominalFreqHz={pscadExports?.nominalFreqHz}
+                onClose={() => setShowInstruments(false)}
+              />
+            </Suspense>
           </div>
         )}
 
         {Boolean(complianceReport) && showIeee2800 && (
           <div style={{ flexShrink: 0 }}>
-            <Ieee2800VerificationCard
-              report={complianceReport as Ieee2800ComplianceReport}
-              data={data}
-              colorMode={colorMode}
-              onClose={() => setShowIeee2800(false)}
-            />
+            <Suspense fallback={null}>
+              <Ieee2800VerificationCard
+                report={complianceReport as Ieee2800ComplianceReport}
+                data={data}
+                colorMode={colorMode}
+                onClose={() => setShowIeee2800(false)}
+              />
+            </Suspense>
           </div>
         )}
 
         {/* Interactive Legend Bar */}
         <InteractiveLegend
-          selectedVariables={selectedVariables || []}
+          selectedVariables={selectedVariables}
           hiddenVars={hiddenVars}
           onToggleVariable={toggleVariable}
           colors={SIMULATION_COLORS}
@@ -1198,198 +1447,151 @@ export function SimulationResults({
         />
 
         {/* Main Plot Area */}
-        {(() => {
-          const handleCanvasCursorUpdate = (cursors: CursorState) => {
-            if (cursors.c1 !== undefined) setCursor1Time(cursors.c1);
-            if (cursors.c2 !== undefined) setCursor2Time(cursors.c2);
-            dispatchTimeScrub(cursors.c2 ?? cursors.c1 ?? null);
-          };
-          const renderEngineMode = preferCanvas ? "canvas" : "auto";
-          const frames = pscadExports?.graphFrames ?? [];
-          const matchedFrames = isMultiTrack
-            ? frames
-                .map((gf) => ({
-                  gf,
-                  curves: gf.curves.filter((c) => activeVariables.includes(c)),
-                }))
-                .filter((entry) => entry.curves.length > 0)
-            : [];
-
-          const rightAxisVars =
-            !isMultiTrack && isDualY && activeVariables.length > 1
-              ? (() => {
-                  const secondary = activeVariables.filter((v) => /^I_|(_i|_pu|freq|deg|mw|mvar|tap|Pe)$/i.test(v));
-                  if (secondary.length > 0 && secondary.length < activeVariables.length) return secondary;
-                  return activeVariables.slice(Math.ceil(activeVariables.length / 2));
-                })()
-              : undefined;
-
-          const showStacked = isMultiTrack && (matchedFrames.length > 0 || activeVariables.length > 1);
-
-          return (
-            <div
-              style={{
-                flex: showStacked ? "0 0 auto" : "1 1 0%",
-                minHeight: showStacked ? undefined : compact ? "180px" : "220px",
-                minWidth: 0,
-                display: "flex",
-                flexDirection: "column",
-                gap: showStacked ? (compact ? "6px" : "8px") : undefined,
-              }}
-              onMouseMove={handlePlotMouseMove}
-              onMouseLeave={handlePlotMouseLeave}
-            >
-              {showStacked ? (
-                matchedFrames.length > 0 ? (
-                  matchedFrames.map(({ gf, curves }, fIdx) => {
-                    const frameDomain: [number | "auto", number | "auto"] | undefined =
-                      gf.min !== undefined || gf.max !== undefined ? [gf.min ?? "auto", gf.max ?? "auto"] : undefined;
-                    const accent = SIMULATION_COLORS[fIdx % SIMULATION_COLORS.length]!;
-                    return (
-                      <div
-                        key={gf.id}
-                        data-graphframe-id={gf.id}
-                        style={{
-                          height: compact ? "175px" : "205px",
-                          minHeight: "155px",
-                          flexShrink: 0,
-                          minWidth: 0,
-                          display: "flex",
-                          flexDirection: "column",
-                        }}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: accent }}>
-                          {gf.title || gf.id} ({curves.join(", ")})
-                        </div>
-                        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                          <TrajectoryChart
-                            mergedChartData={mergedChartData}
-                            rawData={data}
-                            xAxisVar={xAxisVar}
-                            xAxisLabel={xAxisLabel}
-                            isNormalized={isNormalized}
-                            isLogScale={isLogScale}
-                            colorMode={colorMode}
-                            minMaxMap={minMaxMap}
-                            isComparingBaseline={isComparingBaseline}
-                            cursorMode={cursorMode}
-                            cursor1Time={cursor1Time}
-                            cursor2Time={cursor2Time}
-                            activeVariables={curves}
-                            selectedVariables={selectedVariables || curves}
-                            sweepResults={sweepResults}
-                            baselineData={baselineData}
-                            pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                            colors={SIMULATION_COLORS}
-                            yDomainOverride={frameDomain}
-                            renderEngine={renderEngineMode}
-                            viewport={sharedViewport}
-                            onViewportChange={setSharedViewport}
-                            onCursorUpdate={handleCanvasCursorUpdate}
-                            onChartClick={handleChartClick}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  activeVariables.slice(0, 12).map((v) => {
-                    const colorIdx = (selectedVariables || []).indexOf(v);
-                    const trackColor = SIMULATION_COLORS[(colorIdx >= 0 ? colorIdx : 0) % SIMULATION_COLORS.length]!;
-                    const matchingFrame = pscadExports?.graphFrames?.find((gf) => gf.curves.includes(v));
-                    const trackDomain: [number | "auto", number | "auto"] | undefined =
-                      matchingFrame && (matchingFrame.min !== undefined || matchingFrame.max !== undefined)
-                        ? [matchingFrame.min ?? "auto", matchingFrame.max ?? "auto"]
-                        : undefined;
-                    return (
-                      <div
-                        key={v}
-                        style={{
-                          height: compact ? "175px" : "200px",
-                          minHeight: "155px",
-                          flexShrink: 0,
-                          minWidth: 0,
-                          display: "flex",
-                          flexDirection: "column",
-                        }}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: trackColor }}>{v}</div>
-                        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                          <TrajectoryChart
-                            mergedChartData={mergedChartData}
-                            rawData={data}
-                            xAxisVar={xAxisVar}
-                            xAxisLabel={xAxisLabel}
-                            isNormalized={isNormalized}
-                            isLogScale={isLogScale}
-                            colorMode={colorMode}
-                            minMaxMap={minMaxMap}
-                            isComparingBaseline={isComparingBaseline}
-                            cursorMode={cursorMode}
-                            cursor1Time={cursor1Time}
-                            cursor2Time={cursor2Time}
-                            activeVariables={[v]}
-                            selectedVariables={[v]}
-                            sweepResults={sweepResults}
-                            baselineData={baselineData}
-                            pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                            colors={[trackColor]}
-                            yDomainOverride={trackDomain}
-                            renderEngine={renderEngineMode}
-                            viewport={sharedViewport}
-                            onViewportChange={setSharedViewport}
-                            onCursorUpdate={handleCanvasCursorUpdate}
-                            onChartClick={handleChartClick}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })
-                )
-              ) : (
-                <TrajectoryChart
-                  mergedChartData={mergedChartData}
-                  rawData={data}
-                  xAxisVar={xAxisVar}
-                  xAxisLabel={xAxisLabel}
-                  isNormalized={isNormalized}
-                  isLogScale={isLogScale}
-                  colorMode={colorMode}
-                  minMaxMap={minMaxMap}
-                  isComparingBaseline={isComparingBaseline}
-                  cursorMode={cursorMode}
-                  cursor1Time={cursor1Time}
-                  cursor2Time={cursor2Time}
-                  activeVariables={activeVariables}
-                  selectedVariables={selectedVariables || []}
-                  sweepResults={sweepResults}
-                  baselineData={baselineData}
-                  pinnedRunLabels={pinnedRuns.map((r) => r.label)}
-                  colors={SIMULATION_COLORS}
-                  yDomainOverride={(() => {
-                    const firstFrame = pscadExports?.graphFrames?.[0];
-                    return firstFrame && (firstFrame.min !== undefined || firstFrame.max !== undefined)
-                      ? [firstFrame.min ?? "auto", firstFrame.max ?? "auto"]
-                      : undefined;
-                  })()}
-                  renderEngine={renderEngineMode}
-                  rightAxisVariables={rightAxisVars}
-                  viewport={sharedViewport}
-                  onViewportChange={setSharedViewport}
-                  onCursorUpdate={handleCanvasCursorUpdate}
-                  onChartClick={handleChartClick}
-                />
-              )}
-            </div>
-          );
-        })()}
+        <div
+          style={{
+            flex: showStacked ? "0 0 auto" : "1 1 0%",
+            minHeight: showStacked ? undefined : compact ? "180px" : "220px",
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: showStacked ? (compact ? "6px" : "8px") : undefined,
+          }}
+          onMouseMove={handlePlotMouseMove}
+          onMouseLeave={handlePlotMouseLeave}
+        >
+          {showStacked ? (
+            matchedFrames.length > 0 ? (
+              matchedFrames.map(({ gf, curves, frameDomain }, fIdx) => {
+                const accent = SIMULATION_COLORS[fIdx % SIMULATION_COLORS.length]!;
+                return (
+                  <div
+                    key={gf.id}
+                    data-graphframe-id={gf.id}
+                    style={{
+                      height: compact ? "175px" : "205px",
+                      minHeight: "155px",
+                      flexShrink: 0,
+                      minWidth: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: accent }}>
+                      {gf.title || gf.id} ({curves.join(", ")})
+                    </div>
+                    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                      <TrajectoryChart
+                        mergedChartData={mergedChartData}
+                        rawData={data}
+                        xAxisVar={xAxisVar}
+                        xAxisLabel={xAxisLabel}
+                        isNormalized={isNormalized}
+                        isLogScale={isLogScale}
+                        colorMode={colorMode}
+                        minMaxMap={minMaxMap}
+                        isComparingBaseline={effectiveCompareOverlay}
+                        cursorMode={cursorMode}
+                        cursor1Time={cursor1Time}
+                        cursor2Time={cursor2Time}
+                        activeVariables={curves}
+                        selectedVariables={selectedVariables.length > 0 ? selectedVariables : curves}
+                        sweepResults={sweepResults}
+                        baselineData={baselineData}
+                        pinnedRunLabels={effectivePinnedRunLabels}
+                        colors={SIMULATION_COLORS}
+                        yDomainOverride={frameDomain}
+                        renderEngine={renderEngineMode}
+                        viewport={sharedViewport}
+                        onViewportChange={setSharedViewport}
+                        onCursorUpdate={handleCanvasCursorUpdate}
+                        onChartClick={handleChartClick}
+                      />
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              multiTrackEntries.map(({ v, trackColor, singleVarArray, singleColorArray, trackDomain }) => (
+                <div
+                  key={v}
+                  style={{
+                    height: compact ? "175px" : "200px",
+                    minHeight: "155px",
+                    flexShrink: 0,
+                    minWidth: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  <div style={{ fontSize: 11, fontWeight: 600, paddingLeft: 8, color: trackColor }}>{v}</div>
+                  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                    <TrajectoryChart
+                      mergedChartData={mergedChartData}
+                      rawData={data}
+                      xAxisVar={xAxisVar}
+                      xAxisLabel={xAxisLabel}
+                      isNormalized={isNormalized}
+                      isLogScale={isLogScale}
+                      colorMode={colorMode}
+                      minMaxMap={minMaxMap}
+                      isComparingBaseline={effectiveCompareOverlay}
+                      cursorMode={cursorMode}
+                      cursor1Time={cursor1Time}
+                      cursor2Time={cursor2Time}
+                      activeVariables={singleVarArray}
+                      selectedVariables={singleVarArray}
+                      sweepResults={sweepResults}
+                      baselineData={baselineData}
+                      pinnedRunLabels={effectivePinnedRunLabels}
+                      colors={singleColorArray}
+                      yDomainOverride={trackDomain}
+                      renderEngine={renderEngineMode}
+                      viewport={sharedViewport}
+                      onViewportChange={setSharedViewport}
+                      onCursorUpdate={handleCanvasCursorUpdate}
+                      onChartClick={handleChartClick}
+                    />
+                  </div>
+                </div>
+              ))
+            )
+          ) : (
+            <TrajectoryChart
+              mergedChartData={mergedChartData}
+              rawData={data}
+              xAxisVar={xAxisVar}
+              xAxisLabel={xAxisLabel}
+              isNormalized={isNormalized}
+              isLogScale={isLogScale}
+              colorMode={colorMode}
+              minMaxMap={minMaxMap}
+              isComparingBaseline={effectiveCompareOverlay}
+              cursorMode={cursorMode}
+              cursor1Time={cursor1Time}
+              cursor2Time={cursor2Time}
+              activeVariables={activeVariables}
+              selectedVariables={selectedVariables}
+              sweepResults={sweepResults}
+              baselineData={baselineData}
+              pinnedRunLabels={effectivePinnedRunLabels}
+              colors={SIMULATION_COLORS}
+              yDomainOverride={defaultYDomainOverride}
+              renderEngine={renderEngineMode}
+              rightAxisVariables={rightAxisVars}
+              viewport={sharedViewport}
+              onViewportChange={setSharedViewport}
+              onCursorUpdate={handleCanvasCursorUpdate}
+              onChartClick={handleChartClick}
+            />
+          )}
+        </div>
 
         {/* Collapsible Statistical Summary Drawer */}
         <StatisticsDrawer
           showStats={showStats}
           statsMap={statsMap}
           activeVariables={activeVariables}
-          selectedVariables={selectedVariables || []}
+          selectedVariables={selectedVariables}
           colors={SIMULATION_COLORS}
         />
       </div>

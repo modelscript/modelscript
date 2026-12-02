@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useMemo } from "react";
-import { getLanguageFlagKey, isLanguageEnabledInFlags, useEditorFeatureFlags as useFeatureFlags } from "../host";
+import {
+  getLanguageFlagKey,
+  isEnableAllFlagsEnvActive,
+  isLanguageEnabledInFlags,
+  readBrowserFlagOverride,
+  useEditorHost,
+  useEditorFeatureFlags as useFeatureFlags,
+} from "../host";
 import { GENERATED_LANGUAGE_DEFAULTS } from "./generated/language-defaults.generated";
 import { RETRO64_ATOPILE_CODE, RETRO64_GERBER_CODE, RETRO64_KICAD_PCB } from "./pcb-retro64-examples";
 
@@ -183,19 +190,28 @@ export interface EditorLanguageInfo {
   hiddenByDefault?: boolean | undefined;
 }
 
+let preAlphaFlagKeysCache: ReadonlySet<string> | null = null;
+function isPreAlphaLanguageFlag(flagKey: string): boolean {
+  if (!preAlphaFlagKeysCache) {
+    preAlphaFlagKeysCache = new Set(
+      BASE_EDITOR_LANGUAGES.filter((lang) => lang.tier === "pre-alpha").map(
+        (lang) => lang.featureFlag ?? getLanguageFlagKey(lang.id),
+      ),
+    );
+  }
+  return preAlphaFlagKeysCache.has(flagKey);
+}
+
 export function isLanguageFlagEnabled(langIdOrFlagKey?: string, defaultEnabled = true): boolean {
   if (!langIdOrFlagKey) return defaultEnabled;
   const flagKey = langIdOrFlagKey.startsWith("lang_") ? langIdOrFlagKey : getLanguageFlagKey(langIdOrFlagKey);
-  if (typeof window !== "undefined") {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const urlVal = params.get(`ff_${flagKey}`);
-      if (urlVal !== null) return urlVal === "1" || urlVal.toLowerCase() === "true";
-      const stored = window.localStorage?.getItem(`ff_${flagKey}`);
-      if (stored !== null) return stored === "1" || stored.toLowerCase() === "true";
-    } catch {
-      // ignore storage errors
-    }
+  const explicitOverride = readBrowserFlagOverride(flagKey);
+  if (explicitOverride !== undefined) return explicitOverride;
+  if (isEnableAllFlagsEnvActive()) return true;
+  if (isPreAlphaLanguageFlag(flagKey)) {
+    const labsOverride = readBrowserFlagOverride("editor_labs");
+    if (labsOverride !== undefined) return labsOverride;
+    return false;
   }
   return defaultEnabled;
 }
@@ -457,7 +473,7 @@ C1 out 0 100n
   {
     id: "verilog-a",
     name: "Verilog-A",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "va",
     extensions: [".va", ".vams"],
     family: "verilog-a",
@@ -657,7 +673,7 @@ ASCII
   {
     id: "plcopen",
     name: "PLCopen / IEC 61131-3",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "st",
     extensions: [".st", ".plcopen", ".iec"],
     family: "plcopen",
@@ -1171,7 +1187,7 @@ BLOCK FLASH1 FLASH2
   {
     id: "swmm",
     name: "EPA SWMM",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "swmm",
     extensions: [".swmm"],
     family: "ini",
@@ -1254,7 +1270,7 @@ Zone,
   {
     id: "touchstone",
     name: "Touchstone (S-parameter)",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "s2p",
     extensions: [".s1p", ".s2p", ".s3p", ".s4p", ".snp"],
     family: "csv",
@@ -1271,7 +1287,7 @@ Zone,
   {
     id: "ibis",
     name: "IBIS",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "ibs",
     extensions: [".ibs", ".ebd", ".pkg"],
     family: "ini",
@@ -1315,7 +1331,7 @@ C_pkg 0.6p 0.4p 0.8p
   {
     id: "openscenario",
     name: "ASAM OpenSCENARIO",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "xosc",
     extensions: [".xosc", ".osc"],
     family: "xml",
@@ -1336,7 +1352,7 @@ C_pkg 0.6p 0.4p 0.8p
   {
     id: "relap5",
     name: "RELAP5",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "r5",
     extensions: [".r5", ".relap", ".i"],
     family: "ini",
@@ -1399,7 +1415,7 @@ END
   {
     id: "jsbsim",
     name: "JSBSim",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "xml",
     extensions: [".xml"],
     family: "xml",
@@ -1474,7 +1490,7 @@ META_STOP
   {
     id: "autosar",
     name: "AUTOSAR",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "arxml",
     extensions: [".arxml"],
     family: "xml",
@@ -1567,7 +1583,7 @@ META_STOP
   {
     id: "oscal",
     name: "NIST OSCAL 1.1",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "oscal.json",
     extensions: [".oscal", ".oscal.json", ".oscal.yaml", ".oscal.yml", ".oscal.xml"],
     family: "xml",
@@ -1627,7 +1643,7 @@ META_STOP
   {
     id: "automationml",
     name: "AutomationML (IEC 62714)",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "aml",
     extensions: [".aml", ".caex"],
     family: "xml",
@@ -1656,7 +1672,7 @@ META_STOP
   {
     id: "three-mf",
     name: "3MF (ISO/IEC 25422)",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "3mf",
     extensions: [".3mf", ".3mf.xml"],
     family: "xml",
@@ -1716,7 +1732,7 @@ END
   {
     id: "cantera",
     name: "Cantera Kinetics",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "cti.yaml",
     extensions: [".cti", ".cti.yaml", ".cantera.yaml"],
     family: "ini",
@@ -1763,7 +1779,7 @@ END
   {
     id: "smiles",
     name: "SMILES / OpenSMILES",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "smi",
     extensions: [".smi", ".smiles", ".ism"],
     family: "csv",
@@ -1828,7 +1844,7 @@ end model
   {
     id: "cellml",
     name: "CellML 2.0",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "cellml",
     extensions: [".cellml"],
     family: "xml",
@@ -1937,7 +1953,7 @@ END
   {
     id: "nmtran",
     name: "NONMEM NM-TRAN",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "ctl",
     extensions: [".ctl", ".mod", ".nmtran"],
     family: "ini",
@@ -1965,7 +1981,7 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999
   {
     id: "opensim",
     name: "OpenSim 4.x",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "osim",
     extensions: [".osim"],
     family: "xml",
@@ -1989,7 +2005,7 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999
   {
     id: "febio",
     name: "FEBio 4.0",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "feb",
     extensions: [".feb"],
     family: "xml",
@@ -2018,7 +2034,7 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999
   {
     id: "dicom-rt",
     name: "DICOM-RT Plan",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "dcm.json",
     extensions: [".dcm.json", ".rtplan", ".dicom-rt"],
     family: "xml",
@@ -2043,7 +2059,7 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999
   {
     id: "nifti",
     name: "NIfTI-1 / NIfTI-2",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "nii.json",
     extensions: [".nii.json", ".nifti"],
     family: "xml",
@@ -2068,7 +2084,7 @@ $ESTIMATION METHOD=1 INTERACTION MAXEVAL=9999
   {
     id: "topas",
     name: "TOPAS / Geant4 MC",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "topas",
     extensions: [".topas", ".tps"],
     family: "ini",
@@ -2090,7 +2106,7 @@ i:So/ProtonPencil/NumberOfHistoriesInRun = 50000
   {
     id: "igtl",
     name: "OpenIGTLink v3",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "igtl.json",
     extensions: [".igtl", ".igtl.json"],
     family: "xml",
@@ -2116,7 +2132,7 @@ i:So/ProtonPencil/NumberOfHistoriesInRun = 50000
   {
     id: "gtfs",
     name: "GTFS Transit",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "gtfs",
     extensions: [".gtfs", ".txt"],
     family: "csv",
@@ -2176,7 +2192,7 @@ branch data
   {
     id: "ocpp",
     name: "OCPP EV Charging",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "ocpp",
     extensions: [".ocpp", ".ocpp.json"],
     family: "xml",
@@ -2199,7 +2215,7 @@ branch data
   {
     id: "openadr",
     name: "OpenADR Demand Response",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "oadr",
     extensions: [".oadr", ".openadr.xml"],
     family: "xml",
@@ -2247,7 +2263,7 @@ ENDCY
   {
     id: "matpower",
     name: "MATPOWER OPF",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "m",
     extensions: [".m"],
     family: "c",
@@ -2322,7 +2338,7 @@ BLANK CARD ENDING CASE
   {
     id: "dnp3",
     name: "IEEE 1815 / DNP3",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "dnp3",
     extensions: [".dnp3"],
     family: "ini",
@@ -2387,7 +2403,7 @@ Z1ANG = 82.5
   {
     id: "optical",
     name: "OpenROADM & Telcordia .sor",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "sor",
     extensions: [".sor", ".opt"],
     family: "ini",
@@ -2409,7 +2425,7 @@ events = [
   {
     id: "ran",
     name: "NSMA WG16 & Planet Antenna",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "adf",
     extensions: [".adf", ".pat", ".msi"],
     family: "ini",
@@ -2453,7 +2469,7 @@ VWIDTH:,12
   {
     id: "hec-ras",
     name: "USACE HEC-RAS",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "g01",
     extensions: [".g01", ".prj"],
     family: "ini",
@@ -2474,7 +2490,7 @@ Manning's n=0.035,0.030,0.035
   {
     id: "modflow",
     name: "USGS MODFLOW",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "dis",
     extensions: [".dis", ".nam"],
     family: "ini",
@@ -2504,7 +2520,7 @@ END GRIDDATA
   {
     id: "landgem",
     name: "EPA LandGEM",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "landgem",
     extensions: [".landgem"],
     family: "ini",
@@ -2742,7 +2758,7 @@ BREAKPOINT {
   {
     id: "c37118",
     name: "C37118",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "c37118",
     extensions: [".c37118"],
     family: "plaintext",
@@ -2826,7 +2842,7 @@ BREAKPOINT {
   {
     id: "cyme",
     name: "CYME",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "sxst",
     extensions: [".sxst"],
     family: "plaintext",
@@ -3063,7 +3079,7 @@ BREAKPOINT {
   {
     id: "gridlabd",
     name: "GRIDLABD",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "glm",
     extensions: [".glm"],
     family: "plaintext",
@@ -3119,7 +3135,7 @@ BREAKPOINT {
   {
     id: "iec104",
     name: "IEC104",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "iec104",
     extensions: [".iec104"],
     family: "plaintext",
@@ -3436,7 +3452,7 @@ BREAKPOINT {
   {
     id: "plscadd",
     name: "PLSCADD",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "pol",
     extensions: [".pol"],
     family: "plaintext",
@@ -3450,7 +3466,7 @@ BREAKPOINT {
   {
     id: "powerworld",
     name: "POWERWORLD",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "aux",
     extensions: [".aux"],
     family: "plaintext",
@@ -3464,7 +3480,7 @@ BREAKPOINT {
   {
     id: "pypsa",
     name: "PYPSA",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "pypsa",
     extensions: [".pypsa"],
     family: "plaintext",
@@ -3492,7 +3508,7 @@ BREAKPOINT {
   {
     id: "rtds",
     name: "RTDS",
-    tier: "alpha",
+    tier: "pre-alpha",
     ext: "dft",
     extensions: [".dft"],
     family: "plaintext",
@@ -3590,7 +3606,7 @@ BREAKPOINT {
   {
     id: "sparql",
     name: "SPARQL",
-    tier: "beta",
+    tier: "pre-alpha",
     ext: "rq",
     extensions: [".rq"],
     family: "plaintext",
@@ -3699,6 +3715,94 @@ BREAKPOINT {
     supports3d: true,
     defaultView: "3d",
   },
+  {
+    id: "asam-osi",
+    name: "ASAM OSI",
+    tier: "alpha",
+    ext: "osi",
+    extensions: [".osi", ".osi.json"],
+    family: "plaintext",
+    defaultCode: `{
+  "version": { "versionMajor": 3, "versionMinor": 6, "versionPatch": 0 },
+  "timestamp": { "seconds": 0, "nanos": 0 },
+  "hostVehicleId": 1,
+  "lanes": [{ "id": 1 }],
+  "movingObjects": [
+    {
+      "id": 1,
+      "type": "CAR",
+      "base": {
+        "dimension": { "length": 4.5, "width": 2.0, "height": 1.5 },
+        "position": { "x": 5.0, "y": 0.0, "z": 0.0 },
+        "velocity": { "x": 22.0, "y": 0.0, "z": 0.0 }
+      }
+    }
+  ]
+}
+`,
+    supportsDiagram: false,
+    supportsSimulation: false,
+    supports3d: false,
+    defaultView: "inspector",
+  },
+  {
+    id: "can-dbc",
+    name: "CAN DBC",
+    tier: "alpha",
+    ext: "dbc",
+    extensions: [".dbc"],
+    family: "plaintext",
+    defaultCode: `VERSION ""
+BU_: ECU1 ECU2
+
+BO_ 300 VehicleDynamics: 8 ECU1
+ SG_ VehicleSpeed : 0|16@1+ (0.1,0) [0|6553.5] "km/h" ECU2
+ SG_ YawRate : 16|12@1- (0.05,-100) [-102.4|102.35] "deg/s" ECU2
+`,
+    supportsDiagram: false,
+    supportsSimulation: false,
+    supports3d: false,
+    defaultView: "inspector",
+  },
+  {
+    id: "mcap",
+    name: "MCAP (ROS 2)",
+    tier: "alpha",
+    ext: "mcap",
+    extensions: [".mcap"],
+    family: "plaintext",
+    defaultCode: `{
+  "profile": "ros2",
+  "channels": [
+    { "id": 1, "topic": "/odom", "schema": "nav_msgs/msg/Odometry" },
+    { "id": 2, "topic": "/imu/data", "schema": "sensor_msgs/msg/Imu" }
+  ]
+}
+`,
+    supportsDiagram: false,
+    supportsSimulation: false,
+    supports3d: false,
+    defaultView: "inspector",
+  },
+  {
+    id: "mdf4",
+    name: "ASAM MDF4",
+    tier: "alpha",
+    ext: "mf4",
+    extensions: [".mf4", ".mdf"],
+    family: "plaintext",
+    defaultCode: `# ASAM MDF4 Measurement Container Descriptor
+MDF4_HEADER version="4.11"
+  CHANNEL_GROUP "Powertrain_100Hz"
+    CN "EngineSpeed" unit="rpm" type="FLOAT64"
+    CN "Torque" unit="Nm" type="FLOAT64"
+  END_CHANNEL_GROUP
+`,
+    supportsDiagram: false,
+    supportsSimulation: false,
+    supports3d: false,
+    defaultView: "inspector",
+  },
 ];
 
 const SIMULATION_CAPABLE_SLUGS = new Set([
@@ -3801,16 +3905,25 @@ export const EDITOR_LANGUAGES: readonly EditorLanguageInfo[] = ALL_EDITOR_LANGUA
 
 export function getVisibleEditorLanguages(isFlagEnabled?: (key: string) => boolean): readonly EditorLanguageInfo[] {
   return ALL_EDITOR_LANGUAGES.filter((lang) => {
+    const flagKey = lang.featureFlag ?? getLanguageFlagKey(lang.id);
     if (isFlagEnabled) {
+      if (lang.tier === "pre-alpha") {
+        return isFlagEnabled(flagKey) || isFlagEnabled("editor_labs") || isLanguageFlagEnabled(flagKey, false);
+      }
       return isLanguageEnabledInFlags(lang.id, isFlagEnabled);
     }
-    return isLanguageFlagEnabled(lang.featureFlag ?? getLanguageFlagKey(lang.id), !lang.hiddenByDefault);
+    return isLanguageFlagEnabled(flagKey, !lang.hiddenByDefault);
   });
 }
 
 export function useVisibleEditorLanguages(): readonly EditorLanguageInfo[] {
+  const host = useEditorHost();
   const { isEnabled } = useFeatureFlags();
-  return useMemo(() => getVisibleEditorLanguages(isEnabled), [isEnabled]);
+  const hasHostFlagPredicate = Boolean(host.isFeatureEnabled);
+  return useMemo(
+    () => getVisibleEditorLanguages(hasHostFlagPredicate ? isEnabled : undefined),
+    [hasHostFlagPredicate, isEnabled],
+  );
 }
 
 export const EDITOR_LANGUAGE_MAP: ReadonlyMap<string, EditorLanguageInfo> = new Map(

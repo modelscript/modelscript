@@ -46,16 +46,16 @@ const stats = computed<StatItem[]>(() => [
     metaRight: "Pre-flight",
   },
   {
-    value: "100k+",
-    badge: "Design target",
-    label: "Coupled DAE Scale",
-    description: "Struct-of-Arrays linear memory and sparse BLT are designed for 100,000+ coupled DAE equations.",
-    icon: "activity",
-    link: "/architecture/dae-arena",
-    actionText: "Arena",
+    value: String(METRICS.mcpTools),
+    badge: "AI-ready",
+    label: "MCP Engineering Tools",
+    description: "Compile, simulate, lint, and verify from Claude, Cursor, or any Model Context Protocol agent.",
+    icon: "sparkles",
+    link: "/reference/mcp-and-ide",
+    actionText: "Tools",
     accent: "cyan",
-    metaLeft: "Tarjan BLT",
-    metaRight: "Zero-GC arena",
+    metaLeft: "stdio · SSE",
+    metaRight: "In-WASM dispatch",
   },
   {
     value: "Offline",
@@ -461,5 +461,28 @@ const stats = computed<StatItem[]>(() => [
   .bento-card {
     padding: 18px 16px;
   }
+}
+</style>
+
+<style>
+.dark .home-stats .bento-action,
+.dark .home-stats .bento-meta-right {
+  color: #cbd5e1;
+}
+
+.dark .home-stats .bento-card--indigo {
+  --bento-accent: #a5b4fc;
+}
+
+.dark .home-stats .bento-card--cyan {
+  --bento-accent: #67e8f9;
+}
+
+.dark .home-stats .bento-card--emerald {
+  --bento-accent: #6ee7b7;
+}
+
+.dark .home-stats .bento-card--amber {
+  --bento-accent: #fcd34d;
 }
 </style>

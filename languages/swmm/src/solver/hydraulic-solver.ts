@@ -532,11 +532,22 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   }
 
   const timeSeries: SwmmDynamicWaveStep[] = [];
+  const nodeExternalInflow = new Float64Array(totalNodes);
+  if (deck.inflows) {
+    for (const inflow of deck.inflows.values()) {
+      if (inflow.constituent === "FLOW" && inflow.baseline > 0) {
+        const nIdx = nodeIdxMap.get(inflow.nodeId);
+        if (nIdx !== undefined) {
+          nodeExternalInflow[nIdx] = (nodeExternalInflow[nIdx] ?? 0) + inflow.baseline;
+        }
+      }
+    }
+  }
   const nodeRunoffInflow = new Float64Array(totalNodes);
 
   for (let step = 0; step <= nSteps; step++) {
     const t = step * dt;
-    nodeRunoffInflow.fill(0.0);
+    nodeRunoffInflow.set(nodeExternalInflow);
 
     // 1. Update subcatchment ponded depths & nonlinear reservoir runoff:
     //    Q_runoff = W * (1/n) * (d - d_p)^(5/3) * S^(1/2)

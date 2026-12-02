@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInDatcomLibrarySync } from "./catalog/library-package-adapter.js";
 import { DatcomErrorCode } from "./errors.js";
 import { datcomIndexing } from "./indexing.js";
@@ -24,28 +24,37 @@ export const datcomLanguage = language({
   rules: {
     Deck: ($) => repeat(choice($["NamelistBlock"]!, $["ControlCard"]!, $["Comment"]!)),
 
-    NamelistBlock: ($) => seq(field("group", $["NamelistHeader"]!), repeat($["NamelistEntry"]!), choice("$END", "$")),
+    NamelistBlock: ($) =>
+      seq(
+        field("group", $["NamelistHeader"]!),
+        repeat($["NamelistEntry"]!),
+        semanticToken("keyword", choice("$END", "$")),
+      ),
 
     NamelistHeader: () =>
-      choice(
-        "$FLTCON",
-        "$OPTINS",
-        "$SYNTHS",
-        "$BODY",
-        "$WGPLNF",
-        "$HTPLNF",
-        "$VTPLNF",
-        "$VFPLNF",
-        "$SYMFLP",
-        "$ASYFLP",
-        "$WGSCHR",
+      semanticToken(
+        "namespace",
+        choice(
+          "$FLTCON",
+          "$OPTINS",
+          "$SYNTHS",
+          "$BODY",
+          "$WGPLNF",
+          "$HTPLNF",
+          "$VTPLNF",
+          "$VFPLNF",
+          "$SYMFLP",
+          "$ASYFLP",
+          "$WGSCHR",
+        ),
+        ["declaration"],
       ),
 
     NamelistEntry: ($) =>
       seq(
-        field("key", $["Identifier"]!),
+        field("key", semanticToken("property", $["Identifier"]!)),
         optional(seq("(", field("index", $["IntegerLiteral"]!), ")")),
-        "=",
+        semanticToken("operator", "="),
         field("value", $["ValueList"]!),
         optional(","),
       ),
@@ -54,29 +63,33 @@ export const datcomLanguage = language({
 
     ScalarValue: ($) => choice($["BooleanLiteral"]!, $["RepeatValue"]!, $["NumberLiteral"]!, $["StringLiteral"]!),
 
-    RepeatValue: ($) => seq($["IntegerLiteral"]!, "*", $["NumberLiteral"]!),
+    RepeatValue: ($) => seq($["IntegerLiteral"]!, semanticToken("operator", "*"), $["NumberLiteral"]!),
 
     ControlCard: ($) =>
       choice($["CaseIdCard"]!, $["DimCard"]!, $["DerivCard"]!, $["NacaCard"]!, $["NextCaseCard"]!, $["FlagCard"]!),
 
-    CaseIdCard: ($) => seq("CASEID", field("title", repeat(choice($["Identifier"]!, $["NumberLiteral"]!)))),
+    CaseIdCard: ($) =>
+      seq(
+        semanticToken("keyword", "CASEID"),
+        field("title", repeat(choice(semanticToken("string", $["Identifier"]!), $["NumberLiteral"]!))),
+      ),
 
-    DimCard: () => seq("DIM", choice("FT", "IN", "M", "CM")),
+    DimCard: () => seq(semanticToken("keyword", "DIM"), semanticToken("type", choice("FT", "IN", "M", "CM"))),
 
-    DerivCard: () => seq("DERIV", choice("DEG", "RAD")),
+    DerivCard: () => seq(semanticToken("keyword", "DERIV"), semanticToken("enumMember", choice("DEG", "RAD"))),
 
-    NacaCard: () => /NACA-[WHVF]-[456]-[A-Za-z0-9]+/,
+    NacaCard: () => semanticToken("type", /NACA-[WHVF]-[456]-[A-Za-z0-9]+/),
 
-    NextCaseCard: () => seq("NEXT", "CASE"),
+    NextCaseCard: () => seq(semanticToken("keyword", "NEXT"), semanticToken("keyword", "CASE")),
 
-    FlagCard: () => choice("DAMP", "BUILD", "PLOT", "SAVE", "PART", "TRIM"),
+    FlagCard: () => semanticToken("keyword", choice("DAMP", "BUILD", "PLOT", "SAVE", "PART", "TRIM")),
 
-    BooleanLiteral: () => /\.(?:TRUE|FALSE|T|F)\./,
-    IntegerLiteral: () => /\d+/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    StringLiteral: () => /'[^']*'|"[^"]*"/,
-    Identifier: () => /[A-Za-z][A-Za-z0-9_]*/,
-    Comment: () => /(?:\*.*|!.*)/,
+    BooleanLiteral: () => semanticToken("keyword", /\.(?:TRUE|FALSE|T|F)\./),
+    IntegerLiteral: () => semanticToken("number", /\d+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    Identifier: () => semanticToken("variable", /[A-Za-z][A-Za-z0-9_]*/),
+    Comment: () => semanticToken("comment", /(?:\*.*|!.*)/),
   },
 });
 

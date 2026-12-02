@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1455,6 +1478,7 @@ export declare enum SyntaxKind {
   NumberLiteral = 51,
   StringLiteral = 52,
   Identifier = 53,
+  Comment = 54,
   EOF = 1023,
 }
 
@@ -1544,6 +1568,10 @@ export interface IdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Identifier;
 }
 export declare function isIdentifier(node: SyntaxNode | null | undefined): node is IdentifierNode;
+export interface CommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Comment;
+}
+export declare function isComment(node: SyntaxNode | null | undefined): node is CommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1644,5 +1672,10 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is IdentifierNode;
+  };
+  export const Comment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CommentNode;
   };
 }

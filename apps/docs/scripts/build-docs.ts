@@ -49,10 +49,13 @@ function moveOrCopyDir(src: string, dest: string): void {
 }
 
 async function main(): Promise<void> {
-  // 1. Validate docs & blog and clean dev-only public artifacts
+  // 1. Validate docs & blog, generate OG preview images, and clean dev-only public artifacts
   await runCommand("check-docs", pnpmCmd, ["exec", "tsx", "scripts/check-docs.ts"]);
   await runCommand("check-blog", pnpmCmd, ["exec", "tsx", "scripts/check-blog.ts"]);
-  await runCommand("gen-blog-og", pnpmCmd, ["exec", "tsx", "scripts/gen-blog-og.ts"]);
+  await Promise.all([
+    runCommand("gen-og", pnpmCmd, ["exec", "tsx", "scripts/gen-og.ts"]),
+    runCommand("gen-blog-og", pnpmCmd, ["exec", "tsx", "scripts/gen-blog-og.ts"]),
+  ]);
   fs.rmSync(publicLspDir, { recursive: true, force: true });
   fs.rmSync(publicEditorDir, { recursive: true, force: true });
   fs.rmSync(publicExamplesDir, { recursive: true, force: true });

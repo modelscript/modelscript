@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { field, language, repeat, repeat1, seq } from "@modelscript/dsl";
+import { field, language, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInIhexLibrarySync } from "./catalog/library-package-adapter.js";
 import { IhexErrorCode } from "./errors.js";
 import { ihexIndexing } from "./indexing.js";
@@ -45,16 +45,16 @@ export const ihexLanguage = language({
 
     Record: ($) =>
       seq(
-        ":",
-        field("byteCount", $["HexByte"]!),
-        field("address", $["AddressWord"]!),
-        field("recordType", $["HexByte"]!),
+        semanticToken("operator", ":"),
+        field("byteCount", semanticToken("number", $["HexByte"]!)),
+        field("address", semanticToken("parameter", $["AddressWord"]!)),
+        field("recordType", semanticToken("keyword", $["HexByte"]!)),
         field("payloadAndChecksum", repeat1($["HexByte"]!)),
       ),
 
     AddressWord: ($) => seq($["HexByte"]!, $["HexByte"]!),
 
-    HexByte: () => /[0-9A-Fa-f][0-9A-Fa-f]/,
+    HexByte: () => semanticToken("number", /[0-9A-Fa-f][0-9A-Fa-f]/),
   },
 });
 

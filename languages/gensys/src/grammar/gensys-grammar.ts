@@ -39,22 +39,22 @@ export const gensysDeckGrammar = language({
     ParameterDef: ($) =>
       seq(
         optional(semanticToken("keyword", "set")),
-        field("name", $.Identifier),
-        "=",
+        semanticToken("variable", field("name", $.Identifier), ["declaration"]),
+        semanticToken("operator", "="),
         field("value", choice($.NumberLiteral, $.StringLiteral, $.Identifier)),
       ),
 
     SubsystemDef: ($) =>
       seq(
         semanticToken("keyword", choice("subsystem", "sub_system")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         optional(field("file", $.StringLiteral)),
       ),
 
     BodyDef: ($) =>
       seq(
         semanticToken("keyword", choice("sub_body", "body")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("mass", choice($.NumberLiteral, $.Identifier)),
         field("jx", choice($.NumberLiteral, $.Identifier)),
         field("jy", choice($.NumberLiteral, $.Identifier)),
@@ -67,7 +67,7 @@ export const gensysDeckGrammar = language({
     WheelsetDef: ($) =>
       seq(
         semanticToken("keyword", choice("sub_wheelset", "wheelset")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("mass", choice($.NumberLiteral, $.Identifier)),
         field("jx", choice($.NumberLiteral, $.Identifier)),
         field("jy", choice($.NumberLiteral, $.Identifier)),
@@ -84,7 +84,7 @@ export const gensysDeckGrammar = language({
     BogieDef: ($) =>
       seq(
         semanticToken("keyword", choice("sub_bogie", "bogie")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("frameBody", $.Identifier),
         field("wheelset1", $.Identifier),
         field("wheelset2", $.Identifier),
@@ -95,7 +95,7 @@ export const gensysDeckGrammar = language({
     SpringCoupling: ($) =>
       seq(
         semanticToken("keyword", choice("spring_k", "spring")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("body1", $.Identifier),
         field("body2", $.Identifier),
         field("kx", choice($.NumberLiteral, $.Identifier)),
@@ -106,7 +106,7 @@ export const gensysDeckGrammar = language({
     DamperCoupling: ($) =>
       seq(
         semanticToken("keyword", choice("damper_c", "damper")),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("body1", $.Identifier),
         field("body2", $.Identifier),
         field("cx", choice($.NumberLiteral, $.Identifier)),
@@ -117,8 +117,8 @@ export const gensysDeckGrammar = language({
     GenericCoupling: ($) =>
       seq(
         semanticToken("keyword", choice("coupling", "coupl")),
-        field("name", $.Identifier),
-        field("type", choice("linear", "nonlinear", "series")),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
+        semanticToken("keyword", field("type", choice("linear", "nonlinear", "series"))),
         field("body1", $.Identifier),
         field("body2", $.Identifier),
       ),
@@ -126,7 +126,7 @@ export const gensysDeckGrammar = language({
     TrackDef: ($) =>
       seq(
         semanticToken("keyword", "track"),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         field("gauge", choice($.NumberLiteral, $.Identifier)),
         field("profile", $._OptProfile),
       ),
@@ -142,9 +142,9 @@ export const gensysDeckGrammar = language({
         ),
       ),
 
-    CommentLine: () => /([#!%].*)/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
+    CommentLine: () => semanticToken("comment", /([#!%].*)/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
   },
 });

@@ -7,6 +7,7 @@ import {
   language,
   optional,
   repeat,
+  semanticToken,
   seq,
   type ActionExecutionContext,
   type QueryDB,
@@ -199,9 +200,9 @@ export const lasLanguage = language({
       });
     },
 
-    SectionHeader: () => /~[^\r\n]*/,
-    DataLine: () => /[^\r\n~#][^\r\n]*/,
-    _comment: () => /#[^\r\n]*/,
+    SectionHeader: () => semanticToken("namespace", /~[^\r\n]*/, ["declaration"]),
+    DataLine: () => semanticToken("property", /[^\r\n~#][^\r\n]*/),
+    _comment: () => semanticToken("comment", /#[^\r\n]*/),
     _newline: () => /[\r\n]+/,
 
     LASVirtualComponent: () =>

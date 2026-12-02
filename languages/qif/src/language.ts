@@ -8,7 +8,7 @@
  * linear-memory DAE lowering, STEP AP242 reconciliation, and SysML v2 / Modelica projections.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { qifIndexing } from "./indexing.js";
 import { lintQifDocument } from "./lints/rules.js";
 import { parseQif } from "./parser/index.js";
@@ -130,7 +130,9 @@ export const qifLanguage = language({
   extras: ($) => {
     const comment = $["COMMENT"];
     const pi = $["PROCESSING_INSTRUCTION"];
-    return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
   rules: xmlRules,
 

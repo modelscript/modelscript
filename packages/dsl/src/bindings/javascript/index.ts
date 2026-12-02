@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { buildSemanticLegendState } from "../../codegen/parser/semantic-tokens.js";
 import { NormalizedGrammar } from "../../dsl/grammar.js";
 import { bindingsTemplateDtsCode, bindingsTemplateJsCode } from "../../src-gen/runtime-templates.js";
 
@@ -152,41 +153,7 @@ export function generateJavaScriptWrapper(
     .replace(/__FIELD_NAMES_LITERAL__/g, fieldNamesStr)
     .replace(/"__EXTRAS_PATTERN_LITERAL__"/g, JSON.stringify(extrasPatternStr));
 
-  const CANONICAL_TOKEN_TYPES = [
-    "keyword",
-    "type",
-    "class",
-    "variable",
-    "parameter",
-    "function",
-    "string",
-    "number",
-    "operator",
-    "comment",
-    "namespace",
-    "enumMember",
-  ];
-  const CANONICAL_TOKEN_MODIFIERS = ["declaration", "readonly"];
-  const tokenTypesMap = new Map<string, number>(CANONICAL_TOKEN_TYPES.map((t, i) => [t, i]));
-  const tokenModifiersMap = new Map<string, number>(CANONICAL_TOKEN_MODIFIERS.map((m, i) => [m, i]));
-
-  const sortedProds = [...normalized.productions].sort((a, b) => a.id - b.id);
-  for (const p of sortedProds) {
-    if (p.semantics) {
-      for (const s of p.semantics) {
-        if (!tokenTypesMap.has(s.type)) tokenTypesMap.set(s.type, tokenTypesMap.size);
-        const mods = Array.isArray(s.modifiers) ? s.modifiers : Object.keys(s.modifiers || {});
-        for (const m of mods) {
-          if (!tokenModifiersMap.has(m)) tokenModifiersMap.set(m, tokenModifiersMap.size);
-        }
-      }
-    }
-  }
-
-  const legend = {
-    tokenTypes: Array.from(tokenTypesMap.keys()),
-    tokenModifiers: Array.from(tokenModifiersMap.keys()),
-  };
+  const { legend } = buildSemanticLegendState(normalized);
 
   // Add the legend exports manually to the generated wrapper code
   const jsWithLegend =

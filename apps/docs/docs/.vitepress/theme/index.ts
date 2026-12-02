@@ -49,8 +49,20 @@ export default {
       );
     }
     app.component(
-      "HomeWhatsNew",
-      defineAsyncComponent(() => import("./components/HomeWhatsNew.vue")),
+      "HomeSandboxStage",
+      defineAsyncComponent(() => import("./components/HomeSandboxStage.vue")),
+    );
+    app.component(
+      "HomeExplore",
+      defineAsyncComponent(() => import("./components/HomeExplore.vue")),
+    );
+    app.component(
+      "HomeEnterpriseTeaser",
+      defineAsyncComponent(() => import("./components/HomeEnterpriseTeaser.vue")),
+    );
+    app.component(
+      "EnterpriseHero",
+      defineAsyncComponent(() => import("./components/EnterpriseHero.vue")),
     );
     app.component(
       "HomeEnterpriseHpcShowcase",
@@ -102,10 +114,12 @@ export default {
         defineAsyncComponent(() => import("./components/HomeTurbineShowcase.vue")),
       );
     }
-    app.component(
-      "HomeThread",
-      defineAsyncComponent(() => import("./components/HomeThread.vue")),
-    );
+    if (__FEATURE_FLAG_HOME_THREAD__) {
+      app.component(
+        "HomeThread",
+        defineAsyncComponent(() => import("./components/HomeThread.vue")),
+      );
+    }
     if (__FEATURE_FLAG_HOME_AI_AGENT__) {
       app.component(
         "HomeAiAgent",
@@ -120,10 +134,12 @@ export default {
       "HomeSurfaces",
       defineAsyncComponent(() => import("./components/HomeSurfaces.vue")),
     );
-    app.component(
-      "HomeVsCode",
-      defineAsyncComponent(() => import("./components/HomeVsCode.vue")),
-    );
+    if (__FEATURE_FLAG_HOME_EDITOR_INSTALL__) {
+      app.component(
+        "HomeVsCode",
+        defineAsyncComponent(() => import("./components/HomeVsCode.vue")),
+      );
+    }
     app.component(
       "HomeCta",
       defineAsyncComponent(() => import("./components/HomeCta.vue")),

@@ -11,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorModelingPreferences as useModelingPreferences } from "../../host";
 import { extractParametersFromCode } from "../../internal/modelica-params";
 import { type HistorianSession } from "../CosimPanel";
-import type { MobileTab } from "../panels/EditorMobileTabBar";
 import type { EditorView } from "../panels/types";
 import { type ExperimentOverrides, type ParameterInfo, type SweepState } from "../SimulationParameters";
 import { getInitialSnapshot } from "../util/initial-snapshot-store";
@@ -25,14 +24,12 @@ import {
   onSimulationProgress,
   simulate,
 } from "../util/lsp-bridge";
-import { getEditorMqttClient } from "../util/mqtt-client";
 import {
   buildEditorEffectiveFileMap,
   compileEditorOptionAAssembly,
   stepMeshesToCadComponents,
   type CachedEditorStepCompilation,
 } from "../util/step-pairing";
-import { useMqttSimulation } from "../util/use-mqtt-simulation";
 import {
   attachScadKinematicController,
   extractExperimentFromCode,
@@ -102,7 +99,6 @@ export interface UseEditorEngineProps {
   setShowResultsView: (v: boolean) => void;
   showCadView?: boolean | undefined;
   isNarrow: boolean;
-  setMobileTab: (tab: MobileTab) => void;
   setTreeVisible: (v: boolean) => void;
   setView: (v: EditorView) => void;
   currentView?: EditorView | undefined;
@@ -116,6 +112,8 @@ export interface UseEditorEngineProps {
   onUpdateProjectFile?: ((fileName: string, content: string) => void) | undefined;
   /** Optional non-destructive OpenSCAD source with feature-tree modifiers (`*`, `!`, `#`) applied. */
   scadOverrideCode?: string | undefined;
+  /** When true, parameter overrides automatically trigger debounced lightweight re-simulation. */
+  liveSimulate?: boolean | undefined;
 }
 
 export function useEditorEngine({
@@ -129,7 +127,6 @@ export function useEditorEngine({
   setShowResultsView,
   showCadView = false,
   isNarrow,
-  setMobileTab,
   setTreeVisible,
   setView,
   currentView,
@@ -142,6 +139,7 @@ export function useEditorEngine({
   activeFileName,
   onUpdateProjectFile,
   scadOverrideCode,
+  liveSimulate = false,
 }: UseEditorEngineProps) {
   const { preferences: modelingPrefs } = useModelingPreferences();
   const liveViewStateRef = useRef({ currentView, showCadView });
@@ -299,21 +297,27 @@ export function useEditorEngine({
   const [localSimulationData, setLocalSimulationData] = useState<Record<string, number | string>[] | null>(null);
   const [pscadComplianceReport, setPscadComplianceReport] = useState<unknown>(null);
   const [pscadExports, setPscadExports] = useState<Awaited<ReturnType<typeof simulate>>["pscadExports"] | null>(null);
+  const prevSimContextKeyRef = useRef(`${dialect}\0${documentUri}`);
+  const simRunIdRef = useRef(0);
 
-  // Keep simExperiment & cachedSimulator synced with source @experiment(...) annotations and user preferences
-  useEffect(() => {
-    const nextExp = buildExperimentMeta(null);
-    const sameExperiment = (a: typeof nextExp | null | undefined, b: typeof nextExp) =>
+  const sameExperimentMeta = useCallback(
+    (a: ExperimentMetaState | null | undefined, b: ExperimentMetaState) =>
       Boolean(a) &&
       a?.startTime === b.startTime &&
       a?.stopTime === b.stopTime &&
       a?.numberOfIntervals === b.numberOfIntervals &&
       a?.interval === b.interval &&
       a?.tolerance === b.tolerance &&
-      a?.solver === b.solver;
-    setSimExperiment((prev) => (sameExperiment(prev, nextExp) ? prev : nextExp));
+      a?.solver === b.solver,
+    [],
+  );
+
+  // Keep simExperiment & cachedSimulator synced with source @experiment(...) annotations and user preferences
+  useEffect(() => {
+    const nextExp = buildExperimentMeta(null);
+    setSimExperiment((prev) => (sameExperimentMeta(prev, nextExp) ? prev : nextExp));
     setCachedSimulator((prev) => {
-      if (sameExperiment(prev?.experiment, nextExp)) {
+      if (sameExperimentMeta(prev?.experiment, nextExp)) {
         return prev;
       }
       return {
@@ -325,7 +329,7 @@ export function useEditorEngine({
         },
       };
     });
-  }, [buildExperimentMeta]);
+  }, [buildExperimentMeta, sameExperimentMeta]);
 
   // ── CAD & 3D Animation State ──
   const [cadComponents, setCadComponents] = useState<CadComponent[]>([]);
@@ -346,10 +350,30 @@ export function useEditorEngine({
   const [vtkBuffer, setVtkBuffer] = useState<Uint8Array | null>(null);
   const animationControllerRef = useRef<AnimationController | null>(null);
   const lastSimTrajectoryRef = useRef<{ t: number[]; y: number[][]; states: string[] } | null>(null);
+
+  useEffect(() => {
+    const nextKey = `${dialect}\0${documentUri}`;
+    if (prevSimContextKeyRef.current === nextKey) return;
+    prevSimContextKeyRef.current = nextKey;
+    simRunIdRef.current += 1;
+    userSelectionMadeRef.current = false;
+    lastSimTrajectoryRef.current = null;
+    setSimulationVariables([]);
+    setSelectedSimulationVariables([]);
+    setLocalSimulationData(null);
+    setSimulationStatus(null);
+    setAmplSolveResult(null);
+    setSweepResults(null);
+    setSweepState(null);
+    setPscadComplianceReport(null);
+    setPscadExports(null);
+    setSimulationParameters([]);
+    setParameterOverrides(new Map());
+  }, [dialect, documentUri]);
   const [animationMode, setAnimationMode] = useState<"stopped" | "playing" | "paused" | "live">("stopped");
   const [cosimDataSource, setCosimDataSource] = useState<"local" | "mqtt-live" | "historian-replay">("local");
   const mqttSessionId = selectedTreeClassName ? `live-${dialect}-${selectedTreeClassName}` : `live-${dialect}-default`;
-  const mqtt = useMqttSimulation({ source: cosimDataSource, sessionId: mqttSessionId });
+  const [mqttLatestValues, setMqttLatestValues] = useState<Map<string, number>>(() => new Map());
 
   // ── Ribbon Parameters ──
   const ribbonParams = useMemo(() => {
@@ -357,54 +381,47 @@ export function useEditorEngine({
     return extractParametersFromCode(editorValue);
   }, [simulationParameters, editorValue]);
 
-  const handleRibbonParamChange = useCallback((name: string, value: number) => {
+  const handleParameterChange = useCallback((name: string, value: number) => {
     setParameterOverrides((prev) => {
+      if (prev.get(name) === value) return prev;
       const next = new Map(prev);
       next.set(name, value);
       return next;
     });
   }, []);
 
-  const handleRibbonParamReset = useCallback((name: string) => {
+  const handleParameterReset = useCallback((name: string) => {
     setParameterOverrides((prev) => {
+      if (!prev.has(name)) return prev;
       const next = new Map(prev);
       next.delete(name);
       return next;
     });
   }, []);
 
-  const handleParameterChange = (name: string, value: number) => {
-    setParameterOverrides((prev) => {
-      const next = new Map(prev);
-      next.set(name, value);
-      return next;
-    });
-  };
+  const handleRibbonParamChange = handleParameterChange;
+  const handleRibbonParamReset = handleParameterReset;
 
-  const handleParameterReset = (name: string) => {
-    setParameterOverrides((prev) => {
-      const next = new Map(prev);
-      next.delete(name);
-      return next;
-    });
-  };
+  const handleExperimentOverrideChange = useCallback(
+    <K extends keyof ExperimentOverrides>(name: K, value: ExperimentOverrides[K]) => {
+      setExperimentOverrides((prev) => {
+        if (prev[name] === value) return prev;
+        return {
+          ...prev,
+          [name]: value,
+        };
+      });
+    },
+    [],
+  );
 
-  const handleExperimentOverrideChange = <K extends keyof ExperimentOverrides>(
-    name: K,
-    value: ExperimentOverrides[K],
-  ) => {
-    setExperimentOverrides((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-  };
-
-  const handleExperimentOverrideReset = (name: keyof ExperimentOverrides) => {
+  const handleExperimentOverrideReset = useCallback((name: keyof ExperimentOverrides) => {
     setExperimentOverrides((prev) => {
+      if (!(name in prev)) return prev;
       const { [name]: _omitted, ...rest } = prev;
       return rest;
     });
-  };
+  }, []);
 
   const setUserSelectedSimulationVariables = useCallback((action: React.SetStateAction<string[]>) => {
     // Programmatic resets pass [] explicitly; only treat non-empty or functional updates as user selections
@@ -451,36 +468,68 @@ export function useEditorEngine({
     return () => window.removeEventListener("msnet:toggle-simulation-variable", onCosimVariableToggle);
   }, [setShowResultsView]);
 
-  // ── Live MQTT sync ──
+  // ── Live MQTT sync (dynamically loads mqtt only when live streaming is enabled) ──
   useEffect(() => {
-    if (cosimDataSource !== "mqtt-live") return;
-    const client = getEditorMqttClient();
-    const ctrl = animationControllerRef.current;
-    if (ctrl) {
-      ctrl.goLive();
+    if (cosimDataSource !== "mqtt-live") {
+      setMqttLatestValues((prev) => (prev.size > 0 ? new Map() : prev));
+      return;
     }
-    const unsub = client.onVariableUpdate((participantId, variable, value) => {
-      const now = Date.now() / 1000;
-      const controller = animationControllerRef.current;
-      if (controller) {
-        if (controller.mode !== "live") controller.goLive();
-        controller.pushLiveValue(variable, value, now);
-        controller.pushLiveValue(`${participantId}.${variable}`, value, now);
-      }
-      setLocalSimulationData((prev) => {
-        const last = prev && prev.length > 0 ? prev[prev.length - 1] : {};
-        const row: Record<string, number | string> = {
-          ...last,
-          time: now,
-          [variable]: value,
-          [`${participantId}.${variable}`]: value,
+    let cancelled = false;
+    let cleanup: (() => void) | undefined;
+
+    void import("../util/mqtt-client")
+      .then(({ getEditorMqttClient }) => {
+        if (cancelled) return;
+        const client = getEditorMqttClient();
+        const ctrl = animationControllerRef.current;
+        if (ctrl) {
+          ctrl.goLive();
+        }
+        const pids = Array.from(client.participants.keys());
+        for (const pid of pids) {
+          client.subscribeParticipant(mqttSessionId, pid);
+        }
+        const unsub = client.onVariableUpdate((participantId, variable, value) => {
+          const now = Date.now() / 1000;
+          const controller = animationControllerRef.current;
+          if (controller) {
+            if (controller.mode !== "live") controller.goLive();
+            controller.pushLiveValue(variable, value, now);
+            controller.pushLiveValue(`${participantId}.${variable}`, value, now);
+          }
+          setMqttLatestValues((prev) => {
+            const next = new Map(prev);
+            next.set(`${participantId}/${variable}`, value);
+            return next;
+          });
+          setLocalSimulationData((prev) => {
+            const last = prev && prev.length > 0 ? prev[prev.length - 1] : {};
+            const row: Record<string, number | string> = {
+              ...last,
+              time: now,
+              [variable]: value,
+              [`${participantId}.${variable}`]: value,
+            };
+            const next = prev ? [...prev, row] : [row];
+            return next.length > 1500 ? next.slice(next.length - 1500) : next;
+          });
+        });
+        cleanup = () => {
+          unsub();
+          for (const pid of pids) {
+            client.unsubscribeParticipant(mqttSessionId, pid);
+          }
         };
-        const next = prev ? [...prev, row] : [row];
-        return next.length > 1500 ? next.slice(next.length - 1500) : next;
+      })
+      .catch(() => {
+        // Non-fatal if MQTT client fails to load dynamically
       });
-    });
-    return () => unsub();
-  }, [cosimDataSource]);
+
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [cosimDataSource, mqttSessionId]);
 
   // ── Historian Session Replay ──
   const handleReplaySession = useCallback(
@@ -1290,16 +1339,30 @@ export function useEditorEngine({
       ctrl.goLive();
     }
 
-    if (mqtt.latestValues.size > 0) {
-      ctrl.pushLiveBatch(mqtt.latestValues, Date.now() / 1000);
+    if (mqttLatestValues.size > 0) {
+      ctrl.pushLiveBatch(mqttLatestValues, Date.now() / 1000);
     }
-  }, [mqtt.latestValues, cosimDataSource]);
+  }, [mqttLatestValues, cosimDataSource]);
 
   // ── Lightweight re-simulate when parameter overrides change ──
+  const hadOverridesRef = useRef(false);
   useEffect(() => {
-    if ((!showResultsView && !showCadView) || parameterOverrides.size === 0) return;
+    if (parameterOverrides.size > 0) {
+      hadOverridesRef.current = true;
+    }
+    if (!liveSimulate || (!showResultsView && !showCadView)) {
+      if (parameterOverrides.size === 0) {
+        hadOverridesRef.current = false;
+      }
+      return;
+    }
+    if (parameterOverrides.size === 0 && !hadOverridesRef.current) return;
 
+    let cancelled = false;
     const timer = setTimeout(async () => {
+      if (parameterOverrides.size === 0) {
+        hadOverridesRef.current = false;
+      }
       try {
         const isModelicaFamily = !dialect || dialect === "modelica" || dialect === "modelscript";
         const targetClass =
@@ -1308,7 +1371,7 @@ export function useEditorEngine({
             ? await getPrimaryClassName(documentUri, editorValue || content).catch(() => null)
             : null) ||
           undefined;
-        if (!targetClass) return;
+        if (cancelled || !targetClass) return;
         const overrideObj = Object.fromEntries(parameterOverrides);
         const loadedSnap = getInitialSnapshot();
         const result = await simulate(documentUri, {
@@ -1328,20 +1391,25 @@ export function useEditorEngine({
           ...(loadedSnap ? { initialSnapshot: loadedSnap } : {}),
         });
 
-        if (!result) return;
+        if (cancelled || !result) return;
         if (result.error) throw new Error(result.error);
 
         if (result.experiment) {
           const updatedExp = buildExperimentMeta(result.experiment as Record<string, unknown>);
-          setSimExperiment(updatedExp);
-          setCachedSimulator((prev) => ({
-            ...(prev ?? {}),
-            experiment: updatedExp,
-            dae: {
-              ...(prev?.dae ?? {}),
+          setSimExperiment((prev) => (sameExperimentMeta(prev, updatedExp) ? prev : updatedExp));
+          setCachedSimulator((prev) => {
+            if (sameExperimentMeta(prev?.experiment, updatedExp)) {
+              return prev;
+            }
+            return {
+              ...(prev ?? {}),
               experiment: updatedExp,
-            },
-          }));
+              dae: {
+                ...(prev?.dae ?? {}),
+                experiment: updatedExp,
+              },
+            };
+          });
         }
 
         const states = result.states ?? [];
@@ -1390,15 +1458,18 @@ export function useEditorEngine({
         }
         setSimulationStatus({ status: "completed", error: null });
       } catch (e) {
+        if (cancelled) return;
         if ((e as Error).name === "AbortError" || (e as Error).message === "Simulation aborted") return;
         const errMsg = e instanceof Error ? e.message : String(e);
         setSimulationStatus({ status: "failed", error: errMsg });
       }
     }, 300);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
     };
   }, [
+    liveSimulate,
     parameterOverrides,
     sweepState,
     showResultsView,
@@ -1411,6 +1482,7 @@ export function useEditorEngine({
     prefTolerance,
     prefFlattenerBackend,
     buildExperimentMeta,
+    sameExperimentMeta,
     selectedTreeClassName,
     documentUri,
     editorValue,
@@ -1419,10 +1491,13 @@ export function useEditorEngine({
 
   // ── Full Simulation Execution ──
   const handleSimulateImpl = async () => {
+    const runId = ++simRunIdRef.current;
     setSimulationStatus({ status: "pending", error: null });
-    setLocalSimulationData(null);
-    setSimulationVariables([]);
-    setSelectedSimulationVariables([]);
+    if (!liveSimulate) {
+      setLocalSimulationData(null);
+      setSimulationVariables([]);
+      setSelectedSimulationVariables([]);
+    }
     setPscadComplianceReport(null);
     setPscadExports(null);
 
@@ -1457,6 +1532,7 @@ export function useEditorEngine({
             },
           },
         );
+        if (runId !== simRunIdRef.current) return;
         if (!solveRes) {
           throw new Error("AMPL solver returned no result.");
         }
@@ -1468,7 +1544,6 @@ export function useEditorEngine({
         if (shouldRevealResultsView()) {
           setShowResultsView(true);
           if (isNarrow) {
-            setMobileTab("results");
             setTreeVisible(false);
             setView(viewDiagramEnum);
           }
@@ -1482,6 +1557,7 @@ export function useEditorEngine({
       const extractedPrimary = isModelicaFamily
         ? await getPrimaryClassName(documentUri, liveCode).catch(() => null)
         : null;
+      if (runId !== simRunIdRef.current) return;
       const hasSelectedInCode =
         selectedTreeClassName &&
         (selectedTreeClassName.includes(".") || hasModelicaClassDeclaration(liveCode, selectedTreeClassName));
@@ -1490,7 +1566,7 @@ export function useEditorEngine({
       let progressSub: { dispose: () => void } | null = null;
       if (dialect === "pscad") {
         progressSub = await onSimulationProgress((frame) => {
-          if (frame.uri !== documentUri) return;
+          if (runId !== simRunIdRef.current || frame.uri !== documentUri) return;
           setLocalSimulationData((prev) => {
             const row: Record<string, number | string> = { time: frame.timeSec, ...frame.voltages };
             const next = prev ? [...prev, row] : [row];
@@ -1552,6 +1628,8 @@ export function useEditorEngine({
         progressSub?.dispose();
       }
 
+      if (runId !== simRunIdRef.current) return;
+
       if (!result) {
         throw new Error("Simulation returned no result (handler not available for this language).");
       }
@@ -1561,15 +1639,20 @@ export function useEditorEngine({
 
       if (result.experiment) {
         const updatedExp = buildExperimentMeta(result.experiment as Record<string, unknown>);
-        setSimExperiment(updatedExp);
-        setCachedSimulator((prev) => ({
-          ...(prev ?? {}),
-          experiment: updatedExp,
-          dae: {
-            ...(prev?.dae ?? {}),
+        setSimExperiment((prev) => (sameExperimentMeta(prev, updatedExp) ? prev : updatedExp));
+        setCachedSimulator((prev) => {
+          if (sameExperimentMeta(prev?.experiment, updatedExp)) {
+            return prev;
+          }
+          return {
+            ...(prev ?? {}),
             experiment: updatedExp,
-          },
-        }));
+            dae: {
+              ...(prev?.dae ?? {}),
+              experiment: updatedExp,
+            },
+          };
+        });
       }
 
       setSimulationParameters((result.parameters as ParameterInfo[] | undefined) ?? []);
@@ -1648,7 +1731,6 @@ export function useEditorEngine({
       if (shouldRevealResultsView()) {
         setShowResultsView(true);
         if (isNarrow) {
-          setMobileTab("results");
           setTreeVisible(false);
           setView(viewDiagramEnum);
         }
@@ -1705,6 +1787,7 @@ export function useEditorEngine({
         }
       }
     } catch (e: unknown) {
+      if (runId !== simRunIdRef.current) return;
       if (e instanceof Error && e.message === "Simulation aborted") {
         return;
       }
@@ -1712,7 +1795,6 @@ export function useEditorEngine({
       if (shouldRevealResultsView()) {
         setShowResultsView(true);
         if (isNarrow) {
-          setMobileTab("results");
           setTreeVisible(false);
           setView(viewDiagramEnum);
         }

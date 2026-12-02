@@ -91,8 +91,8 @@ export const doe2Grammar = language({
 
     MaterialCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("MATERIAL", "material")),
         repeat($.ParamItem),
         "..",
@@ -100,8 +100,8 @@ export const doe2Grammar = language({
 
     LayersCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("LAYERS", "layers")),
         repeat($.ParamItem),
         "..",
@@ -109,8 +109,8 @@ export const doe2Grammar = language({
 
     ConstructionCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("CONSTRUCTION", "construction")),
         repeat($.ParamItem),
         "..",
@@ -118,8 +118,8 @@ export const doe2Grammar = language({
 
     GlassTypeCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("GLASS-TYPE", "glass-type")),
         repeat($.ParamItem),
         "..",
@@ -127,8 +127,8 @@ export const doe2Grammar = language({
 
     ScheduleCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken(
           "keyword",
           choice(
@@ -152,8 +152,8 @@ export const doe2Grammar = language({
 
     SpaceCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("SPACE", "space")),
         repeat($.ParamItem),
         "..",
@@ -161,8 +161,8 @@ export const doe2Grammar = language({
 
     EnvelopeCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken(
           "keyword",
           choice(
@@ -184,8 +184,8 @@ export const doe2Grammar = language({
 
     ZoneCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("ZONE", "zone")),
         repeat($.ParamItem),
         "..",
@@ -193,8 +193,8 @@ export const doe2Grammar = language({
 
     SystemCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("SYSTEM", "system")),
         repeat($.ParamItem),
         "..",
@@ -202,21 +202,33 @@ export const doe2Grammar = language({
 
     PlantCommand: ($) =>
       seq(
-        field("name", $.ObjectName),
-        "=",
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
         semanticToken("keyword", choice("PLANT-EQUIPMENT", "plant-equipment")),
         repeat($.ParamItem),
         "..",
       ),
 
     NamedCommand: ($) =>
-      seq(field("name", $.ObjectName), "=", field("command", $.Identifier), repeat($.ParamItem), ".."),
+      seq(
+        semanticToken("class", field("name", $.ObjectName), ["declaration"]),
+        semanticToken("operator", "="),
+        semanticToken("keyword", field("command", $.Identifier)),
+        repeat($.ParamItem),
+        "..",
+      ),
 
-    UnnamedCommand: ($) => seq(field("command", $.Identifier), repeat($.ParamItem), ".."),
+    UnnamedCommand: ($) => seq(semanticToken("keyword", field("command", $.Identifier)), repeat($.ParamItem), ".."),
 
     ParamItem: ($) => choice($.KeywordAssign, $.ScheduleClause, $.Value),
 
-    KeywordAssign: ($) => seq(field("key", $.Identifier), "=", field("value", $.Value), optional(",")),
+    KeywordAssign: ($) =>
+      seq(
+        semanticToken("property", field("key", $.Identifier)),
+        semanticToken("operator", "="),
+        field("value", $.Value),
+        optional(","),
+      ),
 
     ScheduleClause: ($) =>
       seq("(", field("start", $.Value), ",", field("end", $.Value), ")", field("value", $.Value), optional(",")),
@@ -227,9 +239,9 @@ export const doe2Grammar = language({
 
     ObjectName: ($) => choice($.StringLiteral, $.Identifier),
 
-    CommentLine: () => /\$.*/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_/-]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
+    CommentLine: () => semanticToken("comment", /\$.*/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_/-]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
   },
 });

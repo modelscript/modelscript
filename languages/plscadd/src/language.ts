@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { cardDeckRules, choice, language, semanticToken, token, type ActionExecutionContext } from "@modelscript/dsl";
 import { registerBuiltInPlsCaddLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerPlsCaddToDae } from "./dae/plscadd-to-dae.js";
 import { canIndexPlsCadd, indexPlsCaddDocument } from "./indexing.js";
@@ -73,8 +73,17 @@ export const plscaddLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", token(choice(/\/\/[^\r\n]*/, /#[^\r\n]*/)))],
+  rules: {
+    ...cardDeckRules,
+    DeckToken: ($) =>
+      choice($["DeckNumber"]!, $["DeckString"]!, $["DeckKeyword"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
+    DeckKeyword: () => semanticToken("keyword", choice("LINE", "CONDUCTOR", "STRUCTURE", "SPAN", "TERRAIN")),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default plscaddLanguage;

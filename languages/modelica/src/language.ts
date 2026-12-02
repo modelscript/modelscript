@@ -964,30 +964,36 @@ export const modelicaLanguage = language({
 
     // A.2.1 Stored Definition – Within
     stored_definition: ($) =>
-      seq(optional($["within_clause"]!), repeat(seq(optional("final"), $["class_definition"]!, ";"))),
-    within_clause: ($) => seq("within", optional($["name"]!), ";"),
+      seq(
+        optional($["within_clause"]!),
+        repeat(seq(optional(semanticToken("keyword", "final")), $["class_definition"]!, ";")),
+      ),
+    within_clause: ($) => seq(semanticToken("keyword", "within"), optional($["name"]!), ";"),
 
     // A.2.2 Class Definition
     class_definition: ($) =>
       seq(
-        optional("encapsulated"),
+        optional(semanticToken("keyword", "encapsulated")),
         field("class_prefixes", $["class_prefixes"]!),
         field("class_specifier", $["class_specifier"]!),
       ),
 
     class_prefixes: () =>
       seq(
-        optional("partial"),
-        choice(
-          "class",
-          "model",
-          "block",
-          "type",
-          "package",
-          seq(optional("expandable"), "connector"),
-          seq(optional(choice("pure", "impure")), "function"),
-          seq("operator", optional(choice("record", "function"))),
-          "record",
+        optional(semanticToken("keyword", "partial")),
+        semanticToken(
+          "keyword",
+          choice(
+            "class",
+            "model",
+            "block",
+            "type",
+            "package",
+            seq(optional("expandable"), "connector"),
+            seq(optional(choice("pure", "impure")), "function"),
+            seq("operator", optional(choice("record", "function"))),
+            "record",
+          ),
         ),
       ),
 
@@ -999,17 +1005,17 @@ export const modelicaLanguage = language({
           semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
           field("description", optional($["description_string"]!)),
           field("composition", $["composition"]!),
-          "end",
-          optional(semanticToken("class", field("end_name", $["identifier"]!), ["declaration"])),
+          semanticToken("keyword", "end"),
+          optional(semanticToken("class", field("end_name", $["identifier"]!))),
         ),
         seq(
-          "extends",
+          semanticToken("keyword", "extends"),
           semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
           optional($["class_modification"]!),
           field("description", optional($["description_string"]!)),
           field("composition", $["composition"]!),
-          "end",
-          optional(semanticToken("class", field("end_name", $["identifier"]!), ["declaration"])),
+          semanticToken("keyword", "end"),
+          optional(semanticToken("class", field("end_name", $["identifier"]!))),
         ),
       ),
 
@@ -1017,7 +1023,7 @@ export const modelicaLanguage = language({
       choice(
         seq(
           semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
-          "=",
+          semanticToken("operator", "="),
           field("base_prefix", $["base_prefix"]!),
           field("type_specifier", $["type_specifier"]!),
           optional(field("array_subscripts", $["array_subscripts"]!)),
@@ -1026,17 +1032,17 @@ export const modelicaLanguage = language({
         ),
         seq(
           semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
-          "=",
-          "enumeration",
+          semanticToken("operator", "="),
+          semanticToken("keyword", "enumeration"),
           "(",
-          choice(optional(field("enum_list", $["enum_list"]!)), ":"),
+          choice(optional(field("enum_list", $["enum_list"]!)), semanticToken("operator", ":")),
           ")",
           field("description", $["description"]!),
         ),
         seq(
           semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
-          "=",
-          "$overload",
+          semanticToken("operator", "="),
+          semanticToken("keyword", "$overload"),
           "(",
           $["type_specifier"]!,
           repeat(seq(",", $["type_specifier"]!)),
@@ -1048,8 +1054,8 @@ export const modelicaLanguage = language({
     der_class_specifier: ($) =>
       seq(
         semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
-        "=",
-        "der",
+        semanticToken("operator", "="),
+        semanticToken("keyword", "der"),
         "(",
         $["type_specifier"]!,
         ",",
@@ -1070,8 +1076,8 @@ export const modelicaLanguage = language({
         $["element_list"]!,
         repeat(
           choice(
-            seq("public", $["element_list"]!),
-            seq("protected", $["element_list"]!),
+            seq(semanticToken("keyword", "public"), $["element_list"]!),
+            seq(semanticToken("keyword", "protected"), $["element_list"]!),
             $["equation_section"]!,
             $["algorithm_section"]!,
           ),
@@ -1083,7 +1089,7 @@ export const modelicaLanguage = language({
 
     external_clause: ($) =>
       seq(
-        "external",
+        semanticToken("keyword", "external"),
         optional($["language_specification"]!),
         optional($["external_function_call"]!),
         optional($["annotation_clause"]!),
@@ -1093,8 +1099,15 @@ export const modelicaLanguage = language({
 
     external_function_call: ($) =>
       choice(
-        seq($["component_reference"]!, "=", $["identifier"]!, "(", optional($["expression_list"]!), ")"),
-        seq($["identifier"]!, "(", optional($["expression_list"]!), ")"),
+        seq(
+          $["component_reference"]!,
+          semanticToken("operator", "="),
+          semanticToken("function", $["identifier"]!),
+          "(",
+          optional($["expression_list"]!),
+          ")",
+        ),
+        seq(semanticToken("function", $["identifier"]!), "(", optional($["expression_list"]!), ")"),
       ),
 
     element_list: ($) =>
@@ -1105,15 +1118,15 @@ export const modelicaLanguage = language({
         field("import_clause", $["import_clause"]!),
         field("extends_clause", $["extends_clause"]!),
         seq(
-          optional("redeclare"),
-          optional("final"),
-          optional("inner"),
-          optional("outer"),
+          optional(semanticToken("keyword", "redeclare")),
+          optional(semanticToken("keyword", "final")),
+          optional(semanticToken("keyword", "inner")),
+          optional(semanticToken("keyword", "outer")),
           choice(
             field("class_definition", $["class_definition"]!),
             field("component_clause", $["component_clause"]!),
             seq(
-              "replaceable",
+              semanticToken("keyword", "replaceable"),
               choice(
                 field("class_definition", $["class_definition"]!),
                 field("component_clause", $["component_clause"]!),
@@ -1128,11 +1141,15 @@ export const modelicaLanguage = language({
 
     import_clause: ($) =>
       seq(
-        "import",
+        semanticToken("keyword", "import"),
         choice(
-          seq(field("alias", $["identifier"]!), "=", field("name", $["name"]!)),
           seq(
-            field("name", $["name"]!),
+            semanticToken("namespace", field("alias", $["identifier"]!), ["declaration"]),
+            semanticToken("operator", "="),
+            semanticToken("namespace", field("name", $["name"]!)),
+          ),
+          seq(
+            semanticToken("namespace", field("name", $["name"]!)),
             optional(choice(".*", seq(".", choice("*", seq("{", field("import_list", $["import_list"]!), "}"))))),
           ),
         ),
@@ -1144,7 +1161,7 @@ export const modelicaLanguage = language({
     // A.2.3 Extends
     extends_clause: ($) =>
       seq(
-        "extends",
+        semanticToken("keyword", "extends"),
         field("type_specifier", $["type_specifier"]!),
         optional($["class_or_inheritance_modification"]!),
         optional($["annotation_clause"]!),
@@ -1152,7 +1169,7 @@ export const modelicaLanguage = language({
 
     constraining_clause: ($) =>
       seq(
-        choice("constrainedby", "extends"),
+        semanticToken("keyword", choice("constrainedby", "extends")),
         field("type_specifier", $["type_specifier"]!),
         optional(field("modification", $["class_modification"]!)),
       ),
@@ -1165,7 +1182,8 @@ export const modelicaLanguage = language({
         repeat(seq(",", choice($["argument"]!, $["inheritance_modification"]!))),
       ),
 
-    inheritance_modification: ($) => seq("break", choice($["connect_equation"]!, $["identifier"]!)),
+    inheritance_modification: ($) =>
+      seq(semanticToken("keyword", "break"), choice($["connect_equation"]!, $["identifier"]!)),
 
     // A.2.4 Component Clause
     component_clause: ($) =>
@@ -1186,12 +1204,15 @@ export const modelicaLanguage = language({
     type_prefix: () =>
       choice(
         seq(
-          choice("flow", "stream"),
-          optional(choice("discrete", "parameter", "constant")),
-          optional(choice("input", "output")),
+          semanticToken("keyword", choice("flow", "stream")),
+          optional(semanticToken("keyword", choice("discrete", "parameter", "constant"))),
+          optional(semanticToken("keyword", choice("input", "output"))),
         ),
-        seq(choice("discrete", "parameter", "constant"), optional(choice("input", "output"))),
-        choice("input", "output"),
+        seq(
+          semanticToken("keyword", choice("discrete", "parameter", "constant")),
+          optional(semanticToken("keyword", choice("input", "output"))),
+        ),
+        semanticToken("keyword", choice("input", "output")),
       ),
 
     component_list: ($) =>
@@ -1207,11 +1228,11 @@ export const modelicaLanguage = language({
         field("description", $["description"]!),
       ),
 
-    condition_attribute: ($) => seq("if", $["expression"]!),
+    condition_attribute: ($) => seq(semanticToken("keyword", "if"), $["expression"]!),
 
     declaration: ($) =>
       seq(
-        semanticToken("property", field("name", $["identifier"]!)),
+        semanticToken("property", field("name", $["identifier"]!), ["declaration"]),
         optional(field("array_subscripts", $["array_subscripts"]!)),
         optional(field("modification", $["modification"]!)),
       ),
@@ -1221,12 +1242,14 @@ export const modelicaLanguage = language({
       choice(
         seq(
           field("class_modification", $["class_modification"]!),
-          optional(seq("=", field("modification_expression", $["modification_expression"]!))),
+          optional(
+            seq(semanticToken("operator", "="), field("modification_expression", $["modification_expression"]!)),
+          ),
         ),
-        seq("=", field("modification_expression", $["modification_expression"]!)),
+        seq(semanticToken("operator", "="), field("modification_expression", $["modification_expression"]!)),
       ),
 
-    modification_expression: ($) => choice($["expression"]!, "break"),
+    modification_expression: ($) => choice($["expression"]!, semanticToken("keyword", "break")),
 
     class_modification: ($) => seq("(", optional($["argument_list"]!), ")"),
 
@@ -1236,8 +1259,8 @@ export const modelicaLanguage = language({
 
     element_modification_or_replaceable: ($) =>
       seq(
-        optional(field("is_each", "each")),
-        optional(field("is_final", "final")),
+        optional(semanticToken("keyword", field("is_each", "each"))),
+        optional(semanticToken("keyword", field("is_final", "final"))),
         choice(field("modification", $["element_modification"]!), field("replaceable", $["element_replaceable"]!)),
       ),
 
@@ -1250,9 +1273,9 @@ export const modelicaLanguage = language({
 
     element_redeclaration: ($) =>
       seq(
-        "redeclare",
-        optional(field("is_each", "each")),
-        optional(field("is_final", "final")),
+        semanticToken("keyword", "redeclare"),
+        optional(semanticToken("keyword", field("is_each", "each"))),
+        optional(semanticToken("keyword", field("is_final", "final"))),
         choice(
           field("class_definition", $["class_definition"]!),
           field("component_clause1", $["component_clause1"]!),
@@ -1262,7 +1285,7 @@ export const modelicaLanguage = language({
 
     element_replaceable: ($) =>
       seq(
-        "replaceable",
+        semanticToken("keyword", "replaceable"),
         choice(field("class_definition", $["class_definition"]!), field("component_clause1", $["component_clause1"]!)),
         optional(field("constraining_clause", $["constraining_clause"]!)),
       ),
@@ -1285,15 +1308,15 @@ export const modelicaLanguage = language({
     // A.2.6 Equations
     equation_section: ($) =>
       seq(
-        optional("initial"),
-        "equation",
+        optional(semanticToken("keyword", "initial")),
+        semanticToken("keyword", "equation"),
         repeat(choice(seq($["some_equation"]!, ";"), seq($["annotation_clause"]!, ";"))),
       ),
 
     algorithm_section: ($) =>
       seq(
-        optional("initial"),
-        "algorithm",
+        optional(semanticToken("keyword", "initial")),
+        semanticToken("keyword", "algorithm"),
         repeat(choice(seq($["statement"]!, ";"), seq($["annotation_clause"]!, ";"))),
       ),
 
@@ -1312,15 +1335,16 @@ export const modelicaLanguage = language({
     // GLR parsers handle this without needing left-factoring!
     equation_or_procedure: ($) => choice($["simple_equation"]!, $["function_call"]!),
 
-    simple_equation: ($) => seq(field("lhs", $["lhs_expression"]!), "=", field("rhs", $["expression"]!)),
+    simple_equation: ($) =>
+      seq(field("lhs", $["lhs_expression"]!), semanticToken("operator", "="), field("rhs", $["expression"]!)),
 
     statement: ($) =>
       seq(
         choice(
           $["statement_or_procedure"]!,
-          seq("(", $["output_expression_list"]!, ")", ":=", $["function_call"]!),
-          "break",
-          "return",
+          seq("(", $["output_expression_list"]!, ")", semanticToken("operator", ":="), $["function_call"]!),
+          semanticToken("keyword", "break"),
+          semanticToken("keyword", "return"),
           $["if_statement"]!,
           $["for_statement"]!,
           $["while_statement"]!,
@@ -1333,8 +1357,19 @@ export const modelicaLanguage = language({
 
     assignment_statement: ($) =>
       choice(
-        seq(field("target", $["component_reference"]!), ":=", field("value", $["expression"]!)),
-        seq("der", "(", field("target", $["component_reference"]!), ")", ":=", field("value", $["expression"]!)),
+        seq(
+          field("target", $["component_reference"]!),
+          semanticToken("operator", ":="),
+          field("value", $["expression"]!),
+        ),
+        seq(
+          semanticToken("keyword", "der"),
+          "(",
+          field("target", $["component_reference"]!),
+          ")",
+          semanticToken("operator", ":="),
+          field("value", $["expression"]!),
+        ),
       ),
 
     function_call: ($) =>
@@ -1342,107 +1377,118 @@ export const modelicaLanguage = language({
 
     if_equation: ($) =>
       seq(
-        "if",
+        semanticToken("keyword", "if"),
         field("condition", $["expression"]!),
-        "then",
+        semanticToken("keyword", "then"),
         field("body", repeat(seq($["some_equation"]!, ";"))),
         repeat(
           seq(
-            "elseif",
+            semanticToken("keyword", "elseif"),
             field("elseCondition", $["expression"]!),
-            "then",
+            semanticToken("keyword", "then"),
             field("elseBody", repeat(seq($["some_equation"]!, ";"))),
           ),
         ),
-        optional(seq("else", field("finalBody", repeat(seq($["some_equation"]!, ";"))))),
-        "end if",
+        optional(seq(semanticToken("keyword", "else"), field("finalBody", repeat(seq($["some_equation"]!, ";"))))),
+        semanticToken("keyword", "end if"),
       ),
 
     if_statement: ($) =>
       seq(
-        "if",
+        semanticToken("keyword", "if"),
         field("condition", $["expression"]!),
-        "then",
+        semanticToken("keyword", "then"),
         field("body", repeat(seq($["statement"]!, ";"))),
         repeat(
           seq(
-            "elseif",
+            semanticToken("keyword", "elseif"),
             field("elseCondition", $["expression"]!),
-            "then",
+            semanticToken("keyword", "then"),
             field("elseBody", repeat(seq($["statement"]!, ";"))),
           ),
         ),
-        optional(seq("else", field("finalBody", repeat(seq($["statement"]!, ";"))))),
-        "end if",
+        optional(seq(semanticToken("keyword", "else"), field("finalBody", repeat(seq($["statement"]!, ";"))))),
+        semanticToken("keyword", "end if"),
       ),
 
     for_equation: ($) =>
       seq(
-        "for",
+        semanticToken("keyword", "for"),
         field("indices", $["for_indices"]!),
-        "loop",
+        semanticToken("keyword", "loop"),
         field("body", repeat(seq($["some_equation"]!, ";"))),
-        "end for",
+        semanticToken("keyword", "end for"),
       ),
 
     for_statement: ($) =>
       seq(
-        "for",
+        semanticToken("keyword", "for"),
         field("indices", $["for_indices"]!),
-        "loop",
+        semanticToken("keyword", "loop"),
         field("body", repeat(seq($["statement"]!, ";"))),
-        "end for",
+        semanticToken("keyword", "end for"),
       ),
 
     for_indices: ($) => seq($["for_index"]!, repeat(seq(",", $["for_index"]!))),
 
-    for_index: ($) => seq(field("variable", $["identifier"]!), optional(seq("in", field("range", $["expression"]!)))),
+    for_index: ($) =>
+      seq(
+        semanticToken("variable", field("variable", $["identifier"]!), ["declaration"]),
+        optional(seq(semanticToken("keyword", "in"), field("range", $["expression"]!))),
+      ),
 
     while_statement: ($) =>
       seq(
-        "while",
+        semanticToken("keyword", "while"),
         field("condition", $["expression"]!),
-        "loop",
+        semanticToken("keyword", "loop"),
         field("body", repeat(seq($["statement"]!, ";"))),
-        "end while",
+        semanticToken("keyword", "end while"),
       ),
 
     when_equation: ($) =>
       seq(
-        "when",
+        semanticToken("keyword", "when"),
         field("condition", $["expression"]!),
-        "then",
+        semanticToken("keyword", "then"),
         field("body", repeat(seq($["some_equation"]!, ";"))),
         repeat(
           seq(
-            "elsewhen",
+            semanticToken("keyword", "elsewhen"),
             field("elseCondition", $["expression"]!),
-            "then",
+            semanticToken("keyword", "then"),
             field("elseBody", repeat(seq($["some_equation"]!, ";"))),
           ),
         ),
-        "end when",
+        semanticToken("keyword", "end when"),
       ),
 
     when_statement: ($) =>
       seq(
-        "when",
+        semanticToken("keyword", "when"),
         field("condition", $["expression"]!),
-        "then",
+        semanticToken("keyword", "then"),
         field("body", repeat(seq($["statement"]!, ";"))),
         repeat(
           seq(
-            "elsewhen",
+            semanticToken("keyword", "elsewhen"),
             field("elseCondition", $["expression"]!),
-            "then",
+            semanticToken("keyword", "then"),
             field("elseBody", repeat(seq($["statement"]!, ";"))),
           ),
         ),
-        "end when",
+        semanticToken("keyword", "end when"),
       ),
 
     connect_equation: ($) =>
-      seq("connect", "(", field("lhs", $["component_reference"]!), ",", field("rhs", $["component_reference"]!), ")"),
+      seq(
+        semanticToken("keyword", "connect"),
+        "(",
+        field("lhs", $["component_reference"]!),
+        ",",
+        field("rhs", $["component_reference"]!),
+        ")",
+      ),
 
     // A.2.7 Expressions (Flattened for AST efficiency)
     expression: ($) =>
@@ -1453,34 +1499,50 @@ export const modelicaLanguage = language({
         prec(
           PRECEDENCE.if_exp,
           seq(
-            "if",
+            semanticToken("keyword", "if"),
             $["expression"]!,
-            "then",
+            semanticToken("keyword", "then"),
             $["expression"]!,
-            repeat(seq("elseif", $["expression"]!, "then", $["expression"]!)),
-            "else",
+            repeat(
+              seq(
+                semanticToken("keyword", "elseif"),
+                $["expression"]!,
+                semanticToken("keyword", "then"),
+                $["expression"]!,
+              ),
+            ),
+            semanticToken("keyword", "else"),
             $["expression"]!,
           ),
         ),
 
         // range (:)
-        prec.left(PRECEDENCE.range, seq(field("left", $["expression"]!), ":", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.range,
+          seq(field("left", $["expression"]!), semanticToken("operator", ":"), field("right", $["expression"]!)),
+        ),
 
         // logical or
-        prec.left(PRECEDENCE.or, seq(field("left", $["expression"]!), "or", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.or,
+          seq(field("left", $["expression"]!), semanticToken("keyword", "or"), field("right", $["expression"]!)),
+        ),
 
         // logical and
-        prec.left(PRECEDENCE.and, seq(field("left", $["expression"]!), "and", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.and,
+          seq(field("left", $["expression"]!), semanticToken("keyword", "and"), field("right", $["expression"]!)),
+        ),
 
         // logical not
-        prec(PRECEDENCE.not, seq("not", field("operand", $["expression"]!))),
+        prec(PRECEDENCE.not, seq(semanticToken("keyword", "not"), field("operand", $["expression"]!))),
 
         // relation
         prec.left(
           PRECEDENCE.relational,
           seq(
             field("left", $["expression"]!),
-            choice("<", "<=", ">", ">=", "==", "<>"),
+            semanticToken("operator", choice("<", "<=", ">", ">=", "==", "<>")),
             field("right", $["expression"]!),
           ),
         ),
@@ -1488,41 +1550,56 @@ export const modelicaLanguage = language({
         // add/sub
         prec.left(
           PRECEDENCE.add,
-          seq(field("left", $["expression"]!), choice("+", "-", ".+", ".-"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["expression"]!),
+            semanticToken("operator", choice("+", "-", ".+", ".-")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // unary add/sub
-        prec(PRECEDENCE.unary, seq(choice("+", "-", ".+", ".-"), field("operand", $["expression"]!))),
+        prec(
+          PRECEDENCE.unary,
+          seq(semanticToken("operator", choice("+", "-", ".+", ".-")), field("operand", $["expression"]!)),
+        ),
 
         // mul/div
         prec.left(
           PRECEDENCE.mul,
-          seq(field("left", $["expression"]!), choice("*", "/", ".*", "./"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["expression"]!),
+            semanticToken("operator", choice("*", "/", ".*", "./")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // exp
         prec.right(
           PRECEDENCE.exp,
-          seq(field("left", $["expression"]!), choice("^", ".^"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["expression"]!),
+            semanticToken("operator", choice("^", ".^")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // postfix transpose (')
-        prec(PRECEDENCE.postfix_transpose, seq(field("operand", $["primary"]!), "'")),
+        prec(PRECEDENCE.postfix_transpose, seq(field("operand", $["primary"]!), semanticToken("operator", "'"))),
       ),
 
     primary: ($) =>
       choice(
         $["unsigned_number"]!,
         $["string_literal"]!,
-        "false",
-        "true",
-        "time",
-        seq("time", $["array_subscripts"]!),
-        "end",
+        semanticToken("keyword", "false"),
+        semanticToken("keyword", "true"),
+        semanticToken("keyword", "time"),
+        seq(semanticToken("keyword", "time"), $["array_subscripts"]!),
+        semanticToken("keyword", "end"),
         seq(field("callee", $["component_reference"]!), field("args", $["function_call_args"]!)),
-        seq("der", "(", field("argument", $["expression_list"]!), ")"),
-        seq("initial", "(", ")"),
-        seq("pure", "(", optional(field("args", $["function_arguments"]!)), ")"),
+        seq(semanticToken("keyword", "der"), "(", field("argument", $["expression_list"]!), ")"),
+        seq(semanticToken("keyword", "initial"), "(", ")"),
+        seq(semanticToken("keyword", "pure"), "(", optional(field("args", $["function_arguments"]!)), ")"),
         $["component_reference"]!,
         seq(
           "(",
@@ -1539,23 +1616,32 @@ export const modelicaLanguage = language({
         $["lhs_primary"]!,
 
         // range (:)
-        prec.left(PRECEDENCE.range, seq(field("left", $["lhs_expression"]!), ":", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.range,
+          seq(field("left", $["lhs_expression"]!), semanticToken("operator", ":"), field("right", $["expression"]!)),
+        ),
 
         // logical or
-        prec.left(PRECEDENCE.or, seq(field("left", $["lhs_expression"]!), "or", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.or,
+          seq(field("left", $["lhs_expression"]!), semanticToken("keyword", "or"), field("right", $["expression"]!)),
+        ),
 
         // logical and
-        prec.left(PRECEDENCE.and, seq(field("left", $["lhs_expression"]!), "and", field("right", $["expression"]!))),
+        prec.left(
+          PRECEDENCE.and,
+          seq(field("left", $["lhs_expression"]!), semanticToken("keyword", "and"), field("right", $["expression"]!)),
+        ),
 
         // logical not
-        prec(PRECEDENCE.not, seq("not", field("operand", $["expression"]!))),
+        prec(PRECEDENCE.not, seq(semanticToken("keyword", "not"), field("operand", $["expression"]!))),
 
         // relation
         prec.left(
           PRECEDENCE.relational,
           seq(
             field("left", $["lhs_expression"]!),
-            choice("<", "<=", ">", ">=", "==", "<>"),
+            semanticToken("operator", choice("<", "<=", ">", ">=", "==", "<>")),
             field("right", $["expression"]!),
           ),
         ),
@@ -1563,39 +1649,54 @@ export const modelicaLanguage = language({
         // add/sub
         prec.left(
           PRECEDENCE.add,
-          seq(field("left", $["lhs_expression"]!), choice("+", "-", ".+", ".-"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["lhs_expression"]!),
+            semanticToken("operator", choice("+", "-", ".+", ".-")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // unary add/sub
-        prec(PRECEDENCE.unary, seq(choice("+", "-", ".+", ".-"), field("operand", $["expression"]!))),
+        prec(
+          PRECEDENCE.unary,
+          seq(semanticToken("operator", choice("+", "-", ".+", ".-")), field("operand", $["expression"]!)),
+        ),
 
         // mul/div
         prec.left(
           PRECEDENCE.mul,
-          seq(field("left", $["lhs_expression"]!), choice("*", "/", ".*", "./"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["lhs_expression"]!),
+            semanticToken("operator", choice("*", "/", ".*", "./")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // exp
         prec.right(
           PRECEDENCE.exp,
-          seq(field("left", $["lhs_expression"]!), choice("^", ".^"), field("right", $["expression"]!)),
+          seq(
+            field("left", $["lhs_expression"]!),
+            semanticToken("operator", choice("^", ".^")),
+            field("right", $["expression"]!),
+          ),
         ),
 
         // postfix transpose (')
-        prec(PRECEDENCE.postfix_transpose, seq(field("operand", $["lhs_primary"]!), "'")),
+        prec(PRECEDENCE.postfix_transpose, seq(field("operand", $["lhs_primary"]!), semanticToken("operator", "'"))),
       ),
 
     lhs_primary: ($) =>
       choice(
         $["unsigned_number"]!,
         $["string_literal"]!,
-        "false",
-        "true",
-        "time",
-        seq("time", $["array_subscripts"]!),
+        semanticToken("keyword", "false"),
+        semanticToken("keyword", "true"),
+        semanticToken("keyword", "time"),
+        seq(semanticToken("keyword", "time"), $["array_subscripts"]!),
         seq(field("callee", $["component_reference"]!), field("args", $["function_call_args"]!)),
-        seq("der", "(", field("argument", $["expression_list"]!), ")"),
-        seq("pure", "(", optional(field("args", $["function_arguments"]!)), ")"),
+        seq(semanticToken("keyword", "der"), "(", field("argument", $["expression_list"]!), ")"),
+        seq(semanticToken("keyword", "pure"), "(", optional(field("args", $["function_arguments"]!)), ")"),
         $["component_reference"]!,
         seq(
           "(",
@@ -1609,11 +1710,7 @@ export const modelicaLanguage = language({
 
     unsigned_number: ($) => choice($["unsigned_integer"]!, $["unsigned_real"]!),
 
-    type_specifier: ($) =>
-      choice(
-        seq(".", semanticToken("class", $["name"]!, ["declaration"])),
-        semanticToken("class", $["name"]!, ["declaration"]),
-      ),
+    type_specifier: ($) => choice(seq(".", semanticToken("type", $["name"]!)), semanticToken("type", $["name"]!)),
 
     name: ($) => choice($["identifier"]!, prec.left(1, seq($["name"]!, ".", $["identifier"]!))),
 
@@ -1635,8 +1732,14 @@ export const modelicaLanguage = language({
     result_reference: ($) =>
       choice(
         $["component_reference"]!,
-        "time",
-        seq("der", "(", choice($["component_reference"]!, "time"), optional(seq(",", $["unsigned_integer"]!)), ")"),
+        semanticToken("keyword", "time"),
+        seq(
+          semanticToken("keyword", "der"),
+          "(",
+          choice($["component_reference"]!, semanticToken("keyword", "time")),
+          optional(seq(",", $["unsigned_integer"]!)),
+          ")",
+        ),
       ),
 
     function_call_args: ($) => choice(seq("(", ")"), seq("(", $["function_arguments"]!, ")")),
@@ -1644,7 +1747,7 @@ export const modelicaLanguage = language({
     function_arguments: ($) =>
       choice(
         seq($["function_argument"]!, optional(seq(",", $["function_arguments_non_first"]!))),
-        seq($["expression"]!, "for", $["for_indices"]!),
+        seq($["expression"]!, semanticToken("keyword", "for"), $["for_indices"]!),
         $["named_arguments"]!,
       ),
 
@@ -1655,19 +1758,28 @@ export const modelicaLanguage = language({
       ),
 
     array_arguments: ($) =>
-      seq($["expression"]!, optional(choice(seq(",", $["array_arguments_non_first"]!), seq("for", $["for_indices"]!)))),
+      seq(
+        $["expression"]!,
+        optional(
+          choice(seq(",", $["array_arguments_non_first"]!), seq(semanticToken("keyword", "for"), $["for_indices"]!)),
+        ),
+      ),
 
     array_arguments_non_first: ($) => seq($["expression"]!, optional(seq(",", $["array_arguments_non_first"]!))),
 
     named_arguments: ($) => seq($["named_argument"]!, optional(seq(",", $["named_arguments"]!))),
 
     named_argument: ($) =>
-      seq(semanticToken("property", field("name", $["identifier"]!)), "=", field("value", $["function_argument"]!)),
+      seq(
+        semanticToken("property", field("name", $["identifier"]!)),
+        semanticToken("operator", "="),
+        field("value", $["function_argument"]!),
+      ),
 
     function_argument: ($) => choice($["function_partial_application"]!, $["expression"]!),
 
     function_partial_application: ($) =>
-      seq("function", $["type_specifier"]!, "(", optional($["named_arguments"]!), ")"),
+      seq(semanticToken("keyword", "function"), $["type_specifier"]!, "(", optional($["named_arguments"]!), ")"),
 
     output_expression_list: ($) =>
       choice(
@@ -1679,16 +1791,17 @@ export const modelicaLanguage = language({
 
     array_subscripts: ($) => seq("[", $["subscript"]!, repeat(seq(",", $["subscript"]!)), "]"),
 
-    subscript: ($) => choice(field("flexible", ":"), field("expression", $["expression"]!)),
+    subscript: ($) => choice(semanticToken("operator", field("flexible", ":")), field("expression", $["expression"]!)),
 
     description: ($) => seq(optional($["description_string"]!), optional($["annotation_clause"]!)),
 
-    description_string: ($) => seq($["string_literal"]!, repeat(seq("+", $["string_literal"]!))),
+    description_string: ($) =>
+      seq($["string_literal"]!, repeat(seq(semanticToken("operator", "+"), $["string_literal"]!))),
 
-    annotation_clause: ($) => seq("annotation", $["class_modification"]!),
+    annotation_clause: ($) => seq(semanticToken("keyword", "annotation"), $["class_modification"]!),
 
     // Tokens
-    identifier: () => token(/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\r\n]|\\.)*'/),
+    identifier: () => semanticToken("variable", token(/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\r\n]|\\.)*'/)),
     string_literal: () => semanticToken("string", token(/"(?:[^"\\]|\\.)*"/)),
     unsigned_integer: () => semanticToken("number", token(/\d+/)),
     unsigned_real: () =>

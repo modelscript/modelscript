@@ -763,6 +763,7 @@ export async function verifyAllInLsp<T = Record<string, unknown>>(
     uri?: string;
     target?: string;
     all?: boolean;
+    options?: Record<string, unknown>;
   } = {},
 ): Promise<T> {
   return (await lsp()).sendRequest("modelscript/verifyAll", params);

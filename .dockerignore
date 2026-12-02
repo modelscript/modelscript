@@ -59,6 +59,10 @@ apps/docs/docs/.vitepress/.temp
 testsuite
 **/testsuite
 **/tests/
+!languages/kicad/tests/
+!languages/kicad/tests/kicad-cli-oracle.ts
+!languages/kicad/tests/fixtures/
+!languages/kicad/tests/fixtures/**
 **/*.test.ts
 **/*.spec.ts
 languages/modelica/testsuite

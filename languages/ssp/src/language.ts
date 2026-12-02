@@ -7,7 +7,7 @@
  * polyglot cross-language projections for SSP archives and SSD models.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { sspToModelicaBlock } from "./projection.js";
 import { parseSsd, parseSsv } from "./ssd-parser.js";
 import { sspTabularConfig } from "./tabular.js";
@@ -35,7 +35,9 @@ export const sspLanguage = language({
   extras: ($) => {
     const comment = $["COMMENT"];
     const pi = $["PROCESSING_INSTRUCTION"];
-    return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
   rules: xmlRules,
 

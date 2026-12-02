@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,23 +1460,33 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 16,
-  Element = 17,
-  TagHead = 18,
-  EmptyTag = 19,
-  StartTag = 20,
-  CloseTag = 21,
-  Attribute = 22,
-  Text = 23,
-  START = 24,
-  _START = 24,
-  XmlName = 30,
-  AttrValue = 31,
-  TextChunk = 32,
-  CData = 34,
-  COMMENT = 35,
-  PROCESSINGINSTRUCTION = 36,
-  PROCESSING_INSTRUCTION = 36,
+  Document = 111,
+  Element = 112,
+  TagHead = 113,
+  EmptyTag = 114,
+  StartTag = 115,
+  CloseTag = 116,
+  Attribute = 117,
+  Text = 118,
+  StUnit = 119,
+  StToken = 120,
+  StKeyword = 121,
+  StType = 122,
+  START = 123,
+  _START = 123,
+  XmlName = 131,
+  AttrValue = 132,
+  TextChunk = 133,
+  CData = 135,
+  COMMENT = 136,
+  PROCESSINGINSTRUCTION = 137,
+  PROCESSING_INSTRUCTION = 137,
+  StTimeLiteral = 143,
+  StAddress = 144,
+  StNumber = 145,
+  StString = 146,
+  StIdentifier = 147,
+  StOperator = 148,
   EOF = 1023,
 }
 
@@ -1509,6 +1542,22 @@ export interface TextNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Text;
 }
 export declare function isText(node: SyntaxNode | null | undefined): node is TextNode;
+export interface StUnitNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StUnit;
+}
+export declare function isStUnit(node: SyntaxNode | null | undefined): node is StUnitNode;
+export interface StTokenNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StToken;
+}
+export declare function isStToken(node: SyntaxNode | null | undefined): node is StTokenNode;
+export interface StKeywordNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StKeyword;
+}
+export declare function isStKeyword(node: SyntaxNode | null | undefined): node is StKeywordNode;
+export interface StTypeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StType;
+}
+export declare function isStType(node: SyntaxNode | null | undefined): node is StTypeNode;
 export interface XmlNameNode extends SyntaxNode {
   readonly typeId: SyntaxKind.XmlName;
 }
@@ -1533,6 +1582,30 @@ export interface PROCESSINGINSTRUCTIONNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PROCESSINGINSTRUCTION;
 }
 export declare function isPROCESSINGINSTRUCTION(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+export interface StTimeLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StTimeLiteral;
+}
+export declare function isStTimeLiteral(node: SyntaxNode | null | undefined): node is StTimeLiteralNode;
+export interface StAddressNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StAddress;
+}
+export declare function isStAddress(node: SyntaxNode | null | undefined): node is StAddressNode;
+export interface StNumberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StNumber;
+}
+export declare function isStNumber(node: SyntaxNode | null | undefined): node is StNumberNode;
+export interface StStringNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StString;
+}
+export declare function isStString(node: SyntaxNode | null | undefined): node is StStringNode;
+export interface StIdentifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StIdentifier;
+}
+export declare function isStIdentifier(node: SyntaxNode | null | undefined): node is StIdentifierNode;
+export interface StOperatorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StOperator;
+}
+export declare function isStOperator(node: SyntaxNode | null | undefined): node is StOperatorNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1592,6 +1665,26 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is TextNode;
   };
+  export const StUnit: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StUnitNode;
+  };
+  export const StToken: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StTokenNode;
+  };
+  export const StKeyword: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StKeywordNode;
+  };
+  export const StType: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StTypeNode;
+  };
   export const XmlName: {
     readonly typeId: number;
     readonly type: string;
@@ -1621,5 +1714,35 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+  };
+  export const StTimeLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StTimeLiteralNode;
+  };
+  export const StAddress: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StAddressNode;
+  };
+  export const StNumber: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StNumberNode;
+  };
+  export const StString: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StStringNode;
+  };
+  export const StIdentifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StIdentifierNode;
+  };
+  export const StOperator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StOperatorNode;
   };
 }

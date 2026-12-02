@@ -539,7 +539,8 @@ export function extractIncrementalTapeoutBaseScene(
   for (const entry of orderedMeta) {
     if (entry.mat.zMinUm < minZUm) minZUm = entry.mat.zMinUm;
   }
-  const zScale = options?.zExaggeration !== undefined ? xyScale * options.zExaggeration : xyScale;
+  const defaultZExaggeration = Math.max(1, Math.min(3.5, maxSpanUm / 70));
+  const zScale = xyScale * (options?.zExaggeration ?? defaultZExaggeration);
 
   const layerYBounds = new Map<
     number,

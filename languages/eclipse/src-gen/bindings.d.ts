@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,14 +1460,16 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 6,
-  DeckToken = 7,
-  START = 8,
-  _START = 8,
-  DeckNumber = 11,
-  DeckString = 12,
-  DeckIdentifier = 13,
-  DeckPunct = 14,
+  Document = 41,
+  DeckToken = 42,
+  DeckKeyword = 43,
+  START = 44,
+  _START = 44,
+  DeckNumber = 47,
+  DeckString = 48,
+  DeckIdentifier = 49,
+  DeckPunct = 50,
+  DeckComment = 52,
   EOF = 1023,
 }
 
@@ -1464,6 +1489,10 @@ export interface DeckTokenNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckToken;
 }
 export declare function isDeckToken(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+export interface DeckKeywordNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckKeyword;
+}
+export declare function isDeckKeyword(node: SyntaxNode | null | undefined): node is DeckKeywordNode;
 export interface DeckNumberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckNumber;
 }
@@ -1480,6 +1509,10 @@ export interface DeckPunctNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckPunct;
 }
 export declare function isDeckPunct(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+export interface DeckCommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckComment;
+}
+export declare function isDeckComment(node: SyntaxNode | null | undefined): node is DeckCommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1492,6 +1525,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+  };
+  export const DeckKeyword: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckKeywordNode;
   };
   export const DeckNumber: {
     readonly typeId: number;
@@ -1512,5 +1550,10 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+  };
+  export const DeckComment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckCommentNode;
   };
 }

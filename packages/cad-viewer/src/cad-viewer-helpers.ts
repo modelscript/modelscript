@@ -4,6 +4,7 @@
  * Shared types and pure geometry/CAE helper functions for CadViewer.
  */
 
+import * as THREE from "three";
 import type { BoundaryActionPayload, BoundaryConditionKind } from "./BoundaryPicker";
 import type { CaeCfdStudyOptions, CaeFeaStudyOptions } from "./cae-local-runner";
 import type { CaePhysicsConfig } from "./CaePhysicsInspector";
@@ -305,15 +306,40 @@ export function computeSceneBounds(components: CadComponent[]): CadSceneBounds {
   let maxZ = -Infinity;
   let hasPoints = false;
 
+  const degToRad = Math.PI / 180;
+  const euler = new THREE.Euler(0, 0, 0, "XYZ");
+  const rotMat = new THREE.Matrix4();
+
   for (const comp of components) {
     const p = comp.cad.position ?? [0, 0, 0];
     const s = comp.cad.scale ?? [1, 1, 1];
+    const rot = comp.cad.rotation;
+    const hasRot = Boolean(rot && (Math.abs(rot[0]) > 1e-9 || Math.abs(rot[1]) > 1e-9 || Math.abs(rot[2]) > 1e-9));
+    let matElems: number[] | null = null;
+    if (hasRot && rot) {
+      euler.set(rot[0] * degToRad, rot[1] * degToRad, rot[2] * degToRad, "XYZ");
+      rotMat.makeRotationFromEuler(euler);
+      matElems = rotMat.elements;
+    }
+
     if (comp.proceduralMesh && comp.proceduralMesh.vertices.length >= 3) {
       const verts = comp.proceduralMesh.vertices;
-      for (let i = 0; i < verts.length; i += 3) {
-        const vx = verts[i]! * s[0] + p[0];
-        const vy = verts[i + 1]! * s[1] + p[1];
-        const vz = verts[i + 2]! * s[2] + p[2];
+      for (let i = 0; i + 2 < verts.length; i += 3) {
+        const lx = verts[i]! * s[0];
+        const ly = verts[i + 1]! * s[1];
+        const lz = verts[i + 2]! * s[2];
+        let vx: number;
+        let vy: number;
+        let vz: number;
+        if (matElems) {
+          vx = matElems[0]! * lx + matElems[4]! * ly + matElems[8]! * lz + p[0];
+          vy = matElems[1]! * lx + matElems[5]! * ly + matElems[9]! * lz + p[1];
+          vz = matElems[2]! * lx + matElems[6]! * ly + matElems[10]! * lz + p[2];
+        } else {
+          vx = lx + p[0];
+          vy = ly + p[1];
+          vz = lz + p[2];
+        }
         if (vx < minX) minX = vx;
         if (vy < minY) minY = vy;
         if (vz < minZ) minZ = vz;
@@ -323,12 +349,25 @@ export function computeSceneBounds(components: CadComponent[]): CadSceneBounds {
         hasPoints = true;
       }
     } else {
-      if (p[0] - 1 < minX) minX = p[0] - 1;
-      if (p[1] - 1 < minY) minY = p[1] - 1;
-      if (p[2] - 1 < minZ) minZ = p[2] - 1;
-      if (p[0] + 1 > maxX) maxX = p[0] + 1;
-      if (p[1] + 1 > maxY) maxY = p[1] + 1;
-      if (p[2] + 1 > maxZ) maxZ = p[2] + 1;
+      const dims = comp.sourceMetadata?.dimensions;
+      const hx = (dims ? Math.abs(dims[0]) * 0.5 : 1) * (dims ? Math.abs(s[0]) : 1);
+      const hy = (dims ? Math.abs(dims[1]) * 0.5 : 1) * (dims ? Math.abs(s[1]) : 1);
+      const hz = (dims ? Math.abs(dims[2]) * 0.5 : 1) * (dims ? Math.abs(s[2]) : 1);
+      const ex = matElems
+        ? Math.abs(matElems[0]!) * hx + Math.abs(matElems[4]!) * hy + Math.abs(matElems[8]!) * hz
+        : hx;
+      const ey = matElems
+        ? Math.abs(matElems[1]!) * hx + Math.abs(matElems[5]!) * hy + Math.abs(matElems[9]!) * hz
+        : hy;
+      const ez = matElems
+        ? Math.abs(matElems[2]!) * hx + Math.abs(matElems[6]!) * hy + Math.abs(matElems[10]!) * hz
+        : hz;
+      if (p[0] - ex < minX) minX = p[0] - ex;
+      if (p[1] - ey < minY) minY = p[1] - ey;
+      if (p[2] - ez < minZ) minZ = p[2] - ez;
+      if (p[0] + ex > maxX) maxX = p[0] + ex;
+      if (p[1] + ey > maxY) maxY = p[1] + ey;
+      if (p[2] + ez > maxZ) maxZ = p[2] + ez;
       hasPoints = true;
     }
   }

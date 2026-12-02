@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,20 +1460,39 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 10,
-  Element = 11,
-  Attribute = 12,
-  START = 13,
-  _START = 13,
-  TagIdentifier = 20,
-  AttrIdentifier = 21,
-  StringLiteral = 22,
-  TextContent = 23,
-  Comment = 24,
+  Document = 16,
+  Element = 17,
+  TagHead = 18,
+  EmptyTag = 19,
+  StartTag = 20,
+  CloseTag = 21,
+  Attribute = 22,
+  Text = 23,
+  START = 24,
+  _START = 24,
+  XmlName = 30,
+  AttrValue = 31,
+  TextChunk = 32,
+  CData = 34,
+  COMMENT = 35,
+  PROCESSINGINSTRUCTION = 36,
+  PROCESSING_INSTRUCTION = 36,
   EOF = 1023,
 }
 
 export declare enum FieldId {
+  Open = 1,
+  open = 1,
+  Children = 2,
+  children = 2,
+  EndName = 3,
+  endName = 3,
+  Name = 4,
+  name = 4,
+  Attr = 5,
+  attr = 5,
+  Value = 6,
+  value = 6,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1466,30 +1508,54 @@ export interface ElementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Element;
 }
 export declare function isElement(node: SyntaxNode | null | undefined): node is ElementNode;
+export interface TagHeadNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TagHead;
+}
+export declare function isTagHead(node: SyntaxNode | null | undefined): node is TagHeadNode;
+export interface EmptyTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EmptyTag;
+}
+export declare function isEmptyTag(node: SyntaxNode | null | undefined): node is EmptyTagNode;
+export interface StartTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StartTag;
+}
+export declare function isStartTag(node: SyntaxNode | null | undefined): node is StartTagNode;
+export interface CloseTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CloseTag;
+}
+export declare function isCloseTag(node: SyntaxNode | null | undefined): node is CloseTagNode;
 export interface AttributeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Attribute;
 }
 export declare function isAttribute(node: SyntaxNode | null | undefined): node is AttributeNode;
-export interface TagIdentifierNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.TagIdentifier;
+export interface TextNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Text;
 }
-export declare function isTagIdentifier(node: SyntaxNode | null | undefined): node is TagIdentifierNode;
-export interface AttrIdentifierNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.AttrIdentifier;
+export declare function isText(node: SyntaxNode | null | undefined): node is TextNode;
+export interface XmlNameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.XmlName;
 }
-export declare function isAttrIdentifier(node: SyntaxNode | null | undefined): node is AttrIdentifierNode;
-export interface StringLiteralNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.StringLiteral;
+export declare function isXmlName(node: SyntaxNode | null | undefined): node is XmlNameNode;
+export interface AttrValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AttrValue;
 }
-export declare function isStringLiteral(node: SyntaxNode | null | undefined): node is StringLiteralNode;
-export interface TextContentNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.TextContent;
+export declare function isAttrValue(node: SyntaxNode | null | undefined): node is AttrValueNode;
+export interface TextChunkNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TextChunk;
 }
-export declare function isTextContent(node: SyntaxNode | null | undefined): node is TextContentNode;
-export interface CommentNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Comment;
+export declare function isTextChunk(node: SyntaxNode | null | undefined): node is TextChunkNode;
+export interface CDataNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CData;
 }
-export declare function isComment(node: SyntaxNode | null | undefined): node is CommentNode;
+export declare function isCData(node: SyntaxNode | null | undefined): node is CDataNode;
+export interface COMMENTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.COMMENT;
+}
+export declare function isCOMMENT(node: SyntaxNode | null | undefined): node is COMMENTNode;
+export interface PROCESSINGINSTRUCTIONNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PROCESSINGINSTRUCTION;
+}
+export declare function isPROCESSINGINSTRUCTION(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1502,35 +1568,81 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ElementNode;
+    open(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    openList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    children(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    childrenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TagHead: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TagHeadNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    attr(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    attrList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const EmptyTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EmptyTagNode;
+  };
+  export const StartTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StartTagNode;
+  };
+  export const CloseTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CloseTagNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const Attribute: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is AttributeNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const TagIdentifier: {
+  export const Text: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TagIdentifierNode;
+    is(node: SyntaxNode | null | undefined): node is TextNode;
   };
-  export const AttrIdentifier: {
+  export const XmlName: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is AttrIdentifierNode;
+    is(node: SyntaxNode | null | undefined): node is XmlNameNode;
   };
-  export const StringLiteral: {
+  export const AttrValue: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+    is(node: SyntaxNode | null | undefined): node is AttrValueNode;
   };
-  export const TextContent: {
+  export const TextChunk: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TextContentNode;
+    is(node: SyntaxNode | null | undefined): node is TextChunkNode;
   };
-  export const Comment: {
+  export const CData: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is CommentNode;
+    is(node: SyntaxNode | null | undefined): node is CDataNode;
+  };
+  export const COMMENT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is COMMENTNode;
+  };
+  export const PROCESSINGINSTRUCTION: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
   };
 }

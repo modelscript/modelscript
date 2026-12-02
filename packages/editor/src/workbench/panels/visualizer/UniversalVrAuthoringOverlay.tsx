@@ -36,7 +36,7 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
 
   if (!host || !hostState) return null;
 
-  const isDark = colorMode === "dark" || true;
+  const isDark = colorMode === "dark";
   const caps = hostState.capabilities;
   const selectedEntity = hostState.entities.find((e) => e.id === hostState.validation.selectedEntityId) ?? null;
 
@@ -60,9 +60,11 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
             padding: "6px 12px",
             borderRadius: 999,
             border: "1px solid rgba(56, 189, 248, 0.45)",
-            backgroundColor: isDark ? "rgba(13, 17, 23, 0.88)" : "rgba(255, 255, 255, 0.92)",
+            backgroundColor: isDark
+              ? "var(--ms-surface-glass, rgba(13, 17, 23, 0.88))"
+              : "var(--ms-surface-glass, rgba(255, 255, 255, 0.92))",
             backdropFilter: "blur(8px)",
-            color: "#7dd3fc",
+            color: isDark ? "#7dd3fc" : "var(--ms-brand, #0e7490)",
             fontSize: 11,
             fontWeight: 700,
             cursor: "pointer",
@@ -75,9 +77,9 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
     );
   }
 
-  const borderCol = "rgba(255, 255, 255, 0.16)";
-  const textCol = "#e6edf3";
-  const mutedCol = "#8b949e";
+  const borderCol = isDark ? "var(--ms-border, rgba(255, 255, 255, 0.16))" : "var(--ms-border, rgba(15, 23, 42, 0.14))";
+  const textCol = isDark ? "var(--ms-text-1, #e6edf3)" : "var(--ms-text-1, #0f172a)";
+  const mutedCol = isDark ? "var(--ms-text-2, #8b949e)" : "var(--ms-text-2, #475569)";
   const nudgeStep = hostState.languageId === "kicad" ? 0.25 : 0.15;
 
   return (
@@ -91,7 +93,9 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
         width: 318,
         padding: 10,
         borderRadius: 12,
-        backgroundColor: "rgba(13, 17, 23, 0.92)",
+        backgroundColor: isDark
+          ? "var(--ms-bg-elv, rgba(13, 17, 23, 0.92))"
+          : "var(--ms-bg-elv, rgba(255, 255, 255, 0.94))",
         border: `1px solid ${borderCol}`,
         backdropFilter: "blur(10px)",
         color: textCol,
@@ -146,7 +150,7 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
             onChange={(e) => host.selectEntity(e.target.value || null)}
             style={{
               flex: 1,
-              backgroundColor: "#0d1117",
+              backgroundColor: isDark ? "var(--ms-bg-canvas, #0d1117)" : "var(--ms-bg-elv, #ffffff)",
               color: textCol,
               border: `1px solid ${borderCol}`,
               borderRadius: 6,
@@ -255,7 +259,7 @@ export const UniversalVrAuthoringOverlay: React.FC<UniversalVrAuthoringOverlayPr
                 }}
                 style={{
                   flex: 1,
-                  backgroundColor: "#0d1117",
+                  backgroundColor: isDark ? "var(--ms-bg-canvas, #0d1117)" : "var(--ms-bg-elv, #ffffff)",
                   color: textCol,
                   border: `1px solid ${borderCol}`,
                   borderRadius: 5,

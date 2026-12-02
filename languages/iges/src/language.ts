@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInIgesLibrarySync } from "./catalog/library-package-adapter.js";
 import { IgesErrorCode } from "./errors.js";
 import { igesIndexing } from "./indexing.js";
@@ -42,13 +42,14 @@ export const igesLanguage = language({
         ),
       ),
 
-    StartRecord: ($) => seq(field("marker", $["StartMarker"]!), field("seq", $["SequenceNumber"]!)),
+    StartRecord: ($) =>
+      seq(field("marker", semanticToken("keyword", $["StartMarker"]!)), field("seq", $["SequenceNumber"]!)),
 
     GlobalRecord: ($) =>
       seq(
-        repeat(seq($["GlobalField"]!, optional(","))),
-        optional(";"),
-        field("marker", $["GlobalMarker"]!),
+        repeat(seq($["GlobalField"]!, optional(semanticToken("operator", ",")))),
+        optional(semanticToken("operator", ";")),
+        field("marker", semanticToken("keyword", $["GlobalMarker"]!)),
         field("seq", $["SequenceNumber"]!),
       ),
 
@@ -58,7 +59,7 @@ export const igesLanguage = language({
       seq(
         field("entityType", $["EntityTypeCode"]!),
         $["_DirFields"]!,
-        field("marker", $["DirectoryMarker"]!),
+        field("marker", semanticToken("keyword", $["DirectoryMarker"]!)),
         field("seq", $["SequenceNumber"]!),
       ),
 
@@ -68,13 +69,13 @@ export const igesLanguage = language({
       seq(
         field("entityType", $["EntityTypeCode"]!),
         $["_ParamFields"]!,
-        optional(";"),
+        optional(semanticToken("operator", ";")),
         optional(field("dePointer", $["NumberLiteral"]!)),
-        field("marker", $["ParameterMarker"]!),
+        field("marker", semanticToken("keyword", $["ParameterMarker"]!)),
         field("seq", $["SequenceNumber"]!),
       ),
 
-    _ParamFields: ($) => repeat(seq(",", $["_OptParamValue"]!)),
+    _ParamFields: ($) => repeat(seq(semanticToken("operator", ","), $["_OptParamValue"]!)),
     _OptParamValue: ($) => optional($["ParamValue"]!),
 
     ParamValue: ($) => choice($["HollerithString"]!, $["NumberLiteral"]!, $["Identifier"]!),
@@ -82,44 +83,47 @@ export const igesLanguage = language({
     TerminateRecord: ($) =>
       seq(
         field("summary", $["TerminateSummary"]!),
-        field("marker", $["TerminateMarker"]!),
+        field("marker", semanticToken("keyword", $["TerminateMarker"]!)),
         field("seq", $["SequenceNumber"]!),
       ),
 
     EntityTypeCode: () =>
-      choice(
-        "100",
-        "102",
-        "104",
-        "106",
-        "108",
-        "110",
-        "116",
-        "120",
-        "122",
-        "124",
-        "126",
-        "128",
-        "142",
-        "144",
-        "186",
-        "502",
-        "504",
-        "508",
-        "510",
-        "514",
+      semanticToken(
+        "type",
+        choice(
+          "100",
+          "102",
+          "104",
+          "106",
+          "108",
+          "110",
+          "116",
+          "120",
+          "122",
+          "124",
+          "126",
+          "128",
+          "142",
+          "144",
+          "186",
+          "502",
+          "504",
+          "508",
+          "510",
+          "514",
+        ),
       ),
 
-    TerminateSummary: () => /S\d{1,7}G\d{1,7}D\d{1,7}P\d{1,7}/,
-    HollerithString: () => /\d+H[^,;\r\n]*/,
-    StartMarker: () => "S",
-    GlobalMarker: () => "G",
-    DirectoryMarker: () => "D",
-    ParameterMarker: () => "P",
-    TerminateMarker: () => "T",
-    SequenceNumber: () => /\d+/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
+    TerminateSummary: () => semanticToken("macro", /S\d{1,7}G\d{1,7}D\d{1,7}P\d{1,7}/),
+    HollerithString: () => semanticToken("string", /\d+H[^,;\r\n]*/),
+    StartMarker: () => semanticToken("keyword", "S"),
+    GlobalMarker: () => semanticToken("keyword", "G"),
+    DirectoryMarker: () => semanticToken("keyword", "D"),
+    ParameterMarker: () => semanticToken("keyword", "P"),
+    TerminateMarker: () => semanticToken("keyword", "T"),
+    SequenceNumber: () => semanticToken("number", /\d+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
   },
 });
 

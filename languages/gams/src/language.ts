@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInGamsLibrarySync } from "./catalog/library-package-adapter.js";
 import { GamsErrorCode } from "./errors.js";
 import { gamsIndexing } from "./indexing.js";
@@ -44,41 +44,57 @@ export const gamsLanguage = language({
       ),
 
     SetSection: ($) =>
-      seq(choice("Sets", "Set", "SETS", "SET", "sets", "set"), repeat(seq($["SetDeclaration"]!, optional(","))), ";"),
+      seq(
+        semanticToken("keyword", choice("Sets", "Set", "SETS", "SET", "sets", "set")),
+        repeat(seq($["SetDeclaration"]!, optional(","))),
+        ";",
+      ),
 
-    SetDeclaration: ($) => seq(field("name", $["Identifier"]!), optional($["DomainSpec"]!), optional($["SlashData"]!)),
+    SetDeclaration: ($) =>
+      seq(
+        field("name", semanticToken("type", $["Identifier"]!, ["declaration"])),
+        optional($["DomainSpec"]!),
+        optional($["SlashData"]!),
+      ),
 
     AliasStatement: ($) =>
       seq(
-        choice("Alias", "ALIAS", "alias"),
+        semanticToken("keyword", choice("Alias", "ALIAS", "alias")),
         "(",
-        field("first", $["Identifier"]!),
-        repeat(seq(",", field("alias", $["Identifier"]!))),
+        field("first", semanticToken("type", $["Identifier"]!)),
+        repeat(seq(",", field("alias", semanticToken("type", $["Identifier"]!, ["declaration"])))),
         ")",
         optional(";"),
       ),
 
     ParameterSection: ($) =>
       seq(
-        choice("Parameters", "Parameter", "PARAMETERS", "PARAMETER", "parameters", "parameter"),
+        semanticToken(
+          "keyword",
+          choice("Parameters", "Parameter", "PARAMETERS", "PARAMETER", "parameters", "parameter"),
+        ),
         repeat(seq($["ParameterDeclaration"]!, optional(","))),
         ";",
       ),
 
     ScalarSection: ($) =>
       seq(
-        choice("Scalars", "Scalar", "SCALARS", "SCALAR", "scalars", "scalar"),
+        semanticToken("keyword", choice("Scalars", "Scalar", "SCALARS", "SCALAR", "scalars", "scalar")),
         repeat(seq($["ParameterDeclaration"]!, optional(","))),
         ";",
       ),
 
     ParameterDeclaration: ($) =>
-      seq(field("name", $["Identifier"]!), optional($["DomainSpec"]!), optional($["SlashData"]!)),
+      seq(
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        optional($["DomainSpec"]!),
+        optional($["SlashData"]!),
+      ),
 
     TableSection: ($) =>
       seq(
-        choice("Tables", "Table", "TABLES", "TABLE", "tables", "table"),
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", choice("Tables", "Table", "TABLES", "TABLE", "tables", "table")),
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
         optional($["DomainSpec"]!),
         repeat(choice($["Identifier"]!, $["NumberLiteral"]!, $["StringLiteral"]!)),
         ";",
@@ -87,46 +103,51 @@ export const gamsLanguage = language({
     VariableSection: ($) =>
       seq(
         optional(
-          choice(
-            "Positive",
-            "POSITIVE",
-            "positive",
-            "Negative",
-            "NEGATIVE",
-            "negative",
-            "Free",
-            "FREE",
-            "free",
-            "Binary",
-            "BINARY",
-            "binary",
-            "Integer",
-            "INTEGER",
-            "integer",
+          semanticToken(
+            "keyword",
+            choice(
+              "Positive",
+              "POSITIVE",
+              "positive",
+              "Negative",
+              "NEGATIVE",
+              "negative",
+              "Free",
+              "FREE",
+              "free",
+              "Binary",
+              "BINARY",
+              "binary",
+              "Integer",
+              "INTEGER",
+              "integer",
+            ),
           ),
         ),
-        choice("Variables", "Variable", "VARIABLES", "VARIABLE", "variables", "variable"),
+        semanticToken("keyword", choice("Variables", "Variable", "VARIABLES", "VARIABLE", "variables", "variable")),
         repeat(seq($["VariableDeclaration"]!, optional(","))),
         ";",
       ),
 
-    VariableDeclaration: ($) => seq(field("name", $["Identifier"]!), optional($["DomainSpec"]!)),
+    VariableDeclaration: ($) =>
+      seq(field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])), optional($["DomainSpec"]!)),
 
     EquationSection: ($) =>
       seq(
-        choice("Equations", "Equation", "EQUATIONS", "EQUATION", "equations", "equation"),
+        semanticToken("keyword", choice("Equations", "Equation", "EQUATIONS", "EQUATION", "equations", "equation")),
         repeat(seq($["EquationDeclaration"]!, optional(","))),
         ";",
       ),
 
-    EquationDeclaration: ($) => seq(field("name", $["Identifier"]!), optional($["DomainSpec"]!)),
+    EquationDeclaration: ($) =>
+      seq(field("name", semanticToken("function", $["Identifier"]!, ["declaration"])), optional($["DomainSpec"]!)),
 
     EquationDefinition: ($) =>
       seq(
-        field("name", $["Identifier"]!),
+        field("name", semanticToken("function", $["Identifier"]!)),
         $["OptIndexList"]!,
         $["OptDollarCondition"]!,
-        "..",
+        semanticToken("operator", ".."),
         field("lhs", $["Expr"]!),
         field("relation", $["RelOp"]!),
         field("rhs", $["Expr"]!),
@@ -138,10 +159,10 @@ export const gamsLanguage = language({
         seq(
           field("target", $["Identifier"]!),
           ".",
-          field("suffix", $["Identifier"]!),
+          field("suffix", semanticToken("property", $["Identifier"]!)),
           $["OptIndexList"]!,
           $["OptDollarCondition"]!,
-          "=",
+          semanticToken("operator", "="),
           field("value", $["Expr"]!),
           ";",
         ),
@@ -149,7 +170,7 @@ export const gamsLanguage = language({
           field("target", $["Identifier"]!),
           $["OptIndexList"]!,
           $["OptDollarCondition"]!,
-          "=",
+          semanticToken("operator", "="),
           field("value", $["Expr"]!),
           ";",
         ),
@@ -157,27 +178,36 @@ export const gamsLanguage = language({
 
     ModelStatement: ($) =>
       seq(
-        choice("Model", "Models", "MODEL", "MODELS", "model", "models"),
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", choice("Model", "Models", "MODEL", "MODELS", "model", "models")),
+        field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
         optional($["SlashData"]!),
         optional(";"),
       ),
 
     SolveStatement: ($) =>
       seq(
-        choice("Solve", "SOLVE", "solve"),
-        field("model", $["Identifier"]!),
-        choice("using", "USING", "Using"),
-        field("solver", choice("lp", "mip", "nlp", "rmip", "qcp", "minlp", "LP", "MIP", "NLP", "RMIP", "QCP", "MINLP")),
-        field("sense", choice("minimizing", "maximizing", "MINIMIZING", "MAXIMIZING", "min", "max")),
+        semanticToken("keyword", choice("Solve", "SOLVE", "solve")),
+        field("model", semanticToken("class", $["Identifier"]!)),
+        semanticToken("keyword", choice("using", "USING", "Using")),
+        field(
+          "solver",
+          semanticToken(
+            "enumMember",
+            choice("lp", "mip", "nlp", "rmip", "qcp", "minlp", "LP", "MIP", "NLP", "RMIP", "QCP", "MINLP"),
+          ),
+        ),
+        field(
+          "sense",
+          semanticToken("keyword", choice("minimizing", "maximizing", "MINIMIZING", "MAXIMIZING", "min", "max")),
+        ),
         field("objective", $["Identifier"]!),
         optional(";"),
       ),
 
     DisplayStatement: ($) =>
       seq(
-        choice("Display", "DISPLAY", "display"),
-        repeat(seq($["Identifier"]!, optional(seq(".", $["Identifier"]!)), optional(","))),
+        semanticToken("keyword", choice("Display", "DISPLAY", "display")),
+        repeat(seq($["Identifier"]!, optional(seq(".", semanticToken("property", $["Identifier"]!))), optional(","))),
         ";",
       ),
 
@@ -187,45 +217,53 @@ export const gamsLanguage = language({
 
     OptIndexList: ($) => optional($["IndexList"]!),
 
-    OptDollarCondition: ($) => optional(seq("$", $["DollarCondition"]!)),
+    OptDollarCondition: ($) => optional(seq(semanticToken("operator", "$"), $["DollarCondition"]!)),
 
     SlashData: ($) =>
-      seq("/", repeat(choice($["Identifier"]!, $["NumberLiteral"]!, $["StringLiteral"]!, ",", ".")), "/"),
+      seq(
+        semanticToken("operator", "/"),
+        repeat(choice($["Identifier"]!, $["NumberLiteral"]!, $["StringLiteral"]!, ",", ".")),
+        semanticToken("operator", "/"),
+      ),
 
     DollarCondition: ($) => choice(seq("(", $["Expr"]!, ")"), $["Identifier"]!),
 
-    Expr: ($) => seq($["Term"]!, repeat(seq(choice("+", "-", "$"), $["Term"]!))),
+    Expr: ($) => seq($["Term"]!, repeat(seq(semanticToken("operator", choice("+", "-", "$")), $["Term"]!))),
 
-    Term: ($) => seq($["Factor"]!, repeat(seq(choice("*", "/", "**", "^"), $["Factor"]!))),
+    Term: ($) => seq($["Factor"]!, repeat(seq(semanticToken("operator", choice("*", "/", "**", "^")), $["Factor"]!))),
 
     Factor: ($) =>
       choice(
         $["IndexedOpExpr"]!,
-        seq("-", $["Factor"]!),
-        seq("+", $["Factor"]!),
+        seq(semanticToken("operator", "-"), $["Factor"]!),
+        seq(semanticToken("operator", "+"), $["Factor"]!),
         seq("(", $["Expr"]!, ")"),
-        seq($["Identifier"]!, optional(seq(".", $["Identifier"]!)), optional($["IndexList"]!)),
+        seq(
+          $["Identifier"]!,
+          optional(seq(".", semanticToken("property", $["Identifier"]!))),
+          optional($["IndexList"]!),
+        ),
         $["NumberLiteral"]!,
         $["StringLiteral"]!,
       ),
 
     IndexedOpExpr: ($) =>
       seq(
-        choice("sum", "SUM", "prod", "PROD", "smin", "SMIN", "smax", "SMAX"),
+        semanticToken("function", choice("sum", "SUM", "prod", "PROD", "smin", "SMIN", "smax", "SMAX")),
         "(",
         choice($["DomainSpec"]!, $["Identifier"]!),
-        optional(seq("$", $["DollarCondition"]!)),
+        optional(seq(semanticToken("operator", "$"), $["DollarCondition"]!)),
         ",",
         $["Expr"]!,
         ")",
       ),
 
-    RelOp: () => /=[eElLgGnN]=/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    BlockComment: () => /\$[oO][nN][tT][eE][xX][tT][^$]*\$[oO][fF][fF][tT][eE][xX][tT]/,
-    LineComment: () => /\*[^\n]*/,
+    RelOp: () => semanticToken("operator", /=[eElLgGnN]=/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    BlockComment: () => semanticToken("comment", /\$[oO][nN][tT][eE][xX][tT][^$]*\$[oO][fF][fF][tT][eE][xX][tT]/),
+    LineComment: () => semanticToken("comment", /\*[^\n]*/),
   },
 });
 

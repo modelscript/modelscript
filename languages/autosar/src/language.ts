@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { indexAutosarDocument } from "./indexing.js";
 import { autosarPolyglotConfig } from "./tgg/index.js";
 
@@ -33,7 +33,11 @@ export const autosarLanguage = language({
     },
   },
   extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
-  rules: xmlRules,
+  rules: {
+    ...xmlRules,
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
+  },
   ui: {
     toolbarButtons: [
       {

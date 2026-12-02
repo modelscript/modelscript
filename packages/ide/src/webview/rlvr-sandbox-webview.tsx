@@ -58,6 +58,7 @@ const RlvrSandboxWebviewInner: React.FC = () => {
     <div style={{ width: "100%", height: "100vh", overflow: "auto", boxSizing: "border-box" }}>
       <ModelScriptRlvrSandboxPanel
         documentUri={docState.documentUri}
+        activeFileName={docState.activeFileName}
         dialect={docState.dialect}
         sourceCode={docState.code}
         manifestYaml={docState.manifestYaml}

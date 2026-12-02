@@ -10,7 +10,7 @@ import {
   NODE_SIZE,
   OVERRIDE_NODEREF,
 } from "./node_types";
-import { PAGE_STAMP_CAPACITY, S } from "./shared_state";
+import { getAllocDocument, PAGE_STAMP_CAPACITY, S } from "./shared_state";
 
 export function ast_markDirty(ptr: u32): void {
   // No-op placeholder preserved for API compatibility.
@@ -150,6 +150,10 @@ export function setNodeScopeOffset(ptr: u32, val: u32): void {
 export function hasAnySideTableEntries(): boolean {
   return (
     (changetype<usize>(_nodeOverrideType) != 0 && _nodeOverrideType.size > 0) ||
+    (changetype<usize>(_nodeOverrideStrings) != 0 && _nodeOverrideStrings.size > 0) ||
+    (changetype<usize>(_nodeOverrideFloats) != 0 && _nodeOverrideFloats.size > 0) ||
+    (changetype<usize>(_nodeOverrideInts) != 0 && _nodeOverrideInts.size > 0) ||
+    (changetype<usize>(_nodeOverrideRefs) != 0 && _nodeOverrideRefs.size > 0) ||
     (changetype<usize>(_nodeFlags) != 0 && _nodeFlags.size > 0) ||
     (changetype<usize>(_nodeProvenance) != 0 && _nodeProvenance.size > 0) ||
     (changetype<usize>(_nodeTensorHandles) != 0 && _nodeTensorHandles.size > 0) ||
@@ -266,15 +270,42 @@ export function setParseWatermark(isIncremental: boolean): void {
     s.parseStartSeq = 0;
     s.parseStartOffset = 0;
   } else {
-    g_parseStartChunk = s.gen1_active_chunk;
-    g_parseStartOffset = s.gen1_offset;
-    let page = s.gen1_offset >>> 16;
-    let table = s.pageStampTable;
-    let stamp = changetype<usize>(table) != 0 && page < PAGE_STAMP_CAPACITY ? table[page] : 0;
-    let seq = stamp & 0x00ffffff;
-    g_parseStartSeq = seq;
-    s.parseStartSeq = seq;
-    s.parseStartOffset = s.gen1_offset;
+    let docId = getAllocDocument();
+    if (docId != 0) {
+      let chunk: u32 = changetype<usize>(s.docActiveChunk) != 0 ? s.docActiveChunk.get(docId as u64) : 0;
+      let offset: u32 = changetype<usize>(s.docActiveOffset) != 0 ? s.docActiveOffset.get(docId as u64) : 0;
+      if (chunk != 0) {
+        let page = chunk >>> 16;
+        let table = s.pageStampTable;
+        let stamp = changetype<usize>(table) != 0 && page < PAGE_STAMP_CAPACITY ? table[page] : 0;
+        let seq = stamp & 0x00ffffff;
+        g_parseStartChunk = 0;
+        g_parseStartOffset = offset;
+        g_parseStartSeq = seq;
+        s.parseStartSeq = seq;
+        s.parseStartOffset = offset;
+      } else {
+        g_parseStartChunk = 0;
+        g_parseStartOffset = 0;
+        g_parseStartSeq = s.chunkSequence;
+        s.parseStartSeq = s.chunkSequence;
+        s.parseStartOffset = 0;
+      }
+    } else {
+      g_parseStartChunk = s.gen1_active_chunk;
+      g_parseStartOffset = s.gen1_offset;
+      let chunkBase =
+        s.gen1_chunk_count > 0 && s.gen1_active_chunk < s.gen1_chunk_count
+          ? s.gen1_chunks[s.gen1_active_chunk]
+          : s.gen1_offset;
+      let page = chunkBase >>> 16;
+      let table = s.pageStampTable;
+      let stamp = changetype<usize>(table) != 0 && page < PAGE_STAMP_CAPACITY ? table[page] : 0;
+      let seq = stamp & 0x00ffffff;
+      g_parseStartSeq = seq;
+      s.parseStartSeq = seq;
+      s.parseStartOffset = s.gen1_offset;
+    }
   }
 }
 

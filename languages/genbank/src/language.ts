@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, optional, repeat, repeat1, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  language,
+  optional,
+  repeat,
+  repeat1,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { lowerGenbankToDae } from "./dae/genbank-to-dae.js";
 import { indexGenbankDocument } from "./indexing.js";
 import { lintGenbank } from "./lints/index.js";
@@ -220,7 +229,7 @@ export const genbankLanguage = language({
   rules: {
     GenbankDocument: ($) => optional(choice(repeat1($["GenbankRecord"]!), $["FastaStream"]!)),
 
-    GenbankRecord: ($) => seq("LOCUS", repeat1($["LineToken"]!), $["RecordEnd"]!),
+    GenbankRecord: ($) => seq(semanticToken("keyword", "LOCUS"), repeat1($["LineToken"]!), $["RecordEnd"]!),
 
     LineToken: ($) =>
       choice(
@@ -233,26 +242,37 @@ export const genbankLanguage = language({
         $["ParenGroup"]!,
         $["BracketGroup"]!,
         $["Punct"]!,
-        "*",
-        "-",
+        semanticToken("operator", "*"),
+        semanticToken("operator", "-"),
       ),
 
     ParenGroup: ($) => seq("(", repeat($["LineToken"]!), ")"),
     BracketGroup: ($) => seq("[", repeat($["LineToken"]!), "]"),
 
     FastaStream: ($) =>
-      seq($["FastaHeader"]!, repeat(choice($["FastaHeader"]!, $["FastaComment"]!, $["Identifier"]!, "*", "-"))),
+      seq(
+        $["FastaHeader"]!,
+        repeat(
+          choice(
+            $["FastaHeader"]!,
+            $["FastaComment"]!,
+            $["Identifier"]!,
+            semanticToken("operator", "*"),
+            semanticToken("operator", "-"),
+          ),
+        ),
+      ),
 
-    RecordEnd: () => /\/\//,
-    FastaHeader: () => />[^\r\n]*/,
-    FastaComment: () => /;[^\r\n]*/,
-    RangeDots: () => /\.\./,
-    Punct: () => /[/:.,;=+<>^'~]/,
-    AlnumHyphen: () => /[0-9]+[A-Za-z0-9_.'-]*[A-Za-z][A-Za-z0-9_.'-]*/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_'-]*/,
-    NumberLiteral: () => /[0-9]+(?:\.[0-9]+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
-    HashComment: () => /#[^\r\n]*/,
+    RecordEnd: () => semanticToken("keyword", /\/\//),
+    FastaHeader: () => semanticToken("class", />[^\r\n]*/, ["declaration"]),
+    FastaComment: () => semanticToken("comment", /;[^\r\n]*/),
+    RangeDots: () => semanticToken("operator", /\.\./),
+    Punct: () => semanticToken("operator", /[/:.,;=+<>^'~]/),
+    AlnumHyphen: () => semanticToken("enumMember", /[0-9]+[A-Za-z0-9_.'-]*[A-Za-z][A-Za-z0-9_.'-]*/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_'-]*/),
+    NumberLiteral: () => semanticToken("number", /[0-9]+(?:\.[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
+    HashComment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 });
 

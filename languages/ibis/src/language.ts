@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, repeat1, seq } from "@modelscript/dsl";
+import { choice, language, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 import { lowerIbisToDae } from "./dae/ibis-to-dae.js";
 import { lintIbis } from "./lints/index.js";
 import { parseIbis } from "./parser/ibis-parser.js";
@@ -14,12 +14,17 @@ const ibisGrammar = language({
   rules: {
     Document: ($) => repeat($.Item),
     Item: ($) => choice($.SectionHeader, $.IbisComment, $.DeckString, $.DeckNumber, $.DeckIdentifier, $.DeckPunct),
-    SectionHeader: ($) => seq("[", repeat1(choice($.DeckIdentifier, $.DeckNumber)), "]"),
-    IbisComment: () => /\|[^\r\n]*/,
-    DeckString: () => /"[^"\r\n]*"/,
-    DeckNumber: () => /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/,
-    DeckIdentifier: () => /[A-Za-z_][A-Za-z0-9_./+-]*/,
-    DeckPunct: () => /[,:=+/*()-]+/,
+    SectionHeader: ($) =>
+      seq(
+        semanticToken("operator", "["),
+        repeat1(semanticToken("namespace", choice($.DeckIdentifier, $.DeckNumber), ["declaration"])),
+        semanticToken("operator", "]"),
+      ),
+    IbisComment: () => semanticToken("comment", /\|[^\r\n]*/),
+    DeckString: () => semanticToken("string", /"[^"\r\n]*"/),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./+-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:=+/*()-]+/),
   },
 });
 

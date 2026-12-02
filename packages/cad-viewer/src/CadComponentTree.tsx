@@ -40,6 +40,7 @@ export interface CadComponentTreeProps {
   onResetPartOverrides?: (() => void) | undefined;
   selectedPartName?: string | null | undefined;
   onSelectPart?: ((name: string) => void) | undefined;
+  renderPartIcon?: ((comp: CadComponent, context: { selected: boolean; dark: boolean }) => React.ReactNode) | undefined;
   colorMode?: "dark" | "light" | undefined;
 }
 
@@ -88,6 +89,7 @@ export const CadComponentTree: React.FC<CadComponentTreeProps> = ({
   onResetPartOverrides,
   selectedPartName = null,
   onSelectPart,
+  renderPartIcon,
   colorMode = "light",
 }) => {
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -429,8 +431,16 @@ export const CadComponentTree: React.FC<CadComponentTreeProps> = ({
                     cursor: "pointer",
                   }}
                 >
-                  <span style={{ color: isSel ? activeAccent : mutedFg, flexShrink: 0, display: "inline-flex" }}>
-                    <PackageIcon size={13} />
+                  <span
+                    style={{
+                      color: isSel ? activeAccent : mutedFg,
+                      flexShrink: 0,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {renderPartIcon ? renderPartIcon(comp, { selected: isSel, dark }) : <PackageIcon size={13} />}
                   </span>
                   <span
                     style={{

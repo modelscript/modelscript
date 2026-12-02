@@ -134,6 +134,18 @@ export interface SwmmControlRule {
   thresholdDepth: number;
 }
 
+export interface SwmmInflow {
+  nodeId: string;
+  constituent: string;
+  timeSeries?: string | undefined;
+  type?: string | undefined;
+  mFactor?: number | undefined;
+  sFactor?: number | undefined;
+  baseline: number;
+  pattern?: string | undefined;
+  range?: SwmmRange | undefined;
+}
+
 export interface SwmmDeck {
   title?: string | undefined;
   flowUnits: SwmmFlowUnits;
@@ -148,6 +160,7 @@ export interface SwmmDeck {
   weirs: Map<string, SwmmWeir>;
   crossSections: Map<string, SwmmCrossSection>;
   subcatchments: Map<string, SwmmSubcatchment>;
+  inflows?: Map<string, SwmmInflow> | undefined;
   controls?: SwmmControlRule[] | undefined;
   duplicateNodes?: { id: string; range: SwmmRange }[] | undefined;
   duplicateLinks?: { id: string; range: SwmmRange }[] | undefined;

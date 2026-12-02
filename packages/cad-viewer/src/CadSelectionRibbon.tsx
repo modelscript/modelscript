@@ -28,7 +28,7 @@ export interface CadSelectionRibbonProps {
   ) => void;
   onClearDimDraft: (index: number) => void;
   onGoToSource?: (() => void) | undefined;
-  onOpenBindings: () => void;
+  onOpenBindings?: (() => void) | undefined;
   onDeselect: () => void;
 }
 
@@ -143,19 +143,21 @@ export const CadSelectionRibbon: React.FC<CadSelectionRibbonProps> = ({
         )}
 
         {/* Binding state pill */}
-        <span
-          style={{
-            fontSize: 10,
-            padding: "1px 6px",
-            borderRadius: 999,
-            background: bindingCount > 0 ? "rgba(34, 197, 94, 0.16)" : "rgba(148, 163, 184, 0.16)",
-            color: bindingCount > 0 ? (dark ? "#4ade80" : "#15803d") : mutedFg,
-            fontWeight: 600,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {bindingCount > 0 ? `${bindingCount} bound` : "unbound"}
-        </span>
+        {onOpenBindings && (
+          <span
+            style={{
+              fontSize: 10,
+              padding: "1px 6px",
+              borderRadius: 999,
+              background: bindingCount > 0 ? "rgba(34, 197, 94, 0.16)" : "rgba(148, 163, 184, 0.16)",
+              color: bindingCount > 0 ? (dark ? "#4ade80" : "#15803d") : mutedFg,
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {bindingCount > 0 ? `${bindingCount} bound` : "unbound"}
+          </span>
+        )}
 
         {/* Inline dimensions when space allows */}
         {!compact && hasDims && (
@@ -270,29 +272,31 @@ export const CadSelectionRibbon: React.FC<CadSelectionRibbonProps> = ({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenBindings}
-          title="Link 3D geometry to simulation states"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 4,
-            height: 24,
-            padding: "0 8px",
-            borderRadius: 6,
-            border: "none",
-            background: "var(--ms-brand, #0891b2)",
-            color: "#ffffff",
-            fontSize: 11,
-            fontWeight: 600,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-          }}
-        >
-          <LinkIcon size={12} />
-          <span>{compact ? "Link" : "Link Variables"}</span>
-        </button>
+        {onOpenBindings && (
+          <button
+            type="button"
+            onClick={onOpenBindings}
+            title="Link 3D geometry to simulation states"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
+              padding: "0 8px",
+              borderRadius: 6,
+              border: "none",
+              background: "var(--ms-brand, #0891b2)",
+              color: "#ffffff",
+              fontSize: 11,
+              fontWeight: 600,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <LinkIcon size={12} />
+            <span>{compact ? "Link" : "Link Variables"}</span>
+          </button>
+        )}
 
         <button
           type="button"

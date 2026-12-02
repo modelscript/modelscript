@@ -179,7 +179,9 @@ describe("ModelScript View Switching Synchronization & Anti-Flicker Architecture
     assert.ok(navbarContent.includes('data-testid="modelscript-ai-copilot-toggle"'));
     assert.ok(pageContent.includes("trainingStudioParams.isTrainingStudio"));
     assert.ok(pageContent.includes("showHypergraphOverlay={showHypergraphOverlay}"));
-    assert.ok(pageContent.includes("isAiOpen={isAiOpen}"));
+    assert.ok(
+      pageContent.includes("isAiOpen={isAiOpen}") || pageContent.includes("isAiOpen={hasModelScriptAi && isAiOpen}"),
+    );
     assert.ok(pageContent.includes("trainingStudioContext={trainingStudioParams}"));
   });
 });

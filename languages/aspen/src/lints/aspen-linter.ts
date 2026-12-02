@@ -26,8 +26,41 @@ const KNOWN_COMPONENT_KEYS = (() => {
   return keys;
 })();
 
+const DEFAULT_LOC: SourceLocation = {
+  startLine: 1,
+  startColumn: 1,
+  endLine: 1,
+  endColumn: 2,
+  startOffset: 0,
+  endOffset: 1,
+};
+
+function ensureNonEmptyLoc(loc?: SourceLocation): SourceLocation {
+  if (!loc) return DEFAULT_LOC;
+  const startLine = Math.max(1, loc.startLine);
+  const startColumn = Math.max(1, loc.startColumn);
+  const endLine = Math.max(startLine, loc.endLine);
+  const endColumn = endLine > startLine ? Math.max(1, loc.endColumn) : Math.max(startColumn + 1, loc.endColumn);
+  const startOffset = Math.max(0, loc.startOffset);
+  const endOffset = Math.max(startOffset + 1, loc.endOffset);
+  return { startLine, startColumn, endLine, endColumn, startOffset, endOffset };
+}
+
 export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
   const diagnostics: AspenDiagnostic[] = [];
+  const pushDiag = (
+    entry: { code: string; rule: string; severity: "error" | "warning" | "info" },
+    message: string,
+    loc?: SourceLocation,
+  ) => {
+    diagnostics.push({
+      code: entry.code,
+      rule: entry.rule,
+      severity: entry.severity,
+      message,
+      loc: ensureNonEmptyLoc(loc),
+    });
+  };
 
   // 0a. M8107: Duplicate component IDs in COMPONENTS
   if (deck.duplicateComponents) {
@@ -141,14 +174,14 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
         const blk = deck.blocks.get(neighbor);
         const hasTear = blk?.params["TEAR"] != null;
         if (!hasTear) {
-          diagnostics.push({
-            code: AspenErrorCode.TEAR_STREAM_UNCONVERGED.code,
-            rule: AspenErrorCode.TEAR_STREAM_UNCONVERGED.rule,
-            severity: AspenErrorCode.TEAR_STREAM_UNCONVERGED.severity,
-            message: AspenErrorCode.TEAR_STREAM_UNCONVERGED.message(neighbor),
-            loc: blk?.loc ??
-              deck.loc ?? { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1, startOffset: 0, endOffset: 0 },
-          });
+          const fsLoc =
+            deck.flowsheet.find((f) => f.blockId === neighbor)?.loc ??
+            deck.flowsheet.find((f) => f.blockId === node)?.loc;
+          pushDiag(
+            AspenErrorCode.TEAR_STREAM_UNCONVERGED,
+            AspenErrorCode.TEAR_STREAM_UNCONVERGED.message(neighbor),
+            blk?.loc ?? fsLoc ?? deck.loc,
+          );
           return true;
         }
       }
@@ -317,10 +350,8 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
         const inStreams = fsEntry.inlets.map((s) => deck.streams.get(s)).filter((s) => s !== undefined);
         const outStreams = fsEntry.outlets.map((s) => deck.streams.get(s)).filter((s) => s !== undefined);
         if (inStreams.length === fsEntry.inlets.length && outStreams.length === fsEntry.outlets.length) {
-          const allHaveMass =
-            inStreams.every((s) => s.massFlow != null) && outStreams.every((s) => s.massFlow != null);
-          const allHaveMole =
-            inStreams.every((s) => s.moleFlow != null) && outStreams.every((s) => s.moleFlow != null);
+          const allHaveMass = inStreams.every((s) => s.massFlow != null) && outStreams.every((s) => s.massFlow != null);
+          const allHaveMole = inStreams.every((s) => s.moleFlow != null) && outStreams.every((s) => s.moleFlow != null);
           if (allHaveMass) {
             const inMass = inStreams.reduce((acc, s) => acc + (s.massFlow ?? 0), 0);
             const outMass = outStreams.reduce((acc, s) => acc + (s.massFlow ?? 0), 0);
@@ -414,5 +445,5 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
     }
   }
 
-  return diagnostics;
+  return diagnostics.map((d) => ({ ...d, loc: ensureNonEmptyLoc(d.loc) }));
 }

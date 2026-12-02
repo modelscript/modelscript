@@ -1026,6 +1026,11 @@ export function createApp(options?: AppOptions): express.Express {
   // AI Bot Markdown Mirrors & llms.txt (/posts/:id.md, /package/:name.md, /package/:name/classes/:className.md, /packages/llms.txt)
   app.use("/", markdownMirrorRouter(database));
   app.get("/static/embed.js", (req, res) => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+
     let origin = "";
     const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
     if (configuredPublicUrl) {
@@ -1054,9 +1059,26 @@ export function createApp(options?: AppOptions): express.Express {
       const safeHost = /^[a-zA-Z0-9._:-]+$/.test(hostCandidate) ? hostCandidate : "localhost:3001";
       origin = `${safeProto}://${safeHost}`;
     }
-    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.setHeader("Access-Control-Allow-Origin", "*");
+
+    const bundleCandidates = [
+      path.resolve(API_ROOT, "../../packages/embed/dist/modelscript-embed.browser.js"),
+      path.resolve(API_ROOT, "node_modules/@modelscript/embed/dist/modelscript-embed.browser.js"),
+    ];
+    for (const candidate of bundleCandidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const bundleSource = fs.readFileSync(candidate, "utf8");
+          if (bundleSource) {
+            const originBootstrap = `if(typeof globalThis!=="undefined"){globalThis.__MODELSCRIPT_EMBED_ORIGIN__=${JSON.stringify(origin)};}\n`;
+            res.send(`${originBootstrap}${bundleSource}`);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to next candidate or standalone bundle fallback
+      }
+    }
+
     res.send(renderStandaloneEmbedBundle(origin));
   });
   app.get("/static/solutions/:slug/index.html", (req, res) => {

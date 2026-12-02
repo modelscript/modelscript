@@ -59,14 +59,16 @@ import {
 import { COLLAPSED_DIAGNOSTICS_HEIGHT, EditorDiagnosticsPanel } from "./panels/EditorDiagnosticsPanel";
 import { EditorFloatingDock } from "./panels/EditorFloatingDock";
 import { EditorLeftSidebar } from "./panels/EditorLeftSidebar";
-import { EditorMobileTabBar, type MobileTab } from "./panels/EditorMobileTabBar";
 import { EditorModals } from "./panels/EditorModals";
 import { EditorResizeHandle } from "./panels/EditorResizeHandle";
 import { EditorVisualizerPane } from "./panels/EditorVisualizerPane";
 import type { TrainingStudioContextInfo } from "./panels/ModelScriptLifecycleStudioSections";
 import { EditorView as View } from "./panels/types";
+import { DiagramReadOnlyContext } from "./panels/visualizer/DiagramCanvasOverlays";
 import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
 import ParameterSliderRibbon, { type ParameterRibbonItem } from "./ParameterSliderRibbon";
+import { LiveSimulationContext } from "./SimulationParameters";
+import { PreviousSimulationResultContext } from "./SimulationResults";
 import { formatMonacoMarkers, type EditorToolHost } from "./util/editor-tool-bridge";
 
 const EditorAiPanel = React.lazy(() => import("./panels/EditorAiPanel").then((m) => ({ default: m.EditorAiPanel })));
@@ -114,6 +116,7 @@ export interface ModelScriptEditorProps {
     | undefined;
   showParameterRibbon?: boolean | undefined;
   showLeftSidebar?: boolean | undefined;
+  onLeftSidebarVisibleChange?: ((visible: boolean) => void) | undefined;
   hideProjectFilesInSidebar?: boolean | undefined;
   defaultTreeWidth?: number | undefined;
   floatingEmbedPanels?: boolean | undefined;
@@ -133,7 +136,7 @@ export interface ModelScriptEditorProps {
     | undefined;
   onDialectChange?: ((dialect: string) => void) | undefined;
   onAnchorClick?: ((anchor: { elementId: string; kind: "component" }) => void) | undefined;
-  onSimulationStatus?: ((status: string, data?: unknown) => void) | undefined;
+  onSimulationStatus?: ((status: string, data?: unknown, error?: string | null) => void) | undefined;
   onActiveViewChange?:
     ((view: "diagram" | "simulation" | "3d" | "inspector" | "studio" | "code" | "split") => void) | undefined;
   onParametersChange?: ((params: Record<string, number>) => void) | undefined;
@@ -165,6 +168,194 @@ export interface ModelScriptEditorProps {
 }
 
 const isSplit = (v: View) => v === View.SPLIT_COLUMNS || v === View.SPLIT_ROWS;
+
+const LAYOUT_STORAGE_KEY = "modelscript.layout.v1";
+
+interface PersistedLayoutPrefs {
+  treeWidth?: number;
+  propertiesWidth?: number;
+  diagnosticsPanelHeight?: number;
+}
+
+function readLayoutPrefs(): PersistedLayoutPrefs {
+  if (typeof window === "undefined" || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as PersistedLayoutPrefs) : {};
+  } catch {
+    return {};
+  }
+}
+
+function clampPanelWidths(
+  rawTreeWidth: number,
+  rawPropertiesWidth: number,
+  viewportWidth: number,
+): { treeWidth: number; propertiesWidth: number } {
+  let treeW = Math.max(200, Math.min(600, Number.isFinite(rawTreeWidth) ? rawTreeWidth : 300));
+  let propsW = Math.max(180, Math.min(600, Number.isFinite(rawPropertiesWidth) ? rawPropertiesWidth : 300));
+  if (viewportWidth >= 768) {
+    const maxCombined = Math.max(380, viewportWidth - 320);
+    if (treeW + propsW > maxCombined) {
+      const excess = treeW + propsW - maxCombined;
+      const treeSlack = Math.max(0, treeW - 200);
+      const propsSlack = Math.max(0, propsW - 180);
+      const totalSlack = treeSlack + propsSlack;
+      if (totalSlack > 0) {
+        const treeReduce = Math.min(treeSlack, Math.round((excess * treeSlack) / totalSlack));
+        treeW -= treeReduce;
+        propsW -= Math.min(propsSlack, excess - treeReduce);
+      }
+      if (treeW + propsW > maxCombined) {
+        treeW = Math.max(200, Math.min(treeW, maxCombined - propsW));
+        propsW = Math.max(180, Math.min(propsW, maxCombined - treeW));
+      }
+    }
+  }
+  return { treeWidth: treeW, propertiesWidth: propsW };
+}
+
+const SCROLL_LOCK_CLASS = "ms-editor-lock-scroll";
+const SCROLL_LOCK_STYLE_ID = "ms-editor-scroll-lock";
+let activeScrollLockCount = 0;
+
+function writeLayoutPrefs(patch: Partial<PersistedLayoutPrefs>): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    const current = readLayoutPrefs();
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ ...current, ...patch }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+interface WorkbenchPaneErrorBoundaryProps {
+  panelName: string;
+  resetKey?: string | undefined;
+  fallbackStyle?: React.CSSProperties | undefined;
+  children: React.ReactNode;
+}
+
+interface WorkbenchPaneErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+  retryCount: number;
+}
+
+/**
+ * Isolates runtime failures inside individual workbench panes (Code, Visualizer/Simulation,
+ * Sidebar, Diagnostics) with a Retry action so one crashing pane never takes down the editor.
+ */
+class WorkbenchPaneErrorBoundary extends React.Component<
+  WorkbenchPaneErrorBoundaryProps,
+  WorkbenchPaneErrorBoundaryState
+> {
+  constructor(props: WorkbenchPaneErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, message: "", retryCount: 0 };
+  }
+
+  static getDerivedStateFromError(error: unknown): Partial<WorkbenchPaneErrorBoundaryState> {
+    const message = error instanceof Error ? error.message : String(error ?? "Unexpected rendering error");
+    return { hasError: true, message };
+  }
+
+  override componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.dispatchEvent(
+        new CustomEvent("modelscript:client-error", {
+          detail: {
+            source: `workbench-pane:${this.props.panelName}`,
+            message: error.message || String(error ?? "Unexpected rendering error"),
+            stack: error.stack || errorInfo.componentStack || undefined,
+          },
+        }),
+      );
+    } catch {
+      // Ignore CustomEvent dispatch errors in restricted environments
+    }
+  }
+
+  override componentDidUpdate(prevProps: WorkbenchPaneErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, message: "" });
+    }
+  }
+
+  private handleRetry = (): void => {
+    this.setState((prev) => ({ hasError: false, message: "", retryCount: prev.retryCount + 1 }));
+  };
+
+  override render(): React.ReactNode {
+    if (!this.state.hasError) {
+      return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
+    }
+    return (
+      <div
+        role="alert"
+        style={{
+          flex: 1,
+          minHeight: 80,
+          minWidth: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          padding: 16,
+          textAlign: "center",
+          backgroundColor: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
+          color: "var(--ms-text-1, var(--color-fg-default, inherit))",
+          border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))",
+          borderRadius: 10,
+          boxSizing: "border-box",
+          ...this.props.fallbackStyle,
+        }}
+      >
+        <div style={{ fontWeight: 600, fontSize: 13, color: "var(--ms-danger-fg, var(--ms-status-fail-fg, #e11d48))" }}>
+          {this.props.panelName} failed to render
+        </div>
+        <div
+          style={{
+            maxWidth: "min(420px, 100%)",
+            boxSizing: "border-box",
+            fontSize: 12,
+            fontFamily: "var(--ms-font-mono, monospace)",
+            padding: "6px 10px",
+            borderRadius: 6,
+            backgroundColor: "var(--ms-danger-bg, var(--ms-status-fail-bg, rgba(225, 29, 72, 0.08)))",
+            border: "1px solid var(--ms-danger-border, var(--ms-status-fail-border, rgba(225, 29, 72, 0.28)))",
+            color: "var(--ms-text-2, var(--color-fg-muted, inherit))",
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
+          }}
+        >
+          {this.state.message}
+        </div>
+        <button
+          type="button"
+          onClick={this.handleRetry}
+          style={{
+            appearance: "none",
+            fontSize: 12,
+            fontWeight: 600,
+            padding: "5px 12px",
+            borderRadius: 6,
+            cursor: "pointer",
+            backgroundColor: "var(--ms-brand, #0e7490)",
+            color: "var(--ms-brand-contrast, #ffffff)",
+            border: "none",
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+}
 
 export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const toast = useToast();
@@ -306,7 +497,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
     const syncCompanions = () => {
       for (const [fileName, text] of Object.entries(files)) {
-        if (fileName === props.activeFileName || fileName.toLowerCase().endsWith(".layout")) {
+        const cleanLower = fileName.trim().toLowerCase();
+        if (
+          fileName === props.activeFileName ||
+          cleanLower.endsWith(".layout") ||
+          cleanLower === "package.order" ||
+          cleanLower.endsWith("/package.order") ||
+          cleanLower.endsWith(".mos")
+        ) {
           synced.delete(fileName);
           continue;
         }
@@ -402,6 +600,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
     prevDefaultShowHypergraphOverlayRef.current = nextDefault;
   }, [props.defaultShowHypergraphOverlay, setShowHypergraphOverlay]);
+
   const {
     computeDial,
     setComputeDial,
@@ -440,7 +639,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     setShowHypergraphOverlay,
     onZonotopeOverridesChange: props.onZonotopeOverridesChange,
   });
-  const hasModelScriptAi = useFeatureFlag("editor_ai");
+  const hasModelScriptAi = useFeatureFlag(["modelscript_ai", "editor_ai"]);
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const [decodedContent] = decodeDataUrl(props.dataUrl ?? null);
   const baseContent = props.initialCode ?? decodedContent ?? initialLangInfo.defaultCode;
@@ -520,16 +719,6 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
     return undefined;
   }, [props.isVrMode, vrQuickEditOpen]);
-  const initialMobileTab: MobileTab = initialIsCad
-    ? "cad"
-    : initialIsPlot
-      ? "results"
-      : initialIsInspector
-        ? "inspector"
-        : initialViewMode === View.CODE
-          ? "code"
-          : "diagram";
-  const [mobileTab, setMobileTab] = useState<MobileTab>(initialMobileTab);
   const [lastLoadedContent, setLastLoadedContent] = useState<string>(baseContent);
   const editorRef = useRef(editor);
   const lastLoadedContentRef = useRef(lastLoadedContent);
@@ -596,12 +785,34 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const dialectRef = useRef(dialect);
   dialectRef.current = dialect;
   const [isDiagramLoading, setIsDiagramLoading] = useState(false);
-  const [treeVisible, setTreeVisible] = useState(props.showLeftSidebar ?? !props.embed);
+  const [treeVisible, setTreeVisible] = useState(
+    () => props.showLeftSidebar ?? (!props.embed && (typeof window === "undefined" || window.innerWidth >= 768)),
+  );
   useEffect(() => {
     if (props.showLeftSidebar !== undefined) {
       setTreeVisible(props.showLeftSidebar);
     }
   }, [props.showLeftSidebar]);
+  const onLeftSidebarVisibleChangeRef = useRef(props.onLeftSidebarVisibleChange);
+  onLeftSidebarVisibleChangeRef.current = props.onLeftSidebarVisibleChange;
+  const onSidebarLayoutChangeRef = useRef(props.onSidebarLayoutChange);
+  onSidebarLayoutChangeRef.current = props.onSidebarLayoutChange;
+  const treeWidthRef = useRef(300);
+  const setTreeVisibleAndNotify = useCallback((next: React.SetStateAction<boolean>) => {
+    setTreeVisible((prev) => {
+      const resolved = typeof next === "function" ? next(prev) : next;
+      if (resolved !== prev) {
+        queueMicrotask(() => {
+          onLeftSidebarVisibleChangeRef.current?.(resolved);
+          onSidebarLayoutChangeRef.current?.({ visible: resolved, width: treeWidthRef.current });
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("msnet:sidebar-changed", { detail: { open: resolved } }));
+          }
+        });
+      }
+      return resolved;
+    });
+  }, []);
   const [windowWidth, setWindowWidth] = useState(typeof window !== "undefined" ? window.innerWidth : 1200);
   const [windowHeight, setWindowHeight] = useState(typeof window !== "undefined" ? window.innerHeight : 800);
   const windowWidthRef = useRef(windowWidth);
@@ -637,19 +848,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
   useEffect(() => {
     const handleToggle = () => {
-      setTreeVisible((v) => {
-        const next = !v;
-        if (typeof window !== "undefined") {
-          queueMicrotask(() => {
-            window.dispatchEvent(new CustomEvent("msnet:sidebar-changed", { detail: { open: next } }));
-          });
-        }
-        return next;
-      });
+      setTreeVisibleAndNotify((v) => !v);
     };
     window.addEventListener("msnet:toggle-sidebar", handleToggle);
     return () => window.removeEventListener("msnet:toggle-sidebar", handleToggle);
-  }, []);
+  }, [setTreeVisibleAndNotify]);
 
   const applyViewMode = useCallback(
     (targetView: string, splitOverride?: boolean) => {
@@ -659,53 +862,39 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         (props.splitOrientation !== "columns" && windowWidthRef.current < 960 && windowHeightRef.current >= 560)
           ? View.SPLIT_ROWS
           : View.SPLIT_COLUMNS;
-      const splitMobileTab: MobileTab =
-        props.initialVisualizerSubview === "3d"
-          ? "cad"
-          : props.initialVisualizerSubview === "simulation"
-            ? "results"
-            : props.initialVisualizerSubview === "inspector" || props.initialVisualizerSubview === "studio"
-              ? "inspector"
-              : "diagram";
 
       if (targetView === "code-only" || targetView === "code") {
         setView(View.CODE);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(false);
-        setMobileTab("code");
       } else if (targetView === "diagram-only" || targetView === "diagram") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(false);
-        setMobileTab("diagram");
       } else if (targetView === "cad-only" || targetView === "cad" || targetView === "3d") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(true);
         setShowResultsView(false);
         setShowAnalysisView(false);
-        setMobileTab("cad");
       } else if (targetView === "plot-only" || targetView === "plot" || targetView === "simulation") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(true);
         setShowAnalysisView(false);
-        setMobileTab("results");
       } else if (targetView === "studio") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(true);
         setRequestedInspectorSubtab("studio");
-        setMobileTab("inspector");
       } else if (targetView === "inspector") {
         setView(activeSplit ? splitMode : View.DIAGRAM);
         setShowCadView(false);
         setShowResultsView(false);
         setShowAnalysisView(true);
         setRequestedInspectorSubtab("domain");
-        setMobileTab("inspector");
       } else if (targetView === "split" || targetView === "split-columns") {
         setView(targetView === "split" ? splitMode : View.SPLIT_COLUMNS);
         setShowCadView(props.initialVisualizerSubview === "3d");
@@ -716,7 +905,6 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (props.initialVisualizerSubview === "studio") {
           setRequestedInspectorSubtab("studio");
         }
-        setMobileTab(splitMobileTab);
       } else if (targetView === "split-rows") {
         setView(View.SPLIT_ROWS);
         setShowCadView(props.initialVisualizerSubview === "3d");
@@ -727,7 +915,6 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (props.initialVisualizerSubview === "studio") {
           setRequestedInspectorSubtab("studio");
         }
-        setMobileTab(splitMobileTab);
       }
     },
     [props.isSplit, props.splitOrientation, props.initialVisualizerSubview],
@@ -927,6 +1114,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     [dialect, scadSourceSnapshot, content, scadFeatureTree, scadFeatureOverrides],
   );
 
+  const [liveSimulate, setLiveSimulate] = useState(false);
+
   const {
     simulationVariables,
     setSimulationVariables,
@@ -994,8 +1183,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     setShowResultsView,
     showCadView,
     isNarrow,
-    setMobileTab,
-    setTreeVisible,
+    setTreeVisible: setTreeVisibleAndNotify,
     setView,
     currentView: view,
     viewDiagramEnum: View.DIAGRAM,
@@ -1007,6 +1195,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     activeFileName: props.activeFileName,
     onUpdateProjectFile: props.onUpdateProjectFile,
     scadOverrideCode,
+    liveSimulate,
   });
 
   useEffect(() => {
@@ -1039,9 +1228,47 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
   useEffect(() => {
     if (simulationStatus && props.onSimulationStatus) {
-      props.onSimulationStatus(simulationStatus.status, localSimulationData);
+      props.onSimulationStatus(simulationStatus.status, localSimulationData, simulationStatus.error);
     }
   }, [simulationStatus, localSimulationData, props.onSimulationStatus]);
+
+  const [previousSimulationResult, setPreviousSimulationResult] = useState<Record<string, number | string>[] | null>(
+    null,
+  );
+  const [comparePrevious, setComparePrevious] = useState(false);
+  const latestSimulationResultRef = useRef<Record<string, number | string>[] | null>(null);
+
+  useEffect(() => {
+    latestSimulationResultRef.current = null;
+    setPreviousSimulationResult(null);
+    setComparePrevious(false);
+  }, [documentUri, dialect, props.simulationResetKey]);
+
+  useEffect(() => {
+    if (localSimulationData && localSimulationData.length > 0) {
+      if (latestSimulationResultRef.current && latestSimulationResultRef.current !== localSimulationData) {
+        setPreviousSimulationResult(latestSimulationResultRef.current);
+      }
+      latestSimulationResultRef.current = localSimulationData;
+    }
+  }, [localSimulationData]);
+
+  const liveSimulationContextValue = useMemo(
+    () => ({
+      liveSimulate,
+      onToggleLiveSimulate: setLiveSimulate,
+    }),
+    [liveSimulate],
+  );
+
+  const previousSimulationContextValue = useMemo(
+    () => ({
+      previousSimulationResult,
+      comparePrevious,
+      onToggleComparePrevious: setComparePrevious,
+    }),
+    [previousSimulationResult, comparePrevious],
+  );
 
   useEffect(() => {
     if (!props.simulationResetKey) return;
@@ -1051,14 +1278,83 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     setSelectedSimulationVariables([]);
   }, [props.simulationResetKey]);
 
+  const onParametersChangeRef = useRef(props.onParametersChange);
+  onParametersChangeRef.current = props.onParametersChange;
   useEffect(() => {
-    props.onParametersChange?.(Object.fromEntries(parameterOverrides));
-  }, [parameterOverrides, props.onParametersChange]);
+    onParametersChangeRef.current?.(Object.fromEntries(parameterOverrides));
+  }, [parameterOverrides]);
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const isDraggingSplit = useRef(false);
   const [isSplitResizerDragging, setIsSplitResizerDragging] = useState(false);
-  const [treeWidth, setTreeWidth] = useState(props.defaultTreeWidth ?? (props.embed ? 220 : 300));
-  const [propertiesWidth, setPropertiesWidth] = useState(props.embed ? 240 : 300);
+  const [treeWidth, setTreeWidth] = useState<number>(() => {
+    const fallback = props.defaultTreeWidth ?? (props.embed ? 220 : 300);
+    if (props.embed) return fallback;
+    const prefs = readLayoutPrefs();
+    const rawTree =
+      typeof prefs.treeWidth === "number" && Number.isFinite(prefs.treeWidth) ? prefs.treeWidth : fallback;
+    const rawProps =
+      typeof prefs.propertiesWidth === "number" && Number.isFinite(prefs.propertiesWidth) ? prefs.propertiesWidth : 300;
+    const vpWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
+    return clampPanelWidths(rawTree, rawProps, vpWidth).treeWidth;
+  });
+  treeWidthRef.current = treeWidth;
+  const [propertiesWidth, setPropertiesWidth] = useState<number>(() => {
+    const fallback = props.embed ? 240 : 300;
+    if (props.embed) return fallback;
+    const prefs = readLayoutPrefs();
+    const rawTree =
+      typeof prefs.treeWidth === "number" && Number.isFinite(prefs.treeWidth)
+        ? prefs.treeWidth
+        : (props.defaultTreeWidth ?? 300);
+    const rawProps =
+      typeof prefs.propertiesWidth === "number" && Number.isFinite(prefs.propertiesWidth)
+        ? prefs.propertiesWidth
+        : fallback;
+    const vpWidth = typeof window !== "undefined" ? window.innerWidth : 1200;
+    return clampPanelWidths(rawTree, rawProps, vpWidth).propertiesWidth;
+  });
+
+  useEffect(() => {
+    if (props.embed || windowWidth < 768) return;
+    const clamped = clampPanelWidths(treeWidth, propertiesWidth, windowWidth);
+    if (clamped.treeWidth !== treeWidth) {
+      setTreeWidth(clamped.treeWidth);
+    }
+    if (clamped.propertiesWidth !== propertiesWidth) {
+      setPropertiesWidth(clamped.propertiesWidth);
+    }
+  }, [windowWidth, treeWidth, propertiesWidth, props.embed]);
+
+  useEffect(() => {
+    if (props.embed) return;
+    writeLayoutPrefs({
+      treeWidth: Math.round(treeWidth),
+      propertiesWidth: Math.round(propertiesWidth),
+    });
+  }, [treeWidth, propertiesWidth, props.embed]);
+
+  // Prevent global `html { overflow-y: scroll; scrollbar-gutter: stable }` from showing
+  // an outer-viewport vertical scrollbar on the full-viewport 100dvh workbench.
+  useEffect(() => {
+    if (props.embed || typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (!document.getElementById(SCROLL_LOCK_STYLE_ID)) {
+      const style = document.createElement("style");
+      style.id = SCROLL_LOCK_STYLE_ID;
+      style.textContent =
+        "html.ms-editor-lock-scroll { scrollbar-gutter: auto !important; } html.ms-editor-lock-scroll, html.ms-editor-lock-scroll body { overflow: hidden !important; }";
+      document.head.appendChild(style);
+    }
+    activeScrollLockCount += 1;
+    root.classList.add(SCROLL_LOCK_CLASS);
+
+    return () => {
+      activeScrollLockCount = Math.max(0, activeScrollLockCount - 1);
+      if (activeScrollLockCount === 0) {
+        root.classList.remove(SCROLL_LOCK_CLASS);
+      }
+    };
+  }, [props.embed]);
   const editorHost = useEditorHost();
   const siteTheme = useSiteTheme();
   const theme = props.colorMode ?? (editorHost.lspTransport ? editorHost.theme : siteTheme.theme);
@@ -1774,34 +2070,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
 
   useEffect(() => {
     if (isNarrow) {
-      if (mobileTab === "code") {
-        setTreeVisible(false);
-        setView(View.CODE);
-        setShowResultsView(false);
-        setShowCadView(false);
-        setShowAnalysisView(false);
-      } else if (mobileTab === "params") {
-        setTreeVisible(true);
-      } else {
-        setTreeVisible(false);
-        setView(View.DIAGRAM);
-        if (mobileTab === "results") {
-          setShowResultsView(true);
-          setShowCadView(false);
-          setShowAnalysisView(false);
-        } else if (mobileTab === "cad") {
-          setShowResultsView(false);
-          setShowCadView(true);
-          setShowAnalysisView(false);
-        } else if (mobileTab === "inspector") {
-          setShowResultsView(false);
-          setShowCadView(false);
-          setShowAnalysisView(true);
-        } else {
-          setShowResultsView(false);
-          setShowCadView(false);
-          setShowAnalysisView(false);
-        }
+      if (isSplit(view)) {
+        setView(props.initialView === "code" || props.initialView === "code-only" ? View.CODE : View.DIAGRAM);
       }
     } else {
       if (props.showLeftSidebar !== undefined) {
@@ -1818,7 +2088,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setView((prev) => (prev === View.CODE ? View.SPLIT_COLUMNS : prev));
       }
     }
-  }, [isNarrow, mobileTab, props.embed, props.initialView, props.showLeftSidebar]);
+  }, [isNarrow, props.embed, props.initialView, props.showLeftSidebar, view]);
 
   const currentActiveView: "diagram" | "simulation" | "3d" | "inspector" | "studio" | "code" | "split" =
     view === View.CODE
@@ -2401,6 +2671,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       e?.preventDefault?.();
       e?.stopPropagation?.();
       const defaultCode = getLanguageInfo(dialect).defaultCode;
+      setLoadedCodeOverride(defaultCode);
       if (editorRef.current) {
         editorRef.current.setValue(defaultCode);
       }
@@ -2455,7 +2726,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setShowResultsView(false);
         setShowAnalysisView(true);
         if (isNarrow) {
-          setMobileTab("inspector");
+          setView(View.DIAGRAM);
         } else {
           setView((prev) => (prev === View.CODE ? splitMode : prev));
         }
@@ -2473,7 +2744,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setShowResultsView(false);
         setShowAnalysisView(false);
         if (isNarrow) {
-          setMobileTab("diagram");
+          setView(View.DIAGRAM);
         } else {
           setView((prev) => (prev === View.CODE ? splitMode : prev));
         }
@@ -2484,7 +2755,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         setShowResultsView(true);
         setShowAnalysisView(false);
         if (isNarrow) {
-          setMobileTab("results");
+          setView(View.DIAGRAM);
         } else {
           setView((prev) => (prev === View.CODE ? splitMode : prev));
         }
@@ -2501,10 +2772,6 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       return false;
     },
     [isNarrow, props.splitOrientation, windowWidth, windowHeight],
-  );
-
-  const isParameterRibbonVisible = Boolean(
-    props.showParameterRibbon && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView,
   );
 
   const isModelScriptEditorRoute =
@@ -2537,1131 +2804,1169 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       : "0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 10px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05)";
 
   return (
-    <>
-      <div
-        className="d-flex flex-column"
-        style={{
-          height: "100%",
-          width: "100%",
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          position: "relative",
-        }}
-      >
-        <EditorMobileTabBar
-          isNarrow={isNarrow}
-          mobileTab={mobileTab}
-          setMobileTab={setMobileTab}
-          setTreeVisible={setTreeVisible}
-          setView={setView}
-          setShowResultsView={setShowResultsView}
-          setShowCadView={setShowCadView}
-          setShowAnalysisView={setShowAnalysisView}
-          onSimulate={handleSimulate}
-          simulationStatus={simulationStatus}
-          dialect={dialect}
-          onSelectDialect={handleSelectDialect}
-          onNewModel={!props.embed ? handleNewModel : undefined}
-          onOpenFile={!props.embed ? () => setIsOpenFileDialogOpen(true) : undefined}
-          onSaveModel={!props.embed ? handleSaveModel : undefined}
-          onAutoLayout={handleAutoLayout}
-          onFlatten={handleFlatten}
-          onOpenCloudModal={!props.embed ? () => setIsCloudModalOpen(true) : undefined}
-          hasParameterRibbon={isParameterRibbonVisible}
-        />
-
-        {!props.isVrMode && (showHypergraphOverlay || isStudioActive) && (
-          <div style={{ flexShrink: 0, zIndex: 25 }}>
-            <ZonotopeGeneratorRibbon
-              colorMode={colorMode}
-              sourceCode={editorValue || content}
-              hypergraphRecord={hypergraphRecord}
-              state={zonotopeState}
-              worstCaseXiByGroupId={worstCaseXiByGroupId}
-              collapsed={zonotopeRibbonCollapsed}
-              onToggleCollapsed={() => setZonotopeRibbonCollapsed((v) => !v)}
-              onChangeXi={handleChangeXi}
-              onChangeStressScale={handleChangeStressScale}
-              onSelectGroup={handleSelectZonotopeGroup}
-              onChangeBrush={handleChangeZonotopeBrush}
-              onToggleScramblePreview={handleToggleScramblePreview}
-              onResetNominal={handleResetNominal}
-              onSnapWorstCase={handleSnapWorstCase}
-              onAddConstraint={handleAddZonotopeConstraint}
-              onRemoveConstraint={handleRemoveZonotopeConstraint}
-              onViolatingSymbolsChange={setZonotopeViolatingSymbols}
-            />
-          </div>
-        )}
-
+    <LiveSimulationContext.Provider value={liveSimulationContextValue}>
+      <PreviousSimulationResultContext.Provider value={previousSimulationContextValue}>
         <div
-          className="d-flex flex-1"
+          className="d-flex flex-column"
           style={{
-            display: "flex",
-            flex: 1,
-            flexDirection: "row",
-            minHeight: 0,
-            minWidth: 0,
-            width: "100%",
             height: "100%",
+            width: "100%",
+            display: "flex",
+            flexDirection: "column",
             overflow: "hidden",
             position: "relative",
-            padding: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
-            gap: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
-            backgroundColor: "var(--ms-bg-alt, var(--color-canvas-default, #ffffff))",
-            boxSizing: "border-box",
           }}
         >
-          {!props.isVrMode && (
-            <EditorLeftSidebar
-              treeVisible={treeVisible}
-              setTreeVisible={(next) => {
-                setTreeVisible((prev) => {
-                  const resolved = typeof next === "function" ? next(prev) : next;
-                  props.onSidebarLayoutChange?.({ visible: resolved, width: treeWidth });
-                  return resolved;
-                });
-              }}
-              isNarrow={isNarrow}
-              treeWidth={treeWidth}
-              setTreeWidth={(nextWidth) => {
-                setTreeWidth(nextWidth);
-                props.onSidebarLayoutChange?.({ visible: treeVisible, width: nextWidth });
-              }}
-              colorMode={colorMode}
-              showResultsView={showResultsView}
-              translations={translations}
-              libraryFilter={libraryFilter}
-              setLibraryFilter={setLibraryFilter}
-              isSearchExpanded={isSearchExpanded}
-              setIsSearchExpanded={setIsSearchExpanded}
-              isSearching={isSearching}
-              inputRef={inputRef}
-              addLibraryButtonRef={addLibraryButtonRef}
-              onOpenAddLibrary={() => {
-                setAddLibraryViewMode("libraries");
-                setIsAddLibraryOpen(true);
-              }}
-              onOpenAddComponent={() => {
-                setAddLibraryViewMode("components");
-                setIsAddLibraryOpen(true);
-              }}
-              documentUri={documentUri}
-              debouncedFilter={debouncedFilter}
-              onTreeSelect={handleTreeSelect}
-              onTreeHighlight={handleTreeHighlight}
-              contextVersion={contextVersion}
-              language={dialect}
-              diagramData={diagramData}
-              selectedComponent={selectedComponent}
-              onSelectComponent={handleSelectComponent}
-              simulationVariables={simulationVariables}
-              selectedSimulationVariables={selectedSimulationVariables}
-              onToggleSimulationVariable={handleToggleSimulationVariable}
-              simulationParameters={simulationParameters}
-              parameterOverrides={parameterOverrides}
-              onParameterChange={handleParameterChange}
-              onParameterReset={handleParameterReset}
-              sweepState={sweepState}
-              onSweepChange={setSweepState}
-              experimentOverrides={experimentOverrides}
-              onExperimentOverrideChange={handleExperimentOverrideChange}
-              onExperimentOverrideReset={handleExperimentOverrideReset}
-              cachedSimulator={cachedSimulator}
-              onSimulate={handleSimulate}
-              onOpenCloud={() => setIsCloudModalOpen(true)}
-              isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
-              floating={effectiveFloatingWorkspace}
-              floatingTopOffset={isFloatingEmbedCanvas ? 12 : props.sidebarFullHeight ? 12 : floatingTopOffset}
-              embed={Boolean(props.embed)}
-              hideProjectFiles={Boolean(props.hideProjectFilesInSidebar)}
-              projectFiles={
-                props.projectFiles ?? { [`model.${getLanguageInfo(dialect || "modelica").ext || "mo"}`]: content }
-              }
-              activeFileName={props.activeFileName ?? `model.${getLanguageInfo(dialect || "modelica").ext || "mo"}`}
-              onSelectProjectFile={props.onSelectProjectFile}
-              onAddProjectFile={props.onAddProjectFile}
-              onOpenNewModelModal={props.onOpenNewModelModal ?? (() => setIsOpenFileDialogOpen(true))}
-              isLoadingModel={props.isLoadingModel}
-              onRemoveProjectFile={props.onRemoveProjectFile}
-              onRenameProjectFile={props.onRenameProjectFile}
-              onMoveProjectFile={props.onMoveProjectFile}
-              fileDiagnosticCounts={fileDiagnosticCounts}
-              dirtyFiles={props.dirtyFiles}
-              preferCadTree={
-                showCadView ||
-                dialect === "scad" ||
-                dialect === "step" ||
-                dialect === "urdf" ||
-                dialect === "stl" ||
-                dialect === "obj"
-              }
-              cadTree={{
-                featureNodes: scadFeatureTree,
-                featureOverrides: scadFeatureOverrides,
-                selectedFeatureId: selectedCadFeatureId,
-                onSelectFeature: (node) => {
-                  setSelectedCadFeatureId(node.id);
-                  const monacoEditor = editorRef.current ?? editor;
-                  if (monacoEditor) {
-                    monacoEditor.revealLineInCenter?.(node.line);
-                    monacoEditor.setPosition?.({ lineNumber: node.line, column: 1 });
-                  }
-                },
-                onToggleFeatureSuppress: (id) => {
-                  setScadFeatureOverrides((prev) => {
-                    const nextSuppressed = new Set(prev.suppressedIds);
-                    if (nextSuppressed.has(id)) nextSuppressed.delete(id);
-                    else nextSuppressed.add(id);
-                    const nextGhost = new Set(prev.ghostIds);
-                    nextGhost.delete(id);
-                    return {
-                      suppressedIds: nextSuppressed,
-                      isolatedId: prev.isolatedId === id ? null : prev.isolatedId,
-                      ghostIds: nextGhost,
-                    };
-                  });
-                },
-                onToggleFeatureIsolate: (id) => {
-                  setScadFeatureOverrides((prev) => {
-                    const nextIsolated = prev.isolatedId === id ? null : id;
-                    const nextSuppressed = new Set(prev.suppressedIds);
-                    if (nextIsolated) nextSuppressed.delete(id);
-                    return {
-                      suppressedIds: nextSuppressed,
-                      isolatedId: nextIsolated,
-                      ghostIds: prev.ghostIds,
-                    };
-                  });
-                },
-                onToggleFeatureGhost: (id) => {
-                  setScadFeatureOverrides((prev) => {
-                    const nextGhost = new Set(prev.ghostIds);
-                    if (nextGhost.has(id)) nextGhost.delete(id);
-                    else nextGhost.add(id);
-                    const nextSuppressed = new Set(prev.suppressedIds);
-                    nextSuppressed.delete(id);
-                    return {
-                      suppressedIds: nextSuppressed,
-                      isolatedId: prev.isolatedId,
-                      ghostIds: nextGhost,
-                    };
-                  });
-                },
-                onResetFeatureOverrides: () => setScadFeatureOverrides(EMPTY_SCAD_FEATURE_OVERRIDES),
-                cadComponents,
-                partOverrides: cadPartOverrides,
-                selectedPartName: selectedComponent,
-                onSelectPart: (name) => setSelectedComponent(name),
-                onUpdatePartOverride: (name, patch) => {
-                  setCadPartOverrides((prev) => ({
-                    ...prev,
-                    [name]: { ...(prev[name] ?? {}), ...patch },
-                  }));
-                },
-                onIsolatePart: (name) => {
-                  setCadPartOverrides((prev) => {
-                    const allOthersHidden = cadComponents
-                      .filter((c) => c.name !== name)
-                      .every((c) => prev[c.name]?.visible === false);
-                    if (allOthersHidden) return {};
-                    const next: Record<string, CadPartOverride> = {};
-                    for (const c of cadComponents) {
-                      next[c.name] = { ...(prev[c.name] ?? {}), visible: c.name === name };
-                    }
-                    return next;
-                  });
-                },
-                onResetPartOverrides: () => setCadPartOverrides({}),
-              }}
-            />
+          {!props.isVrMode && (showHypergraphOverlay || isStudioActive) && (
+            <div style={{ flexShrink: 0, zIndex: 25 }}>
+              <ZonotopeGeneratorRibbon
+                colorMode={colorMode}
+                sourceCode={editorValue || content}
+                hypergraphRecord={hypergraphRecord}
+                state={zonotopeState}
+                worstCaseXiByGroupId={worstCaseXiByGroupId}
+                collapsed={zonotopeRibbonCollapsed}
+                onToggleCollapsed={() => setZonotopeRibbonCollapsed((v) => !v)}
+                onChangeXi={handleChangeXi}
+                onChangeStressScale={handleChangeStressScale}
+                onSelectGroup={handleSelectZonotopeGroup}
+                onChangeBrush={handleChangeZonotopeBrush}
+                onToggleScramblePreview={handleToggleScramblePreview}
+                onResetNominal={handleResetNominal}
+                onSnapWorstCase={handleSnapWorstCase}
+                onAddConstraint={handleAddZonotopeConstraint}
+                onRemoveConstraint={handleRemoveZonotopeConstraint}
+                onViolatingSymbolsChange={setZonotopeViolatingSymbols}
+              />
+            </div>
           )}
 
           <div
-            style={
-              effectiveFloatingWorkspace
-                ? {
-                    display: "contents",
-                  }
-                : {
-                    display: isNarrow && mobileTab === "params" ? "none" : "flex",
-                    flex: 1,
-                    flexDirection: "column",
-                    minHeight: 0,
-                    minWidth: 0,
-                    height: "100%",
-                    overflow: "hidden",
-                    position: "relative",
-                    gap: isNarrow || props.embed ? 0 : 8,
-                  }
-            }
+            className="d-flex flex-1"
+            style={{
+              display: "flex",
+              flex: 1,
+              flexDirection: "row",
+              minHeight: 0,
+              minWidth: 0,
+              width: "100%",
+              height: "100%",
+              overflow: "hidden",
+              position: "relative",
+              padding: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
+              gap: isNarrow || isFloatingWorkspace || props.embed ? 0 : 8,
+              backgroundColor: "var(--ms-bg-alt, var(--color-canvas-default, #ffffff))",
+              boxSizing: "border-box",
+            }}
           >
+            {!props.isVrMode && (
+              <WorkbenchPaneErrorBoundary
+                panelName="Sidebar"
+                resetKey={documentUri}
+                fallbackStyle={
+                  effectiveFloatingWorkspace
+                    ? {
+                        position: "absolute",
+                        top: isFloatingEmbedCanvas ? 12 : props.sidebarFullHeight ? 12 : floatingTopOffset,
+                        left: 12,
+                        bottom: 12,
+                        width: treeWidth,
+                        zIndex: 30,
+                      }
+                    : { width: isNarrow ? "100%" : treeWidth, flex: "0 0 auto" }
+                }
+              >
+                <EditorLeftSidebar
+                  treeVisible={treeVisible}
+                  setTreeVisible={setTreeVisibleAndNotify}
+                  onCloseMobileDrawer={() => setTreeVisibleAndNotify(false)}
+                  isNarrow={isNarrow}
+                  treeWidth={treeWidth}
+                  setTreeWidth={(nextWidth) => {
+                    const maxTree =
+                      windowWidth >= 768 ? Math.min(600, Math.max(200, windowWidth - 320 - propertiesWidth)) : 600;
+                    const clampedWidth = Math.max(200, Math.min(maxTree, nextWidth));
+                    setTreeWidth(clampedWidth);
+                    props.onSidebarLayoutChange?.({ visible: treeVisible, width: clampedWidth });
+                  }}
+                  colorMode={colorMode}
+                  showResultsView={view !== View.CODE && showResultsView}
+                  translations={translations}
+                  libraryFilter={libraryFilter}
+                  setLibraryFilter={setLibraryFilter}
+                  isSearchExpanded={isSearchExpanded}
+                  setIsSearchExpanded={setIsSearchExpanded}
+                  isSearching={isSearching}
+                  inputRef={inputRef}
+                  addLibraryButtonRef={addLibraryButtonRef}
+                  onOpenAddLibrary={() => {
+                    setAddLibraryViewMode("libraries");
+                    setIsAddLibraryOpen(true);
+                  }}
+                  onOpenAddComponent={() => {
+                    setAddLibraryViewMode("components");
+                    setIsAddLibraryOpen(true);
+                  }}
+                  documentUri={documentUri}
+                  debouncedFilter={debouncedFilter}
+                  onTreeSelect={handleTreeSelect}
+                  onTreeHighlight={handleTreeHighlight}
+                  contextVersion={contextVersion}
+                  language={dialect}
+                  diagramData={diagramData}
+                  selectedComponent={selectedComponent}
+                  onSelectComponent={handleSelectComponent}
+                  simulationVariables={simulationVariables}
+                  selectedSimulationVariables={selectedSimulationVariables}
+                  onToggleSimulationVariable={handleToggleSimulationVariable}
+                  simulationParameters={simulationParameters}
+                  parameterOverrides={parameterOverrides}
+                  onParameterChange={handleParameterChange}
+                  onParameterReset={handleParameterReset}
+                  sweepState={sweepState}
+                  onSweepChange={setSweepState}
+                  experimentOverrides={experimentOverrides}
+                  onExperimentOverrideChange={handleExperimentOverrideChange}
+                  onExperimentOverrideReset={handleExperimentOverrideReset}
+                  cachedSimulator={cachedSimulator}
+                  onSimulate={handleSimulate}
+                  onOpenCloud={() => setIsCloudModalOpen(true)}
+                  isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
+                  floating={effectiveFloatingWorkspace}
+                  floatingTopOffset={isFloatingEmbedCanvas ? 12 : props.sidebarFullHeight ? 12 : floatingTopOffset}
+                  embed={Boolean(props.embed)}
+                  hideProjectFiles={Boolean(props.hideProjectFilesInSidebar)}
+                  projectFiles={
+                    props.projectFiles ?? { [`model.${getLanguageInfo(dialect || "modelica").ext || "mo"}`]: content }
+                  }
+                  activeFileName={props.activeFileName ?? `model.${getLanguageInfo(dialect || "modelica").ext || "mo"}`}
+                  onSelectProjectFile={props.onSelectProjectFile}
+                  onAddProjectFile={props.onAddProjectFile}
+                  onOpenNewModelModal={props.onOpenNewModelModal ?? (() => setIsOpenFileDialogOpen(true))}
+                  isLoadingModel={props.isLoadingModel}
+                  onRemoveProjectFile={props.onRemoveProjectFile}
+                  onRenameProjectFile={props.onRenameProjectFile}
+                  onMoveProjectFile={props.onMoveProjectFile}
+                  fileDiagnosticCounts={fileDiagnosticCounts}
+                  dirtyFiles={props.dirtyFiles}
+                  preferCadTree={
+                    showCadView ||
+                    dialect === "scad" ||
+                    dialect === "step" ||
+                    dialect === "urdf" ||
+                    dialect === "stl" ||
+                    dialect === "obj"
+                  }
+                  cadTree={{
+                    featureNodes: scadFeatureTree,
+                    featureOverrides: scadFeatureOverrides,
+                    selectedFeatureId: selectedCadFeatureId,
+                    onSelectFeature: (node) => {
+                      setSelectedCadFeatureId(node.id);
+                      const monacoEditor = editorRef.current ?? editor;
+                      if (monacoEditor) {
+                        monacoEditor.revealLineInCenter?.(node.line);
+                        monacoEditor.setPosition?.({ lineNumber: node.line, column: 1 });
+                      }
+                    },
+                    onToggleFeatureSuppress: (id) => {
+                      setScadFeatureOverrides((prev) => {
+                        const nextSuppressed = new Set(prev.suppressedIds);
+                        if (nextSuppressed.has(id)) nextSuppressed.delete(id);
+                        else nextSuppressed.add(id);
+                        const nextGhost = new Set(prev.ghostIds);
+                        nextGhost.delete(id);
+                        return {
+                          suppressedIds: nextSuppressed,
+                          isolatedId: prev.isolatedId === id ? null : prev.isolatedId,
+                          ghostIds: nextGhost,
+                        };
+                      });
+                    },
+                    onToggleFeatureIsolate: (id) => {
+                      setScadFeatureOverrides((prev) => {
+                        const nextIsolated = prev.isolatedId === id ? null : id;
+                        const nextSuppressed = new Set(prev.suppressedIds);
+                        if (nextIsolated) nextSuppressed.delete(id);
+                        return {
+                          suppressedIds: nextSuppressed,
+                          isolatedId: nextIsolated,
+                          ghostIds: prev.ghostIds,
+                        };
+                      });
+                    },
+                    onToggleFeatureGhost: (id) => {
+                      setScadFeatureOverrides((prev) => {
+                        const nextGhost = new Set(prev.ghostIds);
+                        if (nextGhost.has(id)) nextGhost.delete(id);
+                        else nextGhost.add(id);
+                        const nextSuppressed = new Set(prev.suppressedIds);
+                        nextSuppressed.delete(id);
+                        return {
+                          suppressedIds: nextSuppressed,
+                          isolatedId: prev.isolatedId,
+                          ghostIds: nextGhost,
+                        };
+                      });
+                    },
+                    onResetFeatureOverrides: () => setScadFeatureOverrides(EMPTY_SCAD_FEATURE_OVERRIDES),
+                    cadComponents,
+                    partOverrides: cadPartOverrides,
+                    selectedPartName: selectedComponent,
+                    onSelectPart: (name) => setSelectedComponent(name),
+                    onUpdatePartOverride: (name, patch) => {
+                      setCadPartOverrides((prev) => ({
+                        ...prev,
+                        [name]: { ...(prev[name] ?? {}), ...patch },
+                      }));
+                    },
+                    onIsolatePart: (name) => {
+                      setCadPartOverrides((prev) => {
+                        const allOthersHidden = cadComponents
+                          .filter((c) => c.name !== name)
+                          .every((c) => prev[c.name]?.visible === false);
+                        if (allOthersHidden) return {};
+                        const next: Record<string, CadPartOverride> = {};
+                        for (const c of cadComponents) {
+                          next[c.name] = { ...(prev[c.name] ?? {}), visible: c.name === name };
+                        }
+                        return next;
+                      });
+                    },
+                    onResetPartOverrides: () => setCadPartOverrides({}),
+                  }}
+                />
+              </WorkbenchPaneErrorBoundary>
+            )}
+
             <div
-              className={`d-flex flex-1 ${view === View.SPLIT_ROWS ? "flex-column" : ""}`}
-              ref={splitContainerRef}
               style={
-                isFloatingWorkspace && isSplit(view) && !isFullScreenSplitCanvas
+                effectiveFloatingWorkspace
                   ? {
-                      display: "flex",
-                      position: "absolute",
-                      top: 72,
-                      left: treeVisible ? treeWidth + 24 : 12,
-                      right: floatingRightOffset,
-                      bottom: diagnosticsBottomOffset,
-                      flexDirection: view === View.SPLIT_ROWS ? "column" : "row",
-                      minHeight: 0,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      gap: 12,
+                      display: "contents",
                     }
                   : {
-                      display: isNarrow && mobileTab === "params" ? "none" : "flex",
+                      display: "flex",
                       flex: 1,
-                      flexDirection: view === View.SPLIT_ROWS ? "column" : "row",
+                      flexDirection: "column",
                       minHeight: 0,
                       minWidth: 0,
-                      height: effectiveFloatingWorkspace ? "100%" : undefined,
+                      height: "100%",
                       overflow: "hidden",
-                      position: effectiveFloatingWorkspace ? "absolute" : "relative",
-                      inset: effectiveFloatingWorkspace ? 0 : undefined,
-                      gap: isNarrow ? 0 : isSplit(view) && !isFullScreenSplitCanvas ? 4 : 0,
+                      position: "relative",
+                      gap: isNarrow || props.embed ? 0 : 8,
                     }
               }
             >
-              {/* Visualizer Pane (Diagram / 3D / Simulation / Inspector on the left in split view) */}
-              <EditorVisualizerPane
-                isLoadingModel={props.isLoadingModel}
-                view={view}
-                isNarrow={isNarrow}
-                mobileTab={mobileTab}
-                splitRatio={splitRatio}
-                nestedModels={nestedModels}
-                selectedModelIndex={selectedModelIndex}
-                setSelectedModelIndex={setSelectedModelIndex}
-                setSelectedTreeClassName={setSelectedTreeClassName}
-                colorMode={colorMode}
-                translations={translations}
-                dialect={dialect}
-                diagramType={diagramType}
-                setDiagramType={setDiagramType}
-                vtkBuffer={vtkBuffer}
-                editorValue={editorValue}
-                drillDownPath={drillDownPath}
-                onDrillUp={handleDrillUp}
-                onDrillRoot={handleDrillRoot}
-                onNodeDoubleClick={handleNodeDoubleClick}
-                onRevealLine={handleRevealLine}
-                onInsertStencilSnippet={handleInsertStencilSnippet}
-                showResultsView={showResultsView}
-                setShowResultsView={setShowResultsView}
-                showCadView={showCadView}
-                setShowCadView={setShowCadView}
-                cadComponents={cadComponents}
-                cadCameraTour={cadCameraTour}
-                cadCallouts={cadCallouts}
-                pcbSolderMaskColor={pcbSolderMaskColor}
-                onChangePcbSolderMaskColor={setPcbSolderMaskColor}
-                pcbDetailLevel={pcbDetailLevel}
-                onChangePcbDetailLevel={setPcbDetailLevel}
-                pcbHeatmapEnabled={pcbHeatmapEnabled}
-                onTogglePcbHeatmap={() => setPcbHeatmapEnabled((prev) => !prev)}
-                pcbAnalysisMode={pcbAnalysisMode}
-                onChangePcbAnalysisMode={setPcbAnalysisMode}
-                pcbTargetNets={pcbTargetNets}
-                onChangePcbTargetNets={setPcbTargetNets}
-                pcbAvailableNets={pcbAvailableNets}
-                gdtOverlay={gdtOverlay}
-                animationMode={animationMode}
-                animationControllerRef={animationControllerRef}
-                diagramEditorRef={diagramEditorRef}
-                diagramData={diagramData}
-                psseDiagramOptions={psseDiagramOptions}
-                onPsseDiagramOptionsChange={setPsseDiagramOptions}
-                selectedTreeClassName={selectedTreeClassName}
-                selectedComponent={selectedComponent}
-                setSelectedComponent={setSelectedComponent}
-                isDiagramLoading={isDiagramLoading}
-                setIsDiagramLoading={setIsDiagramLoading}
-                handleSelectComponent={handleSelectComponent}
-                enqueueDiagramAction={enqueueDiagramAction}
-                onResetSpatialCooldown={onResetSpatialCooldown}
-                onDiagramUndo={onDiagramUndo}
-                onDiagramRedo={onDiagramRedo}
-                editor={editor}
-                editorRef={editorRef}
-                isSpatialEditPending={isSpatialEditPending}
-                propertiesWidth={propertiesWidth}
-                setPropertiesWidth={setPropertiesWidth}
-                selectedComponentProperties={selectedComponentProperties}
-                isPropertiesLoading={isPropertiesLoading}
-                diagnosticsBottomOffset={diagnosticsBottomOffset}
-                expectedComponentNameRef={expectedComponentNameRef}
-                handleSaveCadBindings={handleSaveCadBindings}
-                handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
-                handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
-                handleCommitCadFaceTag={handleCommitCadFaceTag}
-                handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
-                simulationVariables={simulationVariables || []}
-                selectedSimulationVariables={selectedSimulationVariables}
-                cosimDataSource={cosimDataSource}
-                setCosimDataSource={setCosimDataSource}
-                handleReplaySession={handleReplaySession}
-                localSimulationData={localSimulationData}
-                pscadComplianceReport={pscadComplianceReport}
-                pscadExports={pscadExports}
-                sweepResults={sweepResults}
-                simulationStatus={simulationStatus}
-                amplSolveResult={amplSolveResult}
-                handleVariablesLoaded={handleVariablesLoaded}
-                treeVisible={treeVisible}
-                setTreeVisible={setTreeVisible}
-                setView={setView}
-                onAutoLayout={handleAutoLayout}
-                onSimulate={handleSimulate}
-                onOpenCloudModal={() => setIsCloudModalOpen(true)}
-                onFlatten={handleFlatten}
-                embed={Boolean(props.embed)}
-                hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
-                showAnalysisView={showAnalysisView}
-                setShowAnalysisView={setShowAnalysisView}
-                documentUri={documentUri}
-                projectFiles={props.projectFiles}
-                activeFileName={props.activeFileName}
-                onSelectProjectFile={props.onSelectProjectFile}
-                onUpdateProjectFile={props.onUpdateProjectFile}
-                loadingProgress={loadingProgress}
-                onLoadStarterExample={handleLoadStarterExample}
-                isSplitActive={isSplit(view)}
-                canSplit={props.canSplit ?? true}
-                splitOrientation={props.splitOrientation}
-                isVrMode={props.isVrMode}
-                onVrModeChange={props.onVrModeChange}
-                vrQuickEditOpen={vrQuickEditOpen}
-                onToggleVrQuickEdit={() => setVrQuickEditOpen((prev) => !prev)}
-                cadPartOverrides={cadPartOverrides}
-                onCadPartOverridesChange={setCadPartOverrides}
-                diagnostics={mergedEditorDiagnostics.map((m) => ({
-                  severity:
-                    m.severity >= 8 ? ("error" as const) : m.severity >= 4 ? ("warning" as const) : ("info" as const),
-                  line: m.startLineNumber,
-                  message: m.message,
-                }))}
-                treeWidth={treeWidth}
-                onSelectView={(target) => {
-                  if (props.onViewChange) {
-                    props.onViewChange(target);
-                  } else {
-                    applyViewMode(target);
-                  }
-                }}
-                showHypergraphOverlay={showHypergraphOverlay}
-                onToggleHypergraphOverlay={setShowHypergraphOverlay}
-                computeDial={computeDial}
-                onChangeComputeDial={setComputeDial}
-                onXRayTokenHeatChange={setXRayTokenHeat}
-                onLoadExampleSource={handleLoadExampleSource}
-                zonotopeWorkbenchState={zonotopeState}
-                hypergraphRecord={hypergraphRecord}
-                onSelectZonotopeGroup={handleSelectZonotopeGroup}
-                onAddZonotopeOverride={handleAddZonotopeOverride}
-                onAddZonotopeConstraint={handleAddZonotopeConstraint}
-                onToggleFaultGenerator={handleToggleFaultGenerator}
-                onUpdateZonotopeBudgets={handleUpdateZonotopeBudgets}
-                onClearPendingOverrides={handleClearPendingOverrides}
-                onWorstCaseXiChange={setWorstCaseXiByGroupId}
-                onStudioActiveChange={setIsStudioActive}
-                requestedInspectorSubtab={requestedInspectorSubtab}
-                trainingStudioContext={props.trainingStudioContext}
-                zonotopeViolatingComponents={zonotopeViolatingSymbols}
-                onChangeCadToleranceFraction={handleChangeCadToleranceFraction}
-                cameraSyncGroup={props.cameraSyncGroup}
-                floatingEmbedCanvas={isFloatingEmbedCanvas}
-                floatingRightInset={isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0}
-                onToggleSplit={
-                  props.onToggleSplit ??
-                  (() => {
-                    if (isSplit(view)) {
-                      setView(View.DIAGRAM);
-                    } else {
-                      const splitMode =
-                        props.splitOrientation === "rows" ||
-                        (props.splitOrientation !== "columns" && windowWidth < 960 && windowHeight >= 560)
-                          ? View.SPLIT_ROWS
-                          : View.SPLIT_COLUMNS;
-                      setView(splitMode);
-                    }
-                  })
-                }
-              />
-
-              {/* Split Resizer */}
-              {!props.isVrMode && isSplit(view) && !isNarrow && (
-                <EditorResizeHandle
-                  orientation={view === View.SPLIT_COLUMNS ? "vertical" : "horizontal"}
-                  ariaLabel="Resize split panes"
-                  ariaValueNow={Math.round(splitRatio * 100)}
-                  ariaValueMin={20}
-                  ariaValueMax={80}
-                  isDragging={isSplitResizerDragging}
-                  style={{
-                    width: view === View.SPLIT_COLUMNS ? 8 : isFullScreenSplitCanvas ? "auto" : "100%",
-                    height: view === View.SPLIT_ROWS ? 8 : isFullScreenSplitCanvas ? "auto" : "100%",
-                    marginLeft: view === View.SPLIT_COLUMNS && !isFullScreenSplitCanvas ? -4 : 0,
-                    marginRight: view === View.SPLIT_COLUMNS && !isFullScreenSplitCanvas ? -4 : 0,
-                    marginTop: view === View.SPLIT_ROWS && !isFullScreenSplitCanvas ? -4 : 0,
-                    marginBottom: view === View.SPLIT_ROWS && !isFullScreenSplitCanvas ? -4 : 0,
-                    position: isFullScreenSplitCanvas ? "absolute" : "relative",
-                    ...(isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS
-                      ? {
-                          top: floatingTopOffset,
-                          bottom: diagnosticsBottomOffset,
-                          left: `max(${treeVisible ? treeWidth + 24 - 4 : 8}px, calc(${splitRatio * 100}% - 4px))`,
-                        }
-                      : isFullScreenSplitCanvas && view === View.SPLIT_ROWS
-                        ? {
-                            left: treeVisible ? treeWidth + 24 : 12,
-                            right: floatingRightOffset,
-                            top: `max(${Math.max(8, floatingTopOffset - 4)}px, calc(${splitRatio * 100}% - 4px))`,
-                          }
-                        : {}),
-                    zIndex: isFullScreenSplitCanvas ? 25 : 10,
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-                      e.preventDefault();
-                      setSplitRatio((prev) => Math.max(0.2, Number((prev - 0.05).toFixed(2))));
-                    } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-                      e.preventDefault();
-                      setSplitRatio((prev) => Math.min(0.8, Number((prev + 0.05).toFixed(2))));
-                    } else if (e.key === "Home") {
-                      e.preventDefault();
-                      setSplitRatio(0.2);
-                    } else if (e.key === "End") {
-                      e.preventDefault();
-                      setSplitRatio(0.8);
-                    }
-                  }}
-                  onDoubleClick={() => {
-                    setSplitRatio(DEFAULT_SPLIT_RATIO);
-                  }}
-                  onTouchStart={() => {
-                    isDraggingSplit.current = true;
-                    setIsSplitResizerDragging(true);
-                    document.body.style.userSelect = "none";
-                  }}
-                  onTouchMove={(e) => {
-                    if (!isDraggingSplit.current || !splitContainerRef.current) return;
-                    const touch = e.touches[0];
-                    if (!touch) return;
-                    const rect = splitContainerRef.current.getBoundingClientRect();
-                    if (view === View.SPLIT_COLUMNS) {
-                      const x = touch.clientX - rect.left;
-                      const ratio = Math.min(0.8, Math.max(0.2, x / rect.width));
-                      setSplitRatio(ratio);
-                    } else {
-                      const y = touch.clientY - rect.top;
-                      const ratio = Math.min(0.8, Math.max(0.2, y / rect.height));
-                      setSplitRatio(ratio);
-                    }
-                  }}
-                  onTouchEnd={() => {
-                    isDraggingSplit.current = false;
-                    setIsSplitResizerDragging(false);
-                    document.body.style.userSelect = "";
-                  }}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    isDraggingSplit.current = true;
-                    setIsSplitResizerDragging(true);
-                    const onMouseMove = (ev: MouseEvent) => {
-                      if (!isDraggingSplit.current || !splitContainerRef.current) return;
-                      const rect = splitContainerRef.current.getBoundingClientRect();
-                      if (view === View.SPLIT_COLUMNS) {
-                        const x = ev.clientX - rect.left;
-                        const ratio = Math.min(0.8, Math.max(0.2, x / rect.width));
-                        setSplitRatio(ratio);
-                      } else {
-                        const y = ev.clientY - rect.top;
-                        const ratio = Math.min(0.8, Math.max(0.2, y / rect.height));
-                        setSplitRatio(ratio);
-                      }
-                    };
-                    const onMouseUp = () => {
-                      isDraggingSplit.current = false;
-                      setIsSplitResizerDragging(false);
-                      document.removeEventListener("mousemove", onMouseMove);
-                      document.removeEventListener("mouseup", onMouseUp);
-                      document.body.style.cursor = "";
-                      document.body.style.userSelect = "";
-                    };
-                    document.addEventListener("mousemove", onMouseMove);
-                    document.addEventListener("mouseup", onMouseUp);
-                    document.body.style.cursor = view === View.SPLIT_COLUMNS ? "col-resize" : "row-resize";
-                    document.body.style.userSelect = "none";
-                  }}
-                />
-              )}
-
-              {/* Code Editor (on the right in split view, or translucent Quick-Edit overlay in VR mode) */}
               <div
-                data-testid={
-                  props.isVrMode && vrQuickEditOpen ? "vr-quick-edit-overlay" : "modelscript-code-editor-pane"
-                }
-                onDragOver={(e) => {
-                  if (e.dataTransfer?.types?.includes("Files")) {
-                    e.preventDefault();
-                    setIsEditorDragOver(true);
-                  }
-                }}
-                onDragLeave={() => setIsEditorDragOver(false)}
-                onDrop={handleEditorDrop}
+                className={`d-flex flex-1 ${view === View.SPLIT_ROWS ? "flex-column" : ""}`}
+                ref={splitContainerRef}
                 style={
-                  props.isVrMode && vrQuickEditOpen
+                  isFloatingWorkspace && isSplit(view) && !isFullScreenSplitCanvas
                     ? {
                         display: "flex",
-                        position: "fixed",
-                        zIndex: 39,
-                        top: 76,
-                        bottom: 76,
-                        right: view === View.CODE ? "50%" : 16,
-                        transform: view === View.CODE ? "translateX(50%)" : undefined,
-                        width: view === View.CODE ? "min(780px, calc(100vw - 48px))" : "min(520px, 44vw)",
-                        flexDirection: "column",
-                        minWidth: 0,
+                        position: "absolute",
+                        top: 72,
+                        left: treeVisible ? treeWidth + 24 : 12,
+                        right: floatingRightOffset,
+                        bottom: diagnosticsBottomOffset,
+                        flexDirection: view === View.SPLIT_ROWS ? "column" : "row",
                         minHeight: 0,
-                        borderRadius: 12,
-                        border: "1px solid rgba(99, 102, 241, 0.45)",
-                        boxShadow: "0 20px 56px rgba(0, 0, 0, 0.55)",
-                        backdropFilter: "blur(14px)",
-                        WebkitBackdropFilter: "blur(14px)",
+                        minWidth: 0,
                         overflow: "hidden",
-                        backgroundColor: colorMode === "dark" ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.94)",
+                        gap: 12,
                       }
                     : {
-                        display:
-                          !props.isVrMode &&
-                          (view === View.CODE || isSplit(view)) &&
-                          (!isNarrow || mobileTab === "code")
-                            ? "flex"
-                            : "none",
-                        flex: isNarrow ? 1 : isSplit(view) ? "none" : 1,
-                        position:
-                          (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
-                            ? "absolute"
-                            : undefined,
-                        zIndex: isFullScreenSplitCanvas ? 20 : undefined,
-                        top:
-                          (isFloatingWorkspace && view === View.CODE) ||
-                          (isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS)
-                            ? floatingTopOffset
-                            : isFullScreenSplitCanvas && view === View.SPLIT_ROWS
-                              ? `max(${floatingTopOffset}px, calc(${splitRatio * 100}% + 6px))`
-                              : undefined,
-                        left:
-                          (isFloatingWorkspace && view === View.CODE) ||
-                          (isFullScreenSplitCanvas && view === View.SPLIT_ROWS)
-                            ? treeVisible
-                              ? treeWidth + 24
-                              : 12
-                            : isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS
-                              ? `max(${treeVisible ? treeWidth + 24 : 12}px, calc(${splitRatio * 100}% + 6px))`
-                              : undefined,
-                        right:
-                          (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
-                            ? floatingRightOffset
-                            : undefined,
-                        bottom:
-                          (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
-                            ? diagnosticsBottomOffset
-                            : undefined,
-                        width:
-                          (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
-                            ? "auto"
-                            : isNarrow
-                              ? "100%"
-                              : isSplit(view) && view === View.SPLIT_COLUMNS
-                                ? `${(1 - splitRatio) * 100}%`
-                                : isSplit(view)
-                                  ? undefined
-                                  : "100%",
-                        height:
-                          (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
-                            ? "auto"
-                            : isNarrow
-                              ? "100%"
-                              : isSplit(view) && view === View.SPLIT_ROWS
-                                ? `${(1 - splitRatio) * 100}%`
-                                : "100%",
-                        flexDirection: "column",
-                        minWidth: 0,
+                        display: "flex",
+                        flex: 1,
+                        flexDirection: view === View.SPLIT_ROWS ? "column" : "row",
                         minHeight: 0,
-                        outline: isEditorDragOver ? "2px dashed var(--ms-brand, #0891b2)" : "none",
-                        outlineOffset: -2,
-                        borderRadius: isNarrow || props.embed ? 0 : 8,
-                        border:
-                          isNarrow || props.embed
-                            ? "none"
-                            : isFloatingWorkspace
-                              ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
-                              : "1px solid var(--borderColor-muted, var(--ms-divider))",
-                        boxShadow: isFloatingWorkspace ? floatingCardShadow : undefined,
+                        minWidth: 0,
+                        height: effectiveFloatingWorkspace ? "100%" : undefined,
                         overflow: "hidden",
-                        backgroundColor: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
+                        position: effectiveFloatingWorkspace ? "absolute" : "relative",
+                        inset: effectiveFloatingWorkspace ? 0 : undefined,
+                        gap: isNarrow ? 0 : isSplit(view) && !isFullScreenSplitCanvas ? 4 : 0,
                       }
                 }
               >
-                {props.isVrMode && vrQuickEditOpen && (
-                  <div
+                {/* Visualizer Pane (Diagram / 3D / Simulation / Inspector on the left in split view) */}
+                <WorkbenchPaneErrorBoundary
+                  panelName={
+                    showResultsView
+                      ? "Simulation"
+                      : showCadView
+                        ? "3D Viewport"
+                        : showAnalysisView
+                          ? "Inspector"
+                          : "Diagram"
+                  }
+                  resetKey={`${dialect}:${documentUri}:${view}:${showResultsView}:${showCadView}:${showAnalysisView}`}
+                >
+                  <DiagramReadOnlyContext.Provider value={Boolean(props.readOnly)}>
+                    <EditorVisualizerPane
+                      isLoadingModel={props.isLoadingModel}
+                      view={view}
+                      isNarrow={isNarrow}
+                      splitRatio={splitRatio}
+                      nestedModels={nestedModels}
+                      selectedModelIndex={selectedModelIndex}
+                      setSelectedModelIndex={setSelectedModelIndex}
+                      setSelectedTreeClassName={setSelectedTreeClassName}
+                      colorMode={colorMode}
+                      translations={translations}
+                      dialect={dialect}
+                      diagramType={diagramType}
+                      setDiagramType={setDiagramType}
+                      vtkBuffer={vtkBuffer}
+                      editorValue={editorValue}
+                      drillDownPath={drillDownPath}
+                      onDrillUp={handleDrillUp}
+                      onDrillRoot={handleDrillRoot}
+                      onNodeDoubleClick={handleNodeDoubleClick}
+                      onRevealLine={handleRevealLine}
+                      onInsertStencilSnippet={handleInsertStencilSnippet}
+                      showResultsView={showResultsView}
+                      setShowResultsView={setShowResultsView}
+                      showCadView={showCadView}
+                      setShowCadView={setShowCadView}
+                      cadComponents={cadComponents}
+                      cadCameraTour={cadCameraTour}
+                      cadCallouts={cadCallouts}
+                      pcbSolderMaskColor={pcbSolderMaskColor}
+                      onChangePcbSolderMaskColor={setPcbSolderMaskColor}
+                      pcbDetailLevel={pcbDetailLevel}
+                      onChangePcbDetailLevel={setPcbDetailLevel}
+                      pcbHeatmapEnabled={pcbHeatmapEnabled}
+                      onTogglePcbHeatmap={() => setPcbHeatmapEnabled((prev) => !prev)}
+                      pcbAnalysisMode={pcbAnalysisMode}
+                      onChangePcbAnalysisMode={setPcbAnalysisMode}
+                      pcbTargetNets={pcbTargetNets}
+                      onChangePcbTargetNets={setPcbTargetNets}
+                      pcbAvailableNets={pcbAvailableNets}
+                      gdtOverlay={gdtOverlay}
+                      animationMode={animationMode}
+                      animationControllerRef={animationControllerRef}
+                      diagramEditorRef={diagramEditorRef}
+                      diagramData={diagramData}
+                      psseDiagramOptions={psseDiagramOptions}
+                      onPsseDiagramOptionsChange={setPsseDiagramOptions}
+                      selectedTreeClassName={selectedTreeClassName}
+                      selectedComponent={selectedComponent}
+                      setSelectedComponent={setSelectedComponent}
+                      isDiagramLoading={isDiagramLoading}
+                      setIsDiagramLoading={setIsDiagramLoading}
+                      handleSelectComponent={handleSelectComponent}
+                      enqueueDiagramAction={enqueueDiagramAction}
+                      onResetSpatialCooldown={onResetSpatialCooldown}
+                      onDiagramUndo={onDiagramUndo}
+                      onDiagramRedo={onDiagramRedo}
+                      editor={editor}
+                      editorRef={editorRef}
+                      isSpatialEditPending={isSpatialEditPending}
+                      propertiesWidth={propertiesWidth}
+                      setPropertiesWidth={(nextWidth) => {
+                        const maxProps =
+                          windowWidth >= 768 ? Math.min(600, Math.max(180, windowWidth - 320 - treeWidth)) : 600;
+                        setPropertiesWidth(Math.max(180, Math.min(maxProps, nextWidth)));
+                      }}
+                      selectedComponentProperties={selectedComponentProperties}
+                      isPropertiesLoading={isPropertiesLoading}
+                      diagnosticsBottomOffset={diagnosticsBottomOffset}
+                      expectedComponentNameRef={expectedComponentNameRef}
+                      handleSaveCadBindings={handleSaveCadBindings}
+                      handleCommitCadGizmoDelta={handleCommitCadGizmoDelta}
+                      handleCommitCadDimensionDelta={handleCommitCadDimensionDelta}
+                      handleCommitCadFaceTag={handleCommitCadFaceTag}
+                      handleCommitCadAssemblyJoint={handleCommitCadAssemblyJoint}
+                      simulationVariables={simulationVariables || []}
+                      selectedSimulationVariables={selectedSimulationVariables}
+                      cosimDataSource={cosimDataSource}
+                      setCosimDataSource={setCosimDataSource}
+                      handleReplaySession={handleReplaySession}
+                      localSimulationData={localSimulationData}
+                      pscadComplianceReport={pscadComplianceReport}
+                      pscadExports={pscadExports}
+                      sweepResults={sweepResults}
+                      simulationStatus={simulationStatus}
+                      amplSolveResult={amplSolveResult}
+                      handleVariablesLoaded={handleVariablesLoaded}
+                      treeVisible={treeVisible}
+                      setTreeVisible={setTreeVisible}
+                      setView={setView}
+                      onAutoLayout={handleAutoLayout}
+                      onSimulate={handleSimulate}
+                      onOpenCloudModal={() => setIsCloudModalOpen(true)}
+                      onFlatten={handleFlatten}
+                      embed={Boolean(props.embed)}
+                      hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
+                      showAnalysisView={showAnalysisView}
+                      setShowAnalysisView={setShowAnalysisView}
+                      documentUri={documentUri}
+                      projectFiles={props.projectFiles}
+                      activeFileName={props.activeFileName}
+                      onSelectProjectFile={props.onSelectProjectFile}
+                      onUpdateProjectFile={props.onUpdateProjectFile}
+                      loadingProgress={loadingProgress}
+                      onLoadStarterExample={handleLoadStarterExample}
+                      isSplitActive={isSplit(view)}
+                      canSplit={props.canSplit ?? true}
+                      splitOrientation={props.splitOrientation}
+                      isVrMode={props.isVrMode}
+                      onVrModeChange={props.onVrModeChange}
+                      vrQuickEditOpen={vrQuickEditOpen}
+                      onToggleVrQuickEdit={() => setVrQuickEditOpen((prev) => !prev)}
+                      cadPartOverrides={cadPartOverrides}
+                      onCadPartOverridesChange={setCadPartOverrides}
+                      diagnostics={mergedEditorDiagnostics.map((m) => ({
+                        severity:
+                          m.severity >= 8
+                            ? ("error" as const)
+                            : m.severity >= 4
+                              ? ("warning" as const)
+                              : ("info" as const),
+                        line: m.startLineNumber,
+                        message: m.message,
+                      }))}
+                      treeWidth={treeWidth}
+                      onSelectView={(target) => {
+                        if (props.onViewChange) {
+                          props.onViewChange(target);
+                        } else {
+                          applyViewMode(target);
+                        }
+                      }}
+                      showHypergraphOverlay={showHypergraphOverlay}
+                      onToggleHypergraphOverlay={setShowHypergraphOverlay}
+                      computeDial={computeDial}
+                      onChangeComputeDial={setComputeDial}
+                      onXRayTokenHeatChange={setXRayTokenHeat}
+                      onLoadExampleSource={handleLoadExampleSource}
+                      zonotopeWorkbenchState={zonotopeState}
+                      hypergraphRecord={hypergraphRecord}
+                      onSelectZonotopeGroup={handleSelectZonotopeGroup}
+                      onAddZonotopeOverride={handleAddZonotopeOverride}
+                      onAddZonotopeConstraint={handleAddZonotopeConstraint}
+                      onToggleFaultGenerator={handleToggleFaultGenerator}
+                      onUpdateZonotopeBudgets={handleUpdateZonotopeBudgets}
+                      onClearPendingOverrides={handleClearPendingOverrides}
+                      onWorstCaseXiChange={setWorstCaseXiByGroupId}
+                      onStudioActiveChange={setIsStudioActive}
+                      requestedInspectorSubtab={requestedInspectorSubtab}
+                      trainingStudioContext={props.trainingStudioContext}
+                      zonotopeViolatingComponents={zonotopeViolatingSymbols}
+                      onChangeCadToleranceFraction={handleChangeCadToleranceFraction}
+                      cameraSyncGroup={props.cameraSyncGroup}
+                      floatingEmbedCanvas={isFloatingEmbedCanvas}
+                      floatingRightInset={isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0}
+                      onToggleSplit={
+                        props.onToggleSplit ??
+                        (() => {
+                          if (isSplit(view)) {
+                            setView(View.DIAGRAM);
+                          } else {
+                            const splitMode =
+                              props.splitOrientation === "rows" ||
+                              (props.splitOrientation !== "columns" && windowWidth < 960 && windowHeight >= 560)
+                                ? View.SPLIT_ROWS
+                                : View.SPLIT_COLUMNS;
+                            setView(splitMode);
+                          }
+                        })
+                      }
+                    />
+                  </DiagramReadOnlyContext.Provider>
+                </WorkbenchPaneErrorBoundary>
+
+                {/* Split Resizer */}
+                {!props.isVrMode && isSplit(view) && !isNarrow && (
+                  <EditorResizeHandle
+                    orientation={view === View.SPLIT_COLUMNS ? "vertical" : "horizontal"}
+                    ariaLabel="Resize split panes"
+                    ariaValueNow={Math.round(splitRatio * 100)}
+                    ariaValueMin={20}
+                    ariaValueMax={80}
+                    isDragging={isSplitResizerDragging}
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "6px 12px",
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      background: "rgba(99, 102, 241, 0.14)",
-                      borderBottom: "1px solid rgba(99, 102, 241, 0.28)",
-                      color: colorMode === "dark" ? "#e2e8f0" : "#1e293b",
+                      width: view === View.SPLIT_COLUMNS ? 8 : isFullScreenSplitCanvas ? "auto" : "100%",
+                      height: view === View.SPLIT_ROWS ? 8 : isFullScreenSplitCanvas ? "auto" : "100%",
+                      marginLeft: view === View.SPLIT_COLUMNS && !isFullScreenSplitCanvas ? -4 : 0,
+                      marginRight: view === View.SPLIT_COLUMNS && !isFullScreenSplitCanvas ? -4 : 0,
+                      marginTop: view === View.SPLIT_ROWS && !isFullScreenSplitCanvas ? -4 : 0,
+                      marginBottom: view === View.SPLIT_ROWS && !isFullScreenSplitCanvas ? -4 : 0,
+                      position: isFullScreenSplitCanvas ? "absolute" : "relative",
+                      ...(isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS
+                        ? {
+                            top: floatingTopOffset,
+                            bottom: diagnosticsBottomOffset,
+                            left: `max(${treeVisible ? treeWidth + 24 - 4 : 8}px, calc(${splitRatio * 100}% - 4px))`,
+                          }
+                        : isFullScreenSplitCanvas && view === View.SPLIT_ROWS
+                          ? {
+                              left: treeVisible ? treeWidth + 24 : 12,
+                              right: floatingRightOffset,
+                              top: `max(${Math.max(8, floatingTopOffset - 4)}px, calc(${splitRatio * 100}% - 4px))`,
+                            }
+                          : {}),
+                      zIndex: isFullScreenSplitCanvas ? 25 : 10,
                     }}
-                  >
-                    <span>Quick Edit · Live Sync to VR</span>
-                    <button
-                      type="button"
-                      data-testid="vr-quick-edit-done"
-                      onClick={() => setVrQuickEditOpen(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setSplitRatio((prev) => Math.max(0.2, Number((prev - 0.05).toFixed(2))));
+                      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                        e.preventDefault();
+                        setSplitRatio((prev) => Math.min(0.8, Number((prev + 0.05).toFixed(2))));
+                      } else if (e.key === "Home") {
+                        e.preventDefault();
+                        setSplitRatio(0.2);
+                      } else if (e.key === "End") {
+                        e.preventDefault();
+                        setSplitRatio(0.8);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      setSplitRatio(DEFAULT_SPLIT_RATIO);
+                    }}
+                    onTouchStart={() => {
+                      isDraggingSplit.current = true;
+                      setIsSplitResizerDragging(true);
+                      document.body.style.userSelect = "none";
+                    }}
+                    onTouchMove={(e) => {
+                      if (!isDraggingSplit.current || !splitContainerRef.current) return;
+                      const touch = e.touches[0];
+                      if (!touch) return;
+                      const rect = splitContainerRef.current.getBoundingClientRect();
+                      if (view === View.SPLIT_COLUMNS) {
+                        const x = touch.clientX - rect.left;
+                        const ratio = Math.min(0.8, Math.max(0.2, x / rect.width));
+                        setSplitRatio(ratio);
+                      } else {
+                        const y = touch.clientY - rect.top;
+                        const ratio = Math.min(0.8, Math.max(0.2, y / rect.height));
+                        setSplitRatio(ratio);
+                      }
+                    }}
+                    onTouchEnd={() => {
+                      isDraggingSplit.current = false;
+                      setIsSplitResizerDragging(false);
+                      document.body.style.userSelect = "";
+                    }}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      isDraggingSplit.current = true;
+                      setIsSplitResizerDragging(true);
+                      const onMouseMove = (ev: MouseEvent) => {
+                        if (!isDraggingSplit.current || !splitContainerRef.current) return;
+                        const rect = splitContainerRef.current.getBoundingClientRect();
+                        if (view === View.SPLIT_COLUMNS) {
+                          const x = ev.clientX - rect.left;
+                          const ratio = Math.min(0.8, Math.max(0.2, x / rect.width));
+                          setSplitRatio(ratio);
+                        } else {
+                          const y = ev.clientY - rect.top;
+                          const ratio = Math.min(0.8, Math.max(0.2, y / rect.height));
+                          setSplitRatio(ratio);
+                        }
+                      };
+                      const onMouseUp = () => {
+                        isDraggingSplit.current = false;
+                        setIsSplitResizerDragging(false);
+                        document.removeEventListener("mousemove", onMouseMove);
+                        document.removeEventListener("mouseup", onMouseUp);
+                        document.body.style.cursor = "";
+                        document.body.style.userSelect = "";
+                      };
+                      document.addEventListener("mousemove", onMouseMove);
+                      document.addEventListener("mouseup", onMouseUp);
+                      document.body.style.cursor = view === View.SPLIT_COLUMNS ? "col-resize" : "row-resize";
+                      document.body.style.userSelect = "none";
+                    }}
+                  />
+                )}
+
+                {/* Code Editor (on the right in split view, or translucent Quick-Edit overlay in VR mode) */}
+                <div
+                  data-testid={
+                    props.isVrMode && vrQuickEditOpen ? "vr-quick-edit-overlay" : "modelscript-code-editor-pane"
+                  }
+                  onDragOver={(e) => {
+                    if (e.dataTransfer?.types?.includes("Files")) {
+                      e.preventDefault();
+                      setIsEditorDragOver(true);
+                    }
+                  }}
+                  onDragLeave={() => setIsEditorDragOver(false)}
+                  onDrop={handleEditorDrop}
+                  style={
+                    props.isVrMode && vrQuickEditOpen
+                      ? {
+                          display: "flex",
+                          position: "fixed",
+                          zIndex: 39,
+                          top: 76,
+                          bottom: 76,
+                          right: view === View.CODE ? "50%" : 16,
+                          transform: view === View.CODE ? "translateX(50%)" : undefined,
+                          width: view === View.CODE ? "min(780px, calc(100vw - 48px))" : "min(520px, 44vw)",
+                          flexDirection: "column",
+                          minWidth: 0,
+                          minHeight: 0,
+                          borderRadius: 12,
+                          border: "1px solid rgba(99, 102, 241, 0.45)",
+                          boxShadow: "0 20px 56px rgba(0, 0, 0, 0.55)",
+                          backdropFilter: "blur(14px)",
+                          WebkitBackdropFilter: "blur(14px)",
+                          overflow: "hidden",
+                          backgroundColor:
+                            colorMode === "dark" ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.94)",
+                        }
+                      : {
+                          display: !props.isVrMode && (view === View.CODE || isSplit(view)) ? "flex" : "none",
+                          flex: isNarrow ? 1 : isSplit(view) ? "none" : 1,
+                          position:
+                            (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
+                              ? "absolute"
+                              : undefined,
+                          zIndex: isFullScreenSplitCanvas ? 20 : undefined,
+                          top:
+                            (isFloatingWorkspace && view === View.CODE) ||
+                            (isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS)
+                              ? floatingTopOffset
+                              : isFullScreenSplitCanvas && view === View.SPLIT_ROWS
+                                ? `max(${floatingTopOffset}px, calc(${splitRatio * 100}% + 6px))`
+                                : undefined,
+                          left:
+                            (isFloatingWorkspace && view === View.CODE) ||
+                            (isFullScreenSplitCanvas && view === View.SPLIT_ROWS)
+                              ? treeVisible
+                                ? treeWidth + 24
+                                : 12
+                              : isFullScreenSplitCanvas && view === View.SPLIT_COLUMNS
+                                ? `max(${treeVisible ? treeWidth + 24 : 12}px, calc(${splitRatio * 100}% + 6px))`
+                                : undefined,
+                          right:
+                            (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
+                              ? floatingRightOffset
+                              : undefined,
+                          bottom:
+                            (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
+                              ? diagnosticsBottomOffset
+                              : undefined,
+                          width:
+                            (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
+                              ? "auto"
+                              : isNarrow
+                                ? "100%"
+                                : isSplit(view) && view === View.SPLIT_COLUMNS
+                                  ? `${(1 - splitRatio) * 100}%`
+                                  : isSplit(view)
+                                    ? undefined
+                                    : "100%",
+                          height:
+                            (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
+                              ? "auto"
+                              : isNarrow
+                                ? "100%"
+                                : isSplit(view) && view === View.SPLIT_ROWS
+                                  ? `${(1 - splitRatio) * 100}%`
+                                  : "100%",
+                          flexDirection: "column",
+                          minWidth: 0,
+                          minHeight: 0,
+                          outline: isEditorDragOver ? "2px dashed var(--ms-brand, #0891b2)" : "none",
+                          outlineOffset: -2,
+                          borderRadius: isNarrow || props.embed ? 0 : 8,
+                          border:
+                            isNarrow || props.embed
+                              ? "none"
+                              : isFloatingWorkspace
+                                ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
+                                : "1px solid var(--borderColor-muted, var(--ms-divider))",
+                          boxShadow: isFloatingWorkspace ? floatingCardShadow : undefined,
+                          overflow: "hidden",
+                          backgroundColor: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
+                        }
+                  }
+                >
+                  {props.isVrMode && vrQuickEditOpen && (
+                    <div
                       style={{
-                        padding: "3px 9px",
-                        borderRadius: 6,
-                        border: "1px solid rgba(99, 102, 241, 0.45)",
-                        background: "rgba(99, 102, 241, 0.22)",
-                        color: "inherit",
-                        fontSize: 11,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        padding: "6px 12px",
+                        fontSize: 11.5,
                         fontWeight: 600,
-                        cursor: "pointer",
+                        background: "rgba(99, 102, 241, 0.14)",
+                        borderBottom: "1px solid rgba(99, 102, 241, 0.28)",
+                        color: colorMode === "dark" ? "#e2e8f0" : "#1e293b",
                       }}
                     >
-                      Done (Esc)
-                    </button>
-                  </div>
-                )}
-                {detectedDialectHint && (
-                  <div
-                    role="status"
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "6px 10px",
-                      fontSize: 12,
-                      background: colorMode === "dark" ? "rgba(8, 145, 178, 0.16)" : "rgba(8, 145, 178, 0.1)",
-                      borderBottom: `1px solid ${colorMode === "dark" ? "rgba(56, 189, 248, 0.35)" : "rgba(8, 145, 178, 0.3)"}`,
-                      color: colorMode === "dark" ? "#e2e8f0" : "#0f172a",
-                    }}
-                  >
-                    <span>
-                      Detected <strong>{detectedDialectHint.name}</strong> ({detectedDialectHint.reason}).
-                    </span>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span>Quick Edit · Live Sync to VR</span>
                       <button
                         type="button"
-                        onClick={acceptDetectedDialect}
+                        data-testid="vr-quick-edit-done"
+                        onClick={() => setVrQuickEditOpen(false)}
                         style={{
                           padding: "3px 9px",
+                          borderRadius: 6,
+                          border: "1px solid rgba(99, 102, 241, 0.45)",
+                          background: "rgba(99, 102, 241, 0.22)",
+                          color: "inherit",
                           fontSize: 11,
                           fontWeight: 600,
-                          borderRadius: 6,
-                          border: "none",
                           cursor: "pointer",
-                          background: "var(--ms-brand, #0891b2)",
-                          color: "#ffffff",
                         }}
                       >
-                        Switch to {detectedDialectHint.name}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Dismiss dialect suggestion"
-                        onClick={() => setDetectedDialectHint(null)}
-                        style={{
-                          padding: "2px 6px",
-                          fontSize: 13,
-                          lineHeight: 1,
-                          borderRadius: 4,
-                          border: "none",
-                          background: "transparent",
-                          color: "inherit",
-                          cursor: "pointer",
-                          opacity: 0.75,
-                        }}
-                      >
-                        ×
+                        Done (Esc)
                       </button>
                     </div>
-                  </div>
-                )}
+                  )}
+                  {detectedDialectHint && (
+                    <div
+                      role="status"
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        padding: "6px 10px",
+                        fontSize: 12,
+                        background: colorMode === "dark" ? "rgba(8, 145, 178, 0.16)" : "rgba(8, 145, 178, 0.1)",
+                        borderBottom: `1px solid ${colorMode === "dark" ? "rgba(56, 189, 248, 0.35)" : "rgba(8, 145, 178, 0.3)"}`,
+                        color: colorMode === "dark" ? "#e2e8f0" : "#0f172a",
+                      }}
+                    >
+                      <span>
+                        Detected <strong>{detectedDialectHint.name}</strong> ({detectedDialectHint.reason}).
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={acceptDetectedDialect}
+                          style={{
+                            padding: "3px 9px",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            borderRadius: 6,
+                            border: "none",
+                            cursor: "pointer",
+                            background: "var(--ms-brand, #0891b2)",
+                            color: "#ffffff",
+                          }}
+                        >
+                          Switch to {detectedDialectHint.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Dismiss dialect suggestion"
+                          onClick={() => setDetectedDialectHint(null)}
+                          style={{
+                            padding: "2px 6px",
+                            fontSize: 13,
+                            lineHeight: 1,
+                            borderRadius: 4,
+                            border: "none",
+                            background: "transparent",
+                            color: "inherit",
+                            cursor: "pointer",
+                            opacity: 0.75,
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <WorkbenchPaneErrorBoundary panelName="Code Editor" resetKey={`${dialect}:${documentUri}`}>
+                    <Suspense fallback={null}>
+                      <CodeEditor
+                        uri={documentUri}
+                        languageId={dialect}
+                        ref={codeEditorRef}
+                        embed={props.embed ?? false}
+                        isNarrow={isNarrow}
+                        readOnly={props.readOnly}
+                        setEditor={setEditor}
+                        content={content}
+                        onChange={(nextText) => {
+                          handleClearOnDemandLints();
+                          pendingCodeEchoesRef.current.push(nextText);
+                          if (pendingCodeEchoesRef.current.length > 64) {
+                            pendingCodeEchoesRef.current.shift();
+                          }
+                          props.onCodeChange?.(nextText);
+                        }}
+                        onParsed={() => {
+                          if (dialect !== "modelica" && dialect !== "modelscript") {
+                            setContextVersion((v) => v + 1);
+                          }
+                        }}
+                        onPaste={handleEditorPaste}
+                        onDiagnostics={handleDiagnosticsChange}
+                        onSimulate={handleSimulate}
+                        onExecuteCommand={handleExecuteCodeLensCommand}
+                        theme={colorMode === "dark" ? "vs-dark" : "light"}
+                        externalErrors={
+                          simulationStatus?.status === "failed" && simulationStatus.error
+                            ? [simulationStatus.error]
+                            : []
+                        }
+                        externalMarkers={activeOnDemandMarkers}
+                        showHypergraphOverlay={showHypergraphOverlay}
+                        xrayTokenHeat={xrayTokenHeat ?? undefined}
+                        zonotopeActiveGroupId={zonotopeState.activeGroupId}
+                        zonotopeBrush={zonotopeState.activeBrush}
+                        zonotopeScramblePreview={zonotopeState.scramblePreview}
+                        onToggleZonotopeScramble={(enabled) =>
+                          setZonotopeState((prev) => ({ ...prev, scramblePreview: enabled }))
+                        }
+                        onAddZonotopeOverride={handleAddZonotopeOverride}
+                        onAddZonotopeConstraint={handleAddZonotopeConstraint}
+                        onHypergraphRecordChange={setHypergraphRecord}
+                      />
+                    </Suspense>
+                  </WorkbenchPaneErrorBoundary>
+                </div>
+              </div>
+              {!props.isVrMode && !isNarrow && !props.embed && (
+                <WorkbenchPaneErrorBoundary
+                  panelName="Diagnostics"
+                  resetKey={documentUri}
+                  fallbackStyle={
+                    isFloatingWorkspace
+                      ? {
+                          position: "absolute",
+                          left: treeVisible ? treeWidth + 24 : 12,
+                          right: 12,
+                          bottom: 12,
+                          zIndex: 30,
+                        }
+                      : { flexShrink: 0 }
+                  }
+                >
+                  <EditorDiagnosticsPanel
+                    diagnostics={mergedEditorDiagnostics}
+                    projectDiagnostics={projectDiagnostics}
+                    activeFileName={props.activeFileName}
+                    colorMode={colorMode}
+                    isFloatingWorkspace={isFloatingWorkspace}
+                    treeVisible={treeVisible}
+                    treeWidth={treeWidth}
+                    isExpanded={isDiagnosticsExpanded}
+                    onToggleExpand={handleToggleDiagnostics}
+                    panelHeight={diagnosticsPanelHeight}
+                    onResizeHeight={setDiagnosticsPanelHeight}
+                    onSelectDiagnostic={handleSelectDiagnostic}
+                    onRunOnDemandLints={handleRunOnDemandLints}
+                    onClearOnDemandLints={handleClearOnDemandLints}
+                    isRunningOnDemandLints={isRunningOnDemandLints}
+                    hasOnDemandResults={activeOnDemandMarkers.length > 0}
+                    onSelectProjectDiagnostic={(fileName, marker) => {
+                      if (fileName !== props.activeFileName) {
+                        props.onSelectProjectFile?.(fileName);
+                        setTimeout(() => handleSelectDiagnostic(marker), 80);
+                      } else {
+                        handleSelectDiagnostic(marker);
+                      }
+                    }}
+                    onFixWithAi={
+                      hasModelScriptAi
+                        ? (marker, fileName) => {
+                            setAiInitialPrompt(
+                              `Please fix this diagnostic in ${fileName || props.activeFileName || "the active file"} at line ${marker.startLineNumber}: ${marker.message}`,
+                            );
+                            setIsAiOpen(true);
+                          }
+                        : undefined
+                    }
+                  />
+                </WorkbenchPaneErrorBoundary>
+              )}
+            </div>
+
+            {hasModelScriptAi && !props.embed && (
+              <WorkbenchPaneErrorBoundary panelName="AI Copilot" resetKey={documentUri}>
                 <Suspense fallback={null}>
-                  <CodeEditor
-                    uri={documentUri}
-                    languageId={dialect}
-                    ref={codeEditorRef}
-                    embed={props.embed ?? false}
-                    readOnly={props.readOnly}
-                    setEditor={setEditor}
-                    content={content}
-                    onChange={(nextText) => {
-                      handleClearOnDemandLints();
-                      pendingCodeEchoesRef.current.push(nextText);
-                      if (pendingCodeEchoesRef.current.length > 64) {
-                        pendingCodeEchoesRef.current.shift();
-                      }
-                      props.onCodeChange?.(nextText);
-                    }}
-                    onParsed={() => {
-                      if (dialect !== "modelica" && dialect !== "modelscript") {
-                        setContextVersion((v) => v + 1);
-                      }
-                    }}
-                    onPaste={handleEditorPaste}
-                    onDiagnostics={handleDiagnosticsChange}
-                    onSimulate={handleSimulate}
-                    onExecuteCommand={handleExecuteCodeLensCommand}
-                    theme={colorMode === "dark" ? "vs-dark" : "light"}
-                    externalErrors={
-                      simulationStatus?.status === "failed" && simulationStatus.error ? [simulationStatus.error] : []
+                  <EditorAiPanel
+                    isOpen={isAiOpen}
+                    onClose={() => setIsAiOpen(false)}
+                    colorMode={colorMode}
+                    floating={isFloatingWorkspace}
+                    topOffset={floatingTopOffset}
+                    bottomOffset={diagnosticsBottomOffset}
+                    isNarrow={isNarrow}
+                    width={aiPanelWidth}
+                    fileName={props.activeFileName || `model.${getLanguageExtension(dialect)}`}
+                    dialect={dialect}
+                    diagnostics={formatMonacoMarkers(mergedEditorDiagnostics)}
+                    initialPrompt={aiInitialPrompt}
+                    onConsumeInitialPrompt={() => setAiInitialPrompt(undefined)}
+                    computeDial={computeDial}
+                    onChangeComputeDial={setComputeDial}
+                    toolHost={
+                      {
+                        getFileName: () => props.activeFileName || `model.${getLanguageExtension(dialect)}`,
+                        getDialect: () => dialect,
+                        getCode: () => editor?.getValue() ?? content,
+                        getDiagnostics: () => formatMonacoMarkers(mergedEditorDiagnostics),
+                        getSelectedComponent: () => selectedTreeClassName || undefined,
+                        applyCodeEdit: (nextCode, description) => {
+                          const model = editor?.getModel();
+                          if (!editor || !model) {
+                            setLoadedCodeOverride(nextCode);
+                            props.onCodeChange?.(nextCode);
+                            return true;
+                          }
+                          editor.executeEdits(description || "modelscript-ai", [
+                            { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
+                          ]);
+                          return true;
+                        },
+                        runFlatten: async () => {
+                          await handleFlatten();
+                          return { ok: true, output: flattenedCode || "Flatten triggered in Editor." };
+                        },
+                        runSimulate: async () => {
+                          await handleSimulate();
+                          return {
+                            ok: simulationStatus?.status !== "failed",
+                            output: simulationStatus?.error
+                              ? `Simulation failed: ${simulationStatus.error}`
+                              : `Simulation status: ${simulationStatus?.status ?? "completed"}`,
+                          };
+                        },
+                        switchView: (nextView) => {
+                          if (nextView === "code") {
+                            setView(View.CODE);
+                          } else if (nextView === "diagram") {
+                            setShowResultsView(false);
+                            setShowCadView(false);
+                            setShowAnalysisView(false);
+                            setView(View.DIAGRAM);
+                          } else if (nextView === "split") {
+                            setView(View.SPLIT_COLUMNS);
+                          } else if (nextView === "simulation") {
+                            setShowResultsView(true);
+                            setShowCadView(false);
+                            setShowAnalysisView(false);
+                          } else if (nextView === "3d") {
+                            setShowCadView(true);
+                            setShowResultsView(false);
+                            setShowAnalysisView(false);
+                          } else if (nextView === "inspector") {
+                            setShowAnalysisView(true);
+                            setShowResultsView(false);
+                            setShowCadView(false);
+                          }
+                        },
+                        getDiagramSummary: async () => {
+                          const diagram = await getDiagramData(documentUri, selectedTreeClassName || undefined);
+                          return JSON.stringify(diagram ?? {});
+                        },
+                      } satisfies EditorToolHost
                     }
-                    externalMarkers={activeOnDemandMarkers}
-                    showHypergraphOverlay={showHypergraphOverlay}
-                    xrayTokenHeat={xrayTokenHeat ?? undefined}
-                    zonotopeActiveGroupId={zonotopeState.activeGroupId}
-                    zonotopeBrush={zonotopeState.activeBrush}
-                    zonotopeScramblePreview={zonotopeState.scramblePreview}
-                    onToggleZonotopeScramble={(enabled) =>
-                      setZonotopeState((prev) => ({ ...prev, scramblePreview: enabled }))
-                    }
-                    onAddZonotopeOverride={handleAddZonotopeOverride}
-                    onAddZonotopeConstraint={handleAddZonotopeConstraint}
-                    onHypergraphRecordChange={setHypergraphRecord}
                   />
                 </Suspense>
-              </div>
-            </div>
-            {!props.isVrMode && !isNarrow && !props.embed && (
-              <EditorDiagnosticsPanel
-                diagnostics={mergedEditorDiagnostics}
-                projectDiagnostics={projectDiagnostics}
-                activeFileName={props.activeFileName}
-                colorMode={colorMode}
-                isFloatingWorkspace={isFloatingWorkspace}
-                treeVisible={treeVisible}
-                treeWidth={treeWidth}
-                isExpanded={isDiagnosticsExpanded}
-                onToggleExpand={handleToggleDiagnostics}
-                panelHeight={diagnosticsPanelHeight}
-                onResizeHeight={setDiagnosticsPanelHeight}
-                onSelectDiagnostic={handleSelectDiagnostic}
-                onRunOnDemandLints={handleRunOnDemandLints}
-                onClearOnDemandLints={handleClearOnDemandLints}
-                isRunningOnDemandLints={isRunningOnDemandLints}
-                hasOnDemandResults={activeOnDemandMarkers.length > 0}
-                onSelectProjectDiagnostic={(fileName, marker) => {
-                  if (fileName !== props.activeFileName) {
-                    props.onSelectProjectFile?.(fileName);
-                    setTimeout(() => handleSelectDiagnostic(marker), 80);
-                  } else {
-                    handleSelectDiagnostic(marker);
-                  }
-                }}
-                onFixWithAi={
-                  hasModelScriptAi
-                    ? (marker, fileName) => {
-                        setAiInitialPrompt(
-                          `Please fix this diagnostic in ${fileName || props.activeFileName || "the active file"} at line ${marker.startLineNumber}: ${marker.message}`,
-                        );
-                        setIsAiOpen(true);
-                      }
-                    : undefined
-                }
-              />
+              </WorkbenchPaneErrorBoundary>
             )}
           </div>
 
-          {hasModelScriptAi && !props.embed && (
+          {/* Floating dock */}
+          {!props.embed && !props.hideFloatingDock && (
+            <EditorFloatingDock
+              colorMode={colorMode}
+              treeVisible={treeVisible}
+              setTreeVisible={setTreeVisible}
+              translations={translations}
+              dialect={dialect}
+              onSelectDialect={handleSelectDialect}
+              onNewModel={handleNewModel}
+              openFileButtonRef={openFileButtonRef}
+              onOpenFile={() => setIsOpenFileDialogOpen(true)}
+              onSaveModel={handleSaveModel}
+              onAutoLayout={handleAutoLayout}
+              view={view}
+              setView={setView}
+              isNarrow={isNarrow}
+              onSimulate={handleSimulate}
+              onOpenCloudModal={() => setIsCloudModalOpen(true)}
+              onFlatten={handleFlatten}
+              onRunOnDemandLints={handleRunOnDemandLints}
+              isRunningOnDemandLints={isRunningOnDemandLints}
+              shareButtonRef={shareButtonRef}
+              isShareDialogOpen={isShareDialogOpen}
+              setShareDialogOpen={setShareDialogOpen}
+              availableLanguages={availableLanguages}
+              language={language}
+              setLanguage={setLanguage}
+              setContextVersion={setContextVersion}
+              isDark={isDark}
+              toggleTheme={toggleTheme}
+              isAiOpen={isAiOpen}
+              onToggleAi={() => setIsAiOpen((v) => !v)}
+            />
+          )}
+
+          {/* Modals & Dialogs */}
+          <EditorModals
+            embed={Boolean(props.embed)}
+            isShareDialogOpen={isShareDialogOpen}
+            setShareDialogOpen={setShareDialogOpen}
+            shareButtonRef={shareButtonRef}
+            documentModels={documentModels}
+            selectedModelIndex={selectedModelIndex}
+            selectedTreeClassName={selectedTreeClassName}
+            editor={editor}
+            translations={translations}
+            toast={toast}
+            colorMode={colorMode}
+            dialect={dialect}
+            documentUri={documentUri}
+            onSelectDialect={handleSelectDialect}
+            onSelectTreeClassName={setSelectedTreeClassName}
+            onPlaceComponent={handleInsertStencilSnippet}
+            setLastLoadedContent={setLastLoadedContent}
+            parameterOverrides={parameterOverrides}
+            isDirtyDialogOpen={isDirtyDialogOpen}
+            setDirtyDialogOpen={setDirtyDialogOpen}
+            pendingSelection={pendingSelection}
+            setPendingSelection={setPendingSelection}
+            loadClass={loadClass}
+            isOpenFileDialogOpen={isOpenFileDialogOpen}
+            setIsOpenFileDialogOpen={setIsOpenFileDialogOpen}
+            openFileButtonRef={openFileButtonRef}
+            loadingProgress={loadingProgress}
+            loadingMessage={loadingMessage}
+            isAddLibraryOpen={isAddLibraryOpen}
+            setIsAddLibraryOpen={setIsAddLibraryOpen}
+            addLibraryInitialViewMode={addLibraryViewMode}
+            setContextVersion={setContextVersion}
+            isFlattenDialogOpen={isFlattenDialogOpen}
+            setFlattenDialogOpen={setFlattenDialogOpen}
+            flattenedCode={flattenedCode}
+            isCloudModalOpen={isCloudModalOpen}
+            setIsCloudModalOpen={setIsCloudModalOpen}
+            experimentOverrides={experimentOverrides}
+            content={content}
+            onCloudResultLoaded={(data) => {
+              if (Array.isArray(data?.t) && Array.isArray(data?.y)) {
+                const states: string[] = Array.isArray(data.states) ? data.states : [];
+                const yMatrix = data.y as number[][];
+                const rowMajorY = data.t.map((_: number, tIdx: number) =>
+                  yMatrix.map((col: number[]) => col?.[tIdx] ?? 0),
+                );
+                const chartRows: Record<string, number | string>[] = data.t.map((tVal: number, tIdx: number) => {
+                  const row: Record<string, number | string> = { time: tVal };
+                  states.forEach((st: string, sIdx: number) => {
+                    row[st] = rowMajorY[tIdx]?.[sIdx] ?? 0;
+                  });
+                  return row;
+                });
+                const varNames = states.filter((s: string) => s !== "time");
+                setSimulationVariables(varNames);
+                setSelectedSimulationVariables(varNames.slice(0, 6));
+                setLocalSimulationData(chartRows);
+              } else if (Array.isArray(data?.series)) {
+                setLocalSimulationData(data.series);
+              }
+              setShowResultsView(true);
+              setSimulationStatus({ status: "completed", error: null });
+              setIsCloudModalOpen(false);
+            }}
+          />
+
+          {isWorkspaceSymbolOpen && (
             <Suspense fallback={null}>
-              <EditorAiPanel
-                isOpen={isAiOpen}
-                onClose={() => setIsAiOpen(false)}
+              <WorkspaceSymbolModal
+                isOpen={isWorkspaceSymbolOpen}
+                onClose={() => setIsWorkspaceSymbolOpen(false)}
+                onSelectSymbol={handleSelectWorkspaceSymbol}
                 colorMode={colorMode}
-                floating={isFloatingWorkspace}
-                topOffset={floatingTopOffset}
-                bottomOffset={diagnosticsBottomOffset}
-                isNarrow={isNarrow}
-                width={aiPanelWidth}
-                fileName={props.activeFileName || `model.${getLanguageExtension(dialect)}`}
-                dialect={dialect}
-                diagnostics={formatMonacoMarkers(mergedEditorDiagnostics)}
-                initialPrompt={aiInitialPrompt}
-                onConsumeInitialPrompt={() => setAiInitialPrompt(undefined)}
-                computeDial={computeDial}
-                onChangeComputeDial={setComputeDial}
-                toolHost={
-                  {
-                    getFileName: () => props.activeFileName || `model.${getLanguageExtension(dialect)}`,
-                    getDialect: () => dialect,
-                    getCode: () => editor?.getValue() ?? content,
-                    getDiagnostics: () => formatMonacoMarkers(mergedEditorDiagnostics),
-                    getSelectedComponent: () => selectedTreeClassName || undefined,
-                    applyCodeEdit: (nextCode, description) => {
-                      const model = editor?.getModel();
-                      if (!editor || !model) {
-                        setLoadedCodeOverride(nextCode);
-                        props.onCodeChange?.(nextCode);
-                        return true;
-                      }
-                      editor.executeEdits(description || "modelscript-ai", [
-                        { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
-                      ]);
-                      return true;
-                    },
-                    runFlatten: async () => {
-                      await handleFlatten();
-                      return { ok: true, output: flattenedCode || "Flatten triggered in Editor." };
-                    },
-                    runSimulate: async () => {
-                      await handleSimulate();
-                      return {
-                        ok: simulationStatus?.status !== "failed",
-                        output: simulationStatus?.error
-                          ? `Simulation failed: ${simulationStatus.error}`
-                          : `Simulation status: ${simulationStatus?.status ?? "completed"}`,
-                      };
-                    },
-                    switchView: (nextView) => {
-                      if (nextView === "code") {
-                        setView(View.CODE);
-                      } else if (nextView === "diagram") {
-                        setShowResultsView(false);
-                        setShowCadView(false);
-                        setShowAnalysisView(false);
-                        setView(View.DIAGRAM);
-                      } else if (nextView === "split") {
-                        setView(View.SPLIT_COLUMNS);
-                      } else if (nextView === "simulation") {
-                        setShowResultsView(true);
-                        setShowCadView(false);
-                        setShowAnalysisView(false);
-                      } else if (nextView === "3d") {
-                        setShowCadView(true);
-                        setShowResultsView(false);
-                        setShowAnalysisView(false);
-                      } else if (nextView === "inspector") {
-                        setShowAnalysisView(true);
-                        setShowResultsView(false);
-                        setShowCadView(false);
-                      }
-                    },
-                    getDiagramSummary: async () => {
-                      const diagram = await getDiagramData(documentUri, selectedTreeClassName || undefined);
-                      return JSON.stringify(diagram ?? {});
-                    },
-                  } satisfies EditorToolHost
-                }
               />
             </Suspense>
           )}
-        </div>
 
-        {/* Floating dock */}
-        {!props.embed && !props.hideFloatingDock && (
-          <EditorFloatingDock
-            colorMode={colorMode}
-            treeVisible={treeVisible}
-            setTreeVisible={setTreeVisible}
-            translations={translations}
-            dialect={dialect}
-            onSelectDialect={handleSelectDialect}
-            onNewModel={handleNewModel}
-            openFileButtonRef={openFileButtonRef}
-            onOpenFile={() => setIsOpenFileDialogOpen(true)}
-            onSaveModel={handleSaveModel}
-            onAutoLayout={handleAutoLayout}
-            view={view}
-            setView={setView}
-            isNarrow={isNarrow}
-            onSimulate={handleSimulate}
-            onOpenCloudModal={() => setIsCloudModalOpen(true)}
-            onFlatten={handleFlatten}
-            onRunOnDemandLints={handleRunOnDemandLints}
-            isRunningOnDemandLints={isRunningOnDemandLints}
-            shareButtonRef={shareButtonRef}
-            isShareDialogOpen={isShareDialogOpen}
-            setShareDialogOpen={setShareDialogOpen}
-            availableLanguages={availableLanguages}
-            language={language}
-            setLanguage={setLanguage}
-            setContextVersion={setContextVersion}
-            isDark={isDark}
-            toggleTheme={toggleTheme}
-            isAiOpen={isAiOpen}
-            onToggleAi={() => setIsAiOpen((v) => !v)}
-          />
-        )}
-
-        {/* Modals & Dialogs */}
-        <EditorModals
-          embed={Boolean(props.embed)}
-          isShareDialogOpen={isShareDialogOpen}
-          setShareDialogOpen={setShareDialogOpen}
-          shareButtonRef={shareButtonRef}
-          documentModels={documentModels}
-          selectedModelIndex={selectedModelIndex}
-          selectedTreeClassName={selectedTreeClassName}
-          editor={editor}
-          translations={translations}
-          toast={toast}
-          colorMode={colorMode}
-          dialect={dialect}
-          documentUri={documentUri}
-          onSelectDialect={handleSelectDialect}
-          onSelectTreeClassName={setSelectedTreeClassName}
-          onPlaceComponent={handleInsertStencilSnippet}
-          setLastLoadedContent={setLastLoadedContent}
-          parameterOverrides={parameterOverrides}
-          isDirtyDialogOpen={isDirtyDialogOpen}
-          setDirtyDialogOpen={setDirtyDialogOpen}
-          pendingSelection={pendingSelection}
-          setPendingSelection={setPendingSelection}
-          loadClass={loadClass}
-          isOpenFileDialogOpen={isOpenFileDialogOpen}
-          setIsOpenFileDialogOpen={setIsOpenFileDialogOpen}
-          openFileButtonRef={openFileButtonRef}
-          loadingProgress={loadingProgress}
-          loadingMessage={loadingMessage}
-          isAddLibraryOpen={isAddLibraryOpen}
-          setIsAddLibraryOpen={setIsAddLibraryOpen}
-          addLibraryInitialViewMode={addLibraryViewMode}
-          setContextVersion={setContextVersion}
-          isFlattenDialogOpen={isFlattenDialogOpen}
-          setFlattenDialogOpen={setFlattenDialogOpen}
-          flattenedCode={flattenedCode}
-          isCloudModalOpen={isCloudModalOpen}
-          setIsCloudModalOpen={setIsCloudModalOpen}
-          experimentOverrides={experimentOverrides}
-          content={content}
-          onCloudResultLoaded={(data) => {
-            if (Array.isArray(data?.t) && Array.isArray(data?.y)) {
-              const states: string[] = Array.isArray(data.states) ? data.states : [];
-              const yMatrix = data.y as number[][];
-              const rowMajorY = data.t.map((_: number, tIdx: number) =>
-                yMatrix.map((col: number[]) => col?.[tIdx] ?? 0),
-              );
-              const chartRows: Record<string, number | string>[] = data.t.map((tVal: number, tIdx: number) => {
-                const row: Record<string, number | string> = { time: tVal };
-                states.forEach((st: string, sIdx: number) => {
-                  row[st] = rowMajorY[tIdx]?.[sIdx] ?? 0;
-                });
-                return row;
-              });
-              const varNames = states.filter((s: string) => s !== "time");
-              setSimulationVariables(varNames);
-              setSelectedSimulationVariables(varNames.slice(0, 6));
-              setLocalSimulationData(chartRows);
-            } else if (Array.isArray(data?.series)) {
-              setLocalSimulationData(data.series);
-            }
-            setShowResultsView(true);
-            setSimulationStatus({ status: "completed", error: null });
-            setIsCloudModalOpen(false);
-          }}
-        />
-
-        {isWorkspaceSymbolOpen && (
-          <Suspense fallback={null}>
-            <WorkspaceSymbolModal
-              isOpen={isWorkspaceSymbolOpen}
-              onClose={() => setIsWorkspaceSymbolOpen(false)}
-              onSelectSymbol={handleSelectWorkspaceSymbol}
-              colorMode={colorMode}
+          {Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView && (
+            <ParameterSliderRibbon
+              parameters={ribbonParams as ParameterRibbonItem[]}
+              overrides={parameterOverrides}
+              onChange={handleRibbonParamChange}
+              onReset={handleRibbonParamReset}
+              onSimulate={handleSimulate}
+              isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
+              dark={colorMode === "dark"}
+              defaultExpanded={props.defaultRibbonExpanded ?? (!props.embed && !props.hideCenterFloatingToolbar)}
+              fullWidth={Boolean(props.hideCenterFloatingToolbar || props.embed)}
+              maxWidthCss={
+                props.embed && isSplit(view) && view === View.SPLIT_COLUMNS && !isNarrow
+                  ? `calc(${splitRatio * 100}% - 24px)`
+                  : undefined
+              }
+              hasFloatingDock={
+                !props.embed &&
+                !props.hideFloatingDock &&
+                !isNarrow &&
+                !(typeof window !== "undefined" && window.location.pathname.startsWith("/editor"))
+              }
             />
-          </Suspense>
-        )}
+          )}
 
-        {Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView && (
-          <ParameterSliderRibbon
-            parameters={ribbonParams as ParameterRibbonItem[]}
-            overrides={parameterOverrides}
-            onChange={handleRibbonParamChange}
-            onReset={handleRibbonParamReset}
-            onSimulate={handleSimulate}
-            isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
-            dark={colorMode === "dark"}
-            defaultExpanded={props.defaultRibbonExpanded ?? (!props.embed && !props.hideCenterFloatingToolbar)}
-            fullWidth={Boolean(props.hideCenterFloatingToolbar || props.embed)}
-            maxWidthCss={
-              props.embed && isSplit(view) && view === View.SPLIT_COLUMNS && !isNarrow
-                ? `calc(${splitRatio * 100}% - 24px)`
-                : undefined
-            }
-            hasFloatingDock={
-              !props.embed &&
-              !props.hideFloatingDock &&
-              !isNarrow &&
-              !(typeof window !== "undefined" && window.location.pathname.startsWith("/editor"))
-            }
-          />
-        )}
-
-        {lspError && (
-          <div
-            role="alert"
-            style={{
-              position: props.embed ? "absolute" : "fixed",
-              top: 16,
-              left: "50%",
-              transform: "translateX(-50%)",
-              zIndex: 10001,
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              maxWidth: "min(540px, calc(100% - 32px))",
-              padding: "10px 14px",
-              borderRadius: 8,
-              border: "1px solid rgba(248, 81, 73, 0.55)",
-              backgroundColor: colorMode === "dark" ? "rgba(22, 27, 34, 0.96)" : "rgba(255, 245, 245, 0.98)",
-              color: colorMode === "dark" ? "#fca5a5" : "#991b1b",
-              boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
-              fontSize: 13,
-            }}
-          >
-            <span style={{ flex: 1 }}>
-              <strong>Engine error:</strong> {lspError}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setLspError(null);
-                isInitialized.current = false;
-                setLspRetryCount((c) => c + 1);
-              }}
+          {lspError && (
+            <div
+              role="alert"
               style={{
-                padding: "5px 12px",
-                borderRadius: 6,
-                border: "1px solid rgba(248, 81, 73, 0.6)",
-                backgroundColor: "rgba(248, 81, 73, 0.16)",
-                color: "inherit",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                flexShrink: 0,
+                position: props.embed ? "absolute" : "fixed",
+                top: 16,
+                left: "50%",
+                transform: "translateX(-50%)",
+                zIndex: 10001,
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                maxWidth: "min(540px, calc(100% - 32px))",
+                padding: "10px 14px",
+                borderRadius: 8,
+                border: "1px solid var(--ms-danger-border, var(--ms-status-fail-border, rgba(248, 81, 73, 0.55)))",
+                backgroundColor: "var(--ms-danger-bg, var(--ms-bg-elv, #1e1e22))",
+                backgroundImage:
+                  "linear-gradient(var(--ms-status-fail-bg, rgba(248, 81, 73, 0.14)), var(--ms-status-fail-bg, rgba(248, 81, 73, 0.14)))",
+                color: "var(--ms-danger-fg, var(--ms-status-fail-fg, var(--ms-danger, #ef4444)))",
+                boxShadow: "0 10px 30px rgba(0, 0, 0, 0.35)",
+                fontSize: 13,
               }}
             >
-              Retry
-            </button>
-          </div>
-        )}
-      </div>
-    </>
+              <span style={{ flex: 1 }}>
+                <strong>Engine error:</strong> {lspError}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLspError(null);
+                  isInitialized.current = false;
+                  setLspRetryCount((c) => c + 1);
+                }}
+                style={{
+                  padding: "5px 12px",
+                  borderRadius: 6,
+                  border: "1px solid var(--ms-danger-border, var(--ms-status-fail-border, rgba(248, 81, 73, 0.6)))",
+                  backgroundColor: "var(--ms-status-fail-bg, rgba(248, 81, 73, 0.16))",
+                  color: "inherit",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+      </PreviousSimulationResultContext.Provider>
+    </LiveSimulationContext.Provider>
   );
 }

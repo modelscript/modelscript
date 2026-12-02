@@ -46,5 +46,38 @@ DATA (Branch, [BusNumFrom, BusNumTo, LineCircuit, LineR, LineX, LineAMVA])
     assert.ok(codes.has("PW3002"));
     assert.ok(codes.has("PW4001"));
     assert.ok(codes.has("PW4002"));
+
+    for (const d of diags) {
+      assert.ok(d.line >= 1 && d.column >= 1, `${d.code} should have 1-based start position`);
+      assert.ok(
+        d.endLine > d.line || d.endColumn > d.column,
+        `${d.code} should have non-empty span, got ${d.line}:${d.column}-${d.endLine}:${d.endColumn}`,
+      );
+    }
+  });
+
+  it("anchors PW4001 to Bus section and PW1001 to non-empty span", () => {
+    const aux = `// header comment
+DATA (Area, [AreaNum, AreaName])
+{
+  1 "North"
+}
+DATA (Bus, [BusNum, BusName, BusNomVolt, BusSlack])
+{
+  1 "Bus1" 138.0 NO
+}
+`;
+    const diags = lintPowerWorldAux(parsePowerWorldAux(aux));
+    const pw4001 = diags.find((d) => d.code === "PW4001");
+    assert.ok(pw4001, "Expected PW4001");
+    assert.equal(pw4001.line, 6, "PW4001 should anchor to DATA (Bus, ...) section on line 6");
+    assert.ok(pw4001.endLine > pw4001.line || pw4001.endColumn > pw4001.column);
+
+    const emptyDiags = lintPowerWorldAux(parsePowerWorldAux(""));
+    const pw1001 = emptyDiags.find((d) => d.code === "PW1001");
+    assert.ok(pw1001, "Expected PW1001 on empty file");
+    assert.equal(pw1001.line, 1);
+    assert.equal(pw1001.column, 1);
+    assert.ok(pw1001.endColumn > pw1001.column, "PW1001 must have non-empty endColumn > startColumn");
   });
 });

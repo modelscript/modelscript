@@ -375,8 +375,8 @@ async function copyText(key: string, value: string): Promise<void> {
   <section class="hpc-roi" aria-label="Interactive Desktop vs. HPC ROI Calculator and Sample Deliverables Preview">
     <div class="roi-container">
       <header class="roi-head">
-        <span class="ms-eyebrow">Workload &amp; ROI Estimator</span>
-        <h2 class="roi-title">Desktop Seat vs. Sharded HPC Sweeps &amp; Sample Deliverables</h2>
+        <span class="ms-eyebrow">Workload &amp; ROI estimator</span>
+        <h2 class="roi-title">Desktop seat vs. sharded HPC sweeps</h2>
         <p class="roi-lead">
           Size your Slurm or Kubernetes shard matrix, compare single-seat workstation runtime against sharded HPC
           execution, and inspect zero-login output deliverables before starting a pilot.
@@ -757,25 +757,8 @@ async function copyText(key: string, value: string): Promise<void> {
   margin: 28px 0 36px;
 }
 
-:global(.VPHome) .hpc-roi {
-  margin: 0;
-  padding: 24px 0 72px;
-}
-
 .roi-container {
   width: 100%;
-}
-
-:global(.VPHome) .roi-container {
-  max-width: var(--vp-layout-max-width, 1440px);
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-@media (min-width: 960px) {
-  :global(.VPHome) .roi-container {
-    padding: 0 32px;
-  }
 }
 
 .roi-head {
@@ -1274,9 +1257,10 @@ async function copyText(key: string, value: string): Promise<void> {
 
 .roi-mini-kpi strong {
   font-family: var(--vp-font-family-mono);
-  font-size: var(--text-sm);
+  font-size: clamp(0.75rem, 2.7vw, 0.875rem);
   color: var(--vp-c-text-1);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .roi-mini-kpi strong.pass {
@@ -1535,6 +1519,15 @@ async function copyText(key: string, value: string): Promise<void> {
   }
 }
 
+@media (max-width: 768px) {
+  .roi-pill,
+  .roi-chip,
+  .roi-copy-btn,
+  .roi-tab {
+    min-height: 40px;
+  }
+}
+
 @media (max-width: 640px) {
   .roi-controls,
   .roi-kpis,
@@ -1547,6 +1540,25 @@ async function copyText(key: string, value: string): Promise<void> {
   .roi-pill-row,
   .roi-credit-row {
     grid-template-columns: 1fr;
+  }
+}
+</style>
+
+<style>
+.VPHome section.hpc-roi {
+  margin: 0;
+  padding: 24px 0 72px;
+}
+
+.VPHome .hpc-roi .roi-container {
+  max-width: var(--vp-layout-max-width, 1440px);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+@media (min-width: 960px) {
+  .VPHome .hpc-roi .roi-container {
+    padding: 0 32px;
   }
 }
 </style>

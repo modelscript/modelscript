@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CadComponentTree, type CadComponentTreeProps } from "@modelscript/cad-viewer/CadComponentTree";
-import { countCadFeatureNodes } from "@modelscript/cad-viewer/scad-feature-tree";
+import { countCadFeatureNodes, formatCadPartDisplayName } from "@modelscript/cad-viewer/scad-feature-tree";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import {
   ChevronDownIcon,
@@ -19,7 +19,7 @@ import { ActionList, ActionMenu, Button, IconButton, TextInput } from "@primer/r
 import React, { useRef, useState } from "react";
 import { useEditorCapabilities as useCapabilities } from "../../host";
 import Spinner from "../../internal/Spinner";
-import ComponentList from "../ComponentList";
+import ComponentList, { CadPartIcon } from "../ComponentList";
 import { getLanguageInfo } from "../constants";
 import {
   OptimizationExperimentSettings,
@@ -39,6 +39,7 @@ import { EditorResizeHandle } from "./EditorResizeHandle";
 export interface EditorLeftSidebarProps {
   treeVisible: boolean;
   setTreeVisible?: (v: boolean | ((prev: boolean) => boolean)) => void;
+  onCloseMobileDrawer?: (() => void) | undefined;
   isNarrow: boolean;
   treeWidth: number;
   setTreeWidth: (w: number) => void;
@@ -139,6 +140,7 @@ export type MobileSidebarSection = "parameters" | "variables" | "components" | "
 export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   treeVisible,
   setTreeVisible: _setTreeVisible,
+  onCloseMobileDrawer,
   isNarrow,
   treeWidth,
   setTreeWidth,
@@ -216,10 +218,18 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   const [editingFileOp, setEditingFileOp] = useState<{ fileName: string; mode: "rename" | "move" } | null>(null);
   const [editingValue, setEditingValue] = useState("");
   const [mobileSection, setMobileSection] = useState<MobileSidebarSection>(() =>
-    simulationParameters.length > 0 ? "parameters" : showResultsView ? "variables" : "components",
+    showResultsView ? "variables" : "libraries",
   );
 
   if (!treeVisible) return null;
+
+  const closeDrawer = () => {
+    if (onCloseMobileDrawer) {
+      onCloseMobileDrawer();
+    } else {
+      _setTreeVisible?.(false);
+    }
+  };
 
   const langInfo = getLanguageInfo(language || "modelica");
   const isAmpl = langInfo.id === "ampl";
@@ -283,6 +293,12 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
     boxShadow: floatingShadow,
   };
 
+  const sideBorder = isFloating
+    ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
+    : isNarrow || embed
+      ? "none"
+      : "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))";
+
   return (
     <div
       style={
@@ -302,16 +318,35 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
             }
       }
     >
+      {isNarrow && (
+        <div
+          aria-hidden="true"
+          onClick={closeDrawer}
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 44,
+            backgroundColor: "rgba(0, 0, 0, 0.36)",
+            backdropFilter: "blur(2px)",
+            WebkitBackdropFilter: "blur(2px)",
+          }}
+        />
+      )}
       <div
         ref={columnRef}
         style={{
-          width: isNarrow ? "100%" : treeWidth,
+          position: isNarrow ? "absolute" : undefined,
+          top: isNarrow ? 0 : undefined,
+          left: isNarrow ? 0 : undefined,
+          bottom: isNarrow ? 0 : undefined,
+          zIndex: isNarrow ? 45 : undefined,
+          width: isNarrow ? "min(310px, 86vw)" : treeWidth,
           display: "flex",
           flexDirection: "column",
           minHeight: 0,
           height: "100%",
           minWidth: isNarrow ? 0 : minSidebarWidth,
-          maxWidth: isNarrow ? "100%" : 600,
+          maxWidth: isNarrow ? "86vw" : 600,
           flexShrink: 0,
           overflow: "hidden",
           boxSizing: "border-box",
@@ -322,15 +357,50 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
           backdropFilter: isFloating ? "blur(14px)" : undefined,
           WebkitBackdropFilter: isFloating ? "blur(14px)" : undefined,
           borderRadius: isFloating ? 12 : isNarrow || embed ? 0 : 12,
-          border: isFloating
-            ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))"
-            : isNarrow || embed
-              ? "none"
-              : "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))",
-          borderRight: !isFloating && embed && !isNarrow ? `1px solid ${dividerColor}` : undefined,
-          boxShadow: isFloating ? floatingShadow : undefined,
+          borderTop: isNarrow ? "none" : sideBorder,
+          borderBottom: isNarrow ? "none" : sideBorder,
+          borderLeft: isNarrow ? "none" : sideBorder,
+          borderRight: isNarrow
+            ? "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))"
+            : !isFloating && embed
+              ? `1px solid ${dividerColor}`
+              : sideBorder,
+          boxShadow: isNarrow ? "0 16px 40px rgba(0, 0, 0, 0.36)" : isFloating ? floatingShadow : undefined,
         }}
       >
+        {isNarrow && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              padding: "8px 10px",
+              borderBottom: "1px solid var(--color-border-default)",
+              background: "var(--color-canvas-default)",
+              flexShrink: 0,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: "0.01em",
+                color: "var(--color-fg-default)",
+              }}
+            >
+              Libraries &amp; Files
+            </span>
+            <IconButton
+              icon={XIcon}
+              size="small"
+              variant="invisible"
+              aria-label="Close sidebar"
+              onClick={closeDrawer}
+              style={{ width: 28, height: 28, borderRadius: 6 }}
+            />
+          </div>
+        )}
         {isNarrow && (
           <div
             role="tablist"
@@ -348,14 +418,14 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
           >
             {(
               [
-                { id: "parameters", label: "Parameters", count: simulationParameters.length },
-                { id: "variables", label: "Variables", count: simulationVariables?.length ?? 0 },
+                { id: "libraries", label: translations.libraries || "Libraries" },
                 {
                   id: "components",
                   label: translations.components || "Components",
                   count: diagramData?.nodes?.length ?? 0,
                 },
-                { id: "libraries", label: translations.libraries || "Libraries" },
+                { id: "parameters", label: "Parameters", count: simulationParameters.length },
+                { id: "variables", label: "Variables", count: simulationVariables?.length ?? 0 },
                 { id: "solver", label: "Solver" },
               ] as const
             ).map((sec) => {
@@ -374,10 +444,11 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                     height: 30,
                     padding: "0 11px",
                     borderRadius: 999,
-                    border: "1px solid",
-                    borderColor: active
-                      ? "color-mix(in srgb, var(--ms-brand, #0891b2) 45%, transparent)"
-                      : "var(--color-border-default)",
+                    border: `1px solid ${
+                      active
+                        ? "color-mix(in srgb, var(--ms-brand, #0891b2) 45%, transparent)"
+                        : "var(--color-border-default)"
+                    }`,
                     background: active ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.14))" : "transparent",
                     color: active ? "var(--ms-link, #0891b2)" : "var(--color-fg-muted)",
                     fontSize: 12,
@@ -566,7 +637,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                             fontSize: 11,
                             fontWeight: 600,
                             color: "var(--ms-text-2, var(--color-fg-muted))",
-                            fontFamily: "var(--font-mono, monospace)",
+                            fontFamily: "var(--ms-font-mono, monospace)",
                             userSelect: "none",
                           }}
                           title={dir}
@@ -614,7 +685,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                               border: "1px solid var(--ms-brand, #0891b2)",
                               background: "var(--bgColor-default, #ffffff)",
                               color: "var(--fgColor-default, #0f172a)",
-                              fontFamily: "var(--font-mono, monospace)",
+                              fontFamily: "var(--ms-font-mono, monospace)",
                               fontSize: 12,
                               outline: "none",
                               boxSizing: "border-box",
@@ -637,7 +708,10 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                           <button
                             type="button"
                             aria-current={isSelected ? "true" : undefined}
-                            onClick={() => onSelectProjectFile?.(fileName)}
+                            onClick={() => {
+                              onSelectProjectFile?.(fileName);
+                              if (isNarrow) closeDrawer();
+                            }}
                             title={fileName}
                             style={{
                               flex: 1,
@@ -651,7 +725,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                               color: isSelected
                                 ? "var(--ms-link, var(--ms-brand, #0891b2))"
                                 : "var(--fgColor-default, var(--color-fg-default))",
-                              fontFamily: "var(--font-mono, monospace)",
+                              fontFamily: "var(--ms-font-mono, monospace)",
                               fontSize: 12,
                               fontWeight: isSelected ? 600 : 400,
                               textAlign: "left",
@@ -840,7 +914,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                       border: "1px solid var(--borderColor-default, rgba(15, 23, 42, 0.2))",
                       background: "var(--bgColor-default, #ffffff)",
                       color: "var(--fgColor-default, #0f172a)",
-                      fontFamily: "var(--font-mono, monospace)",
+                      fontFamily: "var(--ms-font-mono, monospace)",
                       fontSize: 12,
                       outline: "none",
                       boxSizing: "border-box",
@@ -969,16 +1043,36 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                   flex: 1,
                   overflow: "auto",
                   minHeight: 0,
-                  paddingBottom: isNarrow ? 72 : 0,
+                  paddingBottom: isNarrow ? 16 : 0,
                 }}
               >
                 {showComponentsSection ? (
                   useCadTree && cadTree ? (
-                    <CadComponentTree {...cadTree} colorMode={_colorMode} />
+                    <CadComponentTree
+                      {...cadTree}
+                      colorMode={_colorMode}
+                      renderPartIcon={
+                        cadTree.renderPartIcon ??
+                        ((comp, { dark }) => (
+                          <CadPartIcon
+                            partName={comp.name}
+                            displayName={formatCadPartDisplayName(comp.name)}
+                            nodes={Array.isArray(diagramData?.nodes) ? (diagramData.nodes as DiagramNode[]) : null}
+                            language={language}
+                            uri={documentUri}
+                            darkMode={dark}
+                            size={16}
+                          />
+                        ))
+                      }
+                    />
                   ) : (
                     <ComponentList
                       components={diagramData?.nodes ?? null}
-                      onSelect={onSelectComponent}
+                      onSelect={(name) => {
+                        onSelectComponent(name);
+                        if (isNarrow && name) closeDrawer();
+                      }}
                       onHighlight={onTreeHighlight}
                       selectedName={selectedComponent}
                       language={language}
@@ -1133,7 +1227,8 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                 )}
                 <IconButton
                   icon={PlusIcon}
-                  aria-label={translations.addLibrary}
+                  aria-label={translations.addLibrary || "Add Library"}
+                  title={translations.addLibrary || "Add Library"}
                   size="small"
                   variant="invisible"
                   ref={addLibraryButtonRef}
@@ -1142,10 +1237,13 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                 />
               </div>
             </div>
-            <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 72 : 0 }}>
+            <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 16 : 0 }}>
               <TreeWidget
                 uri={documentUri}
-                onSelect={onTreeSelect}
+                onSelect={(name, kind) => {
+                  onTreeSelect(name, kind);
+                  if (isNarrow && kind !== "package") closeDrawer();
+                }}
                 onHighlight={onTreeHighlight}
                 width="100%"
                 filter={debouncedFilter}
@@ -1262,7 +1360,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
               </button>
             )}
             {(isNarrow || isParametersExpanded) && (
-              <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 72 : 0 }}>
+              <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 16 : 0 }}>
                 {simulationParameters.length > 0 ? (
                   <SimulationParameters
                     parameters={simulationParameters}
@@ -1366,7 +1464,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
               display: isNarrow ? undefined : "flex",
               flexDirection: isNarrow ? undefined : "column",
               overflowY: isNarrow ? "auto" : "hidden",
-              paddingBottom: isNarrow ? 72 : 0,
+              paddingBottom: isNarrow ? 16 : 0,
             }}
           >
             {!isNarrow && (

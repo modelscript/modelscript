@@ -5,12 +5,15 @@
  * so language UI panels automatically match any VS Code light, dark, or high-contrast theme.
  */
 
+@import "./tokens.css";
+
 :root {
   --ms-bg: var(--vscode-editor-background, #1e1e1e);
   --ms-bg-alt: var(--vscode-sideBar-background, #252526);
   --ms-bg-elv: var(--vscode-editorWidget-background, #252526);
   --ms-bg-soft: var(--vscode-input-background, #3c3c3c);
   --ms-surface-hover: var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.06));
+  --ms-bg-hover: var(--ms-surface-hover);
   --ms-surface-selected: var(--vscode-list-activeSelectionBackground, rgba(8, 145, 178, 0.2));
   --ms-divider: var(--vscode-panel-border, rgba(255, 255, 255, 0.1));
   --ms-border: var(--vscode-panel-border, rgba(255, 255, 255, 0.14));
@@ -28,7 +31,10 @@
   --ms-link-hover: var(--vscode-textLink-activeForeground, #3794ff);
 
   --ms-success: var(--vscode-testing-iconPassed, #22c55e);
+  --ms-success-emphasis: var(--vscode-testing-iconPassed, #22c55e);
   --ms-warning: var(--vscode-editorWarning-foreground, #eab308);
+  --ms-warning-fg: var(--vscode-editorWarning-foreground, #fbbf24);
+  --ms-warning-emphasis: var(--vscode-editorWarning-foreground, #f59e0b);
   --ms-danger: var(--vscode-editorError-foreground, #f43f5e);
   --ms-info: var(--vscode-editorInfo-foreground, #38bdf8);
 

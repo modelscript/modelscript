@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken } from "@modelscript/dsl";
 import { registerBuiltInSrecLibrarySync } from "./catalog/library-package-adapter.js";
 import { SrecErrorCode } from "./errors.js";
 import { srecIndexing } from "./indexing.js";
@@ -66,16 +66,16 @@ export const srecLanguage = language({
     Start16Record: ($) => field("record", $["S9Token"]!),
 
     // Motorola S-Record lexical tokens: S<type><count:2hex><addr:4|6|8hex><data:2n hex><checksum:2hex>
-    S0Token: () => /S0[0-9A-Fa-f]{8,}/,
-    S1Token: () => /S1[0-9A-Fa-f]{8,}/,
-    S2Token: () => /S2[0-9A-Fa-f]{10,}/,
-    S3Token: () => /S3[0-9A-Fa-f]{12,}/,
-    S4Token: () => /S4[0-9A-Fa-f]{8,}/,
-    S5Token: () => /S5[0-9A-Fa-f]{8}/,
-    S6Token: () => /S6[0-9A-Fa-f]{10}/,
-    S7Token: () => /S7[0-9A-Fa-f]{12}/,
-    S8Token: () => /S8[0-9A-Fa-f]{10}/,
-    S9Token: () => /S9[0-9A-Fa-f]{8}/,
+    S0Token: () => semanticToken("macro", /S0[0-9A-Fa-f]{8,}/),
+    S1Token: () => semanticToken("number", /S1[0-9A-Fa-f]{8,}/),
+    S2Token: () => semanticToken("number", /S2[0-9A-Fa-f]{10,}/),
+    S3Token: () => semanticToken("number", /S3[0-9A-Fa-f]{12,}/),
+    S4Token: () => semanticToken("keyword", /S4[0-9A-Fa-f]{8,}/),
+    S5Token: () => semanticToken("property", /S5[0-9A-Fa-f]{8}/),
+    S6Token: () => semanticToken("property", /S6[0-9A-Fa-f]{10}/),
+    S7Token: () => semanticToken("function", /S7[0-9A-Fa-f]{12}/),
+    S8Token: () => semanticToken("function", /S8[0-9A-Fa-f]{10}/),
+    S9Token: () => semanticToken("function", /S9[0-9A-Fa-f]{8}/),
   },
 
   extras: () => [/\s+/],

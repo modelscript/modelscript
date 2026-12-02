@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,13 +1460,55 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  START = 2,
-  _START = 2,
-  Root = 3,
+  Root = 62,
+  IncludeDirective = 63,
+  DefineDirective = 64,
+  NatureDecl = 65,
+  NatureAttr = 66,
+  DisciplineDecl = 67,
+  DisciplineAttr = 68,
+  ModuleDecl = 69,
+  PortList = 70,
+  ModuleItem = 71,
+  PortDirectionDecl = 72,
+  DisciplineNetDecl = 73,
+  ParameterDecl = 74,
+  VarDecl = 75,
+  IdentList = 76,
+  TypeSpec = 77,
+  RangeSpec = 78,
+  AnalogBlock = 79,
+  Statement = 80,
+  BlockStatement = 81,
+  IfStatement = 82,
+  WhileStatement = 83,
+  ContributionStmt = 84,
+  AssignStmt = 85,
+  ExprStmt = 86,
+  ArgList = 87,
+  Expr = 88,
+  BinaryExpr = 89,
+  UnaryExpr = 90,
+  CallExpr = 91,
+  ParenExpr = 92,
+  START = 93,
+  _START = 93,
+  SystemIdent = 127,
+  MacroRef = 128,
+  Identifier = 129,
+  NumberLiteral = 130,
+  StringLiteral = 131,
+  Comment = 132,
   EOF = 1023,
 }
 
 export declare enum FieldId {
+  Name = 1,
+  name = 1,
+  Key = 2,
+  key = 2,
+  Value = 3,
+  value = 3,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1455,6 +1520,150 @@ export interface RootNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Root;
 }
 export declare function isRoot(node: SyntaxNode | null | undefined): node is RootNode;
+export interface IncludeDirectiveNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IncludeDirective;
+}
+export declare function isIncludeDirective(node: SyntaxNode | null | undefined): node is IncludeDirectiveNode;
+export interface DefineDirectiveNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DefineDirective;
+}
+export declare function isDefineDirective(node: SyntaxNode | null | undefined): node is DefineDirectiveNode;
+export interface NatureDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NatureDecl;
+}
+export declare function isNatureDecl(node: SyntaxNode | null | undefined): node is NatureDeclNode;
+export interface NatureAttrNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NatureAttr;
+}
+export declare function isNatureAttr(node: SyntaxNode | null | undefined): node is NatureAttrNode;
+export interface DisciplineDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DisciplineDecl;
+}
+export declare function isDisciplineDecl(node: SyntaxNode | null | undefined): node is DisciplineDeclNode;
+export interface DisciplineAttrNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DisciplineAttr;
+}
+export declare function isDisciplineAttr(node: SyntaxNode | null | undefined): node is DisciplineAttrNode;
+export interface ModuleDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ModuleDecl;
+}
+export declare function isModuleDecl(node: SyntaxNode | null | undefined): node is ModuleDeclNode;
+export interface PortListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PortList;
+}
+export declare function isPortList(node: SyntaxNode | null | undefined): node is PortListNode;
+export interface ModuleItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ModuleItem;
+}
+export declare function isModuleItem(node: SyntaxNode | null | undefined): node is ModuleItemNode;
+export interface PortDirectionDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PortDirectionDecl;
+}
+export declare function isPortDirectionDecl(node: SyntaxNode | null | undefined): node is PortDirectionDeclNode;
+export interface DisciplineNetDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DisciplineNetDecl;
+}
+export declare function isDisciplineNetDecl(node: SyntaxNode | null | undefined): node is DisciplineNetDeclNode;
+export interface ParameterDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ParameterDecl;
+}
+export declare function isParameterDecl(node: SyntaxNode | null | undefined): node is ParameterDeclNode;
+export interface VarDeclNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.VarDecl;
+}
+export declare function isVarDecl(node: SyntaxNode | null | undefined): node is VarDeclNode;
+export interface IdentListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IdentList;
+}
+export declare function isIdentList(node: SyntaxNode | null | undefined): node is IdentListNode;
+export interface TypeSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeSpec;
+}
+export declare function isTypeSpec(node: SyntaxNode | null | undefined): node is TypeSpecNode;
+export interface RangeSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RangeSpec;
+}
+export declare function isRangeSpec(node: SyntaxNode | null | undefined): node is RangeSpecNode;
+export interface AnalogBlockNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AnalogBlock;
+}
+export declare function isAnalogBlock(node: SyntaxNode | null | undefined): node is AnalogBlockNode;
+export interface StatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Statement;
+}
+export declare function isStatement(node: SyntaxNode | null | undefined): node is StatementNode;
+export interface BlockStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BlockStatement;
+}
+export declare function isBlockStatement(node: SyntaxNode | null | undefined): node is BlockStatementNode;
+export interface IfStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IfStatement;
+}
+export declare function isIfStatement(node: SyntaxNode | null | undefined): node is IfStatementNode;
+export interface WhileStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WhileStatement;
+}
+export declare function isWhileStatement(node: SyntaxNode | null | undefined): node is WhileStatementNode;
+export interface ContributionStmtNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ContributionStmt;
+}
+export declare function isContributionStmt(node: SyntaxNode | null | undefined): node is ContributionStmtNode;
+export interface AssignStmtNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AssignStmt;
+}
+export declare function isAssignStmt(node: SyntaxNode | null | undefined): node is AssignStmtNode;
+export interface ExprStmtNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ExprStmt;
+}
+export declare function isExprStmt(node: SyntaxNode | null | undefined): node is ExprStmtNode;
+export interface ArgListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ArgList;
+}
+export declare function isArgList(node: SyntaxNode | null | undefined): node is ArgListNode;
+export interface ExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Expr;
+}
+export declare function isExpr(node: SyntaxNode | null | undefined): node is ExprNode;
+export interface BinaryExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BinaryExpr;
+}
+export declare function isBinaryExpr(node: SyntaxNode | null | undefined): node is BinaryExprNode;
+export interface UnaryExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UnaryExpr;
+}
+export declare function isUnaryExpr(node: SyntaxNode | null | undefined): node is UnaryExprNode;
+export interface CallExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CallExpr;
+}
+export declare function isCallExpr(node: SyntaxNode | null | undefined): node is CallExprNode;
+export interface ParenExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ParenExpr;
+}
+export declare function isParenExpr(node: SyntaxNode | null | undefined): node is ParenExprNode;
+export interface SystemIdentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SystemIdent;
+}
+export declare function isSystemIdent(node: SyntaxNode | null | undefined): node is SystemIdentNode;
+export interface MacroRefNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.MacroRef;
+}
+export declare function isMacroRef(node: SyntaxNode | null | undefined): node is MacroRefNode;
+export interface IdentifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Identifier;
+}
+export declare function isIdentifier(node: SyntaxNode | null | undefined): node is IdentifierNode;
+export interface NumberLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NumberLiteral;
+}
+export declare function isNumberLiteral(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+export interface StringLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StringLiteral;
+}
+export declare function isStringLiteral(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+export interface CommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Comment;
+}
+export declare function isComment(node: SyntaxNode | null | undefined): node is CommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1462,5 +1671,201 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is RootNode;
+  };
+  export const IncludeDirective: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IncludeDirectiveNode;
+  };
+  export const DefineDirective: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DefineDirectiveNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const NatureDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NatureDeclNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const NatureAttr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NatureAttrNode;
+    key(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DisciplineDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DisciplineDeclNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DisciplineAttr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DisciplineAttrNode;
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ModuleDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ModuleDeclNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const PortList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PortListNode;
+  };
+  export const ModuleItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ModuleItemNode;
+  };
+  export const PortDirectionDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PortDirectionDeclNode;
+  };
+  export const DisciplineNetDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DisciplineNetDeclNode;
+  };
+  export const ParameterDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ParameterDeclNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const VarDecl: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is VarDeclNode;
+  };
+  export const IdentList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IdentListNode;
+  };
+  export const TypeSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeSpecNode;
+  };
+  export const RangeSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RangeSpecNode;
+  };
+  export const AnalogBlock: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AnalogBlockNode;
+  };
+  export const Statement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StatementNode;
+  };
+  export const BlockStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BlockStatementNode;
+  };
+  export const IfStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IfStatementNode;
+  };
+  export const WhileStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WhileStatementNode;
+  };
+  export const ContributionStmt: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ContributionStmtNode;
+  };
+  export const AssignStmt: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AssignStmtNode;
+  };
+  export const ExprStmt: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExprStmtNode;
+  };
+  export const ArgList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ArgListNode;
+  };
+  export const Expr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExprNode;
+  };
+  export const BinaryExpr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BinaryExprNode;
+  };
+  export const UnaryExpr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UnaryExprNode;
+  };
+  export const CallExpr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CallExprNode;
+  };
+  export const ParenExpr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ParenExprNode;
+  };
+  export const SystemIdent: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SystemIdentNode;
+  };
+  export const MacroRef: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is MacroRefNode;
+  };
+  export const Identifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IdentifierNode;
+  };
+  export const NumberLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NumberLiteralNode;
+  };
+  export const StringLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+  };
+  export const Comment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CommentNode;
   };
 }

@@ -28,6 +28,23 @@ export class InspectorErrorBoundary extends React.Component<InspectorErrorBounda
     return { hasError: true, message };
   }
 
+  override componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    if (typeof window === "undefined") return;
+    try {
+      window.dispatchEvent(
+        new CustomEvent("modelscript:client-error", {
+          detail: {
+            source: this.props.panelName ? `inspector-pane:${this.props.panelName}` : "inspector-pane",
+            message: error.message || String(error ?? "Unknown error"),
+            stack: error.stack || errorInfo.componentStack || undefined,
+          },
+        }),
+      );
+    } catch {
+      // Ignore CustomEvent dispatch errors in restricted environments
+    }
+  }
+
   override componentDidUpdate(prevProps: InspectorErrorBoundaryProps): void {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
       this.setState({ hasError: false, message: "" });
@@ -70,7 +87,8 @@ export class InspectorErrorBoundary extends React.Component<InspectorErrorBounda
         </div>
         <div
           style={{
-            maxWidth: "460px",
+            maxWidth: "min(460px, 100%)",
+            boxSizing: "border-box",
             fontSize: "12px",
             fontFamily: "var(--ms-font-mono, monospace)",
             padding: "8px 12px",
@@ -78,6 +96,7 @@ export class InspectorErrorBoundary extends React.Component<InspectorErrorBounda
             background: "var(--ms-status-fail-bg, rgba(225,29,72,0.08))",
             border: "1px solid var(--ms-status-fail-border, rgba(225,29,72,0.28))",
             color: "var(--ms-text-2, var(--color-fg-muted, inherit))",
+            overflowWrap: "anywhere",
             wordBreak: "break-word",
           }}
         >

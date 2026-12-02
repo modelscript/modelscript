@@ -7,7 +7,16 @@
  * .pfd project databases, and .dsl simulation models.
  */
 
-import { choice, def, language, repeat, type QueryDB, type SymbolEntry, type SymbolId } from "@modelscript/dsl";
+import {
+  choice,
+  def,
+  language,
+  repeat,
+  semanticToken,
+  type QueryDB,
+  type SymbolEntry,
+  type SymbolId,
+} from "@modelscript/dsl";
 import { formatPowerFlowReport, formatShortCircuitReport, solvePowerFlow } from "@modelscript/psse";
 import { registerBuiltInPowerFactoryLibrarySync } from "./catalog/library-package-adapter.js";
 import { parseDsl } from "./dsl/dsl-parser.js";
@@ -239,7 +248,7 @@ export const powerFactoryLanguage = language({
     lineComment: "!",
   },
 
-  extras: () => [/[ \t\r\n]+/],
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", /![^\r\n]*/)],
 
   rules: {
     SourceFile: ($) =>
@@ -256,11 +265,30 @@ export const powerFactoryLanguage = language({
         },
       }),
 
-    Statement: ($) => choice($["Identifier"]!, $["Number"]!, $["QuotedString"]!, $["Punct"]!),
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.]*/,
-    Number: () => /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/,
-    QuotedString: () => /'[^']*'|"[^"]*"/,
-    Punct: () => /[:;()[\]=+*<>~#%&$^|\\?-]+/,
+    Statement: ($) => choice($["Keyword"]!, $["Identifier"]!, $["Number"]!, $["QuotedString"]!, $["Punct"]!),
+    Keyword: () =>
+      semanticToken(
+        "keyword",
+        choice(
+          "BlkDef",
+          "model",
+          "end",
+          "input",
+          "output",
+          "parameter",
+          "internal",
+          "state",
+          "inc",
+          "vardef",
+          "limits",
+          "select",
+          "lim",
+        ),
+      ),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.]*/),
+    Number: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/),
+    QuotedString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    Punct: () => semanticToken("operator", /[,/:;()[\]=+*<>~#%&$^|\\?-]+/),
   },
 });
 

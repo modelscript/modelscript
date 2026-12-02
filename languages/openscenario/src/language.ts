@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerOpenScenarioToDae } from "./dae/openscenario-to-dae.js";
 import { indexOpenScenarioFile } from "./indexing.js";
 import { lintOpenScenario } from "./lints/index.js";
@@ -176,7 +176,13 @@ export const openScenarioLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
+  },
   rules: xmlRules,
 });
 

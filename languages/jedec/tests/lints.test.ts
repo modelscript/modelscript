@@ -71,4 +71,34 @@ describe("@modelscript/jedec — JESD3 Lints (JED1001–JED5006)", () => {
     const diags = lintJedec(doc);
     assert.ok(diags.some((d) => d.code === "JED5006" && d.severity === "info"));
   });
+
+  it("emits non-empty spans with accurate lines for missing QF, missing C, and all diagnostics", () => {
+    const missingQf = parseJedec("PAL16L8*\nQP20*\nF0*\nC0000*");
+    const qfDiags = lintJedec(missingQf);
+    const jed2001 = qfDiags.find((d) => d.code === "JED2001");
+    assert.ok(jed2001, "Expected JED2001");
+    assert.equal(jed2001.line, 2);
+    assert.equal(jed2001.column, 1);
+    assert.equal(jed2001.startOffset, 9);
+    assert.equal(jed2001.endOffset, 14);
+
+    const headerOnly = parseJedec("DesignHeader*\n");
+    const hdrJed2001 = lintJedec(headerOnly).find((d) => d.code === "JED2001");
+    assert.ok(hdrJed2001, "Expected JED2001 on header-only file");
+    assert.equal(hdrJed2001.line, 1);
+    assert.ok(hdrJed2001.endOffset > hdrJed2001.startOffset);
+
+    const missingChecksum = parseJedec("QP20*\nQF8*\nF0*\nL0000 10101010*");
+    const csDiags = lintJedec(missingChecksum, { requireFuseChecksum: true });
+    const jed5005 = csDiags.find((d) => d.code === "JED5005");
+    assert.ok(jed5005, "Expected JED5005 when requireFuseChecksum=true");
+    assert.equal(jed5005.line, 4);
+    assert.ok(jed5005.endOffset > jed5005.startOffset);
+
+    for (const d of [...qfDiags, ...csDiags]) {
+      assert.ok(d.line >= 1);
+      assert.ok(d.column >= 1);
+      assert.ok(d.endOffset > d.startOffset);
+    }
+  });
 });

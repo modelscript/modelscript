@@ -272,7 +272,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const { theme, toggleTheme, isOverridden, clearThemeOverride } = useTheme();
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
+    !branding.instanceName ||
+    branding.instanceName === "ModelScript" ||
+    branding.instanceName === "ModelScript Network" ||
+    branding.instanceName === "Ansatz" ||
+    branding.instanceName === "Ansatz Network"
       ? "ModelScript Network"
       : branding.instanceName;
   const hasIde = useFeatureFlag("heavy_vscode_ide");
@@ -621,7 +625,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
 
     const isEngineeringRoute =
       location.pathname.startsWith("/editor") ||
-      location.pathname.startsWith("/editor") ||
       location.pathname.startsWith("/sketch") ||
       location.pathname.startsWith("/modelscript") ||
       location.pathname.startsWith("/render-artifact");
@@ -911,11 +914,58 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     clearThemeOverride,
   ]);
 
+  // Window-level capture-phase Escape listener so Escape closes even if focus is on the navbar search button
+  useEffect(() => {
+    if (!isOpen) return;
+    const isOuterLayerBlocked = (eventTarget: EventTarget | null): boolean => {
+      const card = cardRef.current;
+      const checkNode = (node: EventTarget | null): boolean => {
+        if (!(node instanceof Element)) return false;
+        if (card && card.contains(node)) return false;
+        if (node.closest("#__primerPortalRoot__, [data-portal-root]")) return true;
+        const dialog = node.closest('[role="dialog"][aria-modal="true"]');
+        return Boolean(dialog && dialog !== card);
+      };
+      if (checkNode(document.activeElement) || checkNode(eventTarget)) {
+        return true;
+      }
+      const openModals = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (openModals.length > 0 && card) {
+        const topModal = openModals[openModals.length - 1];
+        if (topModal && topModal !== card) return true;
+      }
+      return false;
+    };
+
+    const handleEscapeCapture = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return;
+      if (isOuterLayerBlocked(e.target)) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleEscapeCapture, true);
+    return () => window.removeEventListener("keydown", handleEscapeCapture, true);
+  }, [isOpen, onClose]);
+
   // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return;
+      const card = cardRef.current;
+      const active = document.activeElement;
+      if (
+        active instanceof Element &&
+        card &&
+        !card.contains(active) &&
+        Boolean(active.closest('#__primerPortalRoot__, [data-portal-root], [role="dialog"][aria-modal="true"]'))
+      ) {
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();

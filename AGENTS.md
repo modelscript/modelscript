@@ -77,7 +77,7 @@ Source (.mo) → WASM GLR Parser → Linear Memory CST
 
 ### Polyglot Languages (`languages/` — 174 Languages)
 
-ModelScript is a polyglot compiler supporting **174 engineering languages and simulation/data formats** (`0 Beta`, `128 Alpha`, `46 Pre-Alpha`) across 10 domain clusters with unified querying, `DAEBuilder` lowering, and cross-language interoperability. Each package declares its maturity tier in `package.json#modelscript.tier` (`"beta"`, `"alpha"`, or `"pre-alpha"`), validated by `pnpm run lint:manifests` and `pnpm run audit:languages` (where `Beta` requires formal external conformance certification `modelscript.betaCertified: true` plus `>= 100` test files and `>= 500` test cases; `Alpha` requires all 6 hardened pillars and `>= 8` test files; `Pre-Alpha` covers all remaining languages).
+ModelScript is a polyglot compiler supporting **174 engineering languages and simulation/data formats** (`0 Beta`, `19 Alpha`, `155 Pre-Alpha`) across 10 domain clusters with unified querying, `DAEBuilder` lowering, and cross-language interoperability. Each package declares its maturity tier in `package.json#modelscript.tier` (`"beta"`, `"alpha"`, or `"pre-alpha"`), validated by `pnpm run lint:manifests` and `pnpm run audit:languages` (where `Beta` requires formal external conformance certification `modelscript.betaCertified: true` plus `>= 100` test files and `>= 500` test cases; `Alpha` requires all 6 hardened pillars with `>= 10,000` `src/` LOC and `>= 10` test files, or curated priority status with `>= 8` test files; `Pre-Alpha` covers all remaining languages).
 
 ### SymbolIndex Data Model
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInMcnpLibrarySync } from "./catalog/library-package-adapter.js";
 import { McnpErrorCode } from "./errors.js";
 import { mcnpIndexing } from "./indexing.js";
@@ -26,68 +26,92 @@ export const mcnpLanguage = language({
 
     CellCard: ($) =>
       seq(
-        field("id", $["PositiveInt"]!),
+        field("id", semanticToken("number", $["PositiveInt"]!, ["declaration"])),
         field("material", $["NonNegInt"]!),
         optional(field("density", $["NumberLiteral"]!)),
         field("csg", $["CsgExpr"]!),
         repeat($["CellParam"]!),
       ),
 
-    CsgExpr: ($) => seq($["CsgTerm"]!, repeat(choice(seq(":", $["CsgTerm"]!), $["CsgTerm"]!))),
+    CsgExpr: ($) =>
+      seq($["CsgTerm"]!, repeat(choice(seq(semanticToken("operator", ":"), $["CsgTerm"]!), $["CsgTerm"]!))),
 
     CsgTerm: ($) =>
       choice(
-        seq("#", $["PositiveInt"]!),
-        seq("#", "(", $["CsgExpr"]!, ")"),
+        seq(semanticToken("operator", "#"), $["PositiveInt"]!),
+        seq(semanticToken("operator", "#"), "(", $["CsgExpr"]!, ")"),
         seq("(", $["CsgExpr"]!, ")"),
         $["SignedSurfaceId"]!,
       ),
 
     CellParam: ($) =>
       choice(
-        seq(choice("IMP:N", "IMP:P", "IMP:E", "IMP:N,P", "imp:n", "imp:p"), optional("="), $["NumberLiteral"]!),
-        seq(choice("VOL", "vol"), optional("="), $["NumberLiteral"]!),
-        seq(choice("U", "u"), optional("="), $["NonNegInt"]!),
-        seq(choice("FILL", "fill"), optional("="), $["NonNegInt"]!),
-        seq(choice("TMP", "tmp"), optional("="), $["NumberLiteral"]!),
-        seq(choice("TRCL", "trcl"), optional("="), $["NonNegInt"]!),
+        seq(
+          semanticToken("parameter", choice("IMP:N", "IMP:P", "IMP:E", "IMP:N,P", "imp:n", "imp:p")),
+          optional(semanticToken("operator", "=")),
+          $["NumberLiteral"]!,
+        ),
+        seq(
+          semanticToken("parameter", choice("VOL", "vol")),
+          optional(semanticToken("operator", "=")),
+          $["NumberLiteral"]!,
+        ),
+        seq(semanticToken("parameter", choice("U", "u")), optional(semanticToken("operator", "=")), $["NonNegInt"]!),
+        seq(
+          semanticToken("parameter", choice("FILL", "fill")),
+          optional(semanticToken("operator", "=")),
+          $["NonNegInt"]!,
+        ),
+        seq(
+          semanticToken("parameter", choice("TMP", "tmp")),
+          optional(semanticToken("operator", "=")),
+          $["NumberLiteral"]!,
+        ),
+        seq(
+          semanticToken("parameter", choice("TRCL", "trcl")),
+          optional(semanticToken("operator", "=")),
+          $["NonNegInt"]!,
+        ),
       ),
 
     SurfaceCard: ($) =>
       seq(
-        optional(choice("*", "+")),
-        field("id", $["PositiveInt"]!),
+        optional(semanticToken("operator", choice("*", "+"))),
+        field("id", semanticToken("number", $["PositiveInt"]!, ["declaration"])),
         field("mnemonic", $["SurfaceMnemonic"]!),
         repeat($["NumberLiteral"]!),
       ),
 
     SurfaceMnemonic: () =>
-      choice(
-        "C/X",
-        "C/Y",
-        "C/Z",
-        "K/X",
-        "K/Y",
-        "K/Z",
-        "PX",
-        "PY",
-        "PZ",
-        "SO",
-        "SX",
-        "SY",
-        "SZ",
-        "CX",
-        "CY",
-        "CZ",
-        "KX",
-        "KY",
-        "KZ",
-        "GQ",
-        "RPP",
-        "RCC",
-        "SPH",
-        "P",
-        "S",
+      semanticToken(
+        "type",
+        choice(
+          "C/X",
+          "C/Y",
+          "C/Z",
+          "K/X",
+          "K/Y",
+          "K/Z",
+          "PX",
+          "PY",
+          "PZ",
+          "SO",
+          "SX",
+          "SY",
+          "SZ",
+          "CX",
+          "CY",
+          "CZ",
+          "KX",
+          "KY",
+          "KZ",
+          "GQ",
+          "RPP",
+          "RCC",
+          "SPH",
+          "P",
+          "S",
+        ),
       ),
 
     DataCard: ($) =>
@@ -103,48 +127,53 @@ export const mcnpLanguage = language({
         $["PhysCard"]!,
       ),
 
-    ModeCard: () => seq(choice("MODE", "mode"), repeat(choice("N", "P", "E", "n", "p", "e"))),
+    ModeCard: () =>
+      seq(
+        semanticToken("keyword", choice("MODE", "mode")),
+        repeat(semanticToken("enumMember", choice("N", "P", "E", "n", "p", "e"))),
+      ),
 
     MaterialCard: ($) => seq(field("id", $["MaterialId"]!), repeat(seq($["Zaid"]!, $["NumberLiteral"]!))),
 
     ThermalCard: ($) => seq(field("id", $["ThermalId"]!), repeat($["Identifier"]!)),
 
-    SdefCard: ($) => seq(choice("SDEF", "sdef"), repeat($["SdefParam"]!)),
+    SdefCard: ($) => seq(semanticToken("keyword", choice("SDEF", "sdef")), repeat($["SdefParam"]!)),
 
     SdefParam: ($) =>
       seq(
-        field("key", choice("POS", "VEC", "DIR", "ERG", "PAR", "RAD", "CEL")),
-        "=",
+        field("key", semanticToken("parameter", choice("POS", "VEC", "DIR", "ERG", "PAR", "RAD", "CEL"))),
+        semanticToken("operator", "="),
         repeat(choice($["NumberLiteral"]!, $["Identifier"]!)),
       ),
 
     KcodeCard: ($) =>
       seq(
-        choice("KCODE", "kcode"),
+        semanticToken("keyword", choice("KCODE", "kcode")),
         field("nsrck", $["NumberLiteral"]!),
         field("rkk", $["NumberLiteral"]!),
         field("ikz", $["NumberLiteral"]!),
         field("kct", $["NumberLiteral"]!),
       ),
 
-    KsrcCard: ($) => seq(choice("KSRC", "ksrc"), repeat($["NumberLiteral"]!)),
+    KsrcCard: ($) => seq(semanticToken("keyword", choice("KSRC", "ksrc")), repeat($["NumberLiteral"]!)),
 
     TallyCard: ($) => seq(field("id", $["TallyId"]!), repeat($["NumberLiteral"]!)),
 
-    NpsCard: ($) => seq(choice("NPS", "nps"), field("count", $["NumberLiteral"]!)),
+    NpsCard: ($) => seq(semanticToken("keyword", choice("NPS", "nps")), field("count", $["NumberLiteral"]!)),
 
-    PhysCard: ($) => seq(choice("PHYS:N", "PHYS:P", "PHYS:E", "PHYS"), repeat($["NumberLiteral"]!)),
+    PhysCard: ($) =>
+      seq(semanticToken("keyword", choice("PHYS:N", "PHYS:P", "PHYS:E", "PHYS")), repeat($["NumberLiteral"]!)),
 
-    MaterialId: () => /[Mm]\d+/,
-    ThermalId: () => /[Mm][Tt]\d+/,
-    TallyId: () => /[Ff]\d+(?::[NnPpEe](?:,[NnPpEe])*)?/,
-    Zaid: () => /\d{4,6}(?:\.\d{2}[A-Za-z])?/,
-    SignedSurfaceId: () => /[+-]?\d+/,
-    PositiveInt: () => /[1-9]\d*/,
-    NonNegInt: () => /\d+/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.]*/,
-    Comment: () => /(?:[cC][ \t][^\n]*|\$[^\n]*)/,
+    MaterialId: () => semanticToken("class", /[Mm]\d+/, ["declaration"]),
+    ThermalId: () => semanticToken("class", /[Mm][Tt]\d+/, ["declaration"]),
+    TallyId: () => semanticToken("function", /[Ff]\d+(?::[NnPpEe](?:,[NnPpEe])*)?/, ["declaration"]),
+    Zaid: () => semanticToken("enumMember", /\d{4,6}(?:\.\d{2}[A-Za-z])?/),
+    SignedSurfaceId: () => semanticToken("number", /[+-]?\d+/),
+    PositiveInt: () => semanticToken("number", /[1-9]\d*/),
+    NonNegInt: () => semanticToken("number", /\d+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.]*/),
+    Comment: () => semanticToken("comment", /(?:[cC][ \t][^\n]*|\$[^\n]*)/),
   },
 });
 

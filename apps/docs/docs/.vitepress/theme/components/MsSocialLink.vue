@@ -3,6 +3,11 @@
 import { ref } from "vue";
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
+/**
+ * Below this threshold the navbar shows a plain GitHub icon. A small public star count
+ * reads as negative social proof, so the badge only appears once the number helps.
+ */
+const MIN_STARS_TO_DISPLAY = 500;
 const starCache = new Map<string, ReturnType<typeof ref<number | null>>>();
 const inFlight = new Map<string, Promise<void>>();
 
@@ -87,7 +92,9 @@ const isSocialGroupStart = computed(() => props.icon === "linkedin");
 const repoSlug = computed(() => (isGitHub.value ? getRepoSlug(props.link) : null));
 const starCount = ref<number | null>(null);
 
-const formattedStars = computed(() => (starCount.value !== null ? formatStarCount(starCount.value) : null));
+const formattedStars = computed(() =>
+  starCount.value !== null && starCount.value >= MIN_STARS_TO_DISPLAY ? formatStarCount(starCount.value) : null,
+);
 
 const resolvedAriaLabel = computed(() => {
   const base = props.ariaLabel ?? (typeof props.icon === "string" ? props.icon : "");

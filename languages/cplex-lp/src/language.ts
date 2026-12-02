@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { CplexLpErrorCode } from "./errors.js";
 import { cplexLpIndexing } from "./indexing.js";
 
@@ -44,7 +44,7 @@ export const cplexLpLanguage = language({
         ),
       ),
 
-    _OptRowName: ($) => optional(seq(field("name", $["Identifier"]!), ":")),
+    _OptRowName: ($) => optional(seq(field("name", semanticToken("property", $["Identifier"]!, ["declaration"])), ":")),
 
     TitleDirective: ($) => seq($["TitleKeyword"]!, field("title", $["Identifier"]!)),
 
@@ -125,27 +125,34 @@ export const cplexLpLanguage = language({
     EndSection: ($) => $["EndKeyword"]!,
 
     SignedNumber: ($) => seq(optional($["Sign"]!), $["NumberLiteral"]!),
-    Sign: () => /[+-]/,
-    NumberLiteral: () => /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/,
-    InfinityLiteral: () => /[+-]?(?:[Ii][Nn][Ff][Ii][Nn][Ii][Tt][Yy]|[Ii][Nn][Ff])/,
-    MinimizeKeyword: () => /(?:[Mm][Ii][Nn][Ii][Mm][Ii][ZzSs][Ee]|[Mm][Ii][Nn][Ii][Mm][Uu][Mm]|[Mm][Ii][Nn])/,
-    MaximizeKeyword: () => /(?:[Mm][Aa][Xx][Ii][Mm][Ii][ZzSs][Ee]|[Mm][Aa][Xx][Ii][Mm][Uu][Mm]|[Mm][Aa][Xx])/,
+    Sign: () => semanticToken("operator", /[+-]/),
+    NumberLiteral: () => semanticToken("number", /(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/),
+    InfinityLiteral: () => semanticToken("number", /[+-]?(?:[Ii][Nn][Ff][Ii][Nn][Ii][Tt][Yy]|[Ii][Nn][Ff])/),
+    MinimizeKeyword: () =>
+      semanticToken("keyword", /(?:[Mm][Ii][Nn][Ii][Mm][Ii][ZzSs][Ee]|[Mm][Ii][Nn][Ii][Mm][Uu][Mm]|[Mm][Ii][Nn])/),
+    MaximizeKeyword: () =>
+      semanticToken("keyword", /(?:[Mm][Aa][Xx][Ii][Mm][Ii][ZzSs][Ee]|[Mm][Aa][Xx][Ii][Mm][Uu][Mm]|[Mm][Aa][Xx])/),
     SubjectToKeyword: () =>
-      /(?:[Ss][Uu][Bb][Jj][Ee][Cc][Tt]\s+[Tt][Oo]|[Ss][Uu][Cc][Hh]\s+[Tt][Hh][Aa][Tt]|[Ss]\.[Tt]\.|[Ss][Tt])/,
-    BoundsKeyword: () => /[Bb][Oo][Uu][Nn][Dd][Ss]?/,
-    GeneralsKeyword: () => /(?:[Gg][Ee][Nn][Ee][Rr][Aa][Ll][Ss]?|[Gg][Ee][Nn])/,
-    BinariesKeyword: () => /(?:[Bb][Ii][Nn][Aa][Rr][Ii][Ee][Ss]|[Bb][Ii][Nn][Aa][Rr][Yy]|[Bb][Ii][Nn])/,
-    SemiContinuousKeyword: () => /(?:[Ss][Ee][Mm][Ii]-[Cc][Oo][Nn][Tt][Ii][Nn][Uu][Oo][Uu][Ss]|[Ss][Ee][Mm][Ii][Ss]?)/,
-    SosKeyword: () => /[Ss][Oo][Ss]/,
-    SosType: () => /[Ss][12]/,
-    FreeKeyword: () => /[Ff][Rr][Ee][Ee]/,
-    TitleKeyword: () => /[Tt][Ii][Tt][Ll][Ee]/,
-    SlbKeyword: () => /[Ss][Ll][Bb]/,
-    SubKeyword: () => /[Ss][Uu][Bb]/,
-    GinKeyword: () => /[Gg][Ii][Nn]/,
-    IntKeyword: () => /[Ii][Nn][Tt]/,
-    EndKeyword: () => /[Ee][Nn][Dd]/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.#$@%&~]*/,
-    Comment: () => /(?:\\[^\r\n]*|![^\r\n]*)/,
+      semanticToken(
+        "keyword",
+        /(?:[Ss][Uu][Bb][Jj][Ee][Cc][Tt]\s+[Tt][Oo]|[Ss][Uu][Cc][Hh]\s+[Tt][Hh][Aa][Tt]|[Ss]\.[Tt]\.|[Ss][Tt])/,
+      ),
+    BoundsKeyword: () => semanticToken("keyword", /[Bb][Oo][Uu][Nn][Dd][Ss]?/),
+    GeneralsKeyword: () => semanticToken("keyword", /(?:[Gg][Ee][Nn][Ee][Rr][Aa][Ll][Ss]?|[Gg][Ee][Nn])/),
+    BinariesKeyword: () =>
+      semanticToken("keyword", /(?:[Bb][Ii][Nn][Aa][Rr][Ii][Ee][Ss]|[Bb][Ii][Nn][Aa][Rr][Yy]|[Bb][Ii][Nn])/),
+    SemiContinuousKeyword: () =>
+      semanticToken("keyword", /(?:[Ss][Ee][Mm][Ii]-[Cc][Oo][Nn][Tt][Ii][Nn][Uu][Oo][Uu][Ss]|[Ss][Ee][Mm][Ii][Ss]?)/),
+    SosKeyword: () => semanticToken("keyword", /[Ss][Oo][Ss]/),
+    SosType: () => semanticToken("type", /[Ss][12]/),
+    FreeKeyword: () => semanticToken("keyword", /[Ff][Rr][Ee][Ee]/),
+    TitleKeyword: () => semanticToken("keyword", /[Tt][Ii][Tt][Ll][Ee]/),
+    SlbKeyword: () => semanticToken("keyword", /[Ss][Ll][Bb]/),
+    SubKeyword: () => semanticToken("keyword", /[Ss][Uu][Bb]/),
+    GinKeyword: () => semanticToken("keyword", /[Gg][Ii][Nn]/),
+    IntKeyword: () => semanticToken("keyword", /[Ii][Nn][Tt]/),
+    EndKeyword: () => semanticToken("keyword", /[Ee][Nn][Dd]/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.#$@%&~]*/),
+    Comment: () => semanticToken("comment", /(?:\\[^\r\n]*|![^\r\n]*)/),
   },
 });

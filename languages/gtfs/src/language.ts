@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerGtfsToDae } from "./dae/index.js";
 import { lintGtfs } from "./lints/index.js";
 import { parseGtfs } from "./parser/index.js";
@@ -171,7 +171,13 @@ export const gtfsLanguage = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default gtfsLanguage;

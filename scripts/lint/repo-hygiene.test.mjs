@@ -45,8 +45,12 @@ import { CORE_PACK_TARGETS, ESM_IMPORT_TARGETS, isIncludedByFilesWhitelist } fro
     tier: "alpha",
     category: "language",
   });
-  assert.deepStrictEqual(getExpectedMetadata("languages/simulink"), {
+  assert.deepStrictEqual(getExpectedMetadata("languages/sysml2"), {
     tier: "alpha",
+    category: "language",
+  });
+  assert.deepStrictEqual(getExpectedMetadata("languages/simulink"), {
+    tier: "pre-alpha",
     category: "language",
   });
   assert.deepStrictEqual(getExpectedMetadata("languages/aspen"), {

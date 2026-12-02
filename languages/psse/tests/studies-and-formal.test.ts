@@ -120,6 +120,10 @@ describe("PSS/E Tier 1/2 Studies & Phase 3 Formal Verification", () => {
     });
     const chatterDiags = verifyDiscreteControlChattering(psseCase);
     assert.ok(chatterDiags.some((d) => d.code === "P8006"));
+    for (const d of chatterDiags) {
+      assert.ok(d.endOffset > d.startOffset, `P8006 must have endOffset > startOffset`);
+      assert.ok((d.line ?? 0) >= 1 && (d.column ?? 0) >= 1, `P8006 must have 1-based line/column`);
+    }
 
     // P8007: IC3 unbounded RAS safety (safe vs unsafe)
     const rasSafe = verifyRasUnboundedSafetyIc3({
@@ -134,16 +138,28 @@ describe("PSS/E Tier 1/2 Studies & Phase 3 Formal Verification", () => {
       name: "RAS_RACE",
       allowSimultaneousTripAndClose: true,
       hasMutualExclusionInterlock: false,
+      span: { startOffset: 24, endOffset: 42, line: 3, column: 2 },
     });
     assert.equal(rasUnsafe.isProvenSafe, false);
     assert.ok(rasUnsafe.diagnostics.some((d) => d.code === "P8007"));
+    assert.equal(rasUnsafe.diagnostics[0]!.line, 3);
+    assert.ok(rasUnsafe.diagnostics[0]!.endOffset > rasUnsafe.diagnostics[0]!.startOffset);
 
     // P8008: NLSAT exact solvability (light load SAT vs overloaded beyond nose UNSAT)
     const satRes = verifyPowerFlowSolvabilityNlsat({ busNumber: 3, rPu: 0.01, xPu: 0.1, pLoadPu: 0.5, qLoadPu: 0.1 });
     assert.equal(satRes.solvable, true);
-    const unsatRes = verifyPowerFlowSolvabilityNlsat({ busNumber: 3, rPu: 0.01, xPu: 0.5, pLoadPu: 5.0, qLoadPu: 2.0 });
+    const unsatRes = verifyPowerFlowSolvabilityNlsat({
+      busNumber: 3,
+      rPu: 0.01,
+      xPu: 0.5,
+      pLoadPu: 5.0,
+      qLoadPu: 2.0,
+      span: { startOffset: 50, endOffset: 75, line: 6, column: 1 },
+    });
     assert.equal(unsatRes.solvable, false);
     assert.ok(unsatRes.diagnostics.some((d) => d.code === "P8008"));
+    assert.equal(unsatRes.diagnostics[0]!.line, 6);
+    assert.ok(unsatRes.diagnostics[0]!.endOffset > unsatRes.diagnostics[0]!.startOffset);
 
     // P8009: Stochastic barrier + ConstrainedZonotope
     const stoch = verifyStochasticRenewableBarrier({
@@ -158,6 +174,8 @@ describe("PSS/E Tier 1/2 Studies & Phase 3 Formal Verification", () => {
       { lang: "pscad", uri: "grid.pscx", component: "branch_1_2_1", param: "r", value: 0.025 },
     ]);
     assert.ok(driftDiags.some((d) => d.code === "P8010"));
+    assert.ok(driftDiags[0]!.endOffset > driftDiags[0]!.startOffset);
+    assert.equal(driftDiags[0]!.line, psseCase.branches[0]!.span?.line);
 
     // Proof-carrying manifest (standalone + attached inside auditNercCompliance)
     const pf = solvePowerFlow(psseCase);

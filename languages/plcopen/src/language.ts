@@ -7,7 +7,17 @@
  * DAE lowering, Virtual PLC scan execution, and Modelica/SysML projections.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import {
+  choice,
+  language,
+  optional,
+  repeat,
+  repeat1,
+  semanticToken,
+  seq,
+  xmlRules,
+  type RuleLike,
+} from "@modelscript/dsl";
 import { lowerPlcopenToDae } from "./dae/plcopen-to-dae.js";
 import { indexPlcopenFile } from "./indexing.js";
 import { lintPlcProject } from "./lints/rules.js";
@@ -16,6 +26,12 @@ import { plcopenToModelica } from "./projections/plcopen-to-modelica.js";
 import { plcopenToSysML } from "./projections/plcopen-to-sysml.js";
 import { VirtualPlc } from "./solver/virtual-plc.js";
 import { plcopenPolyglotConfig } from "./tgg/index.js";
+
+function rule($: Record<string, RuleLike<string>>, name: string): RuleLike<string> {
+  const r = $[name];
+  if (!r) throw new Error(`Missing grammar rule: ${name}`);
+  return r;
+}
 
 export const plcopenLanguage = language({
   polyglot: plcopenPolyglotConfig,
@@ -135,8 +151,141 @@ export const plcopenLanguage = language({
       },
     ],
   },
-  extras: () => [/[ \t\r\n]+/],
-  rules: xmlRules,
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    const base = [
+      /[ \t\r\n]+/,
+      semanticToken("comment", /\(\*([^*]|\*+[^*)])*\*+\)/),
+      semanticToken("comment", /\/\/[^\r\n]*/),
+    ];
+    return comment && pi ? [...base, semanticToken("comment", comment), semanticToken("macro", pi)] : base;
+  },
+  rules: {
+    ...xmlRules,
+    Document: ($) => optional(choice(repeat1(rule($, "Element")), rule($, "StUnit"))),
+    StUnit: ($) => seq(choice(rule($, "StKeyword"), rule($, "StIdentifier")), repeat(rule($, "StToken"))),
+    StToken: ($) =>
+      choice(
+        rule($, "StKeyword"),
+        rule($, "StType"),
+        rule($, "StTimeLiteral"),
+        rule($, "StAddress"),
+        rule($, "StNumber"),
+        rule($, "StString"),
+        rule($, "StIdentifier"),
+        rule($, "StOperator"),
+      ),
+    StKeyword: () =>
+      semanticToken(
+        "keyword",
+        choice(
+          "PROGRAM",
+          "END_PROGRAM",
+          "FUNCTION_BLOCK",
+          "END_FUNCTION_BLOCK",
+          "FUNCTION",
+          "END_FUNCTION",
+          "CONFIGURATION",
+          "END_CONFIGURATION",
+          "RESOURCE",
+          "END_RESOURCE",
+          "TASK",
+          "WITH",
+          "ON",
+          "VAR",
+          "VAR_INPUT",
+          "VAR_OUTPUT",
+          "VAR_IN_OUT",
+          "VAR_TEMP",
+          "VAR_GLOBAL",
+          "VAR_EXTERNAL",
+          "END_VAR",
+          "CONSTANT",
+          "RETAIN",
+          "AT",
+          "TYPE",
+          "END_TYPE",
+          "STRUCT",
+          "END_STRUCT",
+          "ARRAY",
+          "OF",
+          "IF",
+          "THEN",
+          "ELSIF",
+          "ELSE",
+          "END_IF",
+          "CASE",
+          "END_CASE",
+          "FOR",
+          "TO",
+          "BY",
+          "DO",
+          "END_FOR",
+          "WHILE",
+          "END_WHILE",
+          "REPEAT",
+          "UNTIL",
+          "END_REPEAT",
+          "RETURN",
+          "EXIT",
+          "AND",
+          "OR",
+          "XOR",
+          "NOT",
+          "MOD",
+          "TRUE",
+          "FALSE",
+        ),
+      ),
+    StType: () =>
+      semanticToken(
+        "type",
+        choice(
+          "BOOL",
+          "BYTE",
+          "WORD",
+          "DWORD",
+          "LWORD",
+          "SINT",
+          "USINT",
+          "INT",
+          "UINT",
+          "DINT",
+          "UDINT",
+          "LINT",
+          "ULINT",
+          "REAL",
+          "LREAL",
+          "STRING",
+          "WSTRING",
+          "TIME",
+          "DATE",
+          "TOD",
+          "DT",
+          "TON",
+          "TOF",
+          "TP",
+          "CTU",
+          "CTD",
+          "CTUD",
+          "R_TRIG",
+          "F_TRIG",
+          "SR",
+          "RS",
+        ),
+      ),
+    StTimeLiteral: () => semanticToken("number", /(?:T|TIME|D|DATE|TOD|DT)#[0-9A-Za-z_.:-]+/),
+    StAddress: () => semanticToken("macro", /%[IQM][XWDLB]?\d+(?:\.\d+)*/),
+    StNumber: () =>
+      semanticToken(
+        "number",
+        /(?:16#[0-9A-Fa-f_]+|8#[0-7_]+|2#[01_]+|[+-]?\d+(?:_\d+)*(?:\.\d+(?:_\d+)*)?(?:[eE][+-]?\d+)?)/,
+      ),
+    StString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    StIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    StOperator: () => semanticToken("operator", /:=|=>|<=|>=|<>|\*\*|\.\.|[+\-*/=<>:;,.()[\]]/),
+  },
 
   actions: [
     {

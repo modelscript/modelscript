@@ -326,6 +326,104 @@ describe("Dark Mode Perceptual Color Adaptation Engine", () => {
         assert.ok(sw >= 8, `Expected boosted stroke-width >= 8 in 200x200 viewBox for 20px icon, got ${sw}`);
       }
     });
+
+    it("does not inflate stroke-width on vector-effect='non-scaling-stroke' elements", () => {
+      const nonScalingSvg = `
+        <svg viewBox="-100 -100 200 200" xmlns="http://www.w3.org/2000/svg">
+          <path d="M -80 0 Q -40 -60 0 0 T 80 0" fill="none" stroke="rgb(0,0,0)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+          <rect x="-70" y="-70" width="140" height="140" fill="none" stroke="rgb(0,0,255)" stroke-width="1.5" style="vector-effect: non-scaling-stroke;"/>
+        </svg>
+      `;
+      const adapted = adaptSvgColors(nonScalingSvg, {
+        isDark: true,
+        targetBg: "#1e1e22",
+        context: "icon",
+        iconSizePx: 20,
+      });
+      assert.ok(
+        adapted.includes('stroke-width="1"'),
+        "Expected vector-effect='non-scaling-stroke' stroke-width=1 to be preserved",
+      );
+      assert.ok(
+        adapted.includes('stroke-width="1.5"'),
+        "Expected style vector-effect: non-scaling-stroke stroke-width=1.5 to be preserved",
+      );
+      assert.ok(!adapted.includes("rgb(0,0,0)"), "Dark stroke color should still be adapted for dark mode");
+    });
+
+    it("adapts vertical MSL package-card bevel gradients to elevated metallic dark bevel", () => {
+      const modelicaRootSvg = `
+        <svg viewBox="-105 -105 210 210" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="msx_def_1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="rgb(200,200,200)"/>
+              <stop offset="0.5" stop-color="rgb(248,248,248)"/>
+              <stop offset="1" stop-color="rgb(200,200,200)"/>
+            </linearGradient>
+          </defs>
+          <rect width="200" height="200" x="-100" y="-100" rx="25" ry="25" fill="url(#msx_def_1)" stroke="rgb(200,200,200)" />
+        </svg>
+      `;
+      const internalPkgSvg = `
+        <svg viewBox="-105 -105 210 210" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="msx_def_1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="rgb(215,215,215)"/>
+              <stop offset="0.5" stop-color="rgb(255,255,255)"/>
+              <stop offset="1" stop-color="rgb(215,215,215)"/>
+            </linearGradient>
+          </defs>
+          <rect width="200" height="200" x="-100" y="-100" rx="25" ry="25" fill="url(#msx_def_1)" />
+        </svg>
+      `;
+
+      for (const svg of [modelicaRootSvg, internalPkgSvg]) {
+        for (const opts of [true, { isDark: true, targetBg: "#1e1e22", context: "icon" as const, iconSizePx: 20 }]) {
+          const adapted = adaptSvgColors(svg, opts);
+          const stopColors = Array.from(adapted.matchAll(/stop-color="([^"]+)"/g)).map((m) => m[1]);
+          assert.deepStrictEqual(
+            stopColors,
+            ["rgb(139, 139, 139)", "rgb(42, 42, 42)", "rgb(139, 139, 139)"],
+            "Package card bevel gradient should map to elevated metallic dark bevel",
+          );
+        }
+      }
+    });
+
+    it("leaves horizontal, chromatic, and dark-edge gradients on standard stop-color adaptation", () => {
+      const otherGradientsSvg = `
+        <svg viewBox="-100 -100 200 200" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="horiz" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="rgb(200,200,200)"/>
+              <stop offset="0.5" stop-color="rgb(248,248,248)"/>
+              <stop offset="1" stop-color="rgb(200,200,200)"/>
+            </linearGradient>
+            <linearGradient id="chrom" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="rgb(0,0,0)"/>
+              <stop offset="0.5" stop-color="rgb(0,127,255)"/>
+              <stop offset="1" stop-color="rgb(0,0,0)"/>
+            </linearGradient>
+            <linearGradient id="cyl" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="rgb(64,64,64)"/>
+              <stop offset="0.5" stop-color="rgb(192,192,192)"/>
+              <stop offset="1" stop-color="rgb(64,64,64)"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      `;
+      const adapted = adaptSvgColors(otherGradientsSvg, true);
+      const horizBlock = adapted.match(/<linearGradient id="horiz"[\s\S]*?<\/linearGradient>/)?.[0] ?? "";
+      const chromBlock = adapted.match(/<linearGradient id="chrom"[\s\S]*?<\/linearGradient>/)?.[0] ?? "";
+      const cylBlock = adapted.match(/<linearGradient id="cyl"[\s\S]*?<\/linearGradient>/)?.[0] ?? "";
+
+      assert.ok(!horizBlock.includes("rgb(42, 42, 42)"), "Horizontal gradient must not receive package bevel override");
+      assert.ok(!horizBlock.includes("rgb(248,248,248)"), "Horizontal gradient must still be dark-adapted");
+      assert.ok(!chromBlock.includes("rgb(0,0,0)"), "Dark stops in chromatic gradients must still be adapted");
+      assert.ok(!chromBlock.includes("rgb(42, 42, 42)"), "Chromatic gradient must not receive package bevel override");
+      assert.ok(cylBlock.includes(adaptColorForDarkMode("rgb(64,64,64)", { isDark: true }, "general")));
+      assert.ok(cylBlock.includes(adaptColorForDarkMode("rgb(192,192,192)", { isDark: true }, "general")));
+    });
   });
 
   describe("X6 Markup Tree Adaptation for Dark Mode Canvas (adaptX6Markup)", () => {

@@ -40,7 +40,7 @@ export const sparqlLanguage = language({
     ],
   },
 
-  extras: () => [/\s/, /#.*/],
+  extras: () => [/\s/, semanticToken("comment", /#.*/)],
 
   word: ($) => $["IDENT"]!,
 
@@ -69,7 +69,11 @@ export const sparqlLanguage = language({
     BaseDecl: ($) => seq(semanticToken("keyword", kw("BASE")), field("iri", $["IRIREF"]!)),
 
     PrefixDecl: ($) =>
-      seq(semanticToken("keyword", kw("PREFIX")), field("prefix", $["PNAME_NS"]!), field("iri", $["IRIREF"]!)),
+      seq(
+        semanticToken("keyword", kw("PREFIX")),
+        semanticToken("namespace", field("prefix", $["PNAME_NS"]!), ["declaration"]),
+        field("iri", $["IRIREF"]!),
+      ),
 
     // ── Query Forms ──────────────────────────────────────────────────────────
 
@@ -253,20 +257,39 @@ export const sparqlLanguage = language({
 
     VerbPathOrSimple: ($) => choice($["VAR"]!, $["PathAlternative"]!),
 
-    PathAlternative: ($) => seq($["PathSequence"]!, repeat(seq("|", $["PathSequence"]!))),
+    PathAlternative: ($) => seq($["PathSequence"]!, repeat(seq(semanticToken("operator", "|"), $["PathSequence"]!))),
 
-    PathSequence: ($) => seq($["PathEltOrInverse"]!, repeat(seq("/", $["PathEltOrInverse"]!))),
+    PathSequence: ($) =>
+      seq($["PathEltOrInverse"]!, repeat(seq(semanticToken("operator", "/"), $["PathEltOrInverse"]!))),
 
-    PathEltOrInverse: ($) => choice(seq("^", $["PathElt"]!), $["PathElt"]!),
+    PathEltOrInverse: ($) => choice(seq(semanticToken("operator", "^"), $["PathElt"]!), $["PathElt"]!),
 
     PathElt: ($) => seq($["PathPrimary"]!, optional($["PathMod"]!)),
 
-    PathMod: () => choice("?", "*", "+"),
+    PathMod: () => semanticToken("operator", choice("?", "*", "+")),
 
     PathNegatedPropertySet: ($) =>
-      seq("!", choice($["Iri"]!, "a", seq("(", choice($["Iri"]!, "a"), repeat(seq("|", choice($["Iri"]!, "a"))), ")"))),
+      seq(
+        semanticToken("operator", "!"),
+        choice(
+          $["Iri"]!,
+          semanticToken("keyword", "a"),
+          seq(
+            "(",
+            choice($["Iri"]!, semanticToken("keyword", "a")),
+            repeat(seq(semanticToken("operator", "|"), choice($["Iri"]!, semanticToken("keyword", "a")))),
+            ")",
+          ),
+        ),
+      ),
 
-    PathPrimary: ($) => choice($["Iri"]!, "a", $["PathNegatedPropertySet"]!, seq("(", $["PathAlternative"]!, ")")),
+    PathPrimary: ($) =>
+      choice(
+        $["Iri"]!,
+        semanticToken("keyword", "a"),
+        $["PathNegatedPropertySet"]!,
+        seq("(", $["PathAlternative"]!, ")"),
+      ),
 
     BlankNodePropertyList: ($) => seq("[", $["PropertyListNotEmpty"]!, "]"),
 
@@ -328,14 +351,17 @@ export const sparqlLanguage = language({
         1,
         choice(
           $["ConditionalAndExpression"]!,
-          seq($["ConditionalOrExpression"]!, "||", $["ConditionalAndExpression"]!),
+          seq($["ConditionalOrExpression"]!, semanticToken("operator", "||"), $["ConditionalAndExpression"]!),
         ),
       ),
 
     ConditionalAndExpression: ($) =>
       prec.left(
         2,
-        choice($["RelationalExpression"]!, seq($["ConditionalAndExpression"]!, "&&", $["RelationalExpression"]!)),
+        choice(
+          $["RelationalExpression"]!,
+          seq($["ConditionalAndExpression"]!, semanticToken("operator", "&&"), $["RelationalExpression"]!),
+        ),
       ),
 
     RelationalExpression: ($) =>
@@ -343,7 +369,11 @@ export const sparqlLanguage = language({
         3,
         choice(
           $["AdditiveExpression"]!,
-          seq($["AdditiveExpression"]!, choice("=", "!=", "<=", ">=", "<", ">"), $["AdditiveExpression"]!),
+          seq(
+            $["AdditiveExpression"]!,
+            semanticToken("operator", choice("=", "!=", "<=", ">=", "<", ">")),
+            $["AdditiveExpression"]!,
+          ),
           seq(
             $["AdditiveExpression"]!,
             optional(semanticToken("keyword", kw("NOT"))),
@@ -360,21 +390,24 @@ export const sparqlLanguage = language({
         4,
         choice(
           $["MultiplicativeExpression"]!,
-          seq($["AdditiveExpression"]!, choice("+", "-"), $["MultiplicativeExpression"]!),
+          seq($["AdditiveExpression"]!, semanticToken("operator", choice("+", "-")), $["MultiplicativeExpression"]!),
         ),
       ),
 
     MultiplicativeExpression: ($) =>
       prec.left(
         5,
-        choice($["UnaryExpression"]!, seq($["MultiplicativeExpression"]!, choice("*", "/"), $["UnaryExpression"]!)),
+        choice(
+          $["UnaryExpression"]!,
+          seq($["MultiplicativeExpression"]!, semanticToken("operator", choice("*", "/")), $["UnaryExpression"]!),
+        ),
       ),
 
     UnaryExpression: ($) =>
       choice(
-        seq("!", $["PrimaryExpression"]!),
-        seq("+", $["PrimaryExpression"]!),
-        seq("-", $["PrimaryExpression"]!),
+        seq(semanticToken("operator", "!"), $["PrimaryExpression"]!),
+        seq(semanticToken("operator", "+"), $["PrimaryExpression"]!),
+        seq(semanticToken("operator", "-"), $["PrimaryExpression"]!),
         $["PrimaryExpression"]!,
       ),
 
@@ -395,10 +428,10 @@ export const sparqlLanguage = language({
 
     BuiltInCall: ($) =>
       seq(
-        field("fn", $["IDENT"]!),
+        semanticToken("function", field("fn", $["IDENT"]!)),
         "(",
         optional(semanticToken("keyword", kw("DISTINCT"))),
-        optional(choice("*", $["ExpressionList"]!)),
+        optional(choice(semanticToken("operator", "*"), $["ExpressionList"]!)),
         ")",
       ),
 
@@ -418,7 +451,8 @@ export const sparqlLanguage = language({
 
     Iri: ($) => choice($["IRIREF"]!, $["PNAME_LN"]!, $["PNAME_NS"]!),
 
-    RDFLiteral: ($) => seq($["STRING_LITERAL"]!, optional(choice($["LANGTAG"]!, seq("^^", $["Iri"]!)))),
+    RDFLiteral: ($) =>
+      seq($["STRING_LITERAL"]!, optional(choice($["LANGTAG"]!, seq(semanticToken("operator", "^^"), $["Iri"]!)))),
 
     NumericLiteral: ($) => choice($["DECIMAL_OR_DOUBLE"]!, $["INTEGER"]!),
 
@@ -428,12 +462,12 @@ export const sparqlLanguage = language({
     IRIREF: () => semanticToken("string", /<[^<>"{}|^`\\\s]*>/),
     PNAME_LN: () => semanticToken("type", /[a-zA-Z_][a-zA-Z0-9_-]*:[a-zA-Z0-9_.-]+|:[a-zA-Z0-9_.-]+/),
     PNAME_NS: () => semanticToken("namespace", /[a-zA-Z_][a-zA-Z0-9_-]*:|:/),
-    BLANK_NODE_LABEL: () => /_:[a-zA-Z0-9_.-]+/,
+    BLANK_NODE_LABEL: () => semanticToken("variable", /_:[a-zA-Z0-9_.-]+/),
     STRING_LITERAL: () => semanticToken("string", /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/),
-    LANGTAG: () => /@[a-zA-Z]+(?:-[a-zA-Z0-9]+)*/,
+    LANGTAG: () => semanticToken("type", /@[a-zA-Z]+(?:-[a-zA-Z0-9]+)*/),
     DECIMAL_OR_DOUBLE: () => semanticToken("number", /[0-9]+\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+/),
     INTEGER: () => semanticToken("number", /[0-9]+/),
-    IDENT: () => semanticToken("identifier", /[a-zA-Z_][a-zA-Z0-9_]*/),
+    IDENT: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_]*/),
   },
 
   symbols: {

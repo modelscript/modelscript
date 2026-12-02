@@ -78,20 +78,38 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
     );
   });
 
-  it("verifies Properties inspector provides polished empty state with EditorSketchIcon and diagram guidance", () => {
+  it("verifies Properties inspector and drawer hide completely when no component is selected or inspectable", () => {
     const propsContent = fs.readFileSync(propertiesPath, "utf-8");
+    const drawerPath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/panels/visualizer/VisualizerPropertiesDrawer.tsx",
+    );
+    const visualizerPanePath = path.resolve(
+      import.meta.dirname,
+      "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx",
+    );
+    const drawerContent = fs.readFileSync(drawerPath, "utf-8");
+    const visualizerPaneContent = fs.readFileSync(visualizerPanePath, "utf-8");
 
     assert.ok(
-      propsContent.includes("EditorSketchIcon"),
-      "Properties panel must import and render EditorSketchIcon in empty state",
+      /if\s*\(!properties\)\s*\{\s*return null;\s*\}/.test(propsContent),
+      "Properties panel must return null when !properties",
     );
     assert.ok(
-      propsContent.includes("translations.noComponentSelected"),
-      "Properties panel must retain translations.noComponentSelected for i18n",
+      !propsContent.includes("translations.noComponentSelected") &&
+        !propsContent.includes("Click any component or connection"),
+      "Properties panel must not render the empty 'No component selected' card",
     );
     assert.ok(
-      propsContent.includes("Click any component or connection"),
-      "Properties panel must display guidance in empty state",
+      /if\s*\(!selectedComponent\s*\|\|\s*\(!hasIconPrimitive\s*&&\s*!selectedComponentProperties\s*&&\s*!isPropertiesLoading\)\)\s*\{\s*return null;\s*\}/.test(
+        drawerContent,
+      ),
+      "VisualizerPropertiesDrawer must return null when no component, icon primitive, properties, or loading state is active",
+    );
+    assert.ok(
+      visualizerPaneContent.includes("showPropertiesDrawer") &&
+        visualizerPaneContent.includes("{showPropertiesDrawer && selectedComponent && ("),
+      "EditorVisualizerPane must gate VisualizerPropertiesDrawer on showPropertiesDrawer",
     );
   });
 
@@ -266,7 +284,7 @@ describe("Sketch UI/UX Polish, Design Tokens & High-Precision Properties Inspect
       "ModelScriptEditorPage must bind Ctrl+B / Cmd+B to handleToggleSidebar",
     );
     assert.ok(
-      pageContent.includes('(e.ctrlKey || e.metaKey) && (e.key === "o" || e.key === "O")'),
+      pageContent.includes('(e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "o" || e.key === "O")'),
       "ModelScriptEditorPage must bind Ctrl+O / Cmd+O to open template gallery",
     );
     assert.ok(

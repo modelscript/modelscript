@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInGdsiiLibrarySync } from "./catalog/library-package-adapter.js";
 import { GdsiiErrorCode } from "./errors.js";
 import { gdsiiIndexing } from "./indexing.js";
@@ -26,54 +26,70 @@ export const gdsiiLanguage = language({
         optional($["LibnameRecord"]!),
         optional($["UnitsRecord"]!),
         repeat(choice($["Structure"]!, $["Comment"]!)),
-        optional("ENDLIB"),
+        optional(semanticToken("keyword", "ENDLIB")),
       ),
 
-    HeaderRecord: ($) => seq("HEADER", field("version", $["NumberLiteral"]!)),
+    HeaderRecord: ($) => seq(semanticToken("keyword", "HEADER"), field("version", $["NumberLiteral"]!)),
 
-    BgnlibRecord: ($) => seq("BGNLIB", repeat($["NumberLiteral"]!)),
+    BgnlibRecord: ($) => seq(semanticToken("keyword", "BGNLIB"), repeat($["NumberLiteral"]!)),
 
-    LibnameRecord: ($) => seq("LIBNAME", field("name", choice($["Identifier"]!, $["StringLiteral"]!))),
+    LibnameRecord: ($) =>
+      seq(
+        semanticToken("keyword", "LIBNAME"),
+        field("name", semanticToken("namespace", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
+      ),
 
     UnitsRecord: ($) =>
-      seq("UNITS", field("dbUnitInUserUnits", $["NumberLiteral"]!), field("dbUnitInMeters", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", "UNITS"),
+        field("dbUnitInUserUnits", $["NumberLiteral"]!),
+        field("dbUnitInMeters", $["NumberLiteral"]!),
+      ),
 
     Structure: ($) =>
       seq(
-        "BGNSTR",
+        semanticToken("keyword", "BGNSTR"),
         repeat($["NumberLiteral"]!),
         optional($["StrnameRecord"]!),
         repeat(choice($["Element"]!, $["Comment"]!)),
-        "ENDSTR",
+        semanticToken("keyword", "ENDSTR"),
       ),
 
-    StrnameRecord: ($) => seq("STRNAME", field("name", choice($["Identifier"]!, $["StringLiteral"]!))),
+    StrnameRecord: ($) =>
+      seq(
+        semanticToken("keyword", "STRNAME"),
+        field("name", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!), ["declaration"])),
+      ),
 
     Element: ($) =>
       choice($["BoundaryElement"]!, $["PathElement"]!, $["SrefElement"]!, $["ArefElement"]!, $["TextElement"]!),
 
     BoundaryElement: ($) =>
-      seq("BOUNDARY", repeat(choice($["LayerRecord"]!, $["DatatypeRecord"]!, $["XyRecord"]!)), "ENDEL"),
+      seq(
+        semanticToken("keyword", "BOUNDARY"),
+        repeat(choice($["LayerRecord"]!, $["DatatypeRecord"]!, $["XyRecord"]!)),
+        semanticToken("keyword", "ENDEL"),
+      ),
 
     PathElement: ($) =>
       seq(
-        "PATH",
+        semanticToken("keyword", "PATH"),
         repeat(
           choice($["LayerRecord"]!, $["DatatypeRecord"]!, $["PathtypeRecord"]!, $["WidthRecord"]!, $["XyRecord"]!),
         ),
-        "ENDEL",
+        semanticToken("keyword", "ENDEL"),
       ),
 
     SrefElement: ($) =>
       seq(
-        "SREF",
+        semanticToken("keyword", "SREF"),
         repeat(choice($["SnameRecord"]!, $["StransRecord"]!, $["MagRecord"]!, $["AngleRecord"]!, $["XyRecord"]!)),
-        "ENDEL",
+        semanticToken("keyword", "ENDEL"),
       ),
 
     ArefElement: ($) =>
       seq(
-        "AREF",
+        semanticToken("keyword", "AREF"),
         repeat(
           choice(
             $["SnameRecord"]!,
@@ -84,12 +100,12 @@ export const gdsiiLanguage = language({
             $["XyRecord"]!,
           ),
         ),
-        "ENDEL",
+        semanticToken("keyword", "ENDEL"),
       ),
 
     TextElement: ($) =>
       seq(
-        "TEXT",
+        semanticToken("keyword", "TEXT"),
         repeat(
           choice(
             $["LayerRecord"]!,
@@ -101,27 +117,38 @@ export const gdsiiLanguage = language({
             $["StringRecord"]!,
           ),
         ),
-        "ENDEL",
+        semanticToken("keyword", "ENDEL"),
       ),
 
-    LayerRecord: ($) => seq("LAYER", field("layer", $["NumberLiteral"]!)),
-    DatatypeRecord: ($) => seq("DATATYPE", field("datatype", $["NumberLiteral"]!)),
-    TexttypeRecord: ($) => seq("TEXTTYPE", field("texttype", $["NumberLiteral"]!)),
-    PathtypeRecord: ($) => seq("PATHTYPE", field("pathtype", $["NumberLiteral"]!)),
-    WidthRecord: ($) => seq("WIDTH", field("width", $["NumberLiteral"]!)),
-    SnameRecord: ($) => seq("SNAME", field("sname", choice($["Identifier"]!, $["StringLiteral"]!))),
-    StransRecord: ($) => seq("STRANS", field("flags", $["NumberLiteral"]!)),
-    MagRecord: ($) => seq("MAG", field("mag", $["NumberLiteral"]!)),
-    AngleRecord: ($) => seq("ANGLE", field("angle", $["NumberLiteral"]!)),
-    ColrowRecord: ($) => seq("COLROW", field("columns", $["NumberLiteral"]!), field("rows", $["NumberLiteral"]!)),
-    StringRecord: ($) => seq("STRING", field("text", choice($["StringLiteral"]!, $["Identifier"]!))),
-    XyRecord: ($) => seq("XY", repeat($["CoordPair"]!)),
-    CoordPair: ($) => seq($["NumberLiteral"]!, optional(choice(":", ",")), $["NumberLiteral"]!),
+    LayerRecord: ($) => seq(semanticToken("keyword", "LAYER"), field("layer", $["NumberLiteral"]!)),
+    DatatypeRecord: ($) => seq(semanticToken("keyword", "DATATYPE"), field("datatype", $["NumberLiteral"]!)),
+    TexttypeRecord: ($) => seq(semanticToken("keyword", "TEXTTYPE"), field("texttype", $["NumberLiteral"]!)),
+    PathtypeRecord: ($) => seq(semanticToken("keyword", "PATHTYPE"), field("pathtype", $["NumberLiteral"]!)),
+    WidthRecord: ($) => seq(semanticToken("keyword", "WIDTH"), field("width", $["NumberLiteral"]!)),
+    SnameRecord: ($) =>
+      seq(
+        semanticToken("keyword", "SNAME"),
+        field("sname", semanticToken("class", choice($["Identifier"]!, $["StringLiteral"]!))),
+      ),
+    StransRecord: ($) => seq(semanticToken("keyword", "STRANS"), field("flags", $["NumberLiteral"]!)),
+    MagRecord: ($) => seq(semanticToken("keyword", "MAG"), field("mag", $["NumberLiteral"]!)),
+    AngleRecord: ($) => seq(semanticToken("keyword", "ANGLE"), field("angle", $["NumberLiteral"]!)),
+    ColrowRecord: ($) =>
+      seq(
+        semanticToken("keyword", "COLROW"),
+        field("columns", $["NumberLiteral"]!),
+        field("rows", $["NumberLiteral"]!),
+      ),
+    StringRecord: ($) =>
+      seq(semanticToken("keyword", "STRING"), field("text", choice($["StringLiteral"]!, $["Identifier"]!))),
+    XyRecord: ($) => seq(semanticToken("keyword", "XY"), repeat($["CoordPair"]!)),
+    CoordPair: ($) =>
+      seq($["NumberLiteral"]!, optional(semanticToken("operator", choice(":", ","))), $["NumberLiteral"]!),
 
-    Identifier: () => /[A-Za-z_$][A-Za-z0-9_$.-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:#|\/\/)[^\r\n]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_$][A-Za-z0-9_$.-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:#|\/\/)[^\r\n]*/),
   },
 });
 

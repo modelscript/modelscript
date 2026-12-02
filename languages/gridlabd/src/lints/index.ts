@@ -5,7 +5,7 @@
  */
 
 import { parseGlmNumber, parseGlmVoltageV } from "../parser/gridlabd-parser.js";
-import type { GlmDiagnostic, GlmModel, GlmObject } from "../types.js";
+import type { GlmDiagnostic, GlmModel, GlmObject, GlmSourceSpan } from "../types.js";
 
 const POWERFLOW_NODE_CLASSES = new Set([
   "node",
@@ -42,16 +42,46 @@ function normalizePhases(raw: string | undefined): Set<string> {
   return result;
 }
 
-function makeDiag(code: string, severity: GlmDiagnostic["severity"], message: string, obj?: GlmObject): GlmDiagnostic {
-  const span = obj?.span ?? { line: 1, column: 1, endLine: 1, endColumn: 1, startOffset: 0, endOffset: 0 };
+const DEFAULT_SPAN: GlmSourceSpan = { line: 1, column: 1, endLine: 1, endColumn: 2, startOffset: 0, endOffset: 1 };
+
+function firstModelSpan(model: GlmModel): GlmSourceSpan | undefined {
+  const candidates: (GlmSourceSpan | undefined)[] = [
+    model.modules[0]?.span,
+    model.directives[0]?.span,
+    model.classes[0]?.span,
+    model.schedules[0]?.span,
+    model.allObjects[0]?.span,
+  ];
+  let best: GlmSourceSpan | undefined;
+  for (const s of candidates) {
+    if (!s) continue;
+    if (!best || s.startOffset < best.startOffset || (s.startOffset === best.startOffset && s.line < best.line)) {
+      best = s;
+    }
+  }
+  return best;
+}
+
+function makeDiag(
+  code: string,
+  severity: GlmDiagnostic["severity"],
+  message: string,
+  obj?: GlmObject,
+  spanOverride?: GlmSourceSpan,
+): GlmDiagnostic {
+  const raw = spanOverride ?? obj?.span ?? DEFAULT_SPAN;
+  const line = Math.max(1, raw.line);
+  const column = Math.max(1, raw.column);
+  const endLine = Math.max(line, raw.endLine);
+  const endColumn = endLine > line ? Math.max(1, raw.endColumn) : Math.max(column + 1, raw.endColumn);
   return {
     code,
     severity,
     message,
-    line: span.line,
-    column: span.column,
-    endLine: span.endLine,
-    endColumn: span.endColumn,
+    line,
+    column,
+    endLine,
+    endColumn,
     objectName: obj?.name,
   };
 }
@@ -63,24 +93,33 @@ export function lintGridlabd(model: GlmModel): GlmDiagnostic[] {
   const diagnostics: GlmDiagnostic[] = [];
 
   if (model.allObjects.length > 0 && !model.clock) {
-    diagnostics.push(makeDiag("GLM1001", "warning", "Missing 'clock' block; simulation time horizon is unspecified."));
+    diagnostics.push(
+      makeDiag(
+        "GLM1001",
+        "warning",
+        "Missing 'clock' block; simulation time horizon is unspecified.",
+        undefined,
+        firstModelSpan(model),
+      ),
+    );
   } else if (model.clock) {
     if (!model.clock.starttime && !model.clock.timestamp) {
-      diagnostics.push({
-        code: "GLM1002",
-        severity: "warning",
-        message: "Clock block is missing 'starttime' (or 'timestamp').",
-        line: model.clock.span.line,
-        column: model.clock.span.column,
-        endLine: model.clock.span.endLine,
-        endColumn: model.clock.span.endColumn,
-      });
+      diagnostics.push(
+        makeDiag(
+          "GLM1002",
+          "warning",
+          "Clock block is missing 'starttime' (or 'timestamp').",
+          undefined,
+          model.clock.span,
+        ),
+      );
     }
   }
 
   // Check duplicate object names
   const seenNames = new Map<string, GlmObject>();
-  let hasPowerflowObjects = false;
+  let firstPowerflowObj: GlmObject | undefined;
+  let firstPowerflowNode: GlmObject | undefined;
   const swingBuses: GlmObject[] = [];
 
   for (const obj of model.allObjects) {
@@ -101,10 +140,11 @@ export function lintGridlabd(model: GlmModel): GlmDiagnostic[] {
     }
 
     if (POWERFLOW_NODE_CLASSES.has(obj.className) || POWERFLOW_LINK_CLASSES.has(obj.className)) {
-      hasPowerflowObjects = true;
+      firstPowerflowObj ??= obj;
     }
 
     if (POWERFLOW_NODE_CLASSES.has(obj.className)) {
+      firstPowerflowNode ??= obj;
       const bustype = obj.properties["bustype"]?.toUpperCase();
       if (bustype === "SWING" || bustype === "SWING_PQ") {
         swingBuses.push(obj);
@@ -235,14 +275,26 @@ export function lintGridlabd(model: GlmModel): GlmDiagnostic[] {
     }
   }
 
-  if (hasPowerflowObjects && !model.modulesByName.has("powerflow")) {
+  if (firstPowerflowObj && !model.modulesByName.has("powerflow")) {
     diagnostics.push(
-      makeDiag("GLM3001", "error", "Powerflow objects are present, but 'module powerflow;' is not declared."),
+      makeDiag(
+        "GLM3001",
+        "error",
+        "Powerflow objects are present, but 'module powerflow;' is not declared.",
+        firstPowerflowObj,
+      ),
     );
   }
 
-  if (hasPowerflowObjects && swingBuses.length === 0) {
-    diagnostics.push(makeDiag("GLM4001", "warning", "No 'bustype SWING' node found in powerflow network."));
+  if (firstPowerflowObj && swingBuses.length === 0) {
+    diagnostics.push(
+      makeDiag(
+        "GLM4001",
+        "warning",
+        "No 'bustype SWING' node found in powerflow network.",
+        firstPowerflowNode ?? firstPowerflowObj,
+      ),
+    );
   } else if (swingBuses.length > 1) {
     diagnostics.push(
       makeDiag(

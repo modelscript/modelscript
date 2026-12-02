@@ -63,11 +63,25 @@ DIST_BUS_FAULT, 999, 0, 0.0, 0.0
 
   it("P8001 proves contradictory RAS/SPS race condition via CDCL SAT", () => {
     const conflicts = verifyRasSpsBmc([
-      { id: "RAS_OPEN_LINE", actions: [{ kind: "open_branch", target: "1-2-1" }] },
+      {
+        id: "RAS_OPEN_LINE",
+        span: { startOffset: 10, endOffset: 30, line: 2, column: 1 },
+        actions: [{ kind: "open_branch", target: "1-2-1" }],
+      },
       { id: "RAS_RECLOSE_LINE", actions: [{ kind: "close_branch", target: "1-2-1" }] },
     ]);
     assert.equal(conflicts.length, 1);
     assert.equal(conflicts[0]!.code, "P8001");
+    assert.equal(conflicts[0]!.line, 2);
+    assert.ok(conflicts[0]!.endOffset > conflicts[0]!.startOffset);
+
+    const noSpanConflicts = verifyRasSpsBmc([
+      { id: "A", actions: [{ kind: "open_branch", target: "1-2-1" }] },
+      { id: "B", actions: [{ kind: "close_branch", target: "1-2-1" }] },
+    ]);
+    assert.equal(noSpanConflicts.length, 1);
+    assert.ok(noSpanConflicts[0]!.endOffset > noSpanConflicts[0]!.startOffset);
+    assert.ok((noSpanConflicts[0]!.line ?? 0) >= 1 && (noSpanConflicts[0]!.column ?? 0) >= 1);
   });
 
   it("P8003 detects UFLS breach via ZonotopeReachabilitySolver and certifies safe under smaller loss", () => {
@@ -100,10 +114,14 @@ DIST_BUS_FAULT, 999, 0, 0.0, 0.0
     assert.equal(passRes.satisfied, true);
     assert.equal(passRes.diagnostics.length, 0);
 
-    const strictRes = verifyPsseTrajectoryStl(sim, { vMinPu: 1.5 });
+    const strictRes = verifyPsseTrajectoryStl(sim, { vMinPu: 1.5, psseCase });
     assert.equal(strictRes.satisfied, false);
     assert.ok(strictRes.robustness < 0);
     assert.ok(strictRes.diagnostics.some((d) => d.code === "P8004"));
+    for (const d of strictRes.diagnostics) {
+      assert.ok(d.endOffset > d.startOffset, "P8004 must have non-empty endOffset > startOffset");
+      assert.ok((d.line ?? 0) >= 1 && (d.column ?? 0) >= 1, "P8004 must have 1-based line/column");
+    }
   });
 
   it("P8002 detects excessive clearing time vs CCT SOS/Lyapunov barrier", () => {

@@ -86,6 +86,7 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     assert.strictEqual(guestRes.body.inspector_opt_uq, false);
     assert.strictEqual(guestRes.body.inspector_repl, false);
     assert.strictEqual(guestRes.body.inspector_modelica_diagram, false);
+    assert.strictEqual(guestRes.body.cad_variable_bindings, false);
     assert.strictEqual(guestRes.body.feeds_page, false);
     assert.strictEqual(guestRes.body.spaces_hub, false);
     assert.strictEqual(guestRes.body.space_chat, false);

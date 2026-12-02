@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSlamLibrarySync } from "./catalog/library-package-adapter.js";
 import { SlamErrorCode } from "./errors.js";
 import { slamIndexing } from "./indexing.js";
@@ -41,7 +41,7 @@ export const slamLanguage = language({
 
     GenStatement: ($) =>
       seq(
-        "GEN",
+        semanticToken("keyword", "GEN"),
         ",",
         field("analyst", $["ArgToken"]!),
         optional(
@@ -56,7 +56,7 @@ export const slamLanguage = language({
 
     LimitsStatement: ($) =>
       seq(
-        "LIMITS",
+        semanticToken("keyword", "LIMITS"),
         ",",
         field("mfil", $["NumberLiteral"]!),
         optional(
@@ -67,7 +67,7 @@ export const slamLanguage = language({
 
     ContinuousStatement: ($) =>
       seq(
-        "CONTINUOUS",
+        semanticToken("keyword", "CONTINUOUS"),
         ",",
         field("nneqd", $["NumberLiteral"]!),
         optional(seq(",", field("nneqs", $["NumberLiteral"]!), repeat(seq(",", $["_OptArgValue"]!)))),
@@ -76,26 +76,28 @@ export const slamLanguage = language({
 
     _OptArgValue: ($) => optional($["ArgValue"]!),
 
-    IntlcStatement: ($) => seq("INTLC", ",", $["Assignment"]!, repeat(seq(",", $["Assignment"]!)), optional(";")),
+    IntlcStatement: ($) =>
+      seq(semanticToken("keyword", "INTLC"), ",", $["Assignment"]!, repeat(seq(",", $["Assignment"]!)), optional(";")),
 
     InitializeStatement: ($) =>
       seq(
-        "INITIALIZE",
+        semanticToken("keyword", "INITIALIZE"),
         ",",
         field("ttbeg", $["NumberLiteral"]!),
         optional(seq(",", field("ttfin", $["NumberLiteral"]!))),
         optional(";"),
       ),
 
-    NetworkStatement: () => seq("NETWORK", optional(";")),
-    EndNetworkStatement: () => seq("ENDNETWORK", optional(";")),
-    FinStatement: () => seq("FIN", optional(";")),
+    NetworkStatement: () => seq(semanticToken("keyword", "NETWORK"), optional(";")),
+    EndNetworkStatement: () => seq(semanticToken("keyword", "ENDNETWORK"), optional(";")),
+    FinStatement: () => seq(semanticToken("keyword", "FIN"), optional(";")),
 
-    StateEquation: ($) => seq(field("lhs", $["StateRef"]!), "=", field("rhs", $["Expr"]!), optional(";")),
+    StateEquation: ($) =>
+      seq(field("lhs", $["StateRef"]!), semanticToken("operator", "="), field("rhs", $["Expr"]!), optional(";")),
 
     NetworkNode: ($) =>
       seq(
-        optional(seq(field("label", $["Identifier"]!), optional(":"))),
+        optional(seq(field("label", semanticToken("class", $["Identifier"]!, ["declaration"])), optional(":"))),
         choice(
           $["CreateNode"]!,
           $["QueueNode"]!,
@@ -114,53 +116,85 @@ export const slamLanguage = language({
         optional(";"),
       ),
 
-    CreateNode: ($) => seq("CREATE", repeat(seq(",", $["_OptArgValue"]!))),
-    QueueNode: ($) => seq("QUEUE", optional(seq("(", $["NumberLiteral"]!, ")")), repeat(seq(",", $["_OptArgValue"]!))),
-    ActivityNode: ($) =>
-      seq(choice("ACTIVITY", "ACT"), optional(seq("/", $["NumberLiteral"]!)), repeat(seq(",", $["_OptArgValue"]!))),
-    AssignNode: ($) => seq("ASSIGN", repeat(seq(",", choice($["Assignment"]!, $["NumberLiteral"]!)))),
-    AwaitNode: ($) => seq("AWAIT", optional(seq("(", $["NumberLiteral"]!, ")")), repeat(seq(",", $["_OptArgValue"]!))),
-    FreeNode: ($) => seq("FREE", repeat(seq(",", $["_OptArgValue"]!))),
-    ResourceNode: ($) =>
+    CreateNode: ($) => seq(semanticToken("keyword", "CREATE"), repeat(seq(",", $["_OptArgValue"]!))),
+    QueueNode: ($) =>
       seq(
-        "RESOURCE",
-        optional(seq("/", $["Identifier"]!, optional(seq("(", $["NumberLiteral"]!, ")")))),
+        semanticToken("keyword", "QUEUE"),
+        optional(seq("(", $["NumberLiteral"]!, ")")),
         repeat(seq(",", $["_OptArgValue"]!)),
       ),
-    GateNode: ($) => seq("GATE", optional(seq("/", $["Identifier"]!)), repeat(seq(",", $["_OptArgValue"]!))),
-    OpenNode: ($) => seq("OPEN", repeat(seq(",", $["_OptArgValue"]!))),
-    CloseNode: ($) => seq("CLOSE", repeat(seq(",", $["_OptArgValue"]!))),
-    ColctNode: ($) => seq("COLCT", repeat(seq(",", $["_OptArgValue"]!))),
-    DetectNode: ($) => seq("DETECT", repeat(seq(",", $["_OptArgValue"]!))),
-    TerminateNode: ($) => seq(choice("TERMINATE", "TERM"), optional(seq(",", $["NumberLiteral"]!))),
+    ActivityNode: ($) =>
+      seq(
+        semanticToken("keyword", choice("ACTIVITY", "ACT")),
+        optional(seq(semanticToken("operator", "/"), $["NumberLiteral"]!)),
+        repeat(seq(",", $["_OptArgValue"]!)),
+      ),
+    AssignNode: ($) =>
+      seq(semanticToken("keyword", "ASSIGN"), repeat(seq(",", choice($["Assignment"]!, $["NumberLiteral"]!)))),
+    AwaitNode: ($) =>
+      seq(
+        semanticToken("keyword", "AWAIT"),
+        optional(seq("(", $["NumberLiteral"]!, ")")),
+        repeat(seq(",", $["_OptArgValue"]!)),
+      ),
+    FreeNode: ($) => seq(semanticToken("keyword", "FREE"), repeat(seq(",", $["_OptArgValue"]!))),
+    ResourceNode: ($) =>
+      seq(
+        semanticToken("keyword", "RESOURCE"),
+        optional(seq(semanticToken("operator", "/"), $["Identifier"]!, optional(seq("(", $["NumberLiteral"]!, ")")))),
+        repeat(seq(",", $["_OptArgValue"]!)),
+      ),
+    GateNode: ($) =>
+      seq(
+        semanticToken("keyword", "GATE"),
+        optional(seq(semanticToken("operator", "/"), $["Identifier"]!)),
+        repeat(seq(",", $["_OptArgValue"]!)),
+      ),
+    OpenNode: ($) => seq(semanticToken("keyword", "OPEN"), repeat(seq(",", $["_OptArgValue"]!))),
+    CloseNode: ($) => seq(semanticToken("keyword", "CLOSE"), repeat(seq(",", $["_OptArgValue"]!))),
+    ColctNode: ($) => seq(semanticToken("keyword", "COLCT"), repeat(seq(",", $["_OptArgValue"]!))),
+    DetectNode: ($) => seq(semanticToken("keyword", "DETECT"), repeat(seq(",", $["_OptArgValue"]!))),
+    TerminateNode: ($) =>
+      seq(semanticToken("keyword", choice("TERMINATE", "TERM")), optional(seq(",", $["NumberLiteral"]!))),
 
-    Assignment: ($) => seq(field("target", choice($["StateRef"]!, $["Identifier"]!)), "=", field("value", $["Expr"]!)),
+    Assignment: ($) =>
+      seq(
+        field("target", choice($["StateRef"]!, $["Identifier"]!)),
+        semanticToken("operator", "="),
+        field("value", $["Expr"]!),
+      ),
 
-    StateRef: ($) => seq(choice("DD", "SS", "XX", "ATRIB"), "(", $["NumberLiteral"]!, ")"),
+    StateRef: ($) => seq(semanticToken("type", choice("DD", "SS", "XX", "ATRIB")), "(", $["NumberLiteral"]!, ")"),
 
     ArgValue: ($) => choice($["Expr"]!, $["StringLiteral"]!),
 
-    ArgToken: ($) => choice($["StringLiteral"]!, $["Identifier"]!, $["NumberLiteral"]!),
+    ArgToken: ($) => choice($["StringLiteral"]!, $["DateLiteral"]!, $["Identifier"]!, $["NumberLiteral"]!),
 
-    Expr: ($) => seq($["Term"]!, repeat(seq(choice("+", "-"), $["Term"]!))),
-    Term: ($) => seq($["Factor"]!, repeat(seq(choice("*", "/"), $["Factor"]!))),
+    Expr: ($) => seq($["Term"]!, repeat(seq(semanticToken("operator", choice("+", "-")), $["Term"]!))),
+    Term: ($) => seq($["Factor"]!, repeat(seq(semanticToken("operator", choice("*", "/")), $["Factor"]!))),
     Factor: ($) =>
       choice(
         $["StateRef"]!,
         $["FunctionCall"]!,
         $["NumberLiteral"]!,
         $["Identifier"]!,
-        seq("-", $["Factor"]!),
+        seq(semanticToken("operator", "-"), $["Factor"]!),
         seq("(", $["Expr"]!, ")"),
       ),
 
     FunctionCall: ($) =>
-      seq(field("callee", $["Identifier"]!), "(", optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))), ")"),
+      seq(
+        field("callee", semanticToken("function", $["Identifier"]!)),
+        "(",
+        optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))),
+        ")",
+      ),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /'[^']*'|"[^"]*"/,
-    Comment: () => /;[^\r\n]*/,
+    DateLiteral: () => semanticToken("number", /\d{1,2}\/\d{1,2}\/\d{2,4}/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    Comment: () => semanticToken("comment", /;[^\r\n]*/),
   },
 });
 

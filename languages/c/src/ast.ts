@@ -2372,7 +2372,9 @@ class CCstLowerer {
           return { kind: "number", value: parseCCharLiteral(raw), raw, line: cPos.line, col: cPos.col };
         }
         const innerExpr = node.childForFieldName("expression") ?? node.namedChildren[0] ?? null;
-        return this.lowerExpr(innerExpr);
+        const loweredInner = this.lowerExpr(innerExpr);
+        this.fakeCastNodes.delete(loweredInner);
+        return loweredInner;
       }
 
       case "IDENTIFIER": {
@@ -2453,10 +2455,13 @@ class CCstLowerer {
           const unaryOp = valNode.children.find((c) => !c.isNamed)?.text.trim();
           const operandNode = valNode.childForFieldName("operand") ?? null;
           if (operandNode && (unaryOp === "-" || unaryOp === "+" || unaryOp === "*" || unaryOp === "&")) {
+            const leftExpr: CExpr = typeInfo.bareName.startsWith(MS_PORT_PREFIX)
+              ? { kind: "port", portName: typeInfo.bareName.slice(MS_PORT_PREFIX.length), line, col }
+              : { kind: "var", name: typeInfo.bareName, line, col };
             const binExpr: CExpr = {
               kind: "binary",
               op: unaryOp,
-              left: { kind: "var", name: typeInfo.bareName, line, col },
+              left: leftExpr,
               right: this.lowerExpr(operandNode),
               line,
               col,

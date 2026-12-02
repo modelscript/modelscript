@@ -8,7 +8,7 @@
  * DAE lowering, and ROS URDF / Modelica projections.
  */
 
-import { language } from "@modelscript/dsl";
+import { choice, jsonRules, language, optional, repeat1, semanticToken, xmlRules } from "@modelscript/dsl";
 import { canIndexIgtl, indexIgtlFile } from "./indexing.js";
 import { lowerIgtlToDae, solveTransformChainAndPivot } from "./kinematics/index.js";
 import { lintIgtlDocument } from "./lints/rules.js";
@@ -117,8 +117,17 @@ export const igtlLanguage = language({
     canIndex: canIndexIgtl,
     indexFile: indexIgtlFile,
   },
+  extras: ($) => {
+    const comment = $["COMMENT"];
+    const pi = $["PROCESSING_INSTRUCTION"];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
+  },
   rules: {
-    Root: () => "igtl",
+    ...xmlRules,
+    ...jsonRules,
+    Document: ($) => optional(choice(repeat1($["Element"]!), $["JsonValue"]!)),
   },
 
   actions: [

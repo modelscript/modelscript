@@ -94,13 +94,17 @@ describe("@modelscript/docs landing page RLVR Arena & Train SLM E2E", () => {
 
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle", timeout: 45_000 });
 
-      // 1. Default view has RLVR Arena, Train SLM, and Verifier controls
-      const rlvrBtn = page.getByTestId("sandbox-view-rlvr");
-      const slmBtn = page.getByTestId("sandbox-view-slm");
+      // 1. Wait for sandbox controls; skip if built with flagship defaults (FEATURE_FLAG_SANDBOX_AI disabled)
       const verifierToggle = page.getByTestId("sandbox-verifier-toggle");
+      await verifierToggle.waitFor({ state: "visible", timeout: 20_000 });
+      const rlvrBtn = page.getByTestId("sandbox-view-rlvr");
+      if (!(await rlvrBtn.isVisible())) {
+        t.skip("VitePress dist was built without FEATURE_FLAG_SANDBOX_AI=true");
+        return;
+      }
+      const slmBtn = page.getByTestId("sandbox-view-slm");
       await rlvrBtn.waitFor({ state: "visible", timeout: 20_000 });
       await slmBtn.waitFor({ state: "visible", timeout: 20_000 });
-      await verifierToggle.waitFor({ state: "visible", timeout: 20_000 });
 
       // 2. Open Verifier drawer & check Agent JSON payload
       await verifierToggle.click();

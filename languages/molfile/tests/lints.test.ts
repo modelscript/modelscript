@@ -33,8 +33,18 @@ describe("Molfile Chemical Structure Lints (MOL1001–MOL5006)", () => {
       "M  END",
     ].join("\n");
     const diags = lintMolfile(parseMolfileDocument(mismatch));
-    assert.ok(diags.some((d) => d.code === "MOL2001"));
-    assert.ok(diags.some((d) => d.code === "MOL2002"));
+    const mol2001 = diags.find((d) => d.code === "MOL2001");
+    const mol2002 = diags.find((d) => d.code === "MOL2002");
+    assert.ok(mol2001);
+    assert.ok(mol2002);
+    assert.strictEqual(mol2001.range.startLine, 4);
+    assert.strictEqual(mol2001.range.endLine, 4);
+    assert.strictEqual(mol2001.range.endColumn, "  4  3  0  0  0  0  0  0  0  0999 V2000".length + 1);
+    assert.ok(mol2001.range.endOffset > mol2001.range.startOffset);
+    assert.strictEqual(
+      mismatch.slice(mol2001.range.startOffset, mol2001.range.endOffset),
+      "  4  3  0  0  0  0  0  0  0  0999 V2000",
+    );
   });
 
   it("detects MOL2003 out-of-range bond atom index", () => {
@@ -107,7 +117,38 @@ describe("Molfile Chemical Structure Lints (MOL1001–MOL5006)", () => {
       "M  END",
     ].join("\n");
     const diags = lintMolfile(parseMolfileDocument(pentavalentC));
-    assert.ok(diags.some((d) => d.code === "MOL5001"));
-    assert.ok(diags.some((d) => d.code === "MOL5006"));
+    const mol5001 = diags.find((d) => d.code === "MOL5001");
+    const mol5006 = diags.find((d) => d.code === "MOL5006");
+    assert.ok(mol5001);
+    assert.ok(mol5006);
+    assert.strictEqual(mol5001.range.startLine, 5);
+    assert.ok(mol5001.range.endOffset > mol5001.range.startOffset);
+    assert.strictEqual(mol5006.range.startLine, 11);
+    assert.ok(mol5006.range.endOffset > mol5006.range.startOffset);
+    assert.strictEqual(pentavalentC.slice(mol5006.range.startOffset, mol5006.range.endOffset), "  1  2  1  0  0  0  0");
+  });
+
+  it("anchors empty counts line and trailing blank lines to non-empty header/record lines with non-empty spans", () => {
+    const emptyCountsMol = [
+      "EmptyCountsHeader",
+      "  ModelScript         2D",
+      "",
+      "",
+      "    0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0",
+      "",
+    ].join("\n");
+    const diags = lintMolfile(parseMolfileDocument(emptyCountsMol));
+    assert.ok(diags.length > 0);
+    for (const d of diags) {
+      assert.ok(d.range.endOffset > d.range.startOffset, `Expected non-empty offset range for ${d.code}`);
+      assert.ok(d.range.endColumn > d.range.startColumn, `Expected non-empty column range for ${d.code}`);
+      assert.ok(
+        emptyCountsMol.slice(d.range.startOffset, d.range.endOffset).trim().length > 0,
+        `Expected ${d.code} range to slice non-empty source text`,
+      );
+    }
+    const missingMEnd = diags.find((d) => d.code === "MOL1002");
+    assert.ok(missingMEnd);
+    assert.strictEqual(missingMEnd.range.startLine, 5);
   });
 });

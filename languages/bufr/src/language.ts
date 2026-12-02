@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInBufrLibrarySync } from "./catalog/library-package-adapter.js";
 import { BufrErrorCode } from "./errors.js";
 import { bufrIndexing } from "./indexing.js";
@@ -55,55 +55,62 @@ export const bufrLanguage = language({
 
     BufrHeader: ($) =>
       seq(
-        "BUFR",
-        optional(seq("EDITION", field("edition", $["NumberLiteral"]!))),
-        optional(seq("NAME", field("name", $["Identifier"]!))),
+        semanticToken("keyword", "BUFR"),
+        optional(seq(semanticToken("keyword", "EDITION"), field("edition", $["NumberLiteral"]!))),
+        optional(
+          seq(
+            semanticToken("keyword", "NAME"),
+            field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
+          ),
+        ),
       ),
 
-    SectionHeader: ($) => seq("SECTION", field("number", $["NumberLiteral"]!)),
+    SectionHeader: ($) => seq(semanticToken("keyword", "SECTION"), field("number", $["NumberLiteral"]!)),
 
-    DescriptorsHeader: () => seq("DESCRIPTORS", optional(":")),
+    DescriptorsHeader: () => seq(semanticToken("keyword", "DESCRIPTORS"), optional(":")),
 
-    TableBHeader: () => "TABLE_B",
+    TableBHeader: () => semanticToken("keyword", "TABLE_B"),
 
-    TableDHeader: () => "TABLE_D",
+    TableDHeader: () => semanticToken("keyword", "TABLE_D"),
 
     TableDEntry: ($) =>
       seq(
         field("descriptor", $["Descriptor"]!),
-        "=",
+        semanticToken("operator", "="),
         "[",
         repeat(seq($["Descriptor"]!, optional(","))),
         "]",
         optional($["StringLiteral"]!),
       ),
 
-    SubsetHeader: ($) => seq("SUBSET", optional(field("index", $["NumberLiteral"]!)), optional(":")),
+    SubsetHeader: ($) =>
+      seq(semanticToken("keyword", "SUBSET"), optional(field("index", $["NumberLiteral"]!)), optional(":")),
 
     ObservationAssignment: ($) =>
       seq(
         field("descriptor", $["Descriptor"]!),
-        "=",
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
       ),
 
     Assignment: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["BooleanLiteral"]!, $["Identifier"]!)),
       ),
 
-    EndMarker: () => "7777",
+    EndMarker: () => semanticToken("keyword", "7777"),
 
-    Descriptor: () => /[0-9]+-[0-9]+-[0-9]+/,
-    BooleanLiteral: () => choice("true", "false", "TRUE", "FALSE"),
-    NumberLiteral: () => /-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
+    Descriptor: () => semanticToken("type", /[0-9]+-[0-9]+-[0-9]+/),
+    BooleanLiteral: () => semanticToken("keyword", choice("true", "false", "TRUE", "FALSE")),
+    NumberLiteral: () => semanticToken("number", /-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 
-  extras: () => [/[ \t\r\n]+/, /#[^\r\n]*/],
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
 });
 
 registerBuiltInBufrLibrarySync();

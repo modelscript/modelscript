@@ -10,7 +10,7 @@
  */
 
 import type { RuleBuilder, RuleLike } from "./combinators.js";
-import { choice, field, optional, repeat, seq, token } from "./combinators.js";
+import { choice, field, optional, repeat, semanticToken, seq, token } from "./combinators.js";
 import { language, type LanguageOptions } from "./language.js";
 
 export type SharedRuleMap<K extends string = string> = Record<K, RuleBuilder<K, string>>;
@@ -40,12 +40,13 @@ export const jsonRules = {
   JsonValue: ($): RuleLike<string> =>
     choice($.JsonObject, $.JsonArray, $.JsonString, $.JsonNumber, $.JsonBoolean, $.JsonNull),
   JsonObject: ($): RuleLike<string> => seq("{", optional(seq($.JsonPair, repeat(seq(",", $.JsonPair)))), "}"),
-  JsonPair: ($): RuleLike<string> => seq(field("key", $.JsonString), ":", field("value", $.JsonValue)),
+  JsonPair: ($): RuleLike<string> =>
+    seq(semanticToken("property", field("key", $.JsonString)), ":", field("value", $.JsonValue)),
   JsonArray: ($): RuleLike<string> => seq("[", optional(seq($.JsonValue, repeat(seq(",", $.JsonValue)))), "]"),
-  JsonString: (): RuleLike<string> => /"([^"\\]|\\.)*"/,
-  JsonNumber: (): RuleLike<string> => /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/,
-  JsonBoolean: (): RuleLike<string> => choice("true", "false"),
-  JsonNull: (): RuleLike<string> => "null",
+  JsonString: (): RuleLike<string> => semanticToken("string", /"([^"\\]|\\.)*"/),
+  JsonNumber: (): RuleLike<string> => semanticToken("number", /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/),
+  JsonBoolean: (): RuleLike<string> => semanticToken("keyword", choice("true", "false")),
+  JsonNull: (): RuleLike<string> => semanticToken("keyword", "null"),
 } satisfies Record<JsonKey, RuleBuilder<JsonKey, string>>;
 
 /**
@@ -102,18 +103,21 @@ export const xmlRules = {
         field("endName", $.CloseTag),
       ),
     ),
-  TagHead: ($): RuleLike<string> => seq("<", field("name", $.XmlName), repeat(field("attr", $.Attribute))),
+  TagHead: ($): RuleLike<string> =>
+    seq("<", semanticToken("keyword", field("name", $.XmlName)), repeat(field("attr", $.Attribute))),
   EmptyTag: ($): RuleLike<string> => seq($.TagHead, "/>"),
   StartTag: ($): RuleLike<string> => seq($.TagHead, ">"),
-  CloseTag: ($): RuleLike<string> => seq("</", field("name", $.XmlName), ">"),
-  Attribute: ($): RuleLike<string> => seq(field("name", $.XmlName), "=", field("value", $.AttrValue)),
+  CloseTag: ($): RuleLike<string> => seq("</", semanticToken("keyword", field("name", $.XmlName)), ">"),
+  Attribute: ($): RuleLike<string> =>
+    seq(semanticToken("parameter", field("name", $.XmlName)), "=", field("value", $.AttrValue)),
   XmlName: (): RuleLike<string> => /[A-Za-z_:][A-Za-z0-9_.:-]*/,
-  AttrValue: (): RuleLike<string> => /"[^"<]*"|'[^'<]*'/,
+  AttrValue: (): RuleLike<string> => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
   TextChunk: (): RuleLike<string> => /[^<>"'=/\s]+/,
   Text: ($): RuleLike<string> => choice($.TextChunk, $.XmlName, $.AttrValue, "=", ">", "/>", "/", '"', "'"),
-  CData: (): RuleLike<string> => /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/,
-  COMMENT: (): RuleLike<string> => /<!--([^-]|-[^-])*-->/,
-  PROCESSING_INSTRUCTION: (): RuleLike<string> => /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/,
+  CData: (): RuleLike<string> => semanticToken("string", /<!\[CDATA\[([^\]]|\][^\]]|\]\][^>])*\]\]>/),
+  COMMENT: (): RuleLike<string> => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+  PROCESSING_INSTRUCTION: (): RuleLike<string> =>
+    semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
 } satisfies Record<XmlKey, RuleBuilder<XmlKey, string>>;
 
 /**
@@ -151,14 +155,16 @@ type IniKey =
  */
 export const iniSectionRules = {
   Document: ($): RuleLike<string> => repeat(choice($.IniSectionHeader, $.IniKeyValue, $.IniRecord, $.IniComment)),
-  IniSectionHeader: ($): RuleLike<string> => seq("[", field("sectionName", $.IniIdentifier), "]"),
-  IniKeyValue: ($): RuleLike<string> => seq(field("key", $.IniIdentifier), "=", field("value", $.IniScalar)),
+  IniSectionHeader: ($): RuleLike<string> =>
+    seq("[", semanticToken("namespace", field("sectionName", $.IniIdentifier), ["declaration"]), "]"),
+  IniKeyValue: ($): RuleLike<string> =>
+    seq(semanticToken("property", field("key", $.IniIdentifier)), "=", field("value", $.IniScalar)),
   IniRecord: ($): RuleLike<string> => field("head", $.IniScalar),
   IniScalar: ($): RuleLike<string> => choice($.IniNumber, $.IniString, $.IniIdentifier),
-  IniIdentifier: (): RuleLike<string> => /[A-Za-z_][A-Za-z0-9_./:-]*/,
-  IniNumber: (): RuleLike<string> => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-  IniString: (): RuleLike<string> => choice(/"[^"\r\n]*"/, /'[^'\r\n]*'/),
-  IniComment: (): RuleLike<string> => token(/[;#][^\r\n]*/),
+  IniIdentifier: (): RuleLike<string> => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./:-]*/),
+  IniNumber: (): RuleLike<string> => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+  IniString: (): RuleLike<string> => semanticToken("string", choice(/"[^"\r\n]*"/, /'[^'\r\n]*'/)),
+  IniComment: (): RuleLike<string> => semanticToken("comment", token(/[;#][^\r\n]*/)),
 } satisfies Record<IniKey, RuleBuilder<IniKey, string>>;
 
 /**
@@ -187,13 +193,24 @@ type KvKey = "Document" | "KvBlock" | "KvEntry" | "KvIdentifier" | "KvNumber" | 
  */
 export const keyValueBlockRules = {
   Document: ($): RuleLike<string> => repeat(choice($.KvBlock, $.KvEntry)),
-  KvBlock: ($): RuleLike<string> => seq(field("name", $.KvIdentifier), "{", repeat(choice($.KvBlock, $.KvEntry)), "}"),
+  KvBlock: ($): RuleLike<string> =>
+    seq(
+      semanticToken("class", field("name", $.KvIdentifier), ["declaration"]),
+      "{",
+      repeat(choice($.KvBlock, $.KvEntry)),
+      "}",
+    ),
   KvEntry: ($): RuleLike<string> =>
-    seq(field("key", $.KvIdentifier), repeat(choice($.KvNumber, $.KvString, $.KvIdentifier)), ";"),
-  KvIdentifier: (): RuleLike<string> => /[A-Za-z_][A-Za-z0-9_.:/-]*/,
-  KvNumber: (): RuleLike<string> => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?[0-9]+)?/,
-  KvString: (): RuleLike<string> => /"([^"\\]|\\.)*"/,
-  KvComment: (): RuleLike<string> => token(choice(/\/\/[^\r\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//, /#[^\r\n]*/)),
+    seq(
+      semanticToken("property", field("key", $.KvIdentifier)),
+      repeat(choice($.KvNumber, $.KvString, $.KvIdentifier)),
+      ";",
+    ),
+  KvIdentifier: (): RuleLike<string> => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.:/-]*/),
+  KvNumber: (): RuleLike<string> => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?[0-9]+)?/),
+  KvString: (): RuleLike<string> => semanticToken("string", /"([^"\\]|\\.)*"/),
+  KvComment: (): RuleLike<string> =>
+    semanticToken("comment", token(choice(/\/\/[^\r\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//, /#[^\r\n]*/))),
 } satisfies Record<KvKey, RuleBuilder<KvKey, string>>;
 
 /**
@@ -227,10 +244,10 @@ type CardDeckKey = "Document" | "DeckToken" | "DeckNumber" | "DeckString" | "Dec
 export const cardDeckRules = {
   Document: ($): RuleLike<string> => repeat($.DeckToken),
   DeckToken: ($): RuleLike<string> => choice($.DeckNumber, $.DeckString, $.DeckIdentifier, $.DeckPunct),
-  DeckNumber: (): RuleLike<string> => /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/,
-  DeckString: (): RuleLike<string> => /'[^']*'|"[^"]*"/,
-  DeckIdentifier: (): RuleLike<string> => /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/,
-  DeckPunct: (): RuleLike<string> => /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/,
+  DeckNumber: (): RuleLike<string> => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+  DeckString: (): RuleLike<string> => semanticToken("string", /'[^']*'|"[^"]*"/),
+  DeckIdentifier: (): RuleLike<string> => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+  DeckPunct: (): RuleLike<string> => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
 } satisfies Record<CardDeckKey, RuleBuilder<CardDeckKey, string>>;
 
 /**

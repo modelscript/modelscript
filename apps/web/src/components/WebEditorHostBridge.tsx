@@ -12,8 +12,8 @@ import {
   type EditorHostAdapter,
   type EditorLanguageUiRegistry,
 } from "@modelscript/editor";
-import React, { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ARTIFACT_PANEL_LOADERS,
   EDITOR_PANEL_LOADERS,
@@ -25,7 +25,6 @@ import { createModelScriptShortLink, getSimulationJobResult } from "../api";
 import { useCapabilities } from "../CapabilitiesContext";
 import { useFeatureFlags } from "../FeatureFlagContext";
 import { useModelingPreferences } from "../ModelingPreferencesContext";
-import { HERO_EXAMPLES } from "../pages/modelscript-editor/constants";
 import { useTheme } from "../theme";
 import { useToast } from "./ToastContext";
 
@@ -49,6 +48,23 @@ export const WebEditorHostBridge: React.FC<{ children: React.ReactNode }> = ({ c
   const { preferences, updatePreferences } = useModelingPreferences();
   const toast = useToast();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [heroExamples, setHeroExamples] = useState<Array<Record<string, unknown>>>([]);
+  const isEditorRoute =
+    /^\/(?:embed\/)?(?:editor|modelscript|sketch|studio)(?:\/|$)/.test(pathname) || pathname.includes("/studio");
+
+  useEffect(() => {
+    if (!isEditorRoute || heroExamples.length > 0) return;
+    let cancelled = false;
+    void import("../pages/modelscript-editor/constants").then((m) => {
+      if (!cancelled) {
+        setHeroExamples(m.HERO_EXAMPLES as unknown as Array<Record<string, unknown>>);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditorRoute, heroExamples.length]);
 
   const host = useMemo<EditorHostAdapter>(
     () => ({
@@ -71,7 +87,7 @@ export const WebEditorHostBridge: React.FC<{ children: React.ReactNode }> = ({ c
         if (typeof res === "string") return { csv: res };
         return res ?? null;
       },
-      heroExamples: HERO_EXAMPLES as unknown as Array<Record<string, unknown>>,
+      heroExamples,
       navigate: (path) => navigate(path),
       renderCloudSimulationModal: (modalProps) => (
         <React.Suspense fallback={null}>
@@ -86,7 +102,7 @@ export const WebEditorHostBridge: React.FC<{ children: React.ReactNode }> = ({ c
         </React.Suspense>
       ),
     }),
-    [theme, toggleTheme, flags, isEnabled, capabilities, preferences, updatePreferences, toast, navigate],
+    [theme, toggleTheme, flags, isEnabled, capabilities, preferences, updatePreferences, toast, navigate, heroExamples],
   );
 
   return <EditorHostProvider host={host}>{children}</EditorHostProvider>;

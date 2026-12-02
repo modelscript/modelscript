@@ -243,7 +243,8 @@ export function extractFastTapeoutBaseScene(tapeout: TapeoutResult, options?: Ta
   for (const entry of layerEntries) {
     if (entry.mat.zMinUm < minZUm) minZUm = entry.mat.zMinUm;
   }
-  const zScale = options?.zExaggeration !== undefined ? xyScale * options.zExaggeration : xyScale;
+  const defaultZExaggeration = Math.max(1, Math.min(3.5, maxSpanUm / 70));
+  const zScale = xyScale * (options?.zExaggeration ?? defaultZExaggeration);
 
   const components: GdsiiCadComponent[] = [];
 

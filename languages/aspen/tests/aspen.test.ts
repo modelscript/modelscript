@@ -179,7 +179,8 @@ STREAM S1
 });
 
 test("Aspen Linter: detects circular flowsheet without tear stream (M8102)", () => {
-  const cycleDeckText = `FLOWSHEET
+  const cycleDeckText = `TITLE 'CYCLE TEST'
+FLOWSHEET
     BLOCK B1 IN=S3 OUT=S1
     BLOCK B2 IN=S1 OUT=S2
     BLOCK B3 IN=S2 OUT=S3
@@ -190,6 +191,12 @@ test("Aspen Linter: detects circular flowsheet without tear stream (M8102)", () 
   const m8102 = diags.find((d) => d.code === "M8102");
   assert.ok(m8102, "Expected M8102 for circular flowsheet");
   assert.match(m8102.message, /Circular flowsheet loop detected/);
+  assert.equal(m8102.loc.startLine, 3, "M8102 should anchor to the FLOWSHEET BLOCK entry on line 3");
+  assert.ok(m8102.loc.endOffset > m8102.loc.startOffset, "M8102 must have non-empty offset span");
+  assert.ok(
+    m8102.loc.endLine > m8102.loc.startLine || m8102.loc.endColumn > m8102.loc.startColumn,
+    "M8102 must have non-empty line/column span",
+  );
 });
 
 test("Aspen Linter: detects mixer mass imbalance, heat exchanger temperature cross, and compressor sub-unity pressure ratio (M8116, M8117, M8118)", () => {

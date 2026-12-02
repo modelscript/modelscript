@@ -7,7 +7,7 @@
  * analytical clothoid track sampling, DAE lowering, and GENSYS export.
  */
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerOpenDriveToDae } from "./dae/opendrive-to-dae.js";
 import { sampleRoadTrack } from "./geometry/clothoid.js";
 import { indexOpenDriveFile } from "./indexing.js";
@@ -43,7 +43,9 @@ export const opendriveLanguage = language({
   extras: ($) => {
     const comment = $["COMMENT"];
     const pi = $["PROCESSING_INSTRUCTION"];
-    return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
   rules: xmlRules,
 

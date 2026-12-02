@@ -42,7 +42,8 @@ export const canteraGrammar = language({
         semanticToken("property", field("sectionKey", $.YamlKey)),
       ),
 
-    YamlSequenceItem: ($) => choice(seq("-", $.YamlSection), seq("-", $.LineValue)),
+    YamlSequenceItem: ($) =>
+      choice(seq(semanticToken("operator", "-"), $.YamlSection), seq(semanticToken("operator", "-"), $.LineValue)),
 
     LineValue: ($) => repeat1($.ValueAtom),
 
@@ -64,7 +65,8 @@ export const canteraGrammar = language({
 
     TupleLiteral: ($) => seq("(", $.GroupBody, ")"),
 
-    GroupBody: ($) => repeat(choice($.ValueAtom, $.YamlKey, ":", ",", "=", "-")),
+    GroupBody: ($) =>
+      repeat(choice($.ValueAtom, $.YamlKey, ":", ",", semanticToken("operator", "="), semanticToken("operator", "-"))),
 
     // Terminals
     DocMarker: () => semanticToken("keyword", /---|\.\.\./),

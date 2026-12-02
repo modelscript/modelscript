@@ -59,7 +59,8 @@ export interface LanguageAuditResult {
   scorecard: PillarScorecard;
 }
 
-const CORE_FOUNDATIONAL_LANGUAGES = new Set(["ssp", "csv", "modelscript", "modelica", "sysml2"]);
+const CORE_FOUNDATIONAL_LANGUAGES = new Set(["modelica", "sysml2"]);
+const CURATED_ALPHA_LANGUAGES = new Set(["usd", "qif", "reqif"]);
 const CAD_LANGUAGES = new Set([
   "step",
   "scad",
@@ -130,7 +131,9 @@ export function auditLanguage(slug: string): LanguageAuditResult {
 
   const testsDir = path.join(langDir, "tests");
   const srcDir = path.join(langDir, "src");
-  const combinedSrc = collectTsSources(srcDir).join("\n");
+  const srcChunks = collectTsSources(srcDir);
+  const combinedSrc = srcChunks.join("\n");
+  const srcLineCount = srcChunks.reduce((sum, chunk) => sum + chunk.split("\n").length - 1, 0);
 
   // Determine domain kind
   let domainKind: "simulation" | "cad" | "semantic" | "container" = "simulation";
@@ -325,8 +328,19 @@ export function auditLanguage(slug: string): LanguageAuditResult {
     gaps.push("Missing numerical tolerance / residual / convergence assertions");
   if (!hasLinter || !hasLinterTests) gaps.push("Missing negative linter / diagnostic tests");
   if (!hasLsp || !hasLspTests) gaps.push("Missing Language Server Protocol (LSP) or tests");
-  if (testFileCount < 8 && !isFoundational)
-    gaps.push(`Test file count (${testFileCount}) below hardened Alpha threshold (>=8 required)`);
+  const isCuratedAlpha = CURATED_ALPHA_LANGUAGES.has(slug);
+  if (isCuratedAlpha) {
+    if (testFileCount < 8) {
+      gaps.push(`Test file count (${testFileCount}) below curated Alpha threshold (>=8 required)`);
+    }
+  } else {
+    if (testFileCount < 10) {
+      gaps.push(`Test file count (${testFileCount}) below Alpha threshold (>=10 required)`);
+    }
+    if (srcLineCount < 10_000) {
+      gaps.push(`Source depth (${srcLineCount} LOC) below Alpha threshold (>=10,000 LOC required)`);
+    }
+  }
   if (testFileCount < 100 || testCaseCount < 500)
     gaps.push(
       `Test depth (${testFileCount} files, ${testCaseCount} cases) below certified Beta threshold (>=100 files and >=500 cases)`,
@@ -350,7 +364,10 @@ export function auditLanguage(slug: string): LanguageAuditResult {
 
   if (isBetaCertified && testFileCount >= 100 && testCaseCount >= 500 && meetsAllSixPillars) {
     auditedTier = "beta";
-  } else if (isFoundational || (testFileCount >= 8 && meetsAllSixPillars)) {
+  } else if (
+    meetsAllSixPillars &&
+    ((srcLineCount >= 10_000 && testFileCount >= 10) || (isCuratedAlpha && testFileCount >= 8))
+  ) {
     auditedTier = "alpha";
   } else {
     auditedTier = "pre-alpha";

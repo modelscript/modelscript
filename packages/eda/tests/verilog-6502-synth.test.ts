@@ -216,6 +216,59 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
     assert.equal(vintage.drcDiagnostics.length, 0, "Expected 0 DRC errors in vintage-nmos profile");
     assert.equal(vintage.routing.fallbackNetCount, 0, "Expected 0 fallback nets in vintage-nmos profile");
     assert.ok((vintage.diePng?.length ?? 0) > 1000, "Expected vintage-nmos die-shot PNG bytes");
+
+    // Verify 3D interconnect & via vertical connectivity down to transistor layers
+    const layerYRange = (comps: typeof components, name: string) => {
+      const comp = comps.find((c) => c.name === name);
+      assert.ok(comp, `Expected 3D component ${name}`);
+      assert.ok(comp.proceduralMesh.indices.length > 0, `Expected non-empty mesh for ${name}`);
+      const verts = comp.proceduralMesh.vertices;
+      let yMin = Infinity;
+      let yMax = -Infinity;
+      for (let i = 1; i < verts.length; i += 3) {
+        const y = verts[i]!;
+        if (y < yMin) yMin = y;
+        if (y > yMax) yMax = y;
+      }
+      return { yMin, yMax, thickness: yMax - yMin };
+    };
+
+    for (const lname of [
+      "L2_ACTIVE",
+      "L3_POLY",
+      "L4_CONTACT",
+      "L5_METAL1",
+      "L6_VIA1",
+      "L7_METAL2",
+      "L8_VIA2",
+      "L9_METAL3",
+    ]) {
+      layerYRange(components, lname);
+    }
+
+    const m1Y = layerYRange(components, "L5_METAL1");
+    const v1Y = layerYRange(components, "L6_VIA1");
+    const m2Y = layerYRange(components, "L7_METAL2");
+    const v2Y = layerYRange(components, "L8_VIA2");
+    const m3Y = layerYRange(components, "L9_METAL3");
+    assert.ok(Math.abs(v1Y.yMin - m1Y.yMax) < 1e-4, `Expected VIA1 bottom (${v1Y.yMin}) to meet M1 top (${m1Y.yMax})`);
+    assert.ok(Math.abs(v1Y.yMax - m2Y.yMin) < 1e-4, `Expected VIA1 top (${v1Y.yMax}) to meet M2 bottom (${m2Y.yMin})`);
+    assert.ok(Math.abs(v2Y.yMin - m2Y.yMax) < 1e-4, `Expected VIA2 bottom (${v2Y.yMin}) to meet M2 top (${m2Y.yMax})`);
+    assert.ok(Math.abs(v2Y.yMax - m3Y.yMin) < 1e-4, `Expected VIA2 top (${v2Y.yMax}) to meet M3 bottom (${m3Y.yMin})`);
+    assert.ok(
+      v1Y.thickness > 0.04,
+      `Expected legible VIA1 thickness > 0.04 under adaptive Z-scale, got ${v1Y.thickness}`,
+    );
+    assert.ok(
+      v2Y.thickness > 0.04,
+      `Expected legible VIA2 thickness > 0.04 under adaptive Z-scale, got ${v2Y.thickness}`,
+    );
+
+    // Under a tight maxPolygons cap, net-coherent budgeting must preserve complete via stacks down to transistors
+    const tightScene = extractTapeout3dSceneWithOverlays(tapeout, sta, thermal, { maxPolygons: 12000 });
+    for (const lname of ["L2_ACTIVE", "L3_POLY", "L4_CONTACT", "L6_VIA1", "L7_METAL2", "L8_VIA2", "L9_METAL3"]) {
+      layerYRange(tightScene.components, lname);
+    }
   });
 
   it("settles multi-stage reverse-ordered combinational cones and async DFFR reset accurately in simulateGateNetlistWaveform", () => {

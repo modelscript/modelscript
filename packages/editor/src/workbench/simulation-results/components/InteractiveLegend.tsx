@@ -50,7 +50,7 @@ export const InteractiveLegend: React.FC<InteractiveLegendProps> = ({
               padding: compact ? "1px 6px" : "2px 8px",
               borderRadius: "12px",
               fontSize: compact ? "10.5px" : "11px",
-              fontFamily: "monospace",
+              fontFamily: "var(--ms-font-mono, monospace)",
               cursor: "pointer",
               border: `1px solid ${isHidden ? "var(--color-border-muted)" : color}`,
               background: isHidden ? "transparent" : `${color}15`,

@@ -158,6 +158,25 @@ New Capacitor.BigCap Bus1=BusA Phases=3 kvar=600 kV=12.47
   assert(m8411 !== undefined, "Expected M8411 for isolated island without slack bus");
   assert(m8412 !== undefined, "Expected M8412 for non-positive-definite line impedance");
   assert(m8413 !== undefined, "Expected M8413 for capacitor kVAR exceeding feeder load");
+  for (const d of [m8411, m8412, m8413]) {
+    assert.ok(d.range.startLine >= 1);
+    assert.ok(d.range.endLine > d.range.startLine || d.range.endCol > d.range.startCol);
+  }
+});
+
+test("OpenDSS Linter: missing circuit (M8405) anchors to first element with non-empty range", () => {
+  const noCircuitDss = `\nNew Line.Line1 Bus1=A Bus2=B Length=1.0 units=km r1=0.1 x1=0.2\n`;
+  const deck = parseOpenDss(noCircuitDss);
+  const diags = lintOpenDss(deck);
+  const m8405 = diags.find((d) => d.code === 8405);
+  assert(m8405 !== undefined, "Expected M8405 when Circuit is missing");
+  assert.strictEqual(m8405.range.startLine, 2);
+  assert.ok(m8405.range.endLine > m8405.range.startLine || m8405.range.endCol > m8405.range.startCol);
+
+  const emptyDeckDiags = lintOpenDss(parseOpenDss(""));
+  const emptyM8405 = emptyDeckDiags.find((d) => d.code === 8405);
+  assert(emptyM8405 !== undefined);
+  assert.ok(emptyM8405.range.endCol > emptyM8405.range.startCol);
 });
 
 test("OpenDSS Power Flow: solves distribution power flow and bus voltages", () => {

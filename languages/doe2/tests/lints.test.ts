@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { Doe2ErrorCode } from "../src/errors.js";
 import { lintDoe2 } from "../src/lints/index.js";
 import { parseDoe2 } from "../src/parser/index.js";
+import type { Doe2Document } from "../src/types.js";
 
 describe("@modelscript/doe2 — Pre-Flight Linter (DOE1001–DOE5006)", () => {
   it("passes cleanly on a valid DOE-2 BDL deck", () => {
@@ -81,5 +82,63 @@ INPUT LOADS ..
     assert.ok(codes.has("DOE3003"), "Expected DOE3003 non-positive area");
     assert.ok(codes.has("DOE3004"), "Expected DOE3004 invalid schedule value");
     assert.ok(codes.has("DOE5001"), "Expected DOE5001 missing STOP");
+
+    for (const d of diags) {
+      assert.ok(d.range.endOffset > d.range.startOffset, `Expected non-empty offset range for ${d.code}`);
+      assert.ok(
+        d.range.endLine > d.range.startLine || d.range.endColumn > d.range.startColumn,
+        `Expected non-empty line/col range for ${d.code}`,
+      );
+    }
+    assert.equal(diags.find((d) => d.code === "DOE3001")?.range.startLine, 3);
+    assert.equal(diags.find((d) => d.code === "DOE3004")?.range.startLine, 4);
+    assert.equal(diags.find((d) => d.code === "DOE5001")?.range.startLine, 6);
+  });
+
+  it("never emits zero-width fallback ranges on synthetic Doe2Document", () => {
+    const zero = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1, startOffset: 0, endOffset: 0 };
+    const docRange = { startLine: 2, startColumn: 1, endLine: 2, endColumn: 15, startOffset: 1, endOffset: 15 };
+    const synthetic: Doe2Document = {
+      units: "IP",
+      sections: ["LOADS"],
+      materials: [],
+      layers: [],
+      constructions: [],
+      glassTypes: [],
+      daySchedules: [],
+      weekSchedules: [],
+      schedules: [],
+      spaces: [],
+      surfaces: [],
+      windows: [],
+      doors: [],
+      zones: [],
+      systems: [],
+      plantEquipment: [],
+      hasCompute: false,
+      hasStop: false,
+      commands: [
+        {
+          command: "INPUT",
+          normalizedCommand: "INPUT",
+          params: {},
+          terminated: true,
+          range: docRange,
+        },
+        {
+          command: "SPACE",
+          normalizedCommand: "SPACE",
+          params: {},
+          terminated: true,
+          range: zero,
+        },
+      ],
+      parseErrors: [],
+    };
+    const diags = lintDoe2(synthetic);
+    const stopDiag = diags.find((d) => d.code === "DOE5001");
+    assert.ok(stopDiag);
+    assert.deepEqual(stopDiag.range, docRange);
+    assert.ok(stopDiag.range.endOffset > stopDiag.range.startOffset);
   });
 });

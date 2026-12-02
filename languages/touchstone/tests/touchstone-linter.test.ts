@@ -20,6 +20,25 @@ test("Touchstone Linter: flags non-passive active amplifier", () => {
   const ts = parseTouchstone(amp, "amp.s2p");
   const diags = lintTouchstone(ts);
 
-  const passivityDiag = diags.find((d) => d.message.toLowerCase().includes("passiv") || d.code.toString().includes("8"));
+  const passivityDiag = diags.find(
+    (d) => d.message.toLowerCase().includes("passiv") || d.code.toString().includes("8"),
+  );
   assert.ok(passivityDiag !== undefined, "Linter must warn on passivity violation ||S|| > 1");
+  assert.ok(passivityDiag.range.endCol > passivityDiag.range.startCol);
+});
+
+test("Touchstone Linter: missing option line (M8306) and empty points (M8311) emit non-empty anchored ranges", () => {
+  const noOptionDeck = parseTouchstone("! comment\n1.0 0.5 0.0 0.1 0.0 0.1 0.0 0.5 0.0\n", "noopt.s2p");
+  const noOptionDiags = lintTouchstone(noOptionDeck);
+  const m8306 = noOptionDiags.find((d) => d.code === 8306);
+  assert.ok(m8306 !== undefined, "Expected M8306 for missing option line");
+  assert.equal(m8306.range.startLine, 2);
+  assert.ok(m8306.range.endCol > m8306.range.startCol);
+
+  const noPointsDeck = parseTouchstone("! header\n# GHZ S MA R 50\n", "empty.s2p");
+  const noPointsDiags = lintTouchstone(noPointsDeck);
+  const m8311 = noPointsDiags.find((d) => d.code === 8311);
+  assert.ok(m8311 !== undefined, "Expected M8311 for empty frequency points");
+  assert.equal(m8311.range.startLine, 2);
+  assert.ok(m8311.range.endCol > m8311.range.startCol);
 });

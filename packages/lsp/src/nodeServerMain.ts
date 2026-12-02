@@ -354,6 +354,7 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
       semanticTokensProvider: {
         legend,
         full: true,
+        range: true,
       },
       documentFormattingProvider: true,
       documentRangeFormattingProvider: true,

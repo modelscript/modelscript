@@ -45,6 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pre-flight validate PDK source and AWS credentials
+        id: preflight
         env:
           PDK_ID: ${{ github.event.inputs.pdk }}
           S3_BUCKET: ${{ github.event.inputs.s3_bucket }}
@@ -67,6 +68,11 @@ jobs:
               echo "::error::AWS_ACCESS_KEY_ID is set without AWS_SECRET_ACCESS_KEY." >&2
               exit 1
             fi
+          fi
+          if [ -n "${AWS_ROLE_TO_ASSUME:-}" ]; then
+            echo "use_oidc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_oidc=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -114,7 +120,7 @@ jobs:
             exit 1
           fi
       - name: Configure AWS Credentials (OIDC)
-        if: ${{ github.event.inputs.s3_bucket != '' && secrets.AWS_ROLE_TO_ASSUME != '' }}
+        if: ${{ github.event.inputs.s3_bucket != '' && steps.preflight.outputs.use_oidc == 'true' }}
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}

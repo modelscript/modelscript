@@ -282,4 +282,100 @@ end TestTheoryModel;`;
     assert.ok(report.tradeStudy.paretoFrontsCount >= 1);
     assert.ok(report.tradeStudy.topParetoFront.length >= 1);
   });
+
+  await t.test(
+    "modelscript/verifyAll publishes and clears M7101 structural DAE singularity diagnostics via LSP",
+    async () => {
+      const { Causality, DAEBuilder, EqKind, initBltWasm, StringInterner, Variability, VarType } =
+        await import("@modelscript/runtime");
+      const { ValidationService } = await import("../src/services/validation-service.js");
+      const { DocumentManager } = await import("../src/services/document-manager.js");
+      await initBltWasm();
+
+      const verHandlers = new Map<string, (...args: any[]) => any>();
+      const sentDiagnostics: Array<{ uri: string; diagnostics: any[] }> = [];
+      const modelUri = "file:///workspace/OverConstrained.mo";
+      let currentSource = `model OverConstrained
+  Real x;
+equation
+  x = 1.0;
+  x = 2.0;
+end OverConstrained;`;
+      let isOverConstrained = true;
+
+      const mockConn: any = {
+        onRequest: (m: string, h: (...args: any[]) => any) => verHandlers.set(m, h),
+        sendDiagnostics: (p: { uri: string; diagnostics: any[] }) => sentDiagnostics.push(p),
+        sendNotification: () => {},
+        console: { info: () => {}, warn: () => {}, error: () => {}, log: () => {} },
+      };
+
+      const mockDocs: any = {
+        get: (u: string) => (u === modelUri ? TextDocument.create(modelUri, "modelica", 1, currentSource) : undefined),
+        all: () => [TextDocument.create(modelUri, "modelica", 1, currentSource)],
+      };
+      const docMgr = new DocumentManager(mockDocs, () => null as any);
+      const wsMgr: any = {
+        getDocument: (u: string) =>
+          u === modelUri ? TextDocument.create(modelUri, "modelica", 1, currentSource) : undefined,
+        getQueryEngine: () => undefined,
+        unifiedWorkspace: undefined,
+        coordinator: new SemanticTheoryCoordinator(),
+      };
+      const parserSvc: any = {
+        sharedContext: {
+          flattenArena: () => {
+            const dae = new DAEBuilder(new StringInterner(), "OverConstrained");
+            dae.addVariable("x", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+            dae.addEquation(EqKind.Simple, dae.addNameExpr("x"), dae.addRealLiteral(1.0));
+            if (isOverConstrained) {
+              dae.addEquation(EqKind.Simple, dae.addNameExpr("x"), dae.addRealLiteral(2.0));
+            }
+            return dae;
+          },
+        },
+      };
+      const valSvc = new ValidationService(mockConn, docMgr, wsMgr, parserSvc);
+
+      registerAnalysisEndpoints({
+        connection: mockConn,
+        documents: mockDocs,
+        documentManager: docMgr,
+        workspaceManager: wsMgr,
+        parserService: parserSvc,
+        validationService: valSvc,
+      } as any);
+
+      const verifyAll = verHandlers.get("modelscript/verifyAll")!;
+      const failReport = await verifyAll({ uri: modelUri, options: { all: true } });
+
+      const m7101Violation = failReport.stages.syntax_and_lints?.violations?.find(
+        (v: any) => v.id === "M7101" || v.id === "M7102",
+      );
+      assert.ok(m7101Violation, "verifyAll should report M7101/M7102 violation");
+      assert.ok(m7101Violation.location.line >= 4, "Violation should point to equation line");
+
+      assert.equal(sentDiagnostics.length, 1);
+      const published = sentDiagnostics[0]!.diagnostics;
+      assert.equal(published.length, 1);
+      assert.equal(published[0].source, "modelscript-verifier");
+      assert.ok(published[0].code === "M7101" || published[0].code === "M7102");
+      assert.ok(published[0].range.start.line >= 3);
+      assert.ok(
+        published[0].range.end.character > published[0].range.start.character,
+        "Published diagnostic range must be non-empty",
+      );
+
+      // Fix the fault and re-verify: verifier diagnostics must be cleared
+      isOverConstrained = false;
+      currentSource = `model OverConstrained
+  Real x;
+equation
+  x = 1.0;
+end OverConstrained;`;
+      await verifyAll({ uri: modelUri, options: { all: true } });
+      assert.equal(sentDiagnostics.length, 2);
+      assert.deepEqual(sentDiagnostics[1]!.diagnostics, []);
+    },
+  );
 });

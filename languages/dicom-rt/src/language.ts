@@ -8,7 +8,7 @@
  * linear-memory DAEBuilder lowering, and OpenSCAD / SysML v2 projections.
  */
 
-import { language } from "@modelscript/dsl";
+import { choice, field, jsonRules, language, repeat, repeat1, semanticToken, seq, xmlRules } from "@modelscript/dsl";
 import { lowerDicomRtToDae } from "./dae/index.js";
 import { evaluateDicomRtDosimetry } from "./dosimetry/index.js";
 import { canIndexDicomRt, indexDicomRtDocument } from "./indexing.js";
@@ -118,8 +118,25 @@ export const dicomRtLanguage = language({
       },
     ],
   },
+  extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
   rules: {
-    Root: () => "dicom-rt",
+    ...jsonRules,
+    ...xmlRules,
+    Document: ($) => choice($["JsonValue"]!, repeat1($["Element"]!)),
+    TagHead: ($) =>
+      seq("<", semanticToken("keyword", field("name", $["XmlName"]!)), repeat(field("attr", $["Attribute"]!))),
+    CloseTag: ($) => seq("</", semanticToken("keyword", field("name", $["XmlName"]!)), ">"),
+    Attribute: ($) =>
+      seq(semanticToken("parameter", field("name", $["XmlName"]!)), "=", field("value", $["AttrValue"]!)),
+    AttrValue: ($) => choice($["JsonString"]!, semanticToken("string", /'[^'<]*'/)),
+    JsonPair: ($) =>
+      seq(semanticToken("property", field("key", $["JsonString"]!)), ":", field("value", $["JsonValue"]!)),
+    JsonString: () => semanticToken("string", /"([^"\\]|\\.)*"/),
+    JsonNumber: () => semanticToken("number", /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/),
+    JsonBoolean: () => semanticToken("keyword", choice("true", "false")),
+    JsonNull: () => semanticToken("keyword", "null"),
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([a-zA-Z_:][a-zA-Z0-9_.:-]*|\s)([^?]|\?[^>])*\?>/),
   },
 
   actions: [

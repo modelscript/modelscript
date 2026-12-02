@@ -120,11 +120,11 @@ end SimplePendulum;`;
     assert.ok(realTypeToken, "Real type token should be found");
     assert.strictEqual(realTypeToken.type, "type");
 
-    // Line 1: "L" at col 17 -> parameter
+    // Line 1: "L" at col 17 -> property declaration
     const lToken = tokens.find((tok) => tok.line === 1 && tok.char === 17);
-    assert.ok(lToken, "parameter L token should be found");
-    assert.strictEqual(lToken.type, "parameter");
-    assert.strictEqual(lToken.modifier, 1, "Parameter declaration should have declaration modifier");
+    assert.ok(lToken, "L token should be found");
+    assert.strictEqual(lToken.type, "property");
+    assert.strictEqual(lToken.modifier, 1, "Component declaration should have declaration modifier");
 
     // Line 1: "1.0" at col 21 -> number
     const numToken = tokens.find((tok) => tok.line === 1 && tok.char === 21);
@@ -262,6 +262,7 @@ end SimplePendulum;`;
       parseFallback,
     );
     const fullHandler = handlers.get("textDocument/semanticTokens/full")!;
+    const rangeHandler = handlers.get("textDocument/semanticTokens/range")!;
     return {
       run(uri: string, languageId: string, code: string) {
         const doc = TextDocument.create(uri, languageId, 1, code);
@@ -269,12 +270,23 @@ end SimplePendulum;`;
         const res = fullHandler({ textDocument: { uri } });
         return decodeTokens(res.data, code);
       },
+      runRange(
+        uri: string,
+        languageId: string,
+        code: string,
+        range: { start: { line: number; character: number }; end: { line: number; character: number } },
+      ) {
+        const doc = TextDocument.create(uri, languageId, 1, code);
+        docsMap.set(uri, doc);
+        const res = rangeHandler({ textDocument: { uri }, range });
+        return { raw: res.data as number[], decoded: decodeTokens(res.data, code) };
+      },
     };
   }
 
   const req = createRequire(import.meta.url);
 
-  await t.test("STEP (.step) uses CST nodes + inter-leaf gap comments (not inside strings)", async () => {
+  await t.test("STEP (.step) emits WASM semantic tokens + extras comments (not inside strings)", async () => {
     const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.wasm"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const code = `ISO-10303-21;
@@ -287,28 +299,29 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;`;
     const toks = provider.run("file:///test/part.step", "step", code);
-    assert.ok(toks.some((x) => x.text === "ISO-10303-21" && x.type === "keyword"));
+    assert.ok(toks.some((x) => x.text === "ISO-10303-21;" && x.type === "keyword"));
     assert.ok(toks.some((x) => x.text === "/* Step block comment */" && x.type === "comment"));
     assert.ok(!toks.some((x) => x.text.includes("inside string") && x.type === "comment"));
     assert.ok(toks.some((x) => x.text === "'/* inside string */'" && x.type === "string"));
-    assert.ok(toks.some((x) => x.text === "CARTESIAN_POINT" && x.type === "type"));
+    assert.ok(toks.some((x) => x.text === "CARTESIAN_POINT" && x.type === "class"));
     assert.ok(toks.some((x) => x.text === "#10" && x.type === "variable"));
     assert.ok(toks.some((x) => x.text === ".TRUE." && x.type === "enumMember"));
   });
 
-  await t.test("CFD (.cfg CST + .foam OpenFOAM dialect) emits accurate semantic tokens", async () => {
+  await t.test("CFD (.cfg CST + .foam OpenFOAM dialect) emits accurate WASM semantic tokens", async () => {
     const { parser } = await createWasmParser(req.resolve("@modelscript/cfd/parser.wasm"));
-    const provider = createTestProvider((ext, txt) => (ext === ".cfg" ? parser.parse(txt) : null));
+    const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const su2 = `% SU2 Config
 SOLVER = INC_RANS
 MACH_NUMBER = {{mach * 1.0}}
 MARKER_EULER = ( airfoil, symmetry )`;
     const su2Toks = provider.run("file:///test/flow.cfg", "cfd", su2);
     assert.ok(su2Toks.some((x) => x.text === "% SU2 Config" && x.type === "comment"));
-    assert.ok(su2Toks.some((x) => x.text === "SOLVER" && x.type === "keyword"));
-    assert.ok(su2Toks.some((x) => x.text === "INC_RANS" && x.type === "type"));
-    assert.ok(su2Toks.some((x) => x.text === "{{mach * 1.0}}" && x.type === "variable"));
-    assert.ok(su2Toks.some((x) => x.text === "airfoil" && x.type === "parameter"));
+    assert.ok(su2Toks.some((x) => x.text === "SOLVER" && x.type === "property" && x.modifiers === 1));
+    assert.ok(su2Toks.some((x) => x.text === "INC_RANS" && x.type === "variable"));
+    assert.ok(su2Toks.some((x) => x.text === "{{" && x.type === "macro"));
+    assert.ok(su2Toks.some((x) => x.text === "mach" && x.type === "variable"));
+    assert.ok(su2Toks.some((x) => x.text === "airfoil" && x.type === "variable"));
 
     const foam = `FoamFile
 {
@@ -320,9 +333,9 @@ MARKER_EULER = ( airfoil, symmetry )`;
     assert.ok(foamToks.some((x) => x.text === "2.0" && x.type === "number"));
   });
 
-  await t.test("FEA (.inp CST + .bdf Nastran dialect) emits accurate semantic tokens", async () => {
+  await t.test("FEA (.inp CST + .bdf Nastran dialect) emits accurate WASM semantic tokens", async () => {
     const { parser } = await createWasmParser(req.resolve("@modelscript/fea/parser.wasm"));
-    const provider = createTestProvider((ext, txt) => (ext === ".inp" ? parser.parse(txt) : null));
+    const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const inp = `** FEA Deck comment
 *NODE, NSET=ALL_NODES
 1, 0.0, 0.0, {{z}}
@@ -332,8 +345,9 @@ MARKER_EULER = ( airfoil, symmetry )`;
     assert.ok(inpToks.some((x) => x.text === "** FEA Deck comment" && x.type === "comment"));
     assert.ok(inpToks.some((x) => x.text === "*NODE" && x.type === "keyword"));
     assert.ok(inpToks.some((x) => x.text === "NSET" && x.type === "parameter"));
-    assert.ok(inpToks.some((x) => x.text === "C3D8" && x.type === "type"));
-    assert.ok(inpToks.some((x) => x.text === "{{z}}" && x.type === "variable"));
+    assert.ok(inpToks.some((x) => x.text === "C3D8" && x.type === "variable"));
+    assert.ok(inpToks.some((x) => x.text === "{{" && x.type === "macro"));
+    assert.ok(inpToks.some((x) => x.text === "z" && x.type === "variable"));
 
     const bdf = `$ Nastran comment
 GRID, 1, , 0.0, 1.0, 2.0`;
@@ -342,7 +356,7 @@ GRID, 1, , 0.0, 1.0, 2.0`;
     assert.ok(bdfToks.some((x) => x.text === "2.0" && x.type === "number"));
   });
 
-  await t.test("Fortran (.f90 + EMTDC .f) uses CST + fixed-form/inter-leaf comment gaps", async () => {
+  await t.test("Fortran (.f90 + EMTDC .f) emits WASM semantic tokens + comment gaps", async () => {
     const { parser } = await createWasmParser(req.resolve("@modelscript/fortran/parser.wasm"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const code = `! Modern comment
@@ -361,42 +375,46 @@ END SUBROUTINE MY_SUB`;
     assert.ok(toks.some((x) => x.text === "MY_SUB" && x.type === "function" && x.modifiers === 1));
     assert.ok(toks.some((x) => x.text === "REAL" && x.type === "type"));
     assert.ok(toks.some((x) => x.text === "$Pin" && x.type === "parameter"));
-    assert.ok(toks.some((x) => x.text === "SQRT" && x.type === "function"));
+    assert.ok(toks.some((x) => x.text === "HELPER" && x.type === "function"));
     assert.ok(toks.some((x) => x.text === "LOC" && x.type === "variable"));
-    assert.ok(toks.some((x) => x.line === 7 && x.text === "X" && x.type === "parameter"));
+    assert.ok(toks.some((x) => x.line === 7 && x.text === "X" && x.type === "variable"));
   });
 
-  await t.test("OWL 2 (.ofn WASM CST + .owx XML CST) classifies declarations, comments, and literals", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/owl2/parser.wasm"));
-    const provider = createTestProvider((ext, txt) => (ext === ".ofn" ? parser.parse(txt) : null));
-    const ofn = `# Top comment
+  await t.test(
+    "OWL 2 (.ofn WASM CST + .owx XML WASM CST) classifies declarations, comments, and literals",
+    async () => {
+      const { parser } = await createWasmParser(req.resolve("@modelscript/owl2/parser.wasm"));
+      const { parser: xmlParser } = await createWasmParser(req.resolve("@modelscript/dsl/xml/parser.wasm"));
+      const provider = createTestProvider((ext, txt) => (ext === ".owx" ? xmlParser.parse(txt) : parser.parse(txt)));
+      const ofn = `# Top comment
 Prefix(:=<http://example.org/onto#>)
 Ontology(<http://example.org/onto>
   Declaration(Class(:Motor))
   AnnotationAssertion(rdfs:label :Motor "Title # not comment")
   ClassAssertion(:Motor :motor1)
 )`;
-    const ofnToks = provider.run("file:///test/onto.ofn", "owl2", ofn);
-    assert.ok(ofnToks.some((x) => x.text === "# Top comment" && x.type === "comment"));
-    assert.ok(!ofnToks.some((x) => x.text.includes("# not comment") && x.type === "comment"));
-    assert.ok(ofnToks.some((x) => x.text === ":Motor" && x.type === "class" && x.modifiers === 1));
-    assert.ok(ofnToks.some((x) => x.text === ":motor1" && x.type === "enumMember"));
+      const ofnToks = provider.run("file:///test/onto.ofn", "owl2", ofn);
+      assert.ok(ofnToks.some((x) => x.text === "# Top comment" && x.type === "comment"));
+      assert.ok(!ofnToks.some((x) => x.text.includes("# not comment") && x.type === "comment"));
+      assert.ok(ofnToks.some((x) => x.text === ":Motor" && x.type === "class" && x.modifiers === 1));
+      assert.ok(ofnToks.some((x) => x.text === "motor1" && x.type === "variable"));
 
-    const owx = `<!-- XML comment -->
+      const owx = `<!-- XML comment -->
 <Ontology>
   <Declaration>
     <Class IRI="#Motor"/>
   </Declaration>
 </Ontology>`;
-    const owxToks = provider.run("file:///test/onto.owx", "owl2", owx);
-    assert.ok(owxToks.some((x) => x.text === "<!-- XML comment -->" && x.type === "comment"));
-    assert.ok(owxToks.some((x) => x.text === "Declaration" && x.type === "keyword"));
-    assert.ok(owxToks.some((x) => x.text === "IRI" && x.type === "parameter"));
-    assert.ok(owxToks.some((x) => x.text === '"#Motor"' && x.type === "string"));
-  });
+      const owxToks = provider.run("file:///test/onto.owx", "owl2", owx);
+      assert.ok(owxToks.some((x) => x.text === "<!-- XML comment -->" && x.type === "comment"));
+      assert.ok(owxToks.some((x) => x.text === "Declaration" && x.type === "keyword"));
+      assert.ok(owxToks.some((x) => x.text === "IRI" && x.type === "parameter"));
+      assert.ok(owxToks.some((x) => x.text === '"#Motor"' && x.type === "string"));
+    },
+  );
 
   await t.test(
-    "Modelica type_prefix CST inspection ignores 'parameter'/'constant' words inside descriptions",
+    "Modelica type_prefix WASM semantic tokens do not highlight 'parameter'/'constant' inside descriptions",
     async () => {
       const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.wasm"));
       const provider = createTestProvider((_ext, txt) => parser.parse(txt));
@@ -406,9 +424,91 @@ Ontology(<http://example.org/onto>
   Real x "a parameter and constant description";
 end TestVariability;`;
       const toks = provider.run("file:///test/TestVariability.mo", "modelica", code);
-      assert.ok(toks.some((x) => x.text === "c" && x.type === "parameter" && x.modifiers === 3));
-      assert.ok(toks.some((x) => x.text === "p" && x.type === "parameter" && x.modifiers === 1));
-      assert.ok(toks.some((x) => x.text === "x" && x.type === "variable" && x.modifiers === 1));
+      assert.ok(toks.some((x) => x.line === 1 && x.text === "constant" && x.type === "keyword"));
+      assert.ok(toks.some((x) => x.line === 2 && x.text === "parameter" && x.type === "keyword"));
+      assert.ok(toks.some((x) => x.line === 1 && x.text === "c" && x.type === "property" && x.modifiers === 1));
+      assert.ok(toks.some((x) => x.line === 2 && x.text === "p" && x.type === "property" && x.modifiers === 1));
+      assert.ok(toks.some((x) => x.line === 3 && x.text === "x" && x.type === "property" && x.modifiers === 1));
+      assert.ok(
+        toks.some((x) => x.line === 3 && x.text === '"a parameter and constant description"' && x.type === "string"),
+      );
+      assert.ok(!toks.some((x) => x.line === 3 && x.type === "keyword"));
     },
   );
+
+  await t.test(
+    "textDocument/semanticTokens/range invokes wasmFacade.getSemanticTokensRange with UTF-16 offsets",
+    () => {
+      const spiceUri = "file:///range-circuit.cir";
+      const text = "R1 1 0 1k\nC1 1 0 1u\n";
+      const spiceDoc = TextDocument.create(spiceUri, "spice", 1, text);
+      const docsWithSpice = {
+        get: (uri: string) => (uri === spiceUri ? spiceDoc : mockDocs.get(uri)),
+        onDidClose: () => {},
+      } as any;
+
+      let calledWith: [number, number, number, string | undefined] | null = null;
+      const fakeWasmTree = {
+        rootNode: { getPtr: () => 42 },
+        facade: {
+          getSemanticTokens: () => new Uint32Array([0, 2, 3, 1, 10, 2, 3, 1]),
+          getSemanticTokensRange: (rootPtr: number, startOffset: number, endOffset: number, src?: string) => {
+            calledWith = [rootPtr, startOffset, endOffset, src];
+            return new Uint32Array([10, 2, 3, 1]);
+          },
+        },
+      };
+
+      registerSemanticTokensProvider(
+        mockConn,
+        docsWithSpice,
+        () => fakeWasmTree,
+        () => null,
+        () => false,
+      );
+
+      const rangeHandler = handlers.get("textDocument/semanticTokens/range")!;
+      const response = rangeHandler({
+        textDocument: { uri: spiceUri },
+        range: { start: { line: 1, character: 0 }, end: { line: 1, character: 9 } },
+      });
+
+      assert.deepStrictEqual(calledWith, [42, 10, 19, text]);
+      assert.deepStrictEqual(response.data, [1, 0, 2, 3, 1]);
+    },
+  );
+
+  await t.test("textDocument/semanticTokens/range matches full tokens across multi-line gap comments", async () => {
+    const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.wasm"));
+    const provider = createTestProvider((_ext, txt) => parser.parse(txt));
+    const code = [
+      "ISO-10303-21;",
+      "/* multi-line",
+      "   gap comment */",
+      "HEADER;",
+      "ENDSEC;",
+      "DATA;",
+      "#1=CARTESIAN_POINT('P',(0.0,0.0,0.0));",
+      "ENDSEC;",
+      "END-ISO-10303-21;",
+    ].join("\n");
+
+    const fullToks = provider.run("file:///test/range-gap.step", "step", code);
+    const range = { start: { line: 2, character: 0 }, end: { line: 4, character: 7 } };
+    const { decoded: rangeToks } = provider.runRange("file:///test/range-gap-uncached.step", "step", code, range);
+
+    const expectedFromFull = fullToks.filter(
+      (tok) =>
+        (tok.line > range.start.line ||
+          (tok.line === range.start.line && tok.char + tok.length > range.start.character)) &&
+        (tok.line < range.end.line || (tok.line === range.end.line && tok.char < range.end.character)),
+    );
+
+    assert.ok(rangeToks.some((x) => x.line === 2 && x.type === "comment"));
+    assert.deepStrictEqual(rangeToks, expectedFromFull);
+
+    // Also verify cached full-token slicing path on the already-cached URI
+    const { decoded: cachedRangeToks } = provider.runRange("file:///test/range-gap.step", "step", code, range);
+    assert.deepStrictEqual(cachedRangeToks, expectedFromFull);
+  });
 });

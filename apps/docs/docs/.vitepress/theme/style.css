@@ -281,7 +281,55 @@ body {
 }
 
 /* .ms-btn / .ms-btn-brand / .ms-btn-ghost / .ms-btn-lg come from
-   @modelscript/design-tokens/components.css (shared with apps/web). */
+   @modelscript/design-tokens/components.css (shared with apps/web).
+   Unify all docs primary CTAs on the hero cyan -> indigo gradient so light & dark keep crisp contrast. */
+.ms-btn-brand {
+  color: #ffffff !important;
+  background: linear-gradient(135deg, #0891b2 0%, #0284c7 52%, #4f46e5 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 8px 24px -6px rgba(14, 116, 144, 0.44),
+    0 2px 6px -1px rgba(2, 6, 23, 0.22);
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.ms-btn-brand:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 12px 28px -6px rgba(34, 211, 238, 0.5),
+    0 6px 16px -4px rgba(99, 102, 241, 0.42);
+}
+
+.dark .ms-btn-brand {
+  background: linear-gradient(135deg, #0891b2 0%, #0284c7 52%, #6366f1 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 26px -6px rgba(34, 211, 238, 0.36),
+    0 4px 14px -4px rgba(99, 102, 241, 0.38);
+}
+
+.dark .ms-btn-brand:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 14px 30px -6px rgba(34, 211, 238, 0.48),
+    0 6px 18px -4px rgba(99, 102, 241, 0.5);
+}
+
+/* Tighten VitePress's default 128px gap above VPFooter on landing pages. */
+.VPHome {
+  margin-bottom: 56px !important;
+}
+
+@media (max-width: 768px) {
+  .VPHome {
+    margin-bottom: 40px !important;
+  }
+}
 
 .ms-cta {
   position: relative;
@@ -737,4 +785,10 @@ html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
     max-width: none;
     margin-left: -60px;
   }
+}
+
+/* In-page anchors on landing pages land below the sticky navbar. */
+#showcase,
+#roi {
+  scroll-margin-top: calc(var(--vp-nav-height, 64px) + 16px);
 }

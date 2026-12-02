@@ -4,7 +4,7 @@
  * ModelScript ASPEN OneLiner / CAPE Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, choice, language, repeat, semanticToken, token } from "@modelscript/dsl";
 import { calculateBusFaultCurrents, calculateOvercurrentTripTime } from "./analysis/fault-solver.js";
 import { registerBuiltInOneLinerLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerOneLinerToDae } from "./dae/oneliner-to-dae.js";
@@ -188,8 +188,16 @@ export const onelinerLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", token(choice(/\/\/[^\r\n]*/, /;[^\r\n]*/, /#[^\r\n]*/)))],
+  rules: {
+    ...cardDeckRules,
+    Document: ($) => repeat(choice($["SectionHeader"]!, $["DeckToken"]!)),
+    SectionHeader: () => semanticToken("namespace", /\[[A-Za-z0-9_ /()-]+\]/, ["declaration"]),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default onelinerLanguage;

@@ -4,7 +4,7 @@
  * ModelScript IWA Activated Sludge Models (ASM) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { evaluateTakacsClarifierDerivatives } from "./clarifier/takacs.js";
 import { lowerAsmToDae } from "./dae/asm-to-dae.js";
 import { indexAsmDocument } from "./indexing.js";
@@ -159,8 +159,15 @@ export const asmLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    Comment: () => semanticToken("comment", /(?:\/\/[^\r\n]*|#[^\r\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
+  },
 });
 
 export default asmLanguage;

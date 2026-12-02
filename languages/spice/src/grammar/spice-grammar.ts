@@ -106,13 +106,18 @@ export const spiceNetlistGrammar = language({
         optional(seq("(", repeat($.ParamAssignment), ")")),
       ),
 
-    ParamAssignment: ($) => seq(semanticToken("parameter", field("param", $.Identifier)), "=", field("val", $.Value)),
+    ParamAssignment: ($) =>
+      seq(
+        semanticToken("parameter", field("param", $.Identifier)),
+        semanticToken("operator", "="),
+        field("val", $.Value),
+      ),
 
     ParamDirective: ($) =>
       seq(
         semanticToken("keyword", ".PARAM"),
         semanticToken("parameter", field("param", $.Identifier), ["declaration"]),
-        "=",
+        semanticToken("operator", "="),
         field("expr", choice($.Value, $.BraceExpr)),
       ),
 

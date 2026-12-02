@@ -2,7 +2,7 @@
 
 import type { EdgeUpdate as EdgeItem, PlacementItem } from "@modelscript/diagram/protocol";
 import { CstDocumentSession, CstTransaction, type CstTextEdit } from "@modelscript/dsl/unparser";
-import { Position, Range, TextEdit } from "vscode-languageserver";
+import { Position, Range, TextEdit } from "vscode-languageserver-types";
 import type { SyntaxNode } from "../../../src-gen/bindings.js";
 import {
   buildFallbackClassInstance,

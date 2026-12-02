@@ -2337,6 +2337,9 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
                   }
                 >
                   <div
+                    className="diagram-loading-spinner"
+                    role="status"
+                    aria-label="Loading diagram"
                     style={{
                       width: 36,
                       height: 36,
@@ -2352,6 +2355,11 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           })()}
         <style>{`
           @keyframes diagram-spin { to { transform: rotate(360deg); } }
+          @media (prefers-reduced-motion: reduce) {
+            .diagram-loading-spinner {
+              animation: none !important;
+            }
+          }
         `}</style>
       </div>
     </SharedScissor3DHost>

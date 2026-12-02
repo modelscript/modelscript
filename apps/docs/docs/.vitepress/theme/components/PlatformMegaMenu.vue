@@ -144,12 +144,12 @@ const feature: MegaMenuFeature = {
 };
 
 const footerLinks = computed<MegaMenuFooterLink[]>(() => [
+  { label: "Enterprise & Regulated Teams", href: "/enterprise", icon: "shield" },
   { label: networkLabel.value, href: networkHref.value, icon: "globe", target: "_blank" },
   { label: "Self-Hosting Guide", href: "/network/self-hosting", icon: "database" },
   { label: "Package Registry", href: "/network/package-registry", icon: "box" },
   { label: "Compiler Architecture", href: "/architecture/overview", icon: "cpu" },
   { label: "Algorithms Catalog (15 engines)", href: "/algorithms/overview", icon: "activity" },
-  { label: "Documentation Home", href: "/guide/introduction", icon: "globe" },
 ]);
 </script>
 
@@ -157,7 +157,7 @@ const footerLinks = computed<MegaMenuFooterLink[]>(() => [
   <NavMegaMenu
     menu-id="platform"
     label="Platform"
-    :active-prefixes="['/architecture/', '/algorithms/', '/network/']"
+    :active-prefixes="['/architecture/', '/algorithms/', '/network/', '/enterprise']"
     :columns="columns"
     :feature="feature"
     :footer-links="footerLinks"

@@ -45,7 +45,7 @@ export const relap5DeckGrammar = language({
       choice(
         seq(
           field("cardNumber", $.ComponentCardNum),
-          field("componentName", $.Identifier),
+          semanticToken("class", field("componentName", $.Identifier), ["declaration"]),
           field("componentType", $.VolumeType),
           optional($.CardWords1),
         ),
@@ -56,7 +56,7 @@ export const relap5DeckGrammar = language({
       choice(
         seq(
           field("cardNumber", $.ComponentCardNum),
-          field("componentName", $.Identifier),
+          semanticToken("class", field("componentName", $.Identifier), ["declaration"]),
           field("componentType", $.JunctionType),
           optional($.CardWords1),
         ),
@@ -71,31 +71,35 @@ export const relap5DeckGrammar = language({
 
     CardWords1: ($) => repeat1(field("word", $.CardWord)),
 
-    TerminalCard: ($) => choice(seq(".", optional($.EndKw)), "/", $.EndKw),
+    TerminalCard: ($) =>
+      choice(seq(semanticToken("keyword", "."), optional($.EndKw)), semanticToken("keyword", "/"), $.EndKw),
 
     TitleWord: ($) =>
       choice($.NumberLiteral, $.Identifier, $.HyphenWord, $.StringLiteral, $.VolumeType, $.JunctionType, ","),
 
     CardWord: ($) => choice($.TitleWord, $.TitleCardNum),
 
-    EqualsTitle: () => /=[^\r\n]*/,
-    TitleCardNum: () => choice("0000100", "100"),
-    ControlCardNum: () => choice("0000101", "101", "0000102", "102"),
-    TimeStepCardNum: () => choice("0000201", "201", "0000202", "202"),
+    EqualsTitle: () => semanticToken("string", /=[^\r\n]*/),
+    TitleCardNum: () => semanticToken("keyword", choice("0000100", "100")),
+    ControlCardNum: () => semanticToken("keyword", choice("0000101", "101", "0000102", "102")),
+    TimeStepCardNum: () => semanticToken("keyword", choice("0000201", "201", "0000202", "202")),
     VolumeType: () =>
-      choice("pipe", "branch", "annulus", "single_volume", "snglvol", "tmdv", "tmdpvol", "pump", "accum", "prizer"),
-    JunctionType: () => choice("snglj", "sngljn", "tmdpj", "tmdj", "valve", "mtplj"),
-    EndKw: () => choice("end", "END"),
-    ComponentCardNum: () => /(?:1[0-9]{2}|20[0-5]|20[7-9]|2[1-9][0-9])0000/,
-    HeatCardNum: () => /1[0-9]{3}0000/,
-    KineticsCardNum: () => /(?:300|600)0000/,
-    TripCardNum: () => /(?:206[0-9]{4}|5[0-9]{6})/,
-    CardNumber: () => /[0-9]{6,8}/,
+      semanticToken(
+        "type",
+        choice("pipe", "branch", "annulus", "single_volume", "snglvol", "tmdv", "tmdpvol", "pump", "accum", "prizer"),
+      ),
+    JunctionType: () => semanticToken("type", choice("snglj", "sngljn", "tmdpj", "tmdj", "valve", "mtplj")),
+    EndKw: () => semanticToken("keyword", choice("end", "END")),
+    ComponentCardNum: () => semanticToken("keyword", /(?:1[0-9]{2}|20[0-5]|20[7-9]|2[1-9][0-9])0000/),
+    HeatCardNum: () => semanticToken("keyword", /1[0-9]{3}0000/),
+    KineticsCardNum: () => semanticToken("keyword", /(?:300|600)0000/),
+    TripCardNum: () => semanticToken("keyword", /(?:206[0-9]{4}|5[0-9]{6})/),
+    CardNumber: () => semanticToken("number", /[0-9]{6,8}/),
 
-    CommentLine: () => /(?:\*|\$|\/\/)[^\r\n]*/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.:-]*/,
-    HyphenWord: () => /[0-9]+-[a-zA-Z0-9_.:-]+/,
-    NumberLiteral: () => /[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\\r\n]|\\.)*"|'([^'\\\r\n]|\\.)*'/,
+    CommentLine: () => semanticToken("comment", /(?:\*|\$|\/\/)[^\r\n]*/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.:-]*/),
+    HyphenWord: () => semanticToken("variable", /[0-9]+-[a-zA-Z0-9_.:-]+/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\\r\n]|\\.)*"|'([^'\\\r\n]|\\.)*'/),
   },
 });

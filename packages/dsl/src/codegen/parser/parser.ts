@@ -6,6 +6,11 @@ import { GLRTable, LRAutomaton } from "../../dsl/automata.js";
 import { NormalizedGrammar } from "../../dsl/grammar.js";
 import { LanguageOptions, SOURCE_PATH_SYMBOL, SOURCE_TEXT_SYMBOL } from "../../dsl/language.js";
 import { extractLanguageAST } from "../transpiler/ast-loader.js";
+import {
+  buildSemanticLegendState,
+  classifyTerminalByStructure,
+  extractSemanticModifierNames,
+} from "./semantic-tokens.js";
 
 import {
   aliasCode,
@@ -997,100 +1002,14 @@ export function generateParserTables(
   // Section 7: LSP Semantic Highlighting, Folding, Outline & Scope Indexing Tables
   // Pre-seed with the canonical global LSP legend so every compiled WASM parser emits
   // directly compatible tokenTypeId / bitmask values without per-language remapping.
-  const CANONICAL_TOKEN_TYPES = [
-    "keyword",
-    "type",
-    "class",
-    "variable",
-    "parameter",
-    "function",
-    "string",
-    "number",
-    "operator",
-    "comment",
-    "namespace",
-    "enumMember",
-  ];
-  const CANONICAL_TOKEN_MODIFIERS = ["declaration", "readonly"];
-  const tokenTypesMap = new Map<string, number>(CANONICAL_TOKEN_TYPES.map((t, i) => [t, i]));
-  const tokenModifiersMap = new Map<string, number>(CANONICAL_TOKEN_MODIFIERS.map((m, i) => [m, i]));
-
-  for (const p of sortedProds) {
-    if (p.semantics) {
-      for (const s of p.semantics) {
-        if (!tokenTypesMap.has(s.type)) tokenTypesMap.set(s.type, tokenTypesMap.size);
-        const mods = Array.isArray(s.modifiers) ? s.modifiers : Object.keys(s.modifiers || {});
-        for (const m of mods) {
-          if (!tokenModifiersMap.has(m)) tokenModifiersMap.set(m, tokenModifiersMap.size);
-        }
-      }
-    }
-  }
-
-  // Auto-classify word-like quoted keyword terminals and standard token/literal symbols
-  // when not explicitly overridden by `semanticToken(...)` annotations.
-  const WORD_KEYWORD_LITERAL_RE = /^"[a-zA-Z_][a-zA-Z0-9_-]*"$/;
-  const AUTO_COMMENT_SYMS = new Set([
-    "Comment",
-    "COMMENT",
-    "CommentLine",
-    "LineComment",
-    "BlockComment",
-    "IniComment",
-    "CommentCard",
-    "LINE_COMMENT",
-    "BLOCK_COMMENT",
-    "REGULAR_COMMENT",
-    "ML_NOTE",
-    "SL_NOTE",
-    "comment",
-    "line_comment",
-    "block_comment",
-  ]);
-  const AUTO_STRING_SYMS = new Set([
-    "StringLiteral",
-    "STRING",
-    "DeckString",
-    "IniString",
-    "QuotedString",
-    "LiteralString",
-    "string_literal",
-    "description_string",
-    "STRING_VALUE",
-  ]);
-  const AUTO_NUMBER_SYMS = new Set([
-    "NumberLiteral",
-    "NUMBER",
-    "DeckNumber",
-    "IniNumber",
-    "IntegerLiteral",
-    "Number",
-    "SignedNumber",
-    "INTEGER",
-    "REAL",
-    "UNSIGNED_INTEGER",
-    "UNSIGNED_REAL",
-    "unsigned_integer",
-    "unsigned_real",
-    "LiteralInteger",
-    "LiteralReal",
-  ]);
-  const AUTO_BOOLEAN_SYMS = new Set(["BooleanLiteral", "BOOLEAN", "LiteralBoolean"]);
-  const AUTO_IDENT_SYMS = new Set([
-    "Identifier",
-    "IDENTIFIER",
-    "IDENT",
-    "identifier",
-    "DeckIdentifier",
-    "IniIdentifier",
-    "Name",
-    "ID",
-    "QUALIFIED_IDENT",
-  ]);
+  const { tokenTypesMap, tokenModifiersMap, extraSemantics } = buildSemanticLegendState(grammar);
 
   const typeSemantics: number[] = new Array(maxSymbolId + 1).fill(-1);
   const typeSemanticData: number[] = [];
-  const semanticsBySymId = new Map<number, Map<number, { type: number; bitmask: number }>>();
+  const semanticsBySymId = new Map<
+    number,
+    Map<string, { index: number; expectedSymId: number; type: number; bitmask: number }>
+  >();
 
   for (const p of sortedProds) {
     if (!p.semantics) continue;
@@ -1098,47 +1017,62 @@ export function generateParserTables(
     if (symId < 1 || symId > maxSymbolId) continue;
     let semanticsList = semanticsBySymId.get(symId);
     if (!semanticsList) {
-      semanticsList = new Map<number, { type: number; bitmask: number }>();
+      semanticsList = new Map();
       semanticsBySymId.set(symId, semanticsList);
     }
     for (const s of p.semantics) {
       let bitmask = 0;
-      const mods = Array.isArray(s.modifiers) ? s.modifiers : Object.keys(s.modifiers || {});
-      for (const m of mods) {
+      for (const m of extractSemanticModifierNames(s.modifiers)) {
         bitmask |= 1 << tokenModifiersMap.get(m)!;
       }
       const typeIdx = tokenTypesMap.get(s.type)!;
-      const existing = semanticsList.get(s.index);
+      const aliasEntry = p.aliases?.find((a) => a.index === s.index);
+      const expectedSymName = aliasEntry
+        ? aliasEntry.target
+        : s.index >= 0 && s.index < p.right.length
+          ? p.right[s.index]
+          : undefined;
+      const expectedSymId = expectedSymName ? symToInt.get(expectedSymName) || 0 : 0;
+      const entryKey = `${s.index}:${expectedSymId}`;
+      const existing = semanticsList.get(entryKey);
       if (!existing) {
-        semanticsList.set(s.index, { type: typeIdx, bitmask });
+        semanticsList.set(entryKey, { index: s.index, expectedSymId, type: typeIdx, bitmask });
       } else if (existing.type === typeIdx) {
         existing.bitmask |= bitmask;
       }
     }
   }
 
+  for (const ex of extraSemantics) {
+    if (ex.symId < 1 || ex.symId > maxSymbolId) continue;
+    let semanticsList = semanticsBySymId.get(ex.symId);
+    if (semanticsList && semanticsList.has("-1:0")) continue;
+    if (!semanticsList) {
+      semanticsList = new Map();
+      semanticsBySymId.set(ex.symId, semanticsList);
+    }
+    let bitmask = 0;
+    for (const m of extractSemanticModifierNames(ex.modifiers)) {
+      bitmask |= 1 << tokenModifiersMap.get(m)!;
+    }
+    semanticsList.set("-1:0", { index: -1, expectedSymId: 0, type: tokenTypesMap.get(ex.type)!, bitmask });
+  }
+
   const addAutoSelfSemantic = (symId: number, tokenTypeName: string) => {
     let semanticsList = semanticsBySymId.get(symId);
     if (semanticsList && semanticsList.size > 0) return;
     if (!semanticsList) {
-      semanticsList = new Map<number, { type: number; bitmask: number }>();
+      semanticsList = new Map();
       semanticsBySymId.set(symId, semanticsList);
     }
-    semanticsList.set(-1, { type: tokenTypesMap.get(tokenTypeName)!, bitmask: 0 });
+    semanticsList.set("-1:0", { index: -1, expectedSymId: 0, type: tokenTypesMap.get(tokenTypeName)!, bitmask: 0 });
   };
 
   for (const [symName, symId] of symToInt.entries()) {
     if (symId < 1 || symId > maxSymbolId) continue;
-    if (WORD_KEYWORD_LITERAL_RE.test(symName) || AUTO_BOOLEAN_SYMS.has(symName)) {
-      addAutoSelfSemantic(symId, "keyword");
-    } else if (AUTO_COMMENT_SYMS.has(symName)) {
-      addAutoSelfSemantic(symId, "comment");
-    } else if (AUTO_STRING_SYMS.has(symName)) {
-      addAutoSelfSemantic(symId, "string");
-    } else if (AUTO_NUMBER_SYMS.has(symName)) {
-      addAutoSelfSemantic(symId, "number");
-    } else if (AUTO_IDENT_SYMS.has(symName)) {
-      addAutoSelfSemantic(symId, "variable");
+    const inferredType = classifyTerminalByStructure(symName);
+    if (inferredType) {
+      addAutoSelfSemantic(symId, inferredType);
     }
   }
 
@@ -1147,8 +1081,9 @@ export function generateParserTables(
     if (semanticsList && semanticsList.size > 0) {
       typeSemantics[symId] = typeSemanticData.length;
       typeSemanticData.push(semanticsList.size);
-      for (const [index, sem] of semanticsList.entries()) {
-        typeSemanticData.push(index);
+      for (const sem of semanticsList.values()) {
+        typeSemanticData.push(sem.index);
+        typeSemanticData.push(sem.expectedSymId);
         typeSemanticData.push(sem.type);
         typeSemanticData.push(sem.bitmask);
       }
@@ -1240,7 +1175,13 @@ export function generateParserTables(
     for (const [symName, symId] of symToInt.entries()) {
       if (symId < 1 || symId > maxSymbolId) continue;
       if (symName.startsWith("_") || symName.startsWith('"') || symName.startsWith("/")) continue;
-      if (AUTO_COMMENT_SYMS.has(symName)) {
+      const commentTypeId = tokenTypesMap.get("comment");
+      const symSem = semanticsBySymId.get(symId);
+      const isCommentSym =
+        commentTypeId !== undefined &&
+        symSem !== undefined &&
+        Array.from(symSem.values()).some((s) => s.type === commentTypeId);
+      if (isCommentSym) {
         typeIsFolding[symId] = 1 | (1 << 1); // kind = comment
       } else if (blockRuleSymIds.has(symId) || AUTO_FOLDING_NAME_RE.test(symName)) {
         typeIsFolding[symId] = 1;

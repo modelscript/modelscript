@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, seq } from "@modelscript/dsl";
+import { choice, language, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInAspenLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerAspenToDae } from "./dae/aspen-to-dae.js";
 import { canIndexAspen, indexAspenDocument } from "./indexing.js";
@@ -27,14 +27,15 @@ const aspenGrammar = language({
         $.StarToken,
       ),
     ParenGroup: ($) => seq("(", repeat($.DeckToken), ")"),
-    DeckString: () => /'[^'\r\n]*'|"[^"\r\n]*"/,
-    DeckNumber: () => /[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?|[-+]?\.[0-9]+([eE][-+]?[0-9]+)?/,
-    DeckIdentifier: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
-    EqualsToken: () => "=",
-    SlashToken: () => "/",
-    ColonToken: () => ":",
-    StarToken: () => "*",
-    DeckComment: () => /[;#][^\r\n]*/,
+    DeckString: () => semanticToken("string", /'[^'\r\n]*'|"[^"\r\n]*"/),
+    DeckNumber: () =>
+      semanticToken("number", /[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?|[-+]?\.[0-9]+([eE][-+]?[0-9]+)?/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.:-]*/),
+    EqualsToken: () => semanticToken("operator", "="),
+    SlashToken: () => semanticToken("operator", "/"),
+    ColonToken: () => semanticToken("operator", ":"),
+    StarToken: () => semanticToken("operator", "*"),
+    DeckComment: () => semanticToken("comment", /[;#][^\r\n]*/),
   },
 });
 

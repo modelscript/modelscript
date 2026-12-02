@@ -2494,6 +2494,7 @@ export default function RlvrEnvsHubPage() {
                 <ModelScriptRlvrSandboxPanel
                   key={activeSandbox.sessionKey}
                   documentUri={`rlvr://${activeSandbox.env.id}`}
+                  activeFileName={activeSandbox.env.title}
                   dialect={activeSandbox.env.dialect}
                   manifestYaml={activeSandbox.env.manifestYaml}
                   colorMode={colorMode}

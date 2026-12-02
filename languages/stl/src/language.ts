@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInStlLibrarySync } from "./catalog/library-package-adapter.js";
 import { StlErrorCode } from "./errors.js";
 import { stlIndexing } from "./indexing.js";
@@ -39,40 +39,45 @@ export const stlLanguage = language({
 
     SolidBlock: ($) =>
       seq(
-        "solid",
-        optional(field("name", $["Identifier"]!)),
+        semanticToken("keyword", "solid"),
+        optional(field("name", semanticToken("class", $["Identifier"]!, ["declaration"]))),
         repeat($["FacetBlock"]!),
-        "endsolid",
-        optional(field("endName", $["Identifier"]!)),
+        semanticToken("keyword", "endsolid"),
+        optional(field("endName", semanticToken("class", $["Identifier"]!))),
       ),
 
     FacetBlock: ($) =>
       seq(
-        "facet",
-        "normal",
+        semanticToken("keyword", "facet"),
+        semanticToken("keyword", "normal"),
         field("nx", $["NumberLiteral"]!),
         field("ny", $["NumberLiteral"]!),
         field("nz", $["NumberLiteral"]!),
         $["OuterLoop"]!,
-        "endfacet",
+        semanticToken("keyword", "endfacet"),
       ),
 
     OuterLoop: ($) =>
       seq(
-        "outer",
-        "loop",
+        semanticToken("keyword", "outer"),
+        semanticToken("keyword", "loop"),
         field("v0", $["VertexLine"]!),
         field("v1", $["VertexLine"]!),
         field("v2", $["VertexLine"]!),
-        "endloop",
+        semanticToken("keyword", "endloop"),
       ),
 
     VertexLine: ($) =>
-      seq("vertex", field("x", $["NumberLiteral"]!), field("y", $["NumberLiteral"]!), field("z", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", "vertex"),
+        field("x", $["NumberLiteral"]!),
+        field("y", $["NumberLiteral"]!),
+        field("z", $["NumberLiteral"]!),
+      ),
 
-    NumberLiteral: () => /[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    Whitespace: () => choice(/[ \t\r\n]+/, /#[^\r\n]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    Whitespace: () => choice(/[ \t\r\n]+/, semanticToken("comment", /#[^\r\n]*/)),
   },
 });
 

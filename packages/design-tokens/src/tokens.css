@@ -4,8 +4,9 @@
  * and elevation across apps/docs (VitePress), apps/web, and IDE webviews.
  *
  * Light is the :root default. Dark mode activates with either
- *   - `.dark` on <html>               (VitePress)
- *   - `[data-theme="dark"]` on <html> (apps/web)
+ *   - `.dark` on <html>                    (VitePress)
+ *   - `[data-theme="dark"]` on <html>      (apps/web)
+ *   - `[data-color-mode="dark"]` on <html> (Primer / IDE webviews)
  *
  * Consumers map their framework variables onto these (e.g. --vp-c-brand-1,
  * Primer --bgColor-*, app --color-*). Do not hardcode hex values in app code;
@@ -52,14 +53,25 @@
 
   /* ── Semantic status ── */
   --ms-success: #059669;
+  --ms-success-fg: #047857;
+  --ms-success-emphasis: #15803d;
   --ms-warning: #d97706;
+  --ms-warning-fg: #92400e;
+  --ms-warning-emphasis: #b45309;
   --ms-danger: #e11d48;
+  --ms-danger-emphasis: #e11d48;
+  --ms-danger-fg: #be123c;
+  --ms-danger-bg: color-mix(in srgb, #e11d48 12%, transparent);
+  --ms-danger-border: color-mix(in srgb, #e11d48 32%, transparent);
   --ms-info: #0891b2;
 
   /* ── Compatibility aliases (prevents dark-only fallbacks across language panels) ── */
   --ms-surface: var(--ms-bg);
   --ms-surface-2: var(--ms-bg-alt);
   --ms-surface-elevated: var(--ms-bg-elv);
+  --ms-bg-canvas: var(--ms-bg);
+  --ms-bg-surface: var(--ms-bg-alt);
+  --ms-bg-hover: var(--ms-surface-hover);
   --ms-text: var(--ms-text-1);
   --ms-text-muted: var(--ms-text-2);
   --ms-accent: var(--ms-brand);
@@ -94,6 +106,11 @@
   --ms-status-info-fg: #0369a1;
   --ms-status-info-bg: color-mix(in srgb, #0891b2 12%, transparent);
   --ms-status-info-border: color-mix(in srgb, #0891b2 32%, transparent);
+
+  --ms-status-success-fg: var(--ms-status-pass-fg);
+  --ms-status-danger-fg: var(--ms-status-fail-fg);
+  --ms-status-danger-bg: var(--ms-status-fail-bg);
+  --ms-status-danger-border: var(--ms-status-fail-border);
 
   /* ── Unified Maturity Tier Badges (Stable = Emerald, Beta = Sky/Cyan, Preview = Amber) ── */
   --ms-tier-stable: #047857;
@@ -201,13 +218,44 @@
   --ms-control-sm: 30px;
   --ms-control-md: 36px;
   --ms-control-lg: 44px;
+
+  /* ── Canonical Scales (Font Size, Spacing, Z-Index, Motion) ── */
+  --ms-font-size-2xs: 10px;
+  --ms-font-size-xs: 11px;
+  --ms-font-size-sm: 12px;
+  --ms-font-size-md: 13px;
+  --ms-font-size-lg: 14px;
+  --ms-font-size-xl: 16px;
+  --ms-font-size-2xl: 20px;
+
+  --ms-space-1: 4px;
+  --ms-space-2: 8px;
+  --ms-space-3: 12px;
+  --ms-space-4: 16px;
+  --ms-space-5: 20px;
+  --ms-space-6: 24px;
+  --ms-space-8: 32px;
+
+  --ms-z-base: 1;
+  --ms-z-overlay: 20;
+  --ms-z-dock: 40;
+  --ms-z-popover: 100;
+  --ms-z-modal: 1000;
+  --ms-z-toast: 1200;
+
+  --ms-duration-fast: 120ms;
+  --ms-duration-base: 160ms;
+  --ms-duration-slow: 240ms;
+  --ms-ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dark,
-[data-theme="dark"] {
-  --ms-brand: #0891b2;
-  --ms-brand-hover: #06b6d4;
-  --ms-brand-active: #0e7490;
+[data-theme="dark"],
+[data-color-mode="dark"] {
+  --ms-brand: #0e7490;
+  --ms-brand-hover: #155e75;
+  --ms-brand-active: #164e63;
+  --ms-brand-contrast: #ffffff;
   --ms-brand-soft: rgba(34, 211, 238, 0.14);
   --ms-brand-shadow: 0 10px 30px -10px rgba(6, 182, 212, 0.55);
   --ms-spinner-color: #22d3ee;
@@ -234,13 +282,24 @@
   --ms-link-hover: #67e8f9;
 
   --ms-success: #34d399;
+  --ms-success-fg: #34d399;
+  --ms-success-emphasis: #22c55e;
   --ms-warning: #fbbf24;
+  --ms-warning-fg: #fbbf24;
+  --ms-warning-emphasis: #f59e0b;
   --ms-danger: #fb7185;
+  --ms-danger-emphasis: #fb7185;
+  --ms-danger-fg: #fb7185;
+  --ms-danger-bg: color-mix(in srgb, #fb7185 15%, transparent);
+  --ms-danger-border: color-mix(in srgb, #fb7185 38%, transparent);
   --ms-info: #22d3ee;
 
   --ms-surface: var(--ms-bg);
   --ms-surface-2: var(--ms-bg-alt);
   --ms-surface-elevated: var(--ms-bg-elv);
+  --ms-bg-canvas: var(--ms-bg);
+  --ms-bg-surface: var(--ms-bg-alt);
+  --ms-bg-hover: var(--ms-surface-hover);
   --ms-text: var(--ms-text-1);
   --ms-text-muted: var(--ms-text-2);
   --ms-accent: var(--ms-brand);
@@ -266,6 +325,11 @@
   --ms-status-info-fg: #38bdf8;
   --ms-status-info-bg: color-mix(in srgb, #38bdf8 15%, transparent);
   --ms-status-info-border: color-mix(in srgb, #38bdf8 38%, transparent);
+
+  --ms-status-success-fg: var(--ms-status-pass-fg);
+  --ms-status-danger-fg: var(--ms-status-fail-fg);
+  --ms-status-danger-bg: var(--ms-status-fail-bg);
+  --ms-status-danger-border: var(--ms-status-fail-border);
 
   /* ── Unified Maturity Tier Badges (Dark: Luminous) ── */
   --ms-tier-stable: #34d399;
@@ -363,4 +427,33 @@ samp,
 
 .ms-num {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes ms-spinner-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .ms-spinner,
+  .spinner-spin,
+  .diagram-loading-spinner,
+  :root .ms-spinner,
+  :root .spinner-spin,
+  :root .diagram-loading-spinner {
+    animation: ms-spinner-rotate 2.4s steps(8, end) infinite !important;
+  }
 }

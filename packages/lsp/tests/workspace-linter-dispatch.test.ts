@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
-import { hasWorkspaceLinter, runWorkspaceLinterForDocument } from "../src/services/workspace-linter-dispatch.js";
+import {
+  hasWorkspaceLinter,
+  resolveWorkspaceDiagnosticRange,
+  runWorkspaceLinterForDocument,
+} from "../src/services/workspace-linter-dispatch.js";
 
 const ALL_30_WORKSPACE_LANGS = [
   "cgmes",
@@ -441,4 +445,148 @@ test("runWorkspaceLinterForDocument preserves full attribute value range for SSP
     const slice = lines[d.range.start.line]!.slice(d.range.start.character, d.range.end.character);
     assert.equal(slice, expectedVal);
   }
+});
+
+test("resolveWorkspaceDiagnosticRange expands 0-width spans and resolves quoted identifiers", () => {
+  const source = ["", "  module Main", "    use missing_mod", "  end module"].join("\n");
+
+  // 1. Omitted endColumn pointing at token start -> expands to token end
+  const tokenRange = resolveWorkspaceDiagnosticRange(
+    {
+      uri: "file:///main.f90",
+      code: "F3002",
+      rule: "missing-module",
+      severity: "error",
+      message: "Module 'missing_mod' not found",
+      line: 3,
+      column: 9,
+    },
+    source,
+  );
+  assert.deepEqual(tokenRange, {
+    start: { line: 2, character: 8 },
+    end: { line: 2, character: 19 },
+  });
+
+  // 2. Omitted endColumn and column on indented line -> expands to trimmed line end
+  const trimmedLineRange = resolveWorkspaceDiagnosticRange(
+    {
+      uri: "file:///main.f90",
+      code: "F3002",
+      rule: "missing-module",
+      severity: "error",
+      message: "Issue on line 3",
+      line: 3,
+    },
+    source,
+  );
+  assert.deepEqual(trimmedLineRange, {
+    start: { line: 2, character: 0 },
+    end: { line: 2, character: 19 },
+  });
+
+  // 3. Explicit 0-width endColumn <= column -> expands to token end
+  const zeroWidthRange = resolveWorkspaceDiagnosticRange(
+    {
+      uri: "file:///main.f90",
+      code: "F3002",
+      rule: "missing-module",
+      severity: "error",
+      message: "Zero width",
+      line: 3,
+      column: 9,
+      endLine: 3,
+      endColumn: 9,
+    },
+    source,
+  );
+  assert.deepEqual(zeroWidthRange, {
+    start: { line: 2, character: 8 },
+    end: { line: 2, character: 19 },
+  });
+
+  // 4. Omitted line with quoted identifier in message -> locates token in document
+  const quotedRange = resolveWorkspaceDiagnosticRange(
+    {
+      uri: "file:///main.f90",
+      code: "F3002",
+      rule: "missing-module",
+      severity: "error",
+      message: "Unresolved reference to 'missing_mod'",
+    },
+    source,
+  );
+  assert.deepEqual(quotedRange, {
+    start: { line: 2, character: 8 },
+    end: { line: 2, character: 19 },
+  });
+
+  // 5. Omitted line with no matching quoted identifier -> falls back to first non-empty line
+  const firstLineRange = resolveWorkspaceDiagnosticRange(
+    {
+      uri: "file:///main.f90",
+      code: "F3002",
+      rule: "missing-module",
+      severity: "error",
+      message: "General workspace issue for 'nonexistent'",
+    },
+    source,
+  );
+  assert.deepEqual(firstLineRange, {
+    start: { line: 1, character: 2 },
+    end: { line: 1, character: 13 },
+  });
+
+  // 6. Missing sourceText -> minimum startChar + 1 (never 0-width)
+  const noSourceRange = resolveWorkspaceDiagnosticRange({
+    uri: "file:///main.f90",
+    code: "F3002",
+    rule: "missing-module",
+    severity: "error",
+    message: "Issue",
+    line: 2,
+    column: 4,
+  });
+  assert.deepEqual(noSourceRange, {
+    start: { line: 1, character: 3 },
+    end: { line: 1, character: 4 },
+  });
+});
+
+test("runWorkspaceLinterForDocument emits non-empty ranges for cross-domain diagnostics without line numbers", async () => {
+  const pscx = [
+    '<project name="GridCase" version="5.0.0">',
+    '  <param name="f_base" value="50.0"/>',
+    "</project>",
+  ].join("\n");
+  const raw = [
+    "0, 100.0, 33, 0, 0, 60.0 /",
+    "GridCase",
+    "2026",
+    "1, 'POI', 230.0, 3, 1, 1, 1, 1.0, 0.0",
+    "0 / END OF BUS DATA",
+    "Q",
+  ].join("\n");
+
+  const diags: Diagnostic[] = [];
+  await runWorkspaceLinterForDocument(
+    "pscad",
+    {
+      "file:///proj/grid.pscx": pscx,
+      "file:///proj/grid.raw": raw,
+    },
+    "file:/proj/grid.pscx",
+    diags,
+  );
+
+  const driftDiag = diags.find((d) => d.code === "X7001");
+  assert.ok(driftDiag, "Expected X7001 frequency drift diagnostic");
+  assert.ok(
+    driftDiag.range.end.line > driftDiag.range.start.line ||
+      driftDiag.range.end.character > driftDiag.range.start.character,
+    `Expected non-empty range, got ${JSON.stringify(driftDiag.range)}`,
+  );
+  // Quoted project name 'GridCase' appears on line 0 in grid.pscx
+  assert.equal(driftDiag.range.start.line, 0);
+  assert.equal(pscx.split("\n")[0]!.slice(driftDiag.range.start.character, driftDiag.range.end.character), "GridCase");
 });

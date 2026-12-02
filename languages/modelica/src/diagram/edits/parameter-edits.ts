@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { CstUnparser } from "@modelscript/dsl";
-import { Position, Range, TextEdit } from "vscode-languageserver";
+import { Position, Range, TextEdit } from "vscode-languageserver-types";
 import { Cst } from "../../../src-gen/bindings.js";
 import { containsWholeWordOutsideStrings, isAsciiWhitespaceCode } from "../../flattener/expressions/index.js";
 import { findBalancedClose, offsetToPosition, scanModelicaClassLayout } from "../scanner.js";

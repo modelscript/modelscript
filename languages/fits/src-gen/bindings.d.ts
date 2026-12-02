@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,26 +1460,27 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  FitsDocument = 41,
-  HduHeader = 42,
-  MandatoryCard = 43,
-  ScalingCard = 44,
-  TableCard = 45,
-  WcsCard = 46,
-  GenericKeywordCard = 47,
-  HistoryCard = 48,
-  CommentCard = 49,
-  CardValue = 50,
-  START = 51,
-  _START = 51,
-  EndCard = 61,
-  InlineComment = 63,
-  CommentaryText = 64,
-  IndexedTableKeyword = 65,
-  KeywordIdentifier = 66,
-  BooleanLiteral = 67,
-  NumberLiteral = 68,
-  StringLiteral = 69,
+  FitsDocument = 43,
+  HduHeader = 44,
+  MandatoryCard = 45,
+  ScalingCard = 46,
+  TableCard = 47,
+  WcsCard = 48,
+  GenericKeywordCard = 49,
+  HistoryCard = 50,
+  CommentCard = 51,
+  CardValue = 52,
+  BooleanLiteral = 53,
+  START = 54,
+  _START = 54,
+  EndCard = 65,
+  InlineComment = 67,
+  HistoryLine = 68,
+  CommentLine = 69,
+  IndexedTableKeyword = 70,
+  KeywordIdentifier = 71,
+  NumberLiteral = 73,
+  StringLiteral = 74,
   EOF = 1023,
 }
 
@@ -1465,8 +1489,6 @@ export declare enum FieldId {
   keyword = 1,
   Value = 2,
   value = 2,
-  Text = 3,
-  text = 3,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1514,6 +1536,10 @@ export interface CardValueNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CardValue;
 }
 export declare function isCardValue(node: SyntaxNode | null | undefined): node is CardValueNode;
+export interface BooleanLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BooleanLiteral;
+}
+export declare function isBooleanLiteral(node: SyntaxNode | null | undefined): node is BooleanLiteralNode;
 export interface EndCardNode extends SyntaxNode {
   readonly typeId: SyntaxKind.EndCard;
 }
@@ -1522,10 +1548,14 @@ export interface InlineCommentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.InlineComment;
 }
 export declare function isInlineComment(node: SyntaxNode | null | undefined): node is InlineCommentNode;
-export interface CommentaryTextNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.CommentaryText;
+export interface HistoryLineNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.HistoryLine;
 }
-export declare function isCommentaryText(node: SyntaxNode | null | undefined): node is CommentaryTextNode;
+export declare function isHistoryLine(node: SyntaxNode | null | undefined): node is HistoryLineNode;
+export interface CommentLineNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CommentLine;
+}
+export declare function isCommentLine(node: SyntaxNode | null | undefined): node is CommentLineNode;
 export interface IndexedTableKeywordNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IndexedTableKeyword;
 }
@@ -1534,10 +1564,6 @@ export interface KeywordIdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.KeywordIdentifier;
 }
 export declare function isKeywordIdentifier(node: SyntaxNode | null | undefined): node is KeywordIdentifierNode;
-export interface BooleanLiteralNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.BooleanLiteral;
-}
-export declare function isBooleanLiteral(node: SyntaxNode | null | undefined): node is BooleanLiteralNode;
 export interface NumberLiteralNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NumberLiteral;
 }
@@ -1608,20 +1634,21 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is HistoryCardNode;
-    text(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    textList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const CommentCard: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CommentCardNode;
-    text(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    textList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const CardValue: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CardValueNode;
+  };
+  export const BooleanLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BooleanLiteralNode;
   };
   export const EndCard: {
     readonly typeId: number;
@@ -1633,10 +1660,15 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is InlineCommentNode;
   };
-  export const CommentaryText: {
+  export const HistoryLine: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is CommentaryTextNode;
+    is(node: SyntaxNode | null | undefined): node is HistoryLineNode;
+  };
+  export const CommentLine: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CommentLineNode;
   };
   export const IndexedTableKeyword: {
     readonly typeId: number;
@@ -1647,11 +1679,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is KeywordIdentifierNode;
-  };
-  export const BooleanLiteral: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is BooleanLiteralNode;
   };
   export const NumberLiteral: {
     readonly typeId: number;

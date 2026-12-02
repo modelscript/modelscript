@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInAsn1LibrarySync } from "./catalog/library-package-adapter.js";
 import { Asn1ErrorCode } from "./errors.js";
 import { asn1Indexing } from "./indexing.js";
@@ -38,42 +38,57 @@ export const asn1Language = language({
     ModuleDefinition: ($) =>
       seq(
         repeat($["Comment"]!),
-        field("name", $["Identifier"]!),
+        field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
         optional($["OidValue"]!),
-        "DEFINITIONS",
+        semanticToken("keyword", "DEFINITIONS"),
         optional($["TagDefault"]!),
-        optional(seq("EXTENSIBILITY", "IMPLIED")),
-        "::=",
-        "BEGIN",
+        optional(seq(semanticToken("keyword", "EXTENSIBILITY"), semanticToken("keyword", "IMPLIED"))),
+        semanticToken("operator", "::="),
+        semanticToken("keyword", "BEGIN"),
         optional($["ExportsClause"]!),
         optional($["ImportsClause"]!),
         repeat(choice($["TypeAssignment"]!, $["ValueAssignment"]!, $["Comment"]!)),
-        "END",
+        semanticToken("keyword", "END"),
         repeat($["Comment"]!),
       ),
 
-    TagDefault: () => choice(seq("AUTOMATIC", "TAGS"), seq("EXPLICIT", "TAGS"), seq("IMPLICIT", "TAGS")),
+    TagDefault: () =>
+      choice(
+        seq(semanticToken("keyword", "AUTOMATIC"), semanticToken("keyword", "TAGS")),
+        seq(semanticToken("keyword", "EXPLICIT"), semanticToken("keyword", "TAGS")),
+        seq(semanticToken("keyword", "IMPLICIT"), semanticToken("keyword", "TAGS")),
+      ),
 
-    ExportsClause: ($) => seq("EXPORTS", choice("ALL", seq($["Identifier"]!, repeat(seq(",", $["Identifier"]!)))), ";"),
+    ExportsClause: ($) =>
+      seq(
+        semanticToken("keyword", "EXPORTS"),
+        choice(semanticToken("keyword", "ALL"), seq($["Identifier"]!, repeat(seq(",", $["Identifier"]!)))),
+        ";",
+      ),
 
-    ImportsClause: ($) => seq("IMPORTS", repeat($["SymbolsFromModule"]!), ";"),
+    ImportsClause: ($) => seq(semanticToken("keyword", "IMPORTS"), repeat($["SymbolsFromModule"]!), ";"),
 
     SymbolsFromModule: ($) =>
       seq(
         $["Identifier"]!,
         repeat(seq(",", $["Identifier"]!)),
-        "FROM",
-        field("fromModule", $["Identifier"]!),
+        semanticToken("keyword", "FROM"),
+        field("fromModule", semanticToken("namespace", $["Identifier"]!)),
         optional($["OidValue"]!),
       ),
 
-    TypeAssignment: ($) => seq(field("name", $["Identifier"]!), "::=", field("type", $["TypeExpr"]!)),
+    TypeAssignment: ($) =>
+      seq(
+        field("name", semanticToken("type", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "::="),
+        field("type", $["TypeExpr"]!),
+      ),
 
     ValueAssignment: ($) =>
       seq(
-        field("name", $["Identifier"]!),
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
         field("type", $["TypeExpr"]!),
-        "::=",
+        semanticToken("operator", "::="),
         field("value", choice($["OidValue"]!, $["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
       ),
 
@@ -90,83 +105,120 @@ export const asn1Language = language({
         $["TypeReference"]!,
       ),
 
-    TaggedType: ($) => seq($["Tag"]!, optional(choice("EXPLICIT", "IMPLICIT")), $["TypeExpr"]!),
+    TaggedType: ($) =>
+      seq($["Tag"]!, optional(semanticToken("keyword", choice("EXPLICIT", "IMPLICIT"))), $["TypeExpr"]!),
 
     Tag: ($) =>
-      seq("[", optional(choice("UNIVERSAL", "APPLICATION", "PRIVATE")), field("tagNumber", $["NumberLiteral"]!), "]"),
+      seq(
+        "[",
+        optional(semanticToken("keyword", choice("UNIVERSAL", "APPLICATION", "PRIVATE"))),
+        field("tagNumber", $["NumberLiteral"]!),
+        "]",
+      ),
 
-    SequenceType: ($) => seq("SEQUENCE", "{", optional($["ComponentList"]!), "}"),
+    SequenceType: ($) => seq(semanticToken("keyword", "SEQUENCE"), "{", optional($["ComponentList"]!), "}"),
 
-    SetType: ($) => seq("SET", "{", optional($["ComponentList"]!), "}"),
+    SetType: ($) => seq(semanticToken("keyword", "SET"), "{", optional($["ComponentList"]!), "}"),
 
-    ChoiceType: ($) => seq("CHOICE", "{", optional($["ComponentList"]!), "}"),
+    ChoiceType: ($) => seq(semanticToken("keyword", "CHOICE"), "{", optional($["ComponentList"]!), "}"),
 
-    SequenceOfType: ($) => seq("SEQUENCE", optional($["Constraint"]!), "OF", $["TypeExpr"]!),
+    SequenceOfType: ($) =>
+      seq(
+        semanticToken("keyword", "SEQUENCE"),
+        optional($["Constraint"]!),
+        semanticToken("keyword", "OF"),
+        $["TypeExpr"]!,
+      ),
 
-    SetOfType: ($) => seq("SET", optional($["Constraint"]!), "OF", $["TypeExpr"]!),
+    SetOfType: ($) =>
+      seq(semanticToken("keyword", "SET"), optional($["Constraint"]!), semanticToken("keyword", "OF"), $["TypeExpr"]!),
 
     ComponentList: ($) => seq($["ComponentItem"]!, repeat(seq(",", $["ComponentItem"]!))),
 
     ComponentItem: ($) =>
       choice(
-        "...",
+        semanticToken("operator", "..."),
         seq(
-          field("name", $["Identifier"]!),
+          field("name", semanticToken("property", $["Identifier"]!, ["declaration"])),
           field("type", $["TypeExpr"]!),
           optional(
             choice(
-              "OPTIONAL",
-              seq("DEFAULT", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!, $["OidValue"]!)),
+              semanticToken("keyword", "OPTIONAL"),
+              seq(
+                semanticToken("keyword", "DEFAULT"),
+                choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!, $["OidValue"]!),
+              ),
             ),
           ),
         ),
       ),
 
-    EnumeratedType: ($) => seq("ENUMERATED", "{", optional($["NamedNumberList"]!), "}"),
+    EnumeratedType: ($) => seq(semanticToken("keyword", "ENUMERATED"), "{", optional($["NamedNumberList"]!), "}"),
 
     NamedNumberList: ($) => seq($["NamedNumberItem"]!, repeat(seq(",", $["NamedNumberItem"]!))),
 
     NamedNumberItem: ($) =>
-      choice("...", seq(field("name", $["Identifier"]!), optional(seq("(", $["NumberLiteral"]!, ")")))),
+      choice(
+        semanticToken("operator", "..."),
+        seq(
+          field("name", semanticToken("enumMember", $["Identifier"]!, ["declaration"])),
+          optional(seq("(", $["NumberLiteral"]!, ")")),
+        ),
+      ),
 
     PrimitiveType: ($) =>
       seq(
         choice(
-          "BOOLEAN",
-          "REAL",
-          "NULL",
-          seq("OCTET", "STRING"),
-          seq("OBJECT", "IDENTIFIER"),
-          "UTF8String",
-          "IA5String",
-          "PrintableString",
-          "VisibleString",
-          "NumericString",
-          "UTCTime",
-          "GeneralizedTime",
-          seq("INTEGER", optional(seq("{", optional($["NamedNumberList"]!), "}"))),
-          seq("BIT", "STRING", optional(seq("{", optional($["NamedNumberList"]!), "}"))),
+          semanticToken("type", "BOOLEAN"),
+          semanticToken("type", "REAL"),
+          semanticToken("type", "NULL"),
+          seq(semanticToken("type", "OCTET"), semanticToken("type", "STRING")),
+          seq(semanticToken("type", "OBJECT"), semanticToken("type", "IDENTIFIER")),
+          semanticToken("type", "UTF8String"),
+          semanticToken("type", "IA5String"),
+          semanticToken("type", "PrintableString"),
+          semanticToken("type", "VisibleString"),
+          semanticToken("type", "NumericString"),
+          semanticToken("type", "UTCTime"),
+          semanticToken("type", "GeneralizedTime"),
+          seq(semanticToken("type", "INTEGER"), optional(seq("{", optional($["NamedNumberList"]!), "}"))),
+          seq(
+            semanticToken("type", "BIT"),
+            semanticToken("type", "STRING"),
+            optional(seq("{", optional($["NamedNumberList"]!), "}")),
+          ),
         ),
         optional($["Constraint"]!),
       ),
 
-    TypeReference: ($) => seq(field("ref", $["Identifier"]!), optional($["Constraint"]!)),
+    TypeReference: ($) => seq(field("ref", semanticToken("type", $["Identifier"]!)), optional($["Constraint"]!)),
 
-    Constraint: ($) => seq("(", choice(seq("SIZE", "(", $["BoundExpr"]!, ")"), $["BoundExpr"]!), ")"),
+    Constraint: ($) =>
+      seq("(", choice(seq(semanticToken("keyword", "SIZE"), "(", $["BoundExpr"]!, ")"), $["BoundExpr"]!), ")"),
 
-    BoundExpr: ($) => seq(choice("MIN", $["NumberLiteral"]!), optional(seq("..", choice("MAX", $["NumberLiteral"]!)))),
+    BoundExpr: ($) =>
+      seq(
+        choice(semanticToken("keyword", "MIN"), $["NumberLiteral"]!),
+        optional(seq(semanticToken("operator", ".."), choice(semanticToken("keyword", "MAX"), $["NumberLiteral"]!))),
+      ),
 
     OidValue: ($) =>
       seq(
         "{",
-        repeat(choice(seq($["Identifier"]!, "(", $["NumberLiteral"]!, ")"), $["NumberLiteral"]!, $["Identifier"]!)),
+        repeat(
+          choice(
+            seq(semanticToken("enumMember", $["Identifier"]!), "(", $["NumberLiteral"]!, ")"),
+            $["NumberLiteral"]!,
+            semanticToken("enumMember", $["Identifier"]!),
+          ),
+        ),
         "}",
       ),
 
-    Identifier: () => /[A-Za-z][A-Za-z0-9_-]*/,
-    NumberLiteral: () => /-?\d+(?:\.\d+)?/,
-    StringLiteral: () => /"[^"]*"|'[^']*'[BH]?/,
-    Comment: () => /(?:--[^\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z][A-Za-z0-9_-]*/),
+    NumberLiteral: () => semanticToken("number", /-?\d+(?:\.\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"]*"|'[^']*'[BH]?/),
+    Comment: () => semanticToken("comment", /(?:--[^\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
   },
 });
 

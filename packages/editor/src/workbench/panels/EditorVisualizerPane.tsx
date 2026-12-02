@@ -50,7 +50,6 @@ import {
   type DocumentScalarParameter,
   type EditorRelationalHypergraphRecord,
 } from "../util/lsp-bridge";
-import type { MobileTab } from "./EditorMobileTabBar";
 import { getAvailableInspectorSubtabs, type InspectorSubtabId } from "./inspector-capabilities";
 import type { TrainingStudioContextInfo } from "./ModelScriptLifecycleStudioSections";
 import type { ComputeDialPreset } from "./ModelScriptTrainingStudioPanel";
@@ -139,7 +138,6 @@ export interface EditorVisualizerPaneProps {
   onInsertStencilSnippet?: ((snippet: string, className?: string) => void) | undefined;
   view: EditorView;
   isNarrow: boolean;
-  mobileTab: MobileTab;
   splitRatio: number;
   nestedModels: Array<{ name: string; kind?: string }>;
   selectedModelIndex: number;
@@ -316,7 +314,6 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   onInsertStencilSnippet,
   view,
   isNarrow,
-  mobileTab,
   splitRatio,
   nestedModels,
   selectedModelIndex,
@@ -459,10 +456,11 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     Boolean(createdCaeStudySource) ||
     Boolean(vtkBuffer);
   const hasMultiFileProject = Boolean(projectFiles && Object.keys(projectFiles).length >= 2);
-  const hasMlArena = useEditorFeatureFlag("ml_arena");
-  const hasDigitalThread = useEditorFeatureFlag("digital_thread_explorer");
+  const hasMlArena = useEditorFeatureFlag(["ml_arena", "editor_labs"]);
+  const hasVrRotunda = useEditorFeatureFlag(["vr_rotunda", "editor_labs"]);
+  const hasDigitalThread = useEditorFeatureFlag(["digital_thread_explorer", "editor_labs"]);
   const hasInspectorCalibration = useEditorFeatureFlag("inspector_calibration");
-  const hasInspectorRtm = useEditorFeatureFlag("inspector_rtm_contracts");
+  const hasInspectorRtm = useEditorFeatureFlag(["inspector_rtm_contracts", "editor_labs"]);
   const hasInspectorOptUq = useEditorFeatureFlag("inspector_opt_uq");
   const hasInspectorRepl = useEditorFeatureFlag("inspector_repl");
   const availableInspectorSubtabs = useMemo(() => {
@@ -521,20 +519,20 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       const subtab = (event as CustomEvent<{ subtab?: string }>).detail?.subtab;
       if (
         subtab === "domain" ||
-        subtab === "thread" ||
-        subtab === "calibrate" ||
-        subtab === "rtm" ||
-        subtab === "uq" ||
-        subtab === "repl" ||
-        subtab === "studio" ||
-        subtab === "rlvr-sandbox"
+        (subtab === "thread" && hasDigitalThread) ||
+        (subtab === "calibrate" && hasInspectorCalibration) ||
+        (subtab === "rtm" && hasInspectorRtm) ||
+        (subtab === "uq" && hasInspectorOptUq) ||
+        (subtab === "repl" && hasInspectorRepl) ||
+        (subtab === "studio" && hasMlArena) ||
+        (subtab === "rlvr-sandbox" && hasMlArena)
       ) {
         setInspectorSubtab(subtab);
       }
     };
     window.addEventListener("msnet:select-inspector-subtab", handler);
     return () => window.removeEventListener("msnet:select-inspector-subtab", handler);
-  }, []);
+  }, [hasDigitalThread, hasInspectorCalibration, hasInspectorRtm, hasInspectorOptUq, hasInspectorRepl, hasMlArena]);
 
   useEffect(() => {
     setIsEmptyStateDismissed(false);
@@ -595,7 +593,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const showAnalysisView = controlledShowAnalysisView ?? internalShowAnalysisView;
   const setShowAnalysisView = controlledSetShowAnalysisView ?? setInternalShowAnalysisView;
   const [internalShowVrRotunda, setInternalShowVrRotunda] = useState(false);
-  const showVrRotunda = controlledIsVrMode ?? internalShowVrRotunda;
+  const showVrRotunda = hasVrRotunda && Boolean(controlledIsVrMode ?? internalShowVrRotunda);
   useEffect(() => {
     onStudioActiveChange?.(Boolean(showAnalysisView && !showVrRotunda && inspectorSubtab === "studio"));
   }, [onStudioActiveChange, showAnalysisView, showVrRotunda, inspectorSubtab]);
@@ -659,10 +657,11 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   const internalDiagramRef = useRef<DiagramEditorHandle>(null);
   const effectiveDiagramRef = diagramEditorRef ?? internalDiagramRef;
   const openVrRotunda = useCallback(() => {
+    if (!hasVrRotunda) return;
     const svgUrl = effectiveDiagramRef.current?.exportSvgDataUrl?.() ?? null;
     setCapturedDiagramSvgUrl(svgUrl);
     setShowVrRotunda(true);
-  }, [effectiveDiagramRef]);
+  }, [effectiveDiagramRef, hasVrRotunda, setShowVrRotunda]);
   const toggleVrRotunda = useCallback(() => {
     if (showVrRotunda) {
       setShowVrRotunda(false);
@@ -1017,7 +1016,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     if (nextCad !== showCadView) {
       setShowCadView(nextCad);
     }
-    if (!activeLangInfo.supportsDiagram && !nextResults && !nextCad && !showAnalysisView) {
+    if (view !== EditorView.CODE && !activeLangInfo.supportsDiagram && !nextResults && !nextCad && !showAnalysisView) {
       if (supports3dView) {
         setShowCadView(true);
       } else if (activeLangInfo.supportsSimulation) {
@@ -1027,6 +1026,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       }
     }
   }, [
+    view,
     activeLangInfo.supportsDiagram,
     activeLangInfo.supportsSimulation,
     supports3dView,
@@ -1661,7 +1661,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     };
   }, [showVrRotunda, isModelScriptEditorRoute, isFloatingLayout]);
 
-  if (!showVrRotunda && !((view === EditorView.DIAGRAM || isSplit(view)) && (!isNarrow || mobileTab !== "code"))) {
+  if (!showVrRotunda && !(view === EditorView.DIAGRAM || isSplit(view))) {
     return null;
   }
 
@@ -1669,6 +1669,18 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     colorMode === "dark"
       ? "0 12px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28)"
       : "0 10px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05)";
+
+  const hasSelectedIconPrimitive = Boolean(
+    selectedComponent &&
+    selectedComponent.startsWith("__icon_gfx_") &&
+    Array.isArray(diagramData?.nodes) &&
+    diagramData.nodes.some(
+      (n) => n?.id === selectedComponent && (n?.data as { primitive?: unknown } | undefined)?.primitive !== undefined,
+    ),
+  );
+  const showPropertiesDrawer = Boolean(
+    selectedComponent && (hasSelectedIconPrimitive || selectedComponentProperties || isPropertiesLoading),
+  );
 
   return (
     <div
@@ -1797,7 +1809,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             position: "absolute",
             inset: 0,
             display: "flex",
-            flexDirection: "row",
+            flexDirection: isNarrow ? "column" : "row",
             visibility: !showVrRotunda && !showResultsView && !showCadView && !showAnalysisView ? "visible" : "hidden",
             opacity: !showVrRotunda && !showResultsView && !showCadView && !showAnalysisView ? 1 : 0,
             pointerEvents: !showVrRotunda && !showResultsView && !showCadView && !showAnalysisView ? "auto" : "none",
@@ -1868,10 +1880,11 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             className="flex-1 overflow-hidden"
             style={{
               minWidth: 0,
+              minHeight: 0,
               position: "relative",
               display: "flex",
               flexDirection: "column",
-              height: "100%",
+              height: isNarrow ? undefined : "100%",
             }}
           >
             {/* Collapsible Stencil Palette Bar */}
@@ -2325,9 +2338,10 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                 view={view}
                 splitRatio={splitRatio}
                 isFloatingLayout={isFloatingLayout}
+                isNarrow={isNarrow}
                 floatingRightInset={rightInset}
                 diagnosticsBottomOffset={diagnosticsBottomOffset}
-                selectedComponent={selectedComponent}
+                selectedComponent={showPropertiesDrawer ? selectedComponent : null}
                 propertiesWidth={propertiesWidth}
                 currentZoom={currentZoom}
                 showZoomMenu={showZoomMenu}
@@ -2346,7 +2360,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             </div>
           </div>
 
-          {selectedComponent && (
+          {showPropertiesDrawer && selectedComponent && (
             <VisualizerPropertiesDrawer
               selectedComponent={selectedComponent}
               setSelectedComponent={setSelectedComponent}
@@ -2355,6 +2369,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
               isPropertiesLoading={isPropertiesLoading}
               propertiesWidth={propertiesWidth}
               setPropertiesWidth={setPropertiesWidth}
+              isNarrow={isNarrow}
               isFloatingLayout={isFloatingLayout}
               floatingTopOffset={floatingTopInset}
               floatingRightInset={rightInset}
@@ -2534,6 +2549,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           setInspectorSubtab={setInspectorSubtab}
           hasMultiFileProject={hasMultiFileProject}
           onRevealLine={onRevealLine}
+          diagnostics={diagnostics}
           showHypergraphOverlay={showHypergraphOverlay}
           onToggleHypergraphOverlay={onToggleHypergraphOverlay}
           computeDial={computeDial}

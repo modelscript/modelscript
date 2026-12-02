@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { deflate, inflate } from "pako";
+import { deflate, Inflate } from "pako";
 import parseDataUrl from "parse-data-url";
+
+const MAX_ENCODED_PAYLOAD_LENGTH = 2 * 1024 * 1024; // 2 MB
+const MAX_DECODED_PAYLOAD_LENGTH = 5 * 1024 * 1024; // 5 MB
+const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export interface CompressedEditorPayload {
   v?: number | undefined;
@@ -106,31 +110,76 @@ export const encodeEditorPermalink = compressEditorPayload;
  * Also handles backward compatibility with raw #modelica= and #data: URLs.
  */
 export function decompressEditorPayload(rawHash: string): CompressedEditorPayload | null {
-  if (!rawHash) return null;
+  if (!rawHash || rawHash.length > MAX_ENCODED_PAYLOAD_LENGTH) return null;
   const cleaned = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
 
   // 1. Check for modern compressed payload prefix #m=...
   if (cleaned.startsWith("m=")) {
     try {
       const token = cleaned.slice(2);
+      if (!token || token.length > MAX_ENCODED_PAYLOAD_LENGTH) {
+        return null;
+      }
       let base64 = token.replace(/-/g, "+").replace(/_/g, "/");
       while (base64.length % 4) {
         base64 += "=";
       }
       const binary = atob(base64);
+      if (binary.length > MAX_ENCODED_PAYLOAD_LENGTH) {
+        return null;
+      }
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
       }
-      const decompressed = inflate(bytes, { toText: true });
+
+      // Stream-inflate with incremental size tracking to reject decompression bombs early
+      const inflator = new Inflate({ chunkSize: 65536 });
+      const decoder = new TextDecoder();
+      const chunks: string[] = [];
+      let totalInflatedLength = 0;
+      inflator.onData = (chunk: Uint8Array) => {
+        totalInflatedLength += chunk.byteLength;
+        if (totalInflatedLength > MAX_DECODED_PAYLOAD_LENGTH) {
+          throw new Error(`Decompressed payload exceeds maximum allowed length (${MAX_DECODED_PAYLOAD_LENGTH})`);
+        }
+        chunks.push(decoder.decode(chunk, { stream: true }));
+      };
+
+      const ok = inflator.push(bytes, true);
+      if (!ok || inflator.err) {
+        throw new Error(inflator.msg || `Inflate failed with error code ${inflator.err}`);
+      }
+      const trailing = decoder.decode();
+      if (trailing) {
+        chunks.push(trailing);
+      }
+
+      const decompressed = chunks.join("");
       const parsed = JSON.parse(decompressed);
-      if (parsed && typeof parsed === "object") {
-        const filesMap =
-          parsed.files && typeof parsed.files === "object" && !Array.isArray(parsed.files)
-            ? (parsed.files as Record<string, string>)
-            : undefined;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        if (parsed.v !== undefined && (typeof parsed.v !== "number" || !Number.isFinite(parsed.v) || parsed.v > 1)) {
+          return null;
+        }
+        let filesMap: Record<string, string> | undefined;
+        if (parsed.files !== undefined) {
+          if (!parsed.files || typeof parsed.files !== "object" || Array.isArray(parsed.files)) {
+            return null;
+          }
+          filesMap = {};
+          for (const [fileName, fileContent] of Object.entries(parsed.files as Record<string, unknown>)) {
+            if (typeof fileContent !== "string") {
+              return null;
+            }
+            if (!UNSAFE_OBJECT_KEYS.has(fileName)) {
+              filesMap[fileName] = fileContent;
+            }
+          }
+        }
         const activeFile =
-          typeof parsed.activeFile === "string" && filesMap && parsed.activeFile in filesMap
+          typeof parsed.activeFile === "string" &&
+          filesMap &&
+          Object.prototype.hasOwnProperty.call(filesMap, parsed.activeFile)
             ? parsed.activeFile
             : filesMap
               ? Object.keys(filesMap)[0]
@@ -158,6 +207,7 @@ export function decompressEditorPayload(rawHash: string): CompressedEditorPayloa
   if (cleaned.startsWith("modelica=")) {
     try {
       const code = decodeURIComponent(cleaned.slice(9));
+      if (code.length > MAX_DECODED_PAYLOAD_LENGTH) return null;
       return {
         v: 1,
         lang: "modelica",
@@ -173,7 +223,7 @@ export function decompressEditorPayload(rawHash: string): CompressedEditorPayloa
   if (cleaned.startsWith("data:")) {
     try {
       const dataUrl = parseDataUrl(cleaned);
-      if (dataUrl && dataUrl.data) {
+      if (dataUrl && dataUrl.data && dataUrl.data.length <= MAX_DECODED_PAYLOAD_LENGTH) {
         return {
           v: 1,
           lang: "modelica",
@@ -192,6 +242,7 @@ export function decompressEditorPayload(rawHash: string): CompressedEditorPayloa
     try {
       const dialect = dialectMatch[1].toLowerCase();
       const code = decodeURIComponent(dialectMatch[2]!);
+      if (code.length > MAX_DECODED_PAYLOAD_LENGTH) return null;
       return {
         v: 1,
         lang: dialect,

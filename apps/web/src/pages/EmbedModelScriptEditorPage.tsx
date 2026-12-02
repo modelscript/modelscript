@@ -19,39 +19,105 @@ import { isModelScriptOrgHost } from "../util/host-mode";
 import { safeJsonParse } from "../util/json";
 import { useOembedDiscovery, usePageTitle } from "../util/title";
 
-const EmbedContainer = styled.div`
+const DEFAULT_HERO_MODELICA_CODE = [
+  "model DampedOscillator",
+  '  parameter Real k = 100.0 "Spring constant [N/m]";',
+  '  parameter Real c = 1.5 "Damping coefficient [N.s/m]";',
+  '  Real x(start = 1.0, fixed = true) "Position [m]";',
+  '  Real v(start = 0.0, fixed = true) "Velocity [m/s]";',
+  "equation",
+  "  der(x) = v;",
+  "  der(v) = -k * x - c * v;",
+  "end DampedOscillator;",
+].join("\n");
+
+const EmbedContainer = styled.div<{ $autoResize?: boolean | undefined }>`
   width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  ${(props) =>
+    props.$autoResize
+      ? `
+    min-height: 200px;
+    height: auto;
+    overflow: visible;
+  `
+      : `
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  `}
   position: relative;
-  overflow: hidden;
   background-color: var(--ms-bg-canvas, var(--color-canvas-default));
   --ms-embed-hud-bottom: 44px;
 `;
 
-const WatermarkPill = styled.a`
+const WatermarkPill = styled.a<{ $theme?: "dark" | "light" | undefined }>`
   position: fixed;
-  bottom: 12px;
-  right: 12px;
-  display: flex;
+  top: 12px;
+  right: 16px;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(13, 17, 23, 0.85);
-  border: 1px solid var(--ms-border-default, var(--color-border-default));
-  padding: 4px 10px;
+  background: ${(props) => (props.$theme === "light" ? "rgba(255, 255, 255, 0.94)" : "rgba(15, 23, 42, 0.92)")};
+  border: 1px solid ${(props) => (props.$theme === "light" ? "rgba(15, 23, 42, 0.18)" : "rgba(148, 163, 184, 0.36)")};
+  box-shadow: ${(props) =>
+    props.$theme === "light" ? "0 4px 14px rgba(15, 23, 42, 0.12)" : "0 4px 14px rgba(0, 0, 0, 0.35)"};
+  padding: 5px 11px;
   border-radius: 999px;
-  color: var(--color-fg-muted, #8b949e);
+  color: ${(props) => (props.$theme === "light" ? "#0f172a" : "#f1f5f9")};
   font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
   font-family: var(--font-mono, monospace);
   text-decoration: none;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   z-index: 100;
   transition: all 0.2s ease;
 
+  html[data-color-mode="light"] &,
+  html[data-theme="light"] & {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: rgba(15, 23, 42, 0.18);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+    color: #0f172a;
+  }
+
+  html[data-color-mode="dark"] &,
+  html[data-theme="dark"] & {
+    background: rgba(15, 23, 42, 0.92);
+    border-color: rgba(148, 163, 184, 0.36);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    color: #f1f5f9;
+  }
+
   &:hover {
-    color: var(--color-accent-cyan, #06b6d4);
-    border-color: rgba(6, 182, 212, 0.4);
+    color: ${(props) => (props.$theme === "light" ? "#0369a1" : "#38bdf8")};
+    border-color: ${(props) => (props.$theme === "light" ? "rgba(3, 105, 161, 0.45)" : "rgba(56, 189, 248, 0.65)")};
+    background: ${(props) => (props.$theme === "light" ? "rgba(255, 255, 255, 0.98)" : "rgba(15, 23, 42, 0.98)")};
     text-decoration: none;
+  }
+
+  html[data-color-mode="light"] &:hover,
+  html[data-theme="light"] &:hover {
+    color: #0369a1;
+    border-color: rgba(3, 105, 161, 0.45);
+    background: rgba(255, 255, 255, 0.98);
+  }
+
+  html[data-color-mode="dark"] &:hover,
+  html[data-theme="dark"] &:hover {
+    color: #38bdf8;
+    border-color: rgba(56, 189, 248, 0.65);
+    background: rgba(15, 23, 42, 0.98);
+  }
+
+  @media (max-width: 767px) {
+    top: 10px;
+    right: 10px;
+    bottom: auto;
+    left: auto;
+    padding: 4px 9px;
+    font-size: 10.5px;
   }
 `;
 
@@ -94,6 +160,13 @@ interface EmbedPayload {
       }
     | undefined;
   params?: Record<string, string | number | boolean> | undefined;
+  sim?:
+    | {
+        stopTime?: number | undefined;
+        stepSize?: number | undefined;
+        tolerance?: number | undefined;
+      }
+    | undefined;
   files?: Record<string, string> | undefined;
   activeFile?: string | undefined;
   isMultiFile?: boolean | undefined;
@@ -103,6 +176,7 @@ interface EmbedPayload {
 interface EmbedErrorBoundaryProps {
   children: React.ReactNode;
   onRetry?: (() => void) | undefined;
+  onError?: ((error: Error) => void) | undefined;
 }
 
 interface EmbedErrorBoundaryState {
@@ -121,6 +195,10 @@ class EmbedErrorBoundary extends React.Component<EmbedErrorBoundaryProps, EmbedE
       hasError: true,
       message: error instanceof Error ? error.message : "Failed to render embedded model.",
     };
+  }
+
+  override componentDidCatch(error: Error): void {
+    this.props.onError?.(error);
   }
 
   override render() {
@@ -198,6 +276,26 @@ function getTargetOrigin(search: string): string | null {
   return null;
 }
 
+function buildSafeEditorLaunchUrl(search: string, hash: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("embed_token");
+  params.delete("parentOrigin");
+  params.delete("readonly");
+  params.delete("readOnly");
+  params.delete("autoResize");
+  params.delete("controls");
+  params.delete("single");
+  const qs = params.toString();
+  return `/editor${qs ? `?${qs}` : ""}${hash}`;
+}
+
+function postEmbedMessage(search: string, payload: Record<string, unknown>): void {
+  const targetOrigin = getTargetOrigin(search);
+  if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
+    window.parent.postMessage({ namespace: "modelscript-embed", ...payload }, targetOrigin);
+  }
+}
+
 export const EmbedModelScriptEditorPage: React.FC = () => {
   const location = useLocation();
   const branding = useInstanceBranding();
@@ -207,12 +305,13 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const initialLangParam =
     initialSearchParams.get("lang") || initialSearchParams.get("dialect") || initialSearchParams.get("language");
   const [currentCode, setCurrentCode] = useState<string>(
-    initialLangParam ? getLanguageInfo(initialLangParam).defaultCode : "model Example\n\nend Example;",
+    initialLangParam ? getLanguageInfo(initialLangParam).defaultCode : DEFAULT_HERO_MODELICA_CODE,
   );
   const [targetInfo, setTargetInfo] = useState<{ target: "modelscript" | "ide"; url: string }>({
     target: "modelscript",
-    url: `/editor${location.search}${location.hash}`,
+    url: buildSafeEditorLaunchUrl(location.search, location.hash),
   });
+  const [loadError, setLoadError] = useState<{ code: string; message: string } | null>(null);
 
   const [payload, setPayload] = useState<EmbedPayload | null>(null);
   const embedTitle =
@@ -224,10 +323,23 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
   const [showScrollHint, setShowScrollHint] = useState<boolean>(false);
   const [simulateTriggerCount, setSimulateTriggerCount] = useState<number>(0);
+  const [simOptions, setSimOptions] = useState<{ stopTime?: number; stepSize?: number } | undefined>(undefined);
   const [editorRetryCount, setEditorRetryCount] = useState<number>(0);
   const initialThemeParam = initialSearchParams.get("theme");
+  const initialThemeMode: "dark" | "light" | "auto" | undefined =
+    initialThemeParam === "dark" || initialThemeParam === "light" || initialThemeParam === "auto"
+      ? initialThemeParam
+      : undefined;
+  const resolveSystemTheme = (): "dark" | "light" =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : "dark";
+
+  const [themeMode, setThemeMode] = useState<"dark" | "light" | "auto" | undefined>(initialThemeMode);
   const [embedTheme, setEmbedTheme] = useState<"dark" | "light" | undefined>(
-    initialThemeParam === "dark" || initialThemeParam === "light" ? initialThemeParam : undefined,
+    initialThemeMode === "auto" ? resolveSystemTheme() : initialThemeMode,
   );
   const [externalParams, setExternalParams] = useState<Record<string, string | number | boolean> | undefined>(
     undefined,
@@ -235,6 +347,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const scrollHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const codeChangedPostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastSentHeightRef = useRef<number | null>(null);
 
   const zoomMode = payload?.zoomMode || initialSearchParams.get("zoomMode") || "ctrl-wheel";
 
@@ -264,13 +377,94 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
   useEffect(() => {
     const themeParam = new URLSearchParams(location.search).get("theme");
-    if (themeParam === "dark" || themeParam === "light") {
-      setEmbedTheme(themeParam);
-      if (typeof document !== "undefined") {
-        document.documentElement.setAttribute("data-color-mode", themeParam);
-        document.documentElement.setAttribute("data-theme", themeParam);
-      }
+    if (themeParam === "dark" || themeParam === "light" || themeParam === "auto") {
+      setThemeMode(themeParam);
     }
+  }, [location.search]);
+
+  useEffect(() => {
+    const applyTheme = (resolved: "dark" | "light") => {
+      setEmbedTheme(resolved);
+      if (typeof document !== "undefined") {
+        document.documentElement.setAttribute("data-color-mode", resolved);
+        document.documentElement.setAttribute("data-theme", resolved);
+      }
+    };
+
+    if (themeMode === "dark" || themeMode === "light") {
+      applyTheme(themeMode);
+      return undefined;
+    }
+
+    if (themeMode === "auto") {
+      if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+        applyTheme("dark");
+        return undefined;
+      }
+      const mql = window.matchMedia("(prefers-color-scheme: dark)");
+      applyTheme(mql.matches ? "dark" : "light");
+      const handleChange = (ev: MediaQueryListEvent) => {
+        applyTheme(ev.matches ? "dark" : "light");
+      };
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", handleChange);
+        return () => mql.removeEventListener("change", handleChange);
+      }
+      mql.addListener?.(handleChange);
+      return () => mql.removeListener?.(handleChange);
+    }
+
+    return undefined;
+  }, [themeMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof ResizeObserver === "undefined") return;
+    const params = new URLSearchParams(location.search);
+    const autoResizeParam = params.get("autoResize");
+    if (autoResizeParam !== "1" && autoResizeParam !== "true") return;
+
+    const el = containerRef.current;
+    if (!el) return;
+
+    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingHeight: number | null = null;
+
+    const flushHeight = (height: number) => {
+      const normalized = Math.round(height);
+      if (!Number.isFinite(normalized) || normalized <= 0) return;
+      if (lastSentHeightRef.current === normalized) return;
+      lastSentHeightRef.current = normalized;
+      postEmbedMessage(location.search, { type: "RESIZE", height: normalized });
+    };
+
+    const scheduleResize = (measured: number) => {
+      pendingHeight = measured;
+      if (throttleTimer !== null) return;
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        if (pendingHeight !== null) {
+          flushHeight(pendingHeight);
+        }
+      }, 100);
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const rectHeight = entry?.contentRect?.height ?? el.getBoundingClientRect().height;
+      const measured = Math.max(el.scrollHeight, rectHeight);
+      scheduleResize(measured);
+    });
+
+    observer.observe(el);
+    flushHeight(Math.max(el.scrollHeight, el.getBoundingClientRect().height));
+
+    return () => {
+      observer.disconnect();
+      if (throttleTimer !== null) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+    };
   }, [location.search]);
 
   // Bidirectional postMessage RPC bridge with parent host page (@modelscript/embed)
@@ -310,10 +504,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           }
           break;
         case "SET_THEME":
-          if (msg.theme === "dark" || msg.theme === "light") {
-            setEmbedTheme(msg.theme);
-            document.documentElement.setAttribute("data-color-mode", msg.theme);
-            document.documentElement.setAttribute("data-theme", msg.theme);
+          if (msg.theme === "dark" || msg.theme === "light" || msg.theme === "auto") {
+            setThemeMode(msg.theme);
           }
           break;
         case "SET_PARAM":
@@ -342,9 +534,41 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
             setPayload((prev) => ({ ...(prev || { v: 1 }), params: sanitizedParams }));
           }
           break;
-        case "TRIGGER_SIMULATE":
-          setSimulateTriggerCount((c) => c + 1);
+        case "TRIGGER_SIMULATE": {
+          const rawOpts =
+            msg.options && typeof msg.options === "object" && !Array.isArray(msg.options)
+              ? (msg.options as Record<string, unknown>)
+              : undefined;
+          const stopTime =
+            rawOpts && typeof rawOpts.stopTime === "number" && Number.isFinite(rawOpts.stopTime) && rawOpts.stopTime > 0
+              ? rawOpts.stopTime
+              : undefined;
+          const stepSize =
+            rawOpts && typeof rawOpts.stepSize === "number" && Number.isFinite(rawOpts.stepSize) && rawOpts.stepSize > 0
+              ? rawOpts.stepSize
+              : undefined;
+          if (stopTime !== undefined || stepSize !== undefined) {
+            setSimOptions((prev) => ({
+              ...(prev ?? {}),
+              ...(stopTime !== undefined ? { stopTime } : {}),
+              ...(stepSize !== undefined ? { stepSize } : {}),
+            }));
+            setPayload((prev) => ({
+              ...(prev || { v: 1 }),
+              sim: {
+                ...(prev?.sim ?? {}),
+                ...(stopTime !== undefined ? { stopTime } : {}),
+                ...(stepSize !== undefined ? { stepSize } : {}),
+              },
+            }));
+            setTimeout(() => {
+              setSimulateTriggerCount((c) => c + 1);
+            }, 0);
+          } else {
+            setSimulateTriggerCount((c) => c + 1);
+          }
           break;
+        }
         case "REQUEST_EXPORT_SVG": {
           const svgEl = containerRef.current?.querySelector("svg");
           if (svgEl && targetOrigin && window.parent && window.parent !== window) {
@@ -366,6 +590,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
       window.parent.postMessage(
         {
           namespace: "modelscript-embed",
+          protocolVersion: 1,
           type: "EMBED_READY",
           capabilities: [
             "SET_CODE",
@@ -440,8 +665,34 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const handleSimulationStatus = (status: string, data?: unknown) => {
     const targetOrigin = getTargetOrigin(location.search);
     if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
-      window.parent.postMessage({ namespace: "modelscript-embed", type: "SIMULATION_STATUS", status }, targetOrigin);
-      if (status === "completed" && data) {
+      const normalizedStatus =
+        status === "failed" || status === "error"
+          ? "error"
+          : status === "pending" || status === "processing" || status === "running"
+            ? "running"
+            : status;
+      const errorMessage =
+        normalizedStatus === "error"
+          ? typeof data === "string"
+            ? data
+            : data && typeof data === "object"
+              ? typeof (data as Record<string, unknown>).error === "string"
+                ? ((data as Record<string, unknown>).error as string)
+                : typeof (data as Record<string, unknown>).message === "string"
+                  ? ((data as Record<string, unknown>).message as string)
+                  : undefined
+              : undefined
+          : undefined;
+      window.parent.postMessage(
+        {
+          namespace: "modelscript-embed",
+          type: "SIMULATION_STATUS",
+          status: normalizedStatus,
+          ...(errorMessage ? { error: errorMessage } : {}),
+        },
+        targetOrigin,
+      );
+      if (normalizedStatus === "completed" && data) {
         window.parent.postMessage(
           { namespace: "modelscript-embed", type: "SIMULATION_RESULTS", results: data },
           targetOrigin,
@@ -452,6 +703,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError(null);
     const params = new URLSearchParams(location.search);
     let fromArtifact = params.get("fromArtifact");
     const embedToken = params.get("embed_token");
@@ -476,12 +728,29 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           fallbackTitle: titleParam,
           fallbackView: params.get("view"),
         });
-        if (cancelled || !resolved) return;
+        if (cancelled) return;
+        if (!resolved) {
+          const message = `Unable to load embedded snippet '${snippetId}'. It may have expired or been removed.`;
+          setLoadError({ code: "SNIPPET_NOT_FOUND", message });
+          postEmbedMessage(location.search, {
+            type: "EMBED_ERROR",
+            code: "SNIPPET_NOT_FOUND",
+            message,
+            recoverable: true,
+          });
+          return;
+        }
         setCurrentCode(resolved.code);
         setPayload(resolved);
         setTargetInfo({
           target: "modelscript",
           url: `/editor?modelscript=${encodeURIComponent(snippetId)}`,
+        });
+        postEmbedMessage(location.search, {
+          type: "EMBED_LOADED",
+          source: "snippet",
+          title: resolved.title,
+          dialect: resolved.lang,
         });
       })();
       return () => {
@@ -507,8 +776,25 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           const ideUrl = `/ide?fromArtifact=${encodeURIComponent(String(artId))}${anchorQuery}#memfs:artifact-${artId}`;
           setTargetInfo({ target: "ide", url: ideUrl });
         } else {
-          setTargetInfo({ target: "modelscript", url: `/editor${location.search}${location.hash}` });
+          setTargetInfo({ target: "modelscript", url: buildSafeEditorLaunchUrl(location.search, location.hash) });
         }
+        postEmbedMessage(location.search, {
+          type: "EMBED_LOADED",
+          source: "hash",
+          ...(resolvedTitle ? { title: resolvedTitle } : {}),
+          dialect: detectedLang,
+        });
+        return;
+      }
+      if (!sourceParam && !fromArtifact) {
+        const message = "The embedded model permalink is invalid or exceeds the supported size limit.";
+        setLoadError({ code: "INVALID_PAYLOAD", message });
+        postEmbedMessage(location.search, {
+          type: "EMBED_ERROR",
+          code: "INVALID_PAYLOAD",
+          message,
+          recoverable: false,
+        });
         return;
       }
     }
@@ -534,6 +820,12 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         target: "modelscript",
         url: editorUrl,
       });
+      postEmbedMessage(location.search, {
+        type: "EMBED_LOADED",
+        source: "query",
+        title: resolvedTitle,
+        dialect: detectedLang,
+      });
       return;
     }
 
@@ -544,7 +836,17 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           const res = await getArtifactView(fromArtifact, embedToken);
           if (cancelled) return;
           const art = (res?.artifactView || res?.artifact_view || res) as ArtifactViewRecord | undefined;
-          if (!art) return;
+          if (!art) {
+            const message = `Artifact #${fromArtifact} could not be found or is unavailable.`;
+            setLoadError({ code: "ARTIFACT_NOT_FOUND", message });
+            postEmbedMessage(location.search, {
+              type: "EMBED_ERROR",
+              code: "ARTIFACT_NOT_FOUND",
+              message,
+              recoverable: true,
+            });
+            return;
+          }
           const cfg =
             typeof art.view_config === "string"
               ? safeJsonParse<Record<string, unknown>>(art.view_config, {})
@@ -613,8 +915,25 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
             target: isMultiFileArtifact(art) ? "ide" : "modelscript",
             url: editorUrl,
           });
-        } catch {
-          // Ignore error in embed fallback
+          postEmbedMessage(location.search, {
+            type: "EMBED_LOADED",
+            source: "artifact",
+            title: resolvedTitle,
+            dialect,
+          });
+        } catch (err) {
+          if (cancelled) return;
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : `Unable to load artifact #${fromArtifact}. You may not have access or the artifact does not exist.`;
+          setLoadError({ code: "ARTIFACT_LOAD_FAILED", message });
+          postEmbedMessage(location.search, {
+            type: "EMBED_ERROR",
+            code: "ARTIFACT_LOAD_FAILED",
+            message,
+            recoverable: true,
+          });
         }
       })();
       return () => {
@@ -622,34 +941,40 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
       };
     }
 
-    // 4. If only ?lang= or ?title= was passed
-    if (langParam || titleParam) {
-      const detectedLang = langParam || inferDialectFromFilename(titleParam) || "modelica";
-      const langInfo = getLanguageInfo(detectedLang);
-      if (langParam && langInfo.defaultCode) {
-        setCurrentCode(langInfo.defaultCode);
-      }
-      setPayload((prev) => ({
-        ...(prev || { v: 1 }),
-        lang: detectedLang,
-        ...(titleParam ? { title: titleParam } : {}),
-      }));
-      setTargetInfo({
-        target: "modelscript",
-        url: `/editor${location.search}${location.hash}`,
-      });
+    // 4. Default load (with optional ?lang= or ?title=)
+    const detectedLang = langParam || inferDialectFromFilename(titleParam) || "modelica";
+    const langInfo = getLanguageInfo(detectedLang);
+    if (langParam && langInfo.defaultCode) {
+      setCurrentCode(langInfo.defaultCode);
     }
+    setPayload((prev) => ({
+      ...(prev || { v: 1 }),
+      lang: detectedLang,
+      ...(titleParam ? { title: titleParam } : {}),
+    }));
+    setTargetInfo({
+      target: "modelscript",
+      url: buildSafeEditorLaunchUrl(location.search, location.hash),
+    });
+    postEmbedMessage(location.search, {
+      type: "EMBED_LOADED",
+      source: "default",
+      ...(titleParam ? { title: titleParam } : {}),
+      dialect: detectedLang,
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [location.hash, location.search]);
+  }, [location.hash, location.search, editorRetryCount]);
 
   const isMac = typeof navigator !== "undefined" && navigator.platform.toUpperCase().indexOf("MAC") >= 0;
   const searchParams = new URLSearchParams(location.search);
   const showRibbon = searchParams.get("controls") !== "none";
-  const readOnlyParam = searchParams.get("readOnly");
+  const readOnlyParam = searchParams.get("readOnly") ?? searchParams.get("readonly");
   const isReadOnly = readOnlyParam === "1" || readOnlyParam === "true";
+  const autoResizeParam = searchParams.get("autoResize");
+  const isAutoResize = autoResizeParam === "1" || autoResizeParam === "true";
   const singleLangLocked =
     searchParams.get("single") === "1" || searchParams.get("single") === "true" || searchParams.get("lockLang") === "1";
   const resolvedDialect =
@@ -659,8 +984,60 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     searchParams.get("language") ||
     undefined;
 
-  const editorNode = (
-    <EmbedErrorBoundary onRetry={() => setEditorRetryCount((c) => c + 1)}>
+  const editorNode = loadError ? (
+    <div
+      role="alert"
+      data-testid="embed-load-error"
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 10,
+        padding: 20,
+        boxSizing: "border-box",
+        textAlign: "center",
+        backgroundColor: embedTheme === "light" ? "#ffffff" : "var(--ms-bg-canvas, #0d1117)",
+        color: embedTheme === "light" ? "#0f172a" : "var(--ms-text-1, #f1f5f9)",
+        fontFamily: "var(--font-sans, system-ui, sans-serif)",
+      }}
+    >
+      <div style={{ fontSize: 14, fontWeight: 600 }}>Unable to load embedded model</div>
+      <div style={{ fontSize: 12, opacity: 0.85, maxWidth: 440 }}>{loadError.message}</div>
+      <button
+        type="button"
+        onClick={() => {
+          setLoadError(null);
+          setEditorRetryCount((c) => c + 1);
+        }}
+        style={{
+          padding: "6px 14px",
+          borderRadius: 6,
+          border: embedTheme === "light" ? "1px solid rgba(3, 105, 161, 0.45)" : "1px solid rgba(56, 189, 248, 0.5)",
+          background: embedTheme === "light" ? "rgba(3, 105, 161, 0.1)" : "rgba(56, 189, 248, 0.16)",
+          color: "inherit",
+          fontSize: 12,
+          fontWeight: 600,
+          cursor: "pointer",
+        }}
+      >
+        Retry
+      </button>
+    </div>
+  ) : (
+    <EmbedErrorBoundary
+      onRetry={() => setEditorRetryCount((c) => c + 1)}
+      onError={(error) => {
+        postEmbedMessage(location.search, {
+          type: "EMBED_ERROR",
+          code: "EMBED_RENDER_ERROR",
+          message: error.message || "Failed to render embedded model.",
+          recoverable: true,
+        });
+      }}
+    >
       <ModelScriptEditor
         key={editorRetryCount}
         dataUrl={null}
@@ -674,6 +1051,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         initialDialect={resolvedDialect}
         initialView={payload?.view || searchParams.get("view") || "diagram"}
         initialAnchor={payload?.anchor}
+        initialStopTime={simOptions?.stopTime ?? payload?.sim?.stopTime}
         simulateTriggerCount={simulateTriggerCount}
         externalParams={externalParams ?? payload?.params}
         onCodeChange={handleCodeChange}
@@ -687,6 +1065,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   return (
     <EmbedContainer
       ref={containerRef}
+      $autoResize={isAutoResize}
       onWheel={handleWheel}
       data-single-lang={singleLangLocked ? resolvedDialect : undefined}
     >
@@ -695,6 +1074,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         {isMac ? "Hold ⌘ to zoom" : "Hold Ctrl to zoom"}
       </ScrollHintBadge>
       <WatermarkPill
+        $theme={embedTheme}
         href={targetInfo.url}
         target="_blank"
         rel="noopener noreferrer"

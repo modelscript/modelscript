@@ -5,6 +5,17 @@ import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
 
+/** `embedded`: rendered inside another section (e.g. HomeSurfaces) without its own header, divider, or feature grid. */
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
+
+type MobileInstallTab = "vscode" | "ovsx" | "mcp";
+const mobileInstallTab = ref<MobileInstallTab>("vscode");
+const mobileInstallTabs: { id: MobileInstallTab; label: string }[] = [
+  { id: "vscode", label: "VS Code" },
+  { id: "ovsx", label: "Open VSX" },
+  { id: "mcp", label: "AI / MCP" },
+];
+
 interface Feature {
   icon: IconName;
   title: string;
@@ -142,10 +153,14 @@ async function copySecondaryMcpCmd(): Promise<void> {
 </script>
 
 <template>
-  <section id="vscode" class="ms-section home-vscode">
-    <div class="ms-container">
-      <div class="vscode-divider" aria-hidden="true"></div>
-      <header class="ms-section-head">
+  <section id="vscode" class="home-vscode" :class="props.embedded ? 'home-vscode--embedded' : 'ms-section'">
+    <div :class="{ 'ms-container': !props.embedded }">
+      <div v-if="!props.embedded" class="vscode-divider" aria-hidden="true"></div>
+      <header v-if="props.embedded" class="vscode-embedded-head">
+        <h3 class="vscode-embedded-title">Install in your editor or AI assistant</h3>
+        <p class="vscode-embedded-sub">One command for VS Code, VSCodium, Cursor, Windsurf, or Claude Code.</p>
+      </header>
+      <header v-else class="ms-section-head">
         <span class="ms-eyebrow">Editor Tooling</span>
         <h2 class="ms-h2">ModelScript for VS Code &amp; VSCodium</h2>
         <p class="ms-lead">
@@ -153,10 +168,26 @@ async function copySecondaryMcpCmd(): Promise<void> {
         </p>
       </header>
 
+      <!-- Mobile switcher to keep the 3 install cards compact on phones -->
+      <div class="vscode-mobile-tabs" role="tablist" aria-label="Install target">
+        <button
+          v-for="tab in mobileInstallTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          class="vscode-mobile-tab"
+          :class="{ active: mobileInstallTab === tab.id }"
+          :aria-selected="mobileInstallTab === tab.id"
+          @click="mobileInstallTab = tab.id"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+
       <!-- Prominent Marketplaces Grid -->
       <div class="marketplaces-grid">
         <!-- Visual Studio Marketplace Card -->
-        <div class="marketplace-card marketplace-vs">
+        <div class="marketplace-card marketplace-vs" :class="{ 'is-mobile-hidden': mobileInstallTab !== 'vscode' }">
           <div class="card-glow vs-glow" aria-hidden="true" />
           <div class="card-header">
             <div class="icon-wrap vs-icon-wrap">
@@ -214,7 +245,7 @@ async function copySecondaryMcpCmd(): Promise<void> {
         </div>
 
         <!-- Open VSX Registry Card -->
-        <div class="marketplace-card marketplace-ovsx">
+        <div class="marketplace-card marketplace-ovsx" :class="{ 'is-mobile-hidden': mobileInstallTab !== 'ovsx' }">
           <div class="card-glow ovsx-glow" aria-hidden="true" />
           <div class="card-header">
             <div class="icon-wrap ovsx-icon-wrap">
@@ -273,7 +304,7 @@ async function copySecondaryMcpCmd(): Promise<void> {
       </div>
 
       <!-- Add ModelScript AI to your IDE (MCP Configuration Card) -->
-      <div class="mcp-ide-card">
+      <div class="mcp-ide-card" :class="{ 'is-mobile-hidden': mobileInstallTab !== 'mcp' }">
         <div class="card-glow mcp-glow" aria-hidden="true" />
         <div class="card-header mcp-ide-header">
           <div class="icon-wrap mcp-icon-wrap">
@@ -349,7 +380,7 @@ async function copySecondaryMcpCmd(): Promise<void> {
       </div>
 
       <!-- Feature Highlights Grid -->
-      <div class="features-grid">
+      <div v-if="!props.embedded" class="features-grid">
         <div v-for="feat in features" :key="feat.title" class="feat-card">
           <span class="feat-icon">
             <MsIcon :name="feat.icon" :size="20" :duotone="true" />
@@ -918,6 +949,148 @@ async function copySecondaryMcpCmd(): Promise<void> {
   }
   .home-vscode {
     padding-bottom: 40px;
+  }
+}
+
+.home-vscode--embedded {
+  margin-top: 56px;
+  padding: 0;
+}
+
+.home-vscode--embedded .mcp-ide-card {
+  margin-bottom: 0;
+}
+
+.home-vscode--embedded .marketplaces-grid {
+  margin-bottom: 24px;
+}
+
+.vscode-embedded-head {
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.vscode-embedded-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--vp-c-text-1);
+}
+
+.vscode-embedded-sub {
+  margin: 6px 0 0;
+  font-size: 0.95rem;
+  color: var(--vp-c-text-2);
+}
+
+/* Header text must claim a real basis so the wrapped header stacks instead of crushing the title column. */
+.mcp-ide-header .header-text {
+  flex: 1 1 260px;
+}
+
+.badge-row {
+  min-width: 0;
+}
+
+.badge-pill {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.badge-pill-val {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vscode-mobile-tabs {
+  display: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ms-border-strong, var(--vp-c-divider));
+  background: var(--vp-c-bg-soft);
+}
+
+.vscode-mobile-tab {
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.vscode-mobile-tab.active {
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg);
+  box-shadow:
+    0 1px 2px rgba(2, 6, 23, 0.08),
+    0 0 0 1px var(--ms-border, var(--vp-c-divider));
+}
+
+@media (max-width: 820px) {
+  .vscode-mobile-tabs {
+    display: grid;
+  }
+
+  .is-mobile-hidden {
+    display: none !important;
+  }
+
+  .home-vscode--embedded .marketplaces-grid {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .cli-copy-btn,
+  .mcp-config-link,
+  .mcp-client-tab,
+  .mcp-tier-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .marketplace-card,
+  .mcp-ide-card {
+    padding: 20px 16px;
+  }
+  .card-header {
+    gap: 12px;
+  }
+  .icon-wrap {
+    width: 44px;
+    height: 44px;
+  }
+  .cli-install-box {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .cli-label {
+    border-right: none;
+  }
+  .cli-copy-btn {
+    margin-left: auto;
+    min-height: 40px;
+  }
+  .cli-cmd {
+    order: 3;
+    flex-basis: 100%;
+    white-space: normal;
+    word-break: break-all;
   }
 }
 </style>

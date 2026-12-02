@@ -103,7 +103,8 @@ export const melcorLanguage = language({
 
     NcgRecord: ($) => seq(field("keyword", semanticToken("property", $.NcgKw)), repeat(field("arg", $.RecordArg))),
 
-    GenericRecord: ($) => seq(field("keyword", $.Identifier), repeat(field("arg", $.RecordArg))),
+    GenericRecord: ($) =>
+      seq(semanticToken("keyword", field("keyword", $.Identifier)), repeat(field("arg", $.RecordArg))),
 
     RecordArg: ($) => choice($.NumberLiteral, $.StringLiteral, $.Identifier, $.Punctuation),
 
@@ -155,12 +156,12 @@ export const melcorLanguage = language({
     MpKw: () => choice("MP_ID", "MP_MAT", "MP_PROP", "MP_TAB"),
     NcgKw: () => choice("NCG_ID", "NCG_GAS"),
 
-    Punctuation: () => choice(",", "=", "(", ")", "/"),
-    CommentLine: () => /![^\r\n]*/,
+    Punctuation: () => semanticToken("operator", choice(",", "=", "(", ")", "/")),
+    CommentLine: () => semanticToken("comment", /![^\r\n]*/),
     Newline: () => /\r?\n/,
-    NumberLiteral: () => /[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eEdD][-+]?[0-9]+)?/,
-    StringLiteral: () => /'[^'\r\n]*'|"[^"\r\n]*"/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
+    NumberLiteral: () => semanticToken("number", /[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eEdD][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /'[^'\r\n]*'|"[^"\r\n]*"/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.:-]*/),
   },
   actions: [
     {

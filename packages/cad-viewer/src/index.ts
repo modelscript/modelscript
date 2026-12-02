@@ -27,6 +27,13 @@ export {
   type SubsystemSummary,
 } from "./assembly-visibility";
 export { AssemblyInspectorPanel, type AssemblyInspectorPanelProps } from "./AssemblyInspectorPanel";
+export {
+  computeFrustumFitDistance,
+  computeOptimalCameraView,
+  type AutoCameraViewResult,
+  type AutoCameraViewport,
+  type ShapeArchetype,
+} from "./auto-camera-framing";
 export { BarrierShellOverlay, type BarrierShellOverlayProps } from "./BarrierShellOverlay";
 export {
   BoundaryPicker,

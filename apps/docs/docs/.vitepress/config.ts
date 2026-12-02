@@ -11,7 +11,7 @@ import { katexMarkdownPlugin } from "./katex-plugin";
 import { createSiteNav, SHARED_SOCIAL_LINKS } from "./shared-nav";
 import { INDUSTRIES } from "./theme/data/industries";
 import { LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
-import { expandMetricTokens, METRICS } from "./theme/data/metrics";
+import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./theme/data/metrics";
 
 const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
 
@@ -224,6 +224,31 @@ function createBrowserNodeBuiltinsShimPlugin() {
   };
 }
 
+/**
+ * Replaces `theme/data/metrics.ts` in client/SSR bundles with precomputed literals.
+ *
+ * `metrics.ts` derives its counts from ~1.2 MB of generated JSON (CLI, lint-rule and
+ * MCP catalogs). Because the navbar and hero import `METRICS`, that JSON would otherwise
+ * be inlined into the global theme chunk that every page downloads. Node-side scripts and
+ * this config still import the real module, so it remains the single source of truth.
+ */
+function createInlineMetricsPlugin() {
+  const metricsPath = path.resolve(__dirname, "./theme/data/metrics.ts");
+  return {
+    name: "modelscript-inline-metrics",
+    enforce: "pre" as const,
+    load(id: string) {
+      if (id.split("?")[0] !== metricsPath) return null;
+      return [
+        `export const METRICS = ${JSON.stringify(METRICS)};`,
+        `export const METRIC_TOKENS = ${JSON.stringify(METRIC_TOKENS)};`,
+        `export const METRIC_TOKEN_RE = ${METRIC_TOKEN_RE.toString()};`,
+        `export function expandMetricTokens(text) { return text.replace(METRIC_TOKEN_RE, (full, key) => METRIC_TOKENS[key] ?? full); }`,
+      ].join("\n");
+    },
+  };
+}
+
 export default defineConfig({
   markdown: {
     languages: customGrammars as any[],
@@ -305,6 +330,49 @@ export default defineConfig({
           "VITE_FEATURE_FLAG_HOME_SHOWCASE",
         ),
       ),
+      __FEATURE_FLAG_HOME_THREAD__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_HOME_THREAD",
+          "VITE_FEATURE_FLAG_HOME_THREAD",
+          "FEATURE_FLAG_HOME_SHOWCASE",
+          "VITE_FEATURE_FLAG_HOME_SHOWCASE",
+        ),
+      ),
+      __FEATURE_FLAG_HOME_EDITOR_INSTALL__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_HOME_EDITOR_INSTALL",
+          "VITE_FEATURE_FLAG_HOME_EDITOR_INSTALL",
+          "FEATURE_FLAG_HOME_SHOWCASE",
+          "VITE_FEATURE_FLAG_HOME_SHOWCASE",
+        ),
+      ),
+      __FEATURE_FLAG_SANDBOX_RLVR_SLM__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_SANDBOX_RLVR_SLM",
+          "VITE_FEATURE_FLAG_SANDBOX_RLVR_SLM",
+          "FEATURE_FLAG_SANDBOX_AI",
+          "VITE_FEATURE_FLAG_SANDBOX_AI",
+        ),
+      ),
+      __FEATURE_FLAG_SANDBOX_AGENT_CHAT__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_SANDBOX_AGENT_CHAT",
+          "VITE_FEATURE_FLAG_SANDBOX_AGENT_CHAT",
+          "FEATURE_FLAG_SANDBOX_AI",
+          "VITE_FEATURE_FLAG_SANDBOX_AI",
+        ),
+      ),
+      __FEATURE_FLAG_SANDBOX_AGENT_JSON__: JSON.stringify(
+        resolveEnvFlag(
+          "FEATURE_FLAG_SANDBOX_AGENT_JSON",
+          "VITE_FEATURE_FLAG_SANDBOX_AGENT_JSON",
+          "FEATURE_FLAG_SANDBOX_AI",
+          "VITE_FEATURE_FLAG_SANDBOX_AI",
+        ),
+      ),
+      __FEATURE_FLAG_CAD_VARIABLE_BINDINGS__: JSON.stringify(
+        resolveEnvFlag("FEATURE_FLAG_CAD_VARIABLE_BINDINGS", "VITE_FEATURE_FLAG_CAD_VARIABLE_BINDINGS"),
+      ),
       __FEATURE_FLAG_PRICING__: JSON.stringify(isPricingEnabled),
       __FEATURE_FLAG_BENCHMARKS__: JSON.stringify(isBenchmarksEnabled),
       __DOCS_EDITOR_BUILD_ID__: JSON.stringify(process.env.DOCS_EDITOR_BUILD_ID || String(Date.now())),
@@ -317,7 +385,7 @@ export default defineConfig({
     esbuild: {
       target: ["es2020", "safari15"],
     },
-    plugins: [createBrowserNodeBuiltinsShimPlugin()],
+    plugins: [createInlineMetricsPlugin(), createBrowserNodeBuiltinsShimPlugin()],
     worker: {
       format: "es",
       plugins: () => [createBrowserNodeBuiltinsShimPlugin()],
@@ -585,8 +653,9 @@ export default defineConfig({
     return tags;
   },
   head: [
-    ["link", { rel: "icon", href: "/favicon.ico" }],
-    ["link", { rel: "icon", type: "image/png", href: "/ms-logo.png" }],
+    ["link", { rel: "icon", href: "/favicon.ico", sizes: "any" }],
+    ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
+    ["link", { rel: "apple-touch-icon", href: "/ms-logo.png" }],
     [
       "link",
       {

@@ -85,7 +85,7 @@ const RibbonHeader: React.FC<RibbonHeaderProps> = ({ $dark: _dark, $expanded, st
       background: "var(--bgColor-muted, var(--ms-bg-elv))",
       fontSize: "11px",
       fontWeight: 600,
-      fontFamily: "var(--font-mono, monospace)",
+      fontFamily: "var(--ms-font-mono, monospace)",
       color: "var(--fgColor-default, var(--ms-text-1))",
       ...style,
     }}
@@ -162,7 +162,7 @@ const CardTop: React.FC<DarkDivProps> = ({ $dark, style, ...rest }) => (
       justifyContent: "space-between",
       fontSize: "11px",
       fontWeight: 600,
-      fontFamily: "var(--font-mono, monospace)",
+      fontFamily: "var(--ms-font-mono, monospace)",
       color: $dark ? "#f0f6fc" : "#1f2328",
       ...style,
     }}
@@ -184,7 +184,7 @@ const ValueInput: React.FC<ValueInputProps> = ({ $dark, className, style, ...res
       borderRadius: "4px",
       padding: "1px 4px",
       fontSize: "11px",
-      fontFamily: "var(--font-mono, monospace)",
+      fontFamily: "var(--ms-font-mono, monospace)",
       color: $dark ? "#f0f6fc" : "#1f2328",
       textAlign: "right",
       ...style,

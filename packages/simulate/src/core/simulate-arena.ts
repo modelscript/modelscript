@@ -358,7 +358,7 @@ export class ArenaSimulator {
         this.arena,
         true,
       );
-      foldArenaConstants(this.arena);
+      foldArenaConstants(this.arena, undefined, undefined, true);
       eliminateArenaAliases(this.arena);
     }
 

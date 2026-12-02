@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInEndf6LibrarySync } from "./catalog/library-package-adapter.js";
 import { Endf6ErrorCode } from "./errors.js";
 import { endf6Indexing } from "./indexing.js";
@@ -51,11 +51,11 @@ export const endf6Language = language({
         optional(field("n2", $["IntegerLiteral"]!)),
       ),
 
-    EndfFloat: () => /[+-]?(?:\d+\.\d*|\.\d+)(?:[eEdD]?[+-]\d+)/,
-    DecimalLiteral: () => /[+-]?(?:\d+\.\d*|\.\d+)/,
-    IntegerLiteral: () => /[+-]?\d+/,
-    TextToken: () => /[A-Za-z_][A-Za-z0-9_./:=+-]*/,
-    PunctToken: () => /[()[\]*+=/:;,.-]/,
+    EndfFloat: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+)(?:[eEdD]?[+-]\d+)/),
+    DecimalLiteral: () => semanticToken("number", /[+-]?(?:\d+\.\d*|\.\d+)/),
+    IntegerLiteral: () => semanticToken("number", /[+-]?\d+/),
+    TextToken: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./:=+-]*/),
+    PunctToken: () => semanticToken("operator", /[()[\]*+=/:;,.-]/),
   },
 });
 

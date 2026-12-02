@@ -7,7 +7,7 @@
  * pre-flight linter diagnostics, Todini GGM solver, DAE lowering, and Modelica export.
  */
 
-import { iniSectionRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { choice, iniSectionRules, language, semanticToken, token, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerEpanetToDae } from "./dae/epanet-to-dae.js";
 import { canIndexEpanet, indexEpanetDocument } from "./indexing.js";
 import { lintEpanet } from "./lints/rules.js";
@@ -101,7 +101,13 @@ export const epanetLanguage = language({
       },
     ],
   },
-  rules: iniSectionRules,
+  rules: {
+    ...iniSectionRules,
+    IniIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_./:-]*/),
+    IniNumber: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    IniString: () => semanticToken("string", choice(/"[^"\r\n]*"/, /'[^'\r\n]*'/)),
+    IniComment: () => semanticToken("comment", token(/[;#][^\r\n]*/)),
+  },
 
   actions: [
     {

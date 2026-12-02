@@ -30,7 +30,7 @@ import {
 } from "@modelscript/runtime";
 import { lintLustre } from "../lints/index.js";
 import { parseLustre } from "../parser/lustre-parser.js";
-import type { LustreExpr, LustreNodeDecl, LustreProgram, LustreType } from "../types.js";
+import type { LustreExpr, LustreNodeDecl, LustreProgram, LustreSpan, LustreType } from "../types.js";
 
 export type LustreFormalDiagnosticCode =
   "LUSTRE_PROPERTY_VIOLATION" | "LUSTRE_DIV_BY_ZERO" | "LUSTRE_INIT_VIOLATION" | "LUSTRE_BOUNDS_VIOLATION";
@@ -39,6 +39,11 @@ export interface LustreFormalDiagnostic {
   code: LustreFormalDiagnosticCode;
   severity: "error" | "warning";
   line: number;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   message: string;
   nodeName?: string | undefined;
   counterexample?: Record<string, number>[] | Record<string, number> | undefined;
@@ -62,12 +67,14 @@ export interface LustreKernelSpec {
 
 interface ParsedPropertyAnnotation {
   line: number;
+  span: LustreSpan;
   rawExpr: string;
   expr: LustreExpr;
 }
 
 interface DivisionSite {
   line: number;
+  span: LustreSpan;
   denomExpr: LustreExpr;
   rawText: string;
   context: "init" | "step" | "both";
@@ -100,28 +107,56 @@ function scalarKindOf(t: LustreType): ScalarKind {
   return "real";
 }
 
-function makeDummySpan(line: number) {
+const INLINE_PROP_PREFIX = "node __PropCheck() returns (__p: bool);\nlet\n  __p = ";
+
+function ensureNonEmptySpan(span: LustreSpan): LustreSpan {
+  const line = Math.max(1, span.line);
+  const column = Math.max(1, span.column);
+  const endLine = Math.max(line, span.endLine);
+  const endColumn = endLine === line ? Math.max(column + 1, span.endColumn) : Math.max(1, span.endColumn);
+  const startOffset = Math.max(0, span.startOffset);
+  const endOffset = Math.max(startOffset + 1, span.endOffset);
+  return { startOffset, endOffset, line, column, endLine, endColumn };
+}
+
+function spanFields(
+  span: LustreSpan,
+): Pick<LustreFormalDiagnostic, "line" | "column" | "endLine" | "endColumn" | "startOffset" | "endOffset"> {
+  const safe = ensureNonEmptySpan(span);
   return {
-    startOffset: 0,
-    endOffset: 0,
-    line,
-    column: 1,
-    endLine: line,
-    endColumn: 1,
+    line: safe.line,
+    column: safe.column,
+    endLine: safe.endLine,
+    endColumn: safe.endColumn,
+    startOffset: safe.startOffset,
+    endOffset: safe.endOffset,
   };
 }
 
-function parseInlineLustreExpr(exprText: string, line: number): LustreExpr | null {
-  const wrapper = `node __PropCheck() returns (__p: bool);\nlet\n  __p = ${exprText};\ntel\n`;
+function parseInlineLustreExpr(exprText: string, exprSpan: LustreSpan): LustreExpr | null {
+  const wrapper = `${INLINE_PROP_PREFIX}${exprText};\ntel\n`;
   const parsed = parseLustre(wrapper);
   if (parsed.syntaxErrors.length > 0) return null;
   const eq = parsed.nodes[0]?.equations[0];
   if (!eq) return null;
-  return shiftExprLine(eq.rhs, line);
+  return shiftExprSpan(eq.rhs, exprSpan);
 }
 
-function shiftExprLine(expr: LustreExpr, line: number): LustreExpr {
-  const span = { ...expr.span, line, endLine: line };
+function shiftSpanFromWrapper(s: LustreSpan, baseSpan: LustreSpan): LustreSpan {
+  const relStart = Math.max(0, s.startOffset - INLINE_PROP_PREFIX.length);
+  const relEnd = Math.max(relStart + 1, s.endOffset - INLINE_PROP_PREFIX.length);
+  return ensureNonEmptySpan({
+    startOffset: baseSpan.startOffset + relStart,
+    endOffset: baseSpan.startOffset + relEnd,
+    line: baseSpan.line,
+    column: baseSpan.column + relStart,
+    endLine: baseSpan.line,
+    endColumn: baseSpan.column + relEnd,
+  });
+}
+
+function shiftExprSpan(expr: LustreExpr, baseSpan: LustreSpan): LustreExpr {
+  const span = shiftSpanFromWrapper(expr.span, baseSpan);
   switch (expr.kind) {
     case "bool":
     case "int":
@@ -129,47 +164,47 @@ function shiftExprLine(expr: LustreExpr, line: number): LustreExpr {
     case "var":
       return { ...expr, span };
     case "unary":
-      return { ...expr, operand: shiftExprLine(expr.operand, line), span };
+      return { ...expr, operand: shiftExprSpan(expr.operand, baseSpan), span };
     case "binary":
       return {
         ...expr,
-        left: shiftExprLine(expr.left, line),
-        right: shiftExprLine(expr.right, line),
+        left: shiftExprSpan(expr.left, baseSpan),
+        right: shiftExprSpan(expr.right, baseSpan),
         span,
       };
     case "if":
       return {
         ...expr,
-        cond: shiftExprLine(expr.cond, line),
-        thenExpr: shiftExprLine(expr.thenExpr, line),
-        elseExpr: shiftExprLine(expr.elseExpr, line),
+        cond: shiftExprSpan(expr.cond, baseSpan),
+        thenExpr: shiftExprSpan(expr.thenExpr, baseSpan),
+        elseExpr: shiftExprSpan(expr.elseExpr, baseSpan),
         span,
       };
     case "merge":
       return {
         ...expr,
-        trueExpr: shiftExprLine(expr.trueExpr, line),
-        falseExpr: shiftExprLine(expr.falseExpr, line),
+        trueExpr: shiftExprSpan(expr.trueExpr, baseSpan),
+        falseExpr: shiftExprSpan(expr.falseExpr, baseSpan),
         span,
       };
     case "call":
       return {
         ...expr,
-        args: expr.args.map((a) => shiftExprLine(a, line)),
+        args: expr.args.map((a) => shiftExprSpan(a, baseSpan)),
         span,
       };
     case "tuple":
     case "array":
       return {
         ...expr,
-        elements: expr.elements.map((e) => shiftExprLine(e, line)),
+        elements: expr.elements.map((e) => shiftExprSpan(e, baseSpan)),
         span,
       };
     case "index":
       return {
         ...expr,
-        array: shiftExprLine(expr.array, line),
-        index: shiftExprLine(expr.index, line),
+        array: shiftExprSpan(expr.array, baseSpan),
+        index: shiftExprSpan(expr.index, baseSpan),
         span,
       };
   }
@@ -182,9 +217,17 @@ function extractPropertyAnnotations(
   const result = new Map<LustreNodeDecl, ParsedPropertyAnnotation[]>();
   for (const n of nodes) result.set(n, []);
 
+  const lineStarts: number[] = [0];
+  for (let idx = 0; idx < source.length; idx++) {
+    if (source.charCodeAt(idx) === 10) {
+      lineStarts.push(idx + 1);
+    }
+  }
+
   const lines = source.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const lineNum = i + 1;
+    const lineStartOffset = lineStarts[i] ?? 0;
     const rawLine = lines[i] ?? "";
     const lineMatch = /--\s*%PROPERTY\s+(.+)$/i.exec(rawLine);
     const blockMatch = !lineMatch ? /\(\*\s*%PROPERTY\s+([\s\S]*?)\*\)/i.exec(rawLine) : null;
@@ -201,7 +244,25 @@ function extractPropertyAnnotations(
     }
     if (!exprText) continue;
 
-    const expr = parseInlineLustreExpr(exprText, lineNum);
+    let propBodyStartInLine = 0;
+    if (lineMatch) {
+      propBodyStartInLine = lineMatch.index + lineMatch[0].length - matched.length;
+    } else if (blockMatch) {
+      const tagIdx = blockMatch[0].toLowerCase().indexOf("%property");
+      propBodyStartInLine = blockMatch.index + blockMatch[0].indexOf(matched, Math.max(0, tagIdx + 9));
+    }
+    const leadingWs = matched.length - matched.trimStart().length;
+    const exprStartInLine = Math.max(0, propBodyStartInLine + leadingWs);
+    const exprSpan: LustreSpan = ensureNonEmptySpan({
+      startOffset: lineStartOffset + exprStartInLine,
+      endOffset: lineStartOffset + exprStartInLine + exprText.length,
+      line: lineNum,
+      column: exprStartInLine + 1,
+      endLine: lineNum,
+      endColumn: exprStartInLine + 1 + exprText.length,
+    });
+
+    const expr = parseInlineLustreExpr(exprText, exprSpan);
     if (!expr) continue;
 
     let owner = nodes.find((n) => lineNum >= n.span.line && lineNum <= n.span.endLine);
@@ -211,7 +272,7 @@ function extractPropertyAnnotations(
       }
     }
     if (owner) {
-      result.get(owner)?.push({ line: lineNum, rawExpr: exprText, expr });
+      result.get(owner)?.push({ line: lineNum, span: exprSpan, rawExpr: exprText, expr });
     }
   }
 
@@ -1518,8 +1579,10 @@ function collectDivisionSites(
       }
       if (expr.op === "/" || expr.op === "div" || expr.op === "mod") {
         const context: DivisionSite["context"] = inInitOnly ? "init" : inStepOnly ? "step" : "both";
+        const safeSpan = ensureNonEmptySpan(expr.span);
         out.push({
-          line: expr.span.line,
+          line: safeSpan.line,
+          span: safeSpan,
           denomExpr: expr.right,
           rawText: formatLustreExpr(expr),
           context,
@@ -1857,7 +1920,7 @@ export function verifyLustreModule(source: string): LustreVerificationResult {
         diagnostics.push({
           code: "LUSTRE_PROPERTY_VIOLATION",
           severity: "error",
-          line: prop.line,
+          ...spanFields(prop.span),
           nodeName: node.name,
           message: `Property '${prop.rawExpr}' in node '${node.name}' is unsatisfiable.`,
           counterexample: [{}],
@@ -1883,7 +1946,7 @@ export function verifyLustreModule(source: string): LustreVerificationResult {
           diagnostics.push({
             code: "LUSTRE_PROPERTY_VIOLATION",
             severity: "error",
-            line: prop.line,
+            ...spanFields(prop.span),
             nodeName: node.name,
             message:
               res.status === "UNSAFE"
@@ -1908,7 +1971,7 @@ export function verifyLustreModule(source: string): LustreVerificationResult {
           diagnostics.push({
             code: "LUSTRE_PROPERTY_VIOLATION",
             severity: "error",
-            line: prop.line,
+            ...spanFields(prop.span),
             nodeName: node.name,
             message: `Property '${prop.rawExpr}' violated in node '${node.name}'.`,
             counterexample: bmc.counterexample,
@@ -1937,7 +2000,7 @@ export function verifyLustreModule(source: string): LustreVerificationResult {
         diagnostics.push({
           code: "LUSTRE_DIV_BY_ZERO",
           severity: "error",
-          line: site.line,
+          ...spanFields(site.span),
           nodeName: node.name,
           message: `Possible division by zero in '${site.rawText}' inside node '${node.name}'.`,
           counterexample: divRes.counterexample,
@@ -2166,6 +2229,3 @@ export function extractLustreKernelSpec(source: string): LustreKernelSpec {
     assumptions,
   };
 }
-
-// Keep unused helper reference clean in case makeDummySpan is needed in extensions
-void makeDummySpan;

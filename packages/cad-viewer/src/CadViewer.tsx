@@ -272,6 +272,8 @@ export interface CadViewerProps {
   onScadExport?: ((format: ScadExportFormat) => void) | undefined;
   /** Callback to reset OpenSCAD parameters to defaults */
   onScadReset?: (() => void) | undefined;
+  /** Optional custom icon renderer for assembly parts in the 3D inspector drawer */
+  renderPartIcon?: ((comp: CadComponent, context: { selected: boolean; dark: boolean }) => React.ReactNode) | undefined;
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -338,6 +340,7 @@ export default function CadViewer({
   onScadParamChange,
   onScadExport,
   onScadReset,
+  renderPartIcon,
 }: CadViewerProps) {
   const scadParams = useMemo(() => (scadSource ? parseScadCustomizerBounds(scadSource) : []), [scadSource]);
   const scadParamValues = useMemo(() => {
@@ -1783,6 +1786,7 @@ export default function CadViewer({
                   components={components}
                   selectedName={selectedName}
                   onSelectPart={(name) => onSelect?.(name)}
+                  renderPartIcon={renderPartIcon}
                   partOverrides={partOverrides}
                   onChangePartOverride={(name, patch) =>
                     setPartOverrides((prev) => ({
@@ -2403,7 +2407,7 @@ export default function CadViewer({
                   ? handleRevealComponentSource
                   : undefined
               }
-              onOpenBindings={() => setIsBindingPickerOpen(true)}
+              onOpenBindings={onSaveBindings ? () => setIsBindingPickerOpen(true) : undefined}
               onDeselect={() => onSelect?.(null)}
             />
           )}
@@ -2613,7 +2617,7 @@ export default function CadViewer({
       )}
 
       {/* Interactive Geometry-to-Variable Binding Picker Modal */}
-      {selectedComponent && (
+      {selectedComponent && onSaveBindings && (
         <CadBindingPickerModal
           isOpen={isBindingPickerOpen}
           onClose={() => setIsBindingPickerOpen(false)}

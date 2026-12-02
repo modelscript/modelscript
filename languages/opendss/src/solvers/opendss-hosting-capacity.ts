@@ -127,6 +127,8 @@ export function solveHostingCapacity(deck: DssDeck, options: HostingCapacityOpti
       const pvName = `HC_PV_${candidateBus}`;
       const kv = deck.loads.get(candidateBus)?.kv ?? deck.circuit?.baseKv ?? 12.47;
 
+      const targetRange = deck.loads.get(candidateBus)?.range ??
+        deck.circuit?.range ?? { startLine: 1, startCol: 1, endLine: 1, endCol: 2 };
       const newPv: DssPVSystem = {
         name: pvName,
         bus1: candidateBus,
@@ -134,7 +136,7 @@ export function solveHostingCapacity(deck: DssDeck, options: HostingCapacityOpti
         kv,
         kva: currentKw * 1.1,
         pmpp: currentKw,
-        range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+        range: targetRange,
       };
       workDeck.pvSystems.set(pvName, newPv);
 
@@ -150,7 +152,7 @@ export function solveHostingCapacity(deck: DssDeck, options: HostingCapacityOpti
           kv,
           kw: 0,
           kvar: pvVoltVarKvar, // Inductive absorption acts as reactive load
-          range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+          range: targetRange,
         };
         workDeck.loads.set(capLoadName, loadMod);
       }

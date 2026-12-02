@@ -51,15 +51,54 @@ export function padIconViewBox(svg: string): string {
   );
 }
 
+/** Fast deterministic FNV-1a hash for scoping SVG <defs> IDs per icon. */
+function hashSvgForScope(svg: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < svg.length; i++) {
+    h ^= svg.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Scopes all `id="..."` definitions and `#id` references (`url(#...)`, `href="#..."`, `xlink:href="#..."`)
+ * inside an SVG using a deterministic content hash so multiple inline SVGs in the DOM never collide
+ * on shared generator IDs like `msx_def_1`.
+ */
+export function scopeSvgIconIds(svg: string): string {
+  if (!svg || !svg.includes("id=")) return svg;
+  const ids = new Set<string>();
+  const idScanRe = /\bid\s*=\s*(["'])([^"']+)\1/g;
+  let m: RegExpExecArray | null;
+  while ((m = idScanRe.exec(svg)) !== null) {
+    if (m[2]) ids.add(m[2]);
+  }
+  if (ids.size === 0) return svg;
+
+  const suffix = `msi_${hashSvgForScope(svg)}`;
+  return svg
+    .replace(/\bid\s*=\s*(["'])([^"']+)\1/g, (full, q: string, id: string) =>
+      ids.has(id) ? `id=${q}${id}_${suffix}${q}` : full,
+    )
+    .replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, (full, q: string, id: string) =>
+      ids.has(id) ? `url(${q}#${id}_${suffix}${q})` : full,
+    )
+    .replace(/\b((?:xlink:)?href)\s*=\s*(["'])#([^"']+)\2/g, (full, attr: string, q: string, id: string) =>
+      ids.has(id) ? `${attr}=${q}#${id}_${suffix}${q}` : full,
+    );
+}
+
 /**
  * Normalizes an SVG string for rendering inside an icon container (e.g. ComponentList, Tree):
  * - Uses standard DOMParser / XMLSerializer when available (in all browsers)
  * - Directly sets width="100%", height="100%", and overflow/sizing styles on the SVGSVGElement DOM node
+ * - Scopes `<defs>` IDs so inline icons never collide on shared IDs in the DOM
  * - Completely avoids regex replacements on SVG markup to eliminate accidental child-node mutations
  */
 export function normalizeSvgForIcon(svgStr: string): string {
   if (!svgStr || !svgStr.includes("<svg")) return svgStr;
-  svgStr = padIconViewBox(svgStr);
+  svgStr = scopeSvgIconIds(padIconViewBox(svgStr));
 
   let DOMParserCtor: typeof DOMParser | undefined = typeof DOMParser !== "undefined" ? DOMParser : undefined;
   let XMLSerializerCtor: typeof XMLSerializer | undefined =

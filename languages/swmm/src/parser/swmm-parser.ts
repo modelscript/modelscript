@@ -382,6 +382,39 @@ export function parseSwmm(source: string): SwmmDeck {
         }
         break;
       }
+
+      case "INFLOWS": {
+        // Node Parameter TimeSeries [Type] [Mfactor] [Sfactor] [Baseline] [Pattern]
+        if (tokens.length >= 2) {
+          const nodeId = tokens[0]!.text.toUpperCase();
+          const constituent = tokens[1]!.text.toUpperCase();
+          const timeSeries = tokens.length > 2 ? tokens[2]!.text : undefined;
+          const type = tokens.length > 3 ? tokens[3]!.text.toUpperCase() : undefined;
+          const mFactor = tokens.length > 4 ? parseFloat(tokens[4]!.text) : 1.0;
+          const sFactor = tokens.length > 5 ? parseFloat(tokens[5]!.text) : 1.0;
+          const baseline = tokens.length > 6 ? parseFloat(tokens[6]!.text) : 0.0;
+          const pattern = tokens.length > 7 ? tokens[7]!.text : undefined;
+
+          if (!deck.inflows) deck.inflows = new Map();
+          const key = `${nodeId}:${constituent}`;
+          const safeS = isNaN(sFactor) ? 1.0 : sFactor;
+          const safeBase = isNaN(baseline) ? 0.0 : baseline;
+          const effBase = Math.max(0.0, safeS * safeBase);
+          const prev = deck.inflows.get(key);
+          deck.inflows.set(key, {
+            nodeId,
+            constituent,
+            timeSeries,
+            type,
+            mFactor: isNaN(mFactor) ? 1.0 : mFactor,
+            sFactor: safeS,
+            baseline: (prev?.baseline ?? 0.0) + effBase,
+            pattern,
+            range: fullLineRange,
+          });
+        }
+        break;
+      }
     }
   }
 

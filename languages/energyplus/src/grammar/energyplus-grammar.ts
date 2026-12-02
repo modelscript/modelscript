@@ -27,7 +27,7 @@ export const energyPlusGrammar = language({
       seq(
         semanticToken("keyword", choice("Building", "BUILDING", "building")),
         ",",
-        field("name", $.FieldValue),
+        semanticToken("class", field("name", $.FieldValue), ["declaration"]),
         repeat(seq(",", field("field", $.FieldValue))),
         ";",
       ),
@@ -36,7 +36,7 @@ export const energyPlusGrammar = language({
       seq(
         semanticToken("keyword", choice("Zone", "ZONE", "zone")),
         ",",
-        field("name", $.FieldValue),
+        semanticToken("class", field("name", $.FieldValue), ["declaration"]),
         repeat(seq(",", field("field", $.FieldValue))),
         ";",
       ),
@@ -45,7 +45,7 @@ export const energyPlusGrammar = language({
       seq(
         semanticToken("keyword", choice("Material", "MATERIAL", "material", "Material:NoMass", "MATERIAL:NOMASS")),
         ",",
-        field("name", $.FieldValue),
+        semanticToken("class", field("name", $.FieldValue), ["declaration"]),
         repeat(seq(",", field("field", $.FieldValue))),
         ";",
       ),
@@ -54,7 +54,7 @@ export const energyPlusGrammar = language({
       seq(
         semanticToken("keyword", choice("Construction", "CONSTRUCTION", "construction")),
         ",",
-        field("name", $.FieldValue),
+        semanticToken("class", field("name", $.FieldValue), ["declaration"]),
         repeat(seq(",", field("field", $.FieldValue))),
         ";",
       ),
@@ -73,19 +73,24 @@ export const energyPlusGrammar = language({
           ),
         ),
         ",",
-        field("name", $.FieldValue),
+        semanticToken("class", field("name", $.FieldValue), ["declaration"]),
         repeat(seq(",", field("field", $.FieldValue))),
         ";",
       ),
 
-    IdfObject: ($) => seq(field("objectType", $.ObjectIdentifier), repeat(seq(",", field("field", $.FieldValue))), ";"),
+    IdfObject: ($) =>
+      seq(
+        semanticToken("type", field("objectType", $.ObjectIdentifier)),
+        repeat(seq(",", field("field", $.FieldValue))),
+        ";",
+      ),
 
     FieldValue: ($) => choice($.NumberLiteral, $.StringLiteral, $.Identifier),
 
-    ObjectIdentifier: () => /[a-zA-Z_][a-zA-Z0-9_:.-]*/,
-    CommentLine: () => /([!].*)/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.-]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
+    ObjectIdentifier: () => semanticToken("type", /[a-zA-Z_][a-zA-Z0-9_:.-]*/),
+    CommentLine: () => semanticToken("comment", /([!].*)/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.-]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
   },
 });

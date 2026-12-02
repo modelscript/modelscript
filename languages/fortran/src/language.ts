@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, def, field, language, optional, prec, repeat, seq, token } from "@modelscript/dsl";
+import { choice, def, field, language, optional, prec, repeat, semanticToken, seq, token } from "@modelscript/dsl";
 import { fortranPolyglotConfig } from "./tgg/index.js";
 
 /**
@@ -385,7 +385,7 @@ export const fortranLanguage = language({
     [$["ProgramDeclaration"]!, $["Target"]!],
   ],
 
-  extras: () => [/[ \t\r\n]+/, /![^\n]*/],
+  extras: () => [/[ \t\r\n]+/, semanticToken("comment", /![^\n]*/)],
 
   rules: {
     SourceFile: ($) => repeat(choice($["ProgramUnit"]!, $["Statement"]!)),
@@ -432,7 +432,7 @@ export const fortranLanguage = language({
       def({
         syntax: seq(
           $["PROGRAM_KEYWORD"]!,
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("namespace", $["IDENTIFIER"]!, ["declaration"])),
           repeat($["Statement"]!),
           optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
           $["END_PROGRAM"]!,
@@ -450,7 +450,7 @@ export const fortranLanguage = language({
             $["SUBROUTINE_KEYWORD"]!,
             seq($["ProcedurePrefix"]!, repeat($["ProcedurePrefix"]!), $["SUBROUTINE_KEYWORD"]!),
           ),
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
           optional(seq("(", optional(field("parameters", $["ParameterList"]!)), ")")),
           optional(field("bind", $["BindCSpec"]!)),
           repeat($["Statement"]!),
@@ -482,11 +482,16 @@ export const fortranLanguage = language({
               $["FUNCTION_KEYWORD"]!,
             ),
           ),
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
           optional(seq("(", optional(field("parameters", $["ParameterList"]!)), ")")),
           repeat(
             choice(
-              seq($["RESULT_KEYWORD"]!, "(", field("resultVar", $["IDENTIFIER"]!), ")"),
+              seq(
+                $["RESULT_KEYWORD"]!,
+                "(",
+                field("resultVar", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+                ")",
+              ),
               field("bind", $["BindCSpec"]!),
             ),
           ),
@@ -504,7 +509,7 @@ export const fortranLanguage = language({
       def({
         syntax: seq(
           $["MODULE_KEYWORD"]!,
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("namespace", $["IDENTIFIER"]!, ["declaration"])),
           repeat($["Statement"]!),
           optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
           $["END_MODULE"]!,
@@ -516,13 +521,16 @@ export const fortranLanguage = language({
       }),
 
     ParentIdentifier: ($) =>
-      seq(field("ancestor", $["IDENTIFIER"]!), optional(seq(":", field("parent", $["IDENTIFIER"]!)))),
+      seq(
+        field("ancestor", semanticToken("namespace", $["IDENTIFIER"]!)),
+        optional(seq(":", field("parent", semanticToken("namespace", $["IDENTIFIER"]!)))),
+      ),
 
     SeparateModuleSubprogram: ($) =>
       def({
         syntax: seq(
           $["MODULE_PROCEDURE_KW"]!,
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
           repeat($["Statement"]!),
           optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
           $["END_PROCEDURE"]!,
@@ -540,7 +548,7 @@ export const fortranLanguage = language({
           "(",
           $["ParentIdentifier"]!,
           ")",
-          field("name", $["IDENTIFIER"]!),
+          field("name", semanticToken("namespace", $["IDENTIFIER"]!, ["declaration"])),
           repeat($["Statement"]!),
           optional(
             seq(
@@ -574,7 +582,11 @@ export const fortranLanguage = language({
     END_PROCEDURE: ($) =>
       choice(seq($["END_PROCEDURE_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
 
-    ParameterList: ($) => seq($["IDENTIFIER"]!, repeat(seq(",", $["IDENTIFIER"]!))),
+    ParameterList: ($) =>
+      seq(
+        semanticToken("parameter", $["IDENTIFIER"]!, ["declaration"]),
+        repeat(seq(",", semanticToken("parameter", $["IDENTIFIER"]!, ["declaration"]))),
+      ),
 
     // ── Statements ───────────────────────────────────────────────────────────
 
@@ -636,7 +648,12 @@ export const fortranLanguage = language({
         $["SyncMemoryStatement"]!,
       ),
 
-    UseRename: ($) => seq(field("local", $["IDENTIFIER"]!), "=>", field("original", $["IDENTIFIER"]!)),
+    UseRename: ($) =>
+      seq(
+        field("local", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+        semanticToken("operator", "=>"),
+        field("original", $["IDENTIFIER"]!),
+      ),
 
     UseOnlyItem: ($) => choice($["UseRename"]!, $["IDENTIFIER"]!),
 
@@ -644,8 +661,8 @@ export const fortranLanguage = language({
       seq(
         $["USE_KEYWORD"]!,
         optional(seq(",", choice($["INTRINSIC_KEYWORD"]!, $["NON_INTRINSIC_KEYWORD"]!))),
-        optional("::"),
-        field("module", $["IDENTIFIER"]!),
+        optional(semanticToken("operator", "::")),
+        field("module", semanticToken("namespace", $["IDENTIFIER"]!)),
         optional(
           choice(
             seq(",", $["ONLY_KEYWORD"]!, ":", optional(seq($["UseOnlyItem"]!, repeat(seq(",", $["UseOnlyItem"]!))))),
@@ -672,9 +689,11 @@ export const fortranLanguage = language({
 
     NullifyStatement: ($) => seq($["NULLIFY_KEYWORD"]!, "(", field("items", $["ArgumentList"]!), ")"),
 
-    DerivedTypeSpec: ($) => seq($["TYPE_KEYWORD"]!, "(", choice("*", field("typeName", $["IDENTIFIER"]!)), ")"),
+    DerivedTypeSpec: ($) =>
+      seq($["TYPE_KEYWORD"]!, "(", choice("*", field("typeName", semanticToken("type", $["IDENTIFIER"]!))), ")"),
 
-    ClassTypeSpec: ($) => seq($["CLASS_KEYWORD"]!, "(", choice("*", field("typeName", $["IDENTIFIER"]!)), ")"),
+    ClassTypeSpec: ($) =>
+      seq($["CLASS_KEYWORD"]!, "(", choice("*", field("typeName", semanticToken("type", $["IDENTIFIER"]!))), ")"),
 
     TypeAttribute: ($) =>
       choice(
@@ -732,8 +751,8 @@ export const fortranLanguage = language({
       seq(
         $["TYPE_KEYWORD"]!,
         repeat(seq(",", $["TypeAttribute"]!)),
-        optional("::"),
-        field("name", $["IDENTIFIER"]!),
+        optional(semanticToken("operator", "::")),
+        field("name", semanticToken("class", $["IDENTIFIER"]!, ["declaration"])),
         repeat($["Statement"]!),
         optional(seq($["CONTAINS_KEYWORD"]!, repeat($["TypeBoundMember"]!))),
         $["END_TYPE"]!,
@@ -844,11 +863,16 @@ export const fortranLanguage = language({
 
     Declarator: ($) =>
       seq(
-        field("name", $["IDENTIFIER"]!),
+        field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
         optional(seq("*", choice($["NUMBER"]!, seq("(", choice("*", $["Expression"]!), ")")))),
         optional(seq("(", field("dimensions", $["DimensionList"]!), ")")),
         optional(field("codimensions", $["CoarraySpec"]!)),
-        optional(choice(seq("=", field("init", $["Expression"]!)), seq("=>", field("init", $["Expression"]!)))),
+        optional(
+          choice(
+            seq(semanticToken("operator", "="), field("init", $["Expression"]!)),
+            seq(semanticToken("operator", "=>"), field("init", $["Expression"]!)),
+          ),
+        ),
       ),
 
     SubscriptItem: ($) =>
@@ -868,7 +892,7 @@ export const fortranLanguage = language({
         syntax: seq(
           $["COMMON_KEYWORD"]!,
           "/",
-          field("name", optional($["IDENTIFIER"]!)),
+          field("name", optional(semanticToken("namespace", $["IDENTIFIER"]!, ["declaration"]))),
           "/",
           field("variables", $["DeclaratorList"]!),
         ),
@@ -901,7 +925,12 @@ export const fortranLanguage = language({
 
     ParameterAssignmentList: ($) => seq($["ParameterAssignment"]!, repeat(seq(",", $["ParameterAssignment"]!))),
 
-    ParameterAssignment: ($) => seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["Expression"]!)),
+    ParameterAssignment: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration", "readonly"])),
+        semanticToken("operator", "="),
+        field("value", $["Expression"]!),
+      ),
 
     ImplicitNoneSpec: ($) => choice($["TYPE_KEYWORD"]!, $["EXTERNAL_KEYWORD"]!),
 
@@ -936,9 +965,11 @@ export const fortranLanguage = language({
 
     // ── Assignments & Procedural Statements ──────────────────────────────────
 
-    AssignmentStatement: ($) => seq(field("target", $["Target"]!), "=", field("value", $["Expression"]!)),
+    AssignmentStatement: ($) =>
+      seq(field("target", $["Target"]!), semanticToken("operator", "="), field("value", $["Expression"]!)),
 
-    PointerAssignmentStatement: ($) => seq(field("pointer", $["Target"]!), "=>", field("target", $["Expression"]!)),
+    PointerAssignmentStatement: ($) =>
+      seq(field("pointer", $["Target"]!), semanticToken("operator", "=>"), field("target", $["Expression"]!)),
 
     Target: ($) => choice($["StateRef"]!, $["PortRef"]!, $["ComponentRef"]!, $["ArrayOrCallRef"]!, $["IDENTIFIER"]!),
 
@@ -951,8 +982,8 @@ export const fortranLanguage = language({
         FORTRAN_PREC.CALL,
         seq(
           field("object", choice($["ComponentRef"]!, $["ArrayOrCallRef"]!, $["IDENTIFIER"]!)),
-          "%",
-          field("member", $["IDENTIFIER"]!),
+          semanticToken("operator", "%"),
+          field("member", semanticToken("property", $["IDENTIFIER"]!)),
         ),
       ),
 
@@ -1202,7 +1233,7 @@ export const fortranLanguage = language({
     CallStatement: ($) =>
       seq(
         $["CALL_KEYWORD"]!,
-        field("subroutine", choice($["ComponentRef"]!, $["IDENTIFIER"]!)),
+        field("subroutine", choice($["ComponentRef"]!, semanticToken("function", $["IDENTIFIER"]!))),
         optional(seq("(", optional(field("arguments", $["ArgumentList"]!)), ")")),
       ),
 
@@ -1278,7 +1309,12 @@ export const fortranLanguage = language({
     SyncMemoryStatement: ($) =>
       seq($["SYNC_MEMORY_KW"]!, optional(seq("(", optional(field("stats", $["ArgumentList"]!)), ")"))),
 
-    KeywordArgument: ($) => seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["SubscriptItem"]!)),
+    KeywordArgument: ($) =>
+      seq(
+        field("name", semanticToken("parameter", $["IDENTIFIER"]!)),
+        semanticToken("operator", "="),
+        field("value", $["SubscriptItem"]!),
+      ),
 
     ArgumentItem: ($) => choice($["KeywordArgument"]!, $["SubscriptItem"]!),
 
@@ -1312,11 +1348,19 @@ export const fortranLanguage = language({
         ),
         prec.left(
           FORTRAN_PREC.ADDITIVE,
-          seq(field("left", $["Expression"]!), choice("+", "-"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            semanticToken("operator", choice("+", "-")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           FORTRAN_PREC.MULTIPLICATIVE,
-          seq(field("left", $["Expression"]!), choice("*", "/"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            semanticToken("operator", choice("*", "/")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.right(
           FORTRAN_PREC.POWER,
@@ -1325,7 +1369,13 @@ export const fortranLanguage = language({
       ),
 
     UnaryExpression: ($) =>
-      prec(FORTRAN_PREC.UNARY, seq(choice("+", "-", $["LOGICAL_NOT"]!), field("operand", $["Expression"]!))),
+      prec(
+        FORTRAN_PREC.UNARY,
+        seq(
+          choice(semanticToken("operator", "+"), semanticToken("operator", "-"), $["LOGICAL_NOT"]!),
+          field("operand", $["Expression"]!),
+        ),
+      ),
 
     ArrayConstructor: ($) =>
       choice(seq("(/", optional($["ArgumentList"]!), "/)"), seq("[", optional($["ArgumentList"]!), "]")),
@@ -1358,143 +1408,155 @@ export const fortranLanguage = language({
 
     // ── Lexical Terminals ────────────────────────────────────────────────────
 
-    PROGRAM_KEYWORD: () => /[Pp][Rr][Oo][Gg][Rr][Aa][Mm]/,
-    SUBROUTINE_KEYWORD: () => /[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/,
-    FUNCTION_KEYWORD: () => /[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/,
-    MODULE_KEYWORD: () => /[Mm][Oo][Dd][Uu][Ll][Ee]/,
-    SUBMODULE_KEYWORD: () => /[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/,
-    MODULE_PROCEDURE_KW: () => /[Mm][Oo][Dd][Uu][Ll][Ee][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
-    CONTAINS_KEYWORD: () => /[Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ss]/,
-    PURE_KEYWORD: () => /[Pp][Uu][Rr][Ee]/,
-    ELEMENTAL_KEYWORD: () => /[Ee][Ll][Ee][Mm][Ee][Nn][Tt][Aa][Ll]/,
-    RECURSIVE_KEYWORD: () => /[Rr][Ee][Cc][Uu][Rr][Ss][Ii][Vv][Ee]/,
-    RESULT_KEYWORD: () => /[Rr][Ee][Ss][Uu][Ll][Tt]/,
-    BIND_KEYWORD: () => /[Bb][Ii][Nn][Dd]/,
-    IMPORT_KEYWORD: () => /[Ii][Mm][Pp][Oo][Rr][Tt]/,
-    USE_KEYWORD: () => /[Uu][Ss][Ee]/,
-    ONLY_KEYWORD: () => /[Oo][Nn][Ll][Yy]/,
-    NON_INTRINSIC_KEYWORD: () => /[Nn][Oo][Nn]_[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/,
-    ALLOCATE_KEYWORD: () => /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/,
-    DEALLOCATE_KEYWORD: () => /[Dd][Ee][Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/,
-    NULLIFY_KEYWORD: () => /[Nn][Uu][Ll][Ll][Ii][Ff][Yy]/,
-    END_KEYWORD: () => /[Ee][Nn][Dd]/,
-    END_PROGRAM_KW: () => /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Gg][Rr][Aa][Mm]/,
-    END_SUBROUTINE_KW: () => /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/,
-    END_FUNCTION_KW: () => /[Ee][Nn][Dd][ \t]+[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/,
-    END_MODULE_KW: () => /[Ee][Nn][Dd][ \t]+[Mm][Oo][Dd][Uu][Ll][Ee]/,
-    END_SUBMODULE_KW: () => /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/,
-    END_PROCEDURE_KW: () => /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
-    END_TYPE: () => /[Ee][Nn][Dd][ \t]*[Tt][Yy][Pp][Ee](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?/,
-    END_INTERFACE: () => /[Ee][Nn][Dd][ \t]*[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee](?:[ \t]+[^\n!]*)?/,
-    END_SELECT: () => /[Ee][Nn][Dd][ \t]*[Ss][Ee][Ll][Ee][Cc][Tt]/,
-    END_WHERE: () => /[Ee][Nn][Dd][ \t]*[Ww][Hh][Ee][Rr][Ee]/,
-    END_FORALL: () => /[Ee][Nn][Dd][ \t]*[Ff][Oo][Rr][Aa][Ll][Ll]/,
-    END_BLOCK: () => /[Ee][Nn][Dd][ \t]*[Bb][Ll][Oo][Cc][Kk]/,
-    END_ASSOCIATE: () => /[Ee][Nn][Dd][ \t]*[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/,
-    KIND_PREFIX: () => /(?:[Kk][Ii][Nn][Dd]|[Ll][Ee][Nn])[ \t]*=/,
-    IF_KEYWORD: () => /[Ii][Ff]/,
-    THEN_KEYWORD: () => /[Tt][Hh][Ee][Nn]/,
-    END_IF: () => /[Ee][Nn][Dd][ \t]*[Ii][Ff]/,
-    ELSE_IF: () => /[Ee][Ll][Ss][Ee][ \t]*[Ii][Ff]/,
-    ELSE_KEYWORD: () => /[Ee][Ll][Ss][Ee]/,
-    SELECT_CASE_KW: () => /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Cc][Aa][Ss][Ee]/,
-    SELECT_TYPE_KW: () => /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Tt][Yy][Pp][Ee]/,
-    TYPE_IS_KW: () => /[Tt][Yy][Pp][Ee][ \t]+[Ii][Ss]/,
-    CLASS_IS_KW: () => /[Cc][Ll][Aa][Ss][Ss][ \t]+[Ii][Ss]/,
-    CLASS_DEFAULT_KW: () => /[Cc][Ll][Aa][Ss][Ss][ \t]+[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/,
-    CASE_KEYWORD: () => /[Cc][Aa][Ss][Ee]/,
-    DEFAULT_KEYWORD: () => /[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/,
-    DO_KEYWORD: () => /[Dd][Oo]/,
-    WHILE_KEYWORD: () => /[Ww][Hh][Ii][Ll][Ee]/,
-    CONCURRENT_KEYWORD: () => /[Cc][Oo][Nn][Cc][Uu][Rr][Rr][Ee][Nn][Tt]/,
-    END_DO: () => /[Ee][Nn][Dd][ \t]*[Dd][Oo]/,
-    WHERE_KEYWORD: () => /[Ww][Hh][Ee][Rr][Ee]/,
-    ELSEWHERE_KEYWORD: () => /[Ee][Ll][Ss][Ee][ \t]*[Ww][Hh][Ee][Rr][Ee]/,
-    FORALL_KEYWORD: () => /[Ff][Oo][Rr][Aa][Ll][Ll]/,
-    BLOCK_KEYWORD: () => /[Bb][Ll][Oo][Cc][Kk]/,
-    ASSOCIATE_KEYWORD: () => /[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/,
-    INTERFACE_KEYWORD: () => /[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]/,
-    PROCEDURE_KEYWORD: () => /[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
-    GENERIC_KEYWORD: () => /[Gg][Ee][Nn][Ee][Rr][Ii][Cc]/,
-    PASS_KEYWORD: () => /[Pp][Aa][Ss][Ss]/,
-    NOPASS_KEYWORD: () => /[Nn][Oo][Pp][Aa][Ss][Ss]/,
-    DEFERRED_KEYWORD: () => /[Dd][Ee][Ff][Ee][Rr][Rr][Ee][Dd]/,
-    NON_OVERRIDABLE_KEYWORD: () => /[Nn][Oo][Nn]_[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Aa][Bb][Ll][Ee]/,
-    FINAL_KEYWORD: () => /[Ff][Ii][Nn][Aa][Ll]/,
-    OPERATOR_KEYWORD: () => /[Oo][Pp][Ee][Rr][Aa][Tt][Oo][Rr]/,
-    ASSIGNMENT_KEYWORD: () => /[Aa][Ss][Ss][Ii][Gg][Nn][Mm][Ee][Nn][Tt]/,
-    TYPE_KEYWORD: () => /[Tt][Yy][Pp][Ee]/,
-    CLASS_KEYWORD: () => /[Cc][Ll][Aa][Ss][Ss]/,
-    ABSTRACT_KEYWORD: () => /[Aa][Bb][Ss][Tt][Rr][Aa][Cc][Tt]/,
-    EXTENDS_KEYWORD: () => /[Ee][Xx][Tt][Ee][Nn][Dd][Ss]/,
-    CODIMENSION_KEYWORD: () => /[Cc][Oo][Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/,
-    SYNC_ALL_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Aa][Ll][Ll]/,
-    SYNC_IMAGES_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Ii][Mm][Aa][Gg][Ee][Ss]/,
-    SYNC_MEMORY_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Mm][Ee][Mm][Oo][Rr][Yy]/,
-    CALL_KEYWORD: () => /[Cc][Aa][Ll][Ll]/,
-    RETURN_KEYWORD: () => /[Rr][Ee][Tt][Uu][Rr][Nn]/,
-    CONTINUE_KEYWORD: () => /[Cc][Oo][Nn][Tt][Ii][Nn][Uu][Ee]/,
-    STOP_KEYWORD: () => /[Ss][Tt][Oo][Pp]/,
-    PAUSE_KEYWORD: () => /[Pp][Aa][Uu][Ss][Ee]/,
-    EXIT_KEYWORD: () => /[Ee][Xx][Ii][Tt]/,
-    CYCLE_KEYWORD: () => /[Cc][Yy][Cc][Ll][Ee]/,
-    GOTO_KEYWORD: () => /(?:[Gg][Oo][ \t]*[Tt][Oo]|[Gg][Oo][Tt][Oo])/,
-    PRINT_KEYWORD: () => /[Pp][Rr][Ii][Nn][Tt]/,
-    WRITE_KEYWORD: () => /[Ww][Rr][Ii][Tt][Ee]/,
-    READ_KEYWORD: () => /[Rr][Ee][Aa][Dd]/,
-    OPEN_KEYWORD: () => /[Oo][Pp][Ee][Nn]/,
-    CLOSE_KEYWORD: () => /[Cc][Ll][Oo][Ss][Ee]/,
-    FORMAT_KEYWORD: () => /[Ff][Oo][Rr][Mm][Aa][Tt]/,
-    COMMON_KEYWORD: () => /[Cc][Oo][Mm][Mm][Oo][Nn]/,
-    EQUIVALENCE_KEYWORD: () => /[Ee][Qq][Uu][Ii][Vv][Aa][Ll][Ee][Nn][Cc][Ee]/,
-    DATA_KEYWORD: () => /[Dd][Aa][Tt][Aa]/,
-    PARAMETER_KEYWORD: () => /[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr]/,
-    DIMENSION_KEYWORD: () => /[Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/,
-    IMPLICIT_KEYWORD: () => /[Ii][Mm][Pp][Ll][Ii][Cc][Ii][Tt]/,
-    NONE_KEYWORD: () => /[Nn][Oo][Nn][Ee]/,
-    INTENT_KEYWORD: () => /[Ii][Nn][Tt][Ee][Nn][Tt]/,
-    INTENT_SPEC: () => /(?:[Ii][Nn][ \t]*[Oo][Uu][Tt]|[Ii][Nn]|[Oo][Uu][Tt])/,
-    SAVE_KEYWORD: () => /[Ss][Aa][Vv][Ee]/,
-    ALLOCATABLE_KEYWORD: () => /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Aa][Bb][Ll][Ee]/,
-    OPTIONAL_KEYWORD: () => /[Oo][Pp][Tt][Ii][Oo][Nn][Aa][Ll]/,
-    VALUE_KEYWORD: () => /[Vv][Aa][Ll][Uu][Ee]/,
-    POINTER_KEYWORD: () => /[Pp][Oo][Ii][Nn][Tt][Ee][Rr]/,
-    TARGET_KEYWORD: () => /[Tt][Aa][Rr][Gg][Ee][Tt]/,
-    PROTECTED_KEYWORD: () => /[Pp][Rr][Oo][Tt][Ee][Cc][Tt][Ee][Dd]/,
-    VOLATILE_KEYWORD: () => /[Vv][Oo][Ll][Aa][Tt][Ii][Ll][Ee]/,
-    CONTIGUOUS_KEYWORD: () => /[Cc][Oo][Nn][Tt][Ii][Gg][Uu][Oo][Uu][Ss]/,
-    PUBLIC_KEYWORD: () => /[Pp][Uu][Bb][Ll][Ii][Cc]/,
-    PRIVATE_KEYWORD: () => /[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/,
-    EXTERNAL_KEYWORD: () => /[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll]/,
-    INTRINSIC_KEYWORD: () => /[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/,
+    PROGRAM_KEYWORD: () => semanticToken("keyword", /[Pp][Rr][Oo][Gg][Rr][Aa][Mm]/),
+    SUBROUTINE_KEYWORD: () => semanticToken("keyword", /[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/),
+    FUNCTION_KEYWORD: () => semanticToken("keyword", /[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/),
+    MODULE_KEYWORD: () => semanticToken("keyword", /[Mm][Oo][Dd][Uu][Ll][Ee]/),
+    SUBMODULE_KEYWORD: () => semanticToken("keyword", /[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/),
+    MODULE_PROCEDURE_KW: () =>
+      semanticToken("keyword", /[Mm][Oo][Dd][Uu][Ll][Ee][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/),
+    CONTAINS_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ss]/),
+    PURE_KEYWORD: () => semanticToken("keyword", /[Pp][Uu][Rr][Ee]/),
+    ELEMENTAL_KEYWORD: () => semanticToken("keyword", /[Ee][Ll][Ee][Mm][Ee][Nn][Tt][Aa][Ll]/),
+    RECURSIVE_KEYWORD: () => semanticToken("keyword", /[Rr][Ee][Cc][Uu][Rr][Ss][Ii][Vv][Ee]/),
+    RESULT_KEYWORD: () => semanticToken("keyword", /[Rr][Ee][Ss][Uu][Ll][Tt]/),
+    BIND_KEYWORD: () => semanticToken("keyword", /[Bb][Ii][Nn][Dd]/),
+    IMPORT_KEYWORD: () => semanticToken("keyword", /[Ii][Mm][Pp][Oo][Rr][Tt]/),
+    USE_KEYWORD: () => semanticToken("keyword", /[Uu][Ss][Ee]/),
+    ONLY_KEYWORD: () => semanticToken("keyword", /[Oo][Nn][Ll][Yy]/),
+    NON_INTRINSIC_KEYWORD: () => semanticToken("keyword", /[Nn][Oo][Nn]_[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/),
+    ALLOCATE_KEYWORD: () => semanticToken("keyword", /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/),
+    DEALLOCATE_KEYWORD: () => semanticToken("keyword", /[Dd][Ee][Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/),
+    NULLIFY_KEYWORD: () => semanticToken("keyword", /[Nn][Uu][Ll][Ll][Ii][Ff][Yy]/),
+    END_KEYWORD: () => semanticToken("keyword", /[Ee][Nn][Dd]/),
+    END_PROGRAM_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Gg][Rr][Aa][Mm]/),
+    END_SUBROUTINE_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/),
+    END_FUNCTION_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/),
+    END_MODULE_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Mm][Oo][Dd][Uu][Ll][Ee]/),
+    END_SUBMODULE_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/),
+    END_PROCEDURE_KW: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/),
+    END_TYPE: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Tt][Yy][Pp][Ee](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?/),
+    END_INTERFACE: () =>
+      semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee](?:[ \t]+[^\n!]*)?/),
+    END_SELECT: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Ss][Ee][Ll][Ee][Cc][Tt]/),
+    END_WHERE: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Ww][Hh][Ee][Rr][Ee]/),
+    END_FORALL: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Ff][Oo][Rr][Aa][Ll][Ll]/),
+    END_BLOCK: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Bb][Ll][Oo][Cc][Kk]/),
+    END_ASSOCIATE: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/),
+    KIND_PREFIX: () => semanticToken("keyword", /(?:[Kk][Ii][Nn][Dd]|[Ll][Ee][Nn])[ \t]*=/),
+    IF_KEYWORD: () => semanticToken("keyword", /[Ii][Ff]/),
+    THEN_KEYWORD: () => semanticToken("keyword", /[Tt][Hh][Ee][Nn]/),
+    END_IF: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Ii][Ff]/),
+    ELSE_IF: () => semanticToken("keyword", /[Ee][Ll][Ss][Ee][ \t]*[Ii][Ff]/),
+    ELSE_KEYWORD: () => semanticToken("keyword", /[Ee][Ll][Ss][Ee]/),
+    SELECT_CASE_KW: () => semanticToken("keyword", /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Cc][Aa][Ss][Ee]/),
+    SELECT_TYPE_KW: () => semanticToken("keyword", /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Tt][Yy][Pp][Ee]/),
+    TYPE_IS_KW: () => semanticToken("keyword", /[Tt][Yy][Pp][Ee][ \t]+[Ii][Ss]/),
+    CLASS_IS_KW: () => semanticToken("keyword", /[Cc][Ll][Aa][Ss][Ss][ \t]+[Ii][Ss]/),
+    CLASS_DEFAULT_KW: () => semanticToken("keyword", /[Cc][Ll][Aa][Ss][Ss][ \t]+[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/),
+    CASE_KEYWORD: () => semanticToken("keyword", /[Cc][Aa][Ss][Ee]/),
+    DEFAULT_KEYWORD: () => semanticToken("keyword", /[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/),
+    DO_KEYWORD: () => semanticToken("keyword", /[Dd][Oo]/),
+    WHILE_KEYWORD: () => semanticToken("keyword", /[Ww][Hh][Ii][Ll][Ee]/),
+    CONCURRENT_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Nn][Cc][Uu][Rr][Rr][Ee][Nn][Tt]/),
+    END_DO: () => semanticToken("keyword", /[Ee][Nn][Dd][ \t]*[Dd][Oo]/),
+    WHERE_KEYWORD: () => semanticToken("keyword", /[Ww][Hh][Ee][Rr][Ee]/),
+    ELSEWHERE_KEYWORD: () => semanticToken("keyword", /[Ee][Ll][Ss][Ee][ \t]*[Ww][Hh][Ee][Rr][Ee]/),
+    FORALL_KEYWORD: () => semanticToken("keyword", /[Ff][Oo][Rr][Aa][Ll][Ll]/),
+    BLOCK_KEYWORD: () => semanticToken("keyword", /[Bb][Ll][Oo][Cc][Kk]/),
+    ASSOCIATE_KEYWORD: () => semanticToken("keyword", /[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/),
+    INTERFACE_KEYWORD: () => semanticToken("keyword", /[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]/),
+    PROCEDURE_KEYWORD: () => semanticToken("keyword", /[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/),
+    GENERIC_KEYWORD: () => semanticToken("keyword", /[Gg][Ee][Nn][Ee][Rr][Ii][Cc]/),
+    PASS_KEYWORD: () => semanticToken("keyword", /[Pp][Aa][Ss][Ss]/),
+    NOPASS_KEYWORD: () => semanticToken("keyword", /[Nn][Oo][Pp][Aa][Ss][Ss]/),
+    DEFERRED_KEYWORD: () => semanticToken("keyword", /[Dd][Ee][Ff][Ee][Rr][Rr][Ee][Dd]/),
+    NON_OVERRIDABLE_KEYWORD: () =>
+      semanticToken("keyword", /[Nn][Oo][Nn]_[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Aa][Bb][Ll][Ee]/),
+    FINAL_KEYWORD: () => semanticToken("keyword", /[Ff][Ii][Nn][Aa][Ll]/),
+    OPERATOR_KEYWORD: () => semanticToken("keyword", /[Oo][Pp][Ee][Rr][Aa][Tt][Oo][Rr]/),
+    ASSIGNMENT_KEYWORD: () => semanticToken("keyword", /[Aa][Ss][Ss][Ii][Gg][Nn][Mm][Ee][Nn][Tt]/),
+    TYPE_KEYWORD: () => semanticToken("keyword", /[Tt][Yy][Pp][Ee]/),
+    CLASS_KEYWORD: () => semanticToken("keyword", /[Cc][Ll][Aa][Ss][Ss]/),
+    ABSTRACT_KEYWORD: () => semanticToken("keyword", /[Aa][Bb][Ss][Tt][Rr][Aa][Cc][Tt]/),
+    EXTENDS_KEYWORD: () => semanticToken("keyword", /[Ee][Xx][Tt][Ee][Nn][Dd][Ss]/),
+    CODIMENSION_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/),
+    SYNC_ALL_KW: () => semanticToken("keyword", /[Ss][Yy][Nn][Cc][ \t]+[Aa][Ll][Ll]/),
+    SYNC_IMAGES_KW: () => semanticToken("keyword", /[Ss][Yy][Nn][Cc][ \t]+[Ii][Mm][Aa][Gg][Ee][Ss]/),
+    SYNC_MEMORY_KW: () => semanticToken("keyword", /[Ss][Yy][Nn][Cc][ \t]+[Mm][Ee][Mm][Oo][Rr][Yy]/),
+    CALL_KEYWORD: () => semanticToken("keyword", /[Cc][Aa][Ll][Ll]/),
+    RETURN_KEYWORD: () => semanticToken("keyword", /[Rr][Ee][Tt][Uu][Rr][Nn]/),
+    CONTINUE_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Nn][Tt][Ii][Nn][Uu][Ee]/),
+    STOP_KEYWORD: () => semanticToken("keyword", /[Ss][Tt][Oo][Pp]/),
+    PAUSE_KEYWORD: () => semanticToken("keyword", /[Pp][Aa][Uu][Ss][Ee]/),
+    EXIT_KEYWORD: () => semanticToken("keyword", /[Ee][Xx][Ii][Tt]/),
+    CYCLE_KEYWORD: () => semanticToken("keyword", /[Cc][Yy][Cc][Ll][Ee]/),
+    GOTO_KEYWORD: () => semanticToken("keyword", /(?:[Gg][Oo][ \t]*[Tt][Oo]|[Gg][Oo][Tt][Oo])/),
+    PRINT_KEYWORD: () => semanticToken("keyword", /[Pp][Rr][Ii][Nn][Tt]/),
+    WRITE_KEYWORD: () => semanticToken("keyword", /[Ww][Rr][Ii][Tt][Ee]/),
+    READ_KEYWORD: () => semanticToken("keyword", /[Rr][Ee][Aa][Dd]/),
+    OPEN_KEYWORD: () => semanticToken("keyword", /[Oo][Pp][Ee][Nn]/),
+    CLOSE_KEYWORD: () => semanticToken("keyword", /[Cc][Ll][Oo][Ss][Ee]/),
+    FORMAT_KEYWORD: () => semanticToken("keyword", /[Ff][Oo][Rr][Mm][Aa][Tt]/),
+    COMMON_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Mm][Mm][Oo][Nn]/),
+    EQUIVALENCE_KEYWORD: () => semanticToken("keyword", /[Ee][Qq][Uu][Ii][Vv][Aa][Ll][Ee][Nn][Cc][Ee]/),
+    DATA_KEYWORD: () => semanticToken("keyword", /[Dd][Aa][Tt][Aa]/),
+    PARAMETER_KEYWORD: () => semanticToken("keyword", /[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr]/),
+    DIMENSION_KEYWORD: () => semanticToken("keyword", /[Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/),
+    IMPLICIT_KEYWORD: () => semanticToken("keyword", /[Ii][Mm][Pp][Ll][Ii][Cc][Ii][Tt]/),
+    NONE_KEYWORD: () => semanticToken("keyword", /[Nn][Oo][Nn][Ee]/),
+    INTENT_KEYWORD: () => semanticToken("keyword", /[Ii][Nn][Tt][Ee][Nn][Tt]/),
+    INTENT_SPEC: () => semanticToken("keyword", /(?:[Ii][Nn][ \t]*[Oo][Uu][Tt]|[Ii][Nn]|[Oo][Uu][Tt])/),
+    SAVE_KEYWORD: () => semanticToken("keyword", /[Ss][Aa][Vv][Ee]/),
+    ALLOCATABLE_KEYWORD: () => semanticToken("keyword", /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Aa][Bb][Ll][Ee]/),
+    OPTIONAL_KEYWORD: () => semanticToken("keyword", /[Oo][Pp][Tt][Ii][Oo][Nn][Aa][Ll]/),
+    VALUE_KEYWORD: () => semanticToken("keyword", /[Vv][Aa][Ll][Uu][Ee]/),
+    POINTER_KEYWORD: () => semanticToken("keyword", /[Pp][Oo][Ii][Nn][Tt][Ee][Rr]/),
+    TARGET_KEYWORD: () => semanticToken("keyword", /[Tt][Aa][Rr][Gg][Ee][Tt]/),
+    PROTECTED_KEYWORD: () => semanticToken("keyword", /[Pp][Rr][Oo][Tt][Ee][Cc][Tt][Ee][Dd]/),
+    VOLATILE_KEYWORD: () => semanticToken("keyword", /[Vv][Oo][Ll][Aa][Tt][Ii][Ll][Ee]/),
+    CONTIGUOUS_KEYWORD: () => semanticToken("keyword", /[Cc][Oo][Nn][Tt][Ii][Gg][Uu][Oo][Uu][Ss]/),
+    PUBLIC_KEYWORD: () => semanticToken("keyword", /[Pp][Uu][Bb][Ll][Ii][Cc]/),
+    PRIVATE_KEYWORD: () => semanticToken("keyword", /[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/),
+    EXTERNAL_KEYWORD: () => semanticToken("keyword", /[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll]/),
+    INTRINSIC_KEYWORD: () => semanticToken("keyword", /[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/),
 
     TYPE_SPECIFIER: () =>
-      /(?:[Rr][Ee][Aa][Ll]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Dd][Oo][Uu][Bb][Ll][Ee][ \t]+[Pp][Rr][Ee][Cc][Ii][Ss][Ii][Oo][Nn]|[Ll][Oo][Gg][Ii][Cc][Aa][Ll]|[Cc][Oo][Mm][Pp][Ll][Ee][Xx]|[Cc][Hh][Aa][Rr][Aa][Cc][Tt][Ee][Rr])/,
+      semanticToken(
+        "type",
+        /(?:[Rr][Ee][Aa][Ll]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Dd][Oo][Uu][Bb][Ll][Ee][ \t]+[Pp][Rr][Ee][Cc][Ii][Ss][Ii][Oo][Nn]|[Ll][Oo][Gg][Ii][Cc][Aa][Ll]|[Cc][Oo][Mm][Pp][Ll][Ee][Xx]|[Cc][Hh][Aa][Rr][Aa][Cc][Tt][Ee][Rr])/,
+      ),
 
-    STATE_ARRAY: () => /(?:[Ss][Tt][Oo][Rr][Ff]|[Ss][Tt][Oo][Rr][Ii])/,
+    STATE_ARRAY: () => semanticToken("variable", /(?:[Ss][Tt][Oo][Rr][Ff]|[Ss][Tt][Oo][Rr][Ii])/),
 
-    SPECIAL_CONSTANT: () => /(?:[Tt][Ii][Mm][Ee]|[Dd][Ee][Ll][Tt]|[Ff][Ii][Rr][Ss][Tt][Ss][Tt][Ee][Pp])/,
+    SPECIAL_CONSTANT: () =>
+      semanticToken("keyword", /(?:[Tt][Ii][Mm][Ee]|[Dd][Ee][Ll][Tt]|[Ff][Ii][Rr][Ss][Tt][Ss][Tt][Ee][Pp])/),
 
-    LOGICAL_OR: () => prec(FORTRAN_PREC.OR, /(?:\.[Oo][Rr]\.|\|\|)/),
-    LOGICAL_AND: () => prec(FORTRAN_PREC.AND, /(?:\.[Aa][Nn][Dd]\.|&&)/),
-    EQUALITY_OP: () => prec(FORTRAN_PREC.EQUALITY, /(?:\.[Ee][Qq]\.|\.[Nn][Ee]\.|==|\/=|!=)/),
+    LOGICAL_OR: () => prec(FORTRAN_PREC.OR, semanticToken("operator", /(?:\.[Oo][Rr]\.|\|\|)/)),
+    LOGICAL_AND: () => prec(FORTRAN_PREC.AND, semanticToken("operator", /(?:\.[Aa][Nn][Dd]\.|&&)/)),
+    EQUALITY_OP: () =>
+      prec(FORTRAN_PREC.EQUALITY, semanticToken("operator", /(?:\.[Ee][Qq]\.|\.[Nn][Ee]\.|==|\/=|!=)/)),
     RELATIONAL_OP: () =>
-      prec(FORTRAN_PREC.RELATIONAL, /(?:\.[Ll][Tt]\.|\.[Ll][Ee]\.|\.[Gg][Tt]\.|\.[Gg][Ee]\.|<=|>=|<|>)/),
-    LOGICAL_NOT: () => prec(FORTRAN_PREC.NOT, /(?:\.[Nn][Oo][Tt]\.|!)/),
-    CONCAT_OP: () => prec(FORTRAN_PREC.CONCAT, /\/\//),
-    POWER_OP: () => prec(FORTRAN_PREC.POWER, /(?:\*\*|\^)/),
+      prec(
+        FORTRAN_PREC.RELATIONAL,
+        semanticToken("operator", /(?:\.[Ll][Tt]\.|\.[Ll][Ee]\.|\.[Gg][Tt]\.|\.[Gg][Ee]\.|<=|>=|<|>)/),
+      ),
+    LOGICAL_NOT: () => prec(FORTRAN_PREC.NOT, semanticToken("operator", /(?:\.[Nn][Oo][Tt]\.|!)/)),
+    CONCAT_OP: () => prec(FORTRAN_PREC.CONCAT, semanticToken("operator", /\/\//)),
+    POWER_OP: () => prec(FORTRAN_PREC.POWER, semanticToken("operator", /(?:\*\*|\^)/)),
 
-    IDENTIFIER: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    IDENTIFIER: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
 
-    PORT_IDENTIFIER: () => /\$[A-Za-z_][A-Za-z0-9_]*/,
+    PORT_IDENTIFIER: () => semanticToken("parameter", /\$[A-Za-z_][A-Za-z0-9_]*/),
 
-    DIM_DIRECTIVE: () => /\$#DIM\([A-Za-z_][A-Za-z0-9_]*\)/,
+    DIM_DIRECTIVE: () => semanticToken("macro", /\$#DIM\([A-Za-z_][A-Za-z0-9_]*\)/),
 
-    NUMBER: () => /(?:\d+\.?\d*|\.\d+)(?:[eEdDqQ][+-]?\d+)?(?:_(?:[A-Za-z_][A-Za-z0-9_]*|\d+))?/,
+    NUMBER: () =>
+      semanticToken("number", /(?:\d+\.?\d*|\.\d+)(?:[eEdDqQ][+-]?\d+)?(?:_(?:[A-Za-z_][A-Za-z0-9_]*|\d+))?/),
 
-    STRING: () => /'([^']|'')*'|"([^"]|"")*"/,
+    STRING: () => semanticToken("string", /'([^']|'')*'|"([^"]|"")*"/),
 
-    BOOLEAN: () => /\.(?:TRUE|FALSE|true|false)\./,
+    BOOLEAN: () => semanticToken("keyword", /\.(?:TRUE|FALSE|true|false)\./),
   },
 });
 

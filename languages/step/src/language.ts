@@ -10,6 +10,7 @@ import {
   ref,
   repeat,
   repeat1,
+  semanticToken,
   seq,
   type SyntaxNode,
 } from "@modelscript/dsl";
@@ -795,7 +796,7 @@ export const stepLanguage = language({
     },
   },
 
-  extras: ($) => [/\s/, $["BLOCK_COMMENT"]!],
+  extras: ($) => [/\s/, semanticToken("comment", $["BLOCK_COMMENT"]!)],
 
   rules: {
     // Top-level structure (ISO 10303-21 Ed. 2 & Ed. 3)
@@ -806,14 +807,26 @@ export const stepLanguage = language({
         $["Trailer"]!,
       ),
 
-    Trailer: () => "END-ISO-10303-21;",
+    Trailer: () => semanticToken("keyword", "END-ISO-10303-21;"),
 
     // Header Section
-    HeaderSection: ($) => seq("ISO-10303-21;", "HEADER;", repeat(field("headerEntity", $["HeaderEntity"]!)), "ENDSEC;"),
+    HeaderSection: ($) =>
+      seq(
+        semanticToken("keyword", "ISO-10303-21;"),
+        semanticToken("keyword", "HEADER;"),
+        repeat(field("headerEntity", $["HeaderEntity"]!)),
+        semanticToken("keyword", "ENDSEC;"),
+      ),
 
     HeaderEntity: ($) =>
       def({
-        syntax: seq(field("keyword", $["KEYWORD"]!), "(", field("parameters", $["ParameterList"]!), ")", ";"),
+        syntax: seq(
+          field("keyword", semanticToken("function", $["KEYWORD"]!)),
+          "(",
+          field("parameters", $["ParameterList"]!),
+          ")",
+          ";",
+        ),
         symbol: (self: Record<string, string>) => ({
           kind: "HeaderEntity",
           name: self["keyword"] ?? "",
@@ -821,27 +834,43 @@ export const stepLanguage = language({
       }),
 
     // ISO 10303-21 Ed. 3 Anchor Section
-    AnchorSection: ($) => seq("ANCHOR", ";", repeat(field("anchor", $["AnchorItem"]!)), "ENDSEC;"),
+    AnchorSection: ($) =>
+      seq(
+        semanticToken("keyword", "ANCHOR"),
+        ";",
+        repeat(field("anchor", $["AnchorItem"]!)),
+        semanticToken("keyword", "ENDSEC;"),
+      ),
 
     AnchorItem: ($) =>
       seq(
-        field("anchorName", $["URI_REFERENCE"]!),
-        "=",
+        field("anchorName", semanticToken("namespace", $["URI_REFERENCE"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("item", choice($["_Parameter"]!, $["URI_REFERENCE"]!)),
         repeat(seq("{", $["AnchorTag"]!, "}")),
         ";",
       ),
 
-    AnchorTag: ($) => seq($["URI_REFERENCE"]!, ":", choice($["_Parameter"]!, $["URI_REFERENCE"]!)),
+    AnchorTag: ($) =>
+      seq($["URI_REFERENCE"]!, semanticToken("operator", ":"), choice($["_Parameter"]!, $["URI_REFERENCE"]!)),
 
     // ISO 10303-21 Ed. 3 Reference Section
-    ReferenceSection: ($) => seq("REFERENCE", ";", repeat(field("reference", $["ReferenceItem"]!)), "ENDSEC;"),
+    ReferenceSection: ($) =>
+      seq(
+        semanticToken("keyword", "REFERENCE"),
+        ";",
+        repeat(field("reference", $["ReferenceItem"]!)),
+        semanticToken("keyword", "ENDSEC;"),
+      ),
 
     ReferenceItem: ($) =>
       def({
         syntax: seq(
-          field("id", choice($["ENTITY_INSTANCE_NAME"]!, $["VALUE_INSTANCE_NAME"]!)),
-          "=",
+          field(
+            "id",
+            semanticToken("variable", choice($["ENTITY_INSTANCE_NAME"]!, $["VALUE_INSTANCE_NAME"]!), ["declaration"]),
+          ),
+          semanticToken("operator", "="),
           field("resource", $["URI_REFERENCE"]!),
           ";",
         ),
@@ -866,9 +895,9 @@ export const stepLanguage = language({
         $["EntityInstance"]!,
       );
       return seq(
-        "SIGNATURE",
+        semanticToken("keyword", "SIGNATURE"),
         choice(seq(";", repeat(seq(sigItem, optional(";")))), repeat1(seq(sigItem, optional(";")))),
-        "ENDSEC;",
+        semanticToken("keyword", "ENDSEC;"),
       );
     },
 
@@ -876,11 +905,11 @@ export const stepLanguage = language({
     DataSection: ($) =>
       def({
         syntax: seq(
-          "DATA",
+          semanticToken("keyword", "DATA"),
           optional(seq("(", field("scopeName", $["STRING"]!), ")")),
           ";",
           repeat(field("entity", $["EntityInstance"]!)),
-          "ENDSEC;",
+          semanticToken("keyword", "ENDSEC;"),
         ),
         symbol: (self: Record<string, string>) => ({
           kind: "DataSection",
@@ -892,7 +921,12 @@ export const stepLanguage = language({
     // Entity Instance
     EntityInstance: ($) =>
       def({
-        syntax: seq(field("id", $["ENTITY_INSTANCE_NAME"]!), "=", field("record", $["_Record"]!), ";"),
+        syntax: seq(
+          field("id", semanticToken("variable", $["ENTITY_INSTANCE_NAME"]!, ["declaration"])),
+          semanticToken("operator", "="),
+          field("record", $["_Record"]!),
+          ";",
+        ),
         symbol: (self: Record<string, string>) => ({
           kind: "Entity",
           name: self["id"] ?? "",
@@ -906,7 +940,12 @@ export const stepLanguage = language({
     _Record: ($) => choice($["SimpleRecord"]!, $["ComplexRecord"]!),
 
     SimpleRecord: ($) =>
-      seq(field("keyword", $["KEYWORD"]!), "(", optional(field("parameters", $["ParameterList"]!)), ")"),
+      seq(
+        field("keyword", semanticToken("class", $["KEYWORD"]!)),
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+      ),
 
     ComplexRecord: ($) => seq("(", repeat1($["SimpleRecord"]!), ")"),
 
@@ -928,43 +967,48 @@ export const stepLanguage = language({
 
     EntityReference: ($) =>
       ref({
-        syntax: field("target", $["ENTITY_INSTANCE_NAME"]!),
+        syntax: field("target", semanticToken("variable", $["ENTITY_INSTANCE_NAME"]!)),
         name: (self: Record<string, string>) => self["target"] ?? "",
         targetKinds: ["Entity"],
         resolve: "lexical",
       }),
 
     TypedParameter: ($) =>
-      seq(field("keyword", $["KEYWORD"]!), "(", optional(field("parameters", $["ParameterList"]!)), ")"),
+      seq(
+        field("keyword", semanticToken("type", $["KEYWORD"]!)),
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+      ),
 
     ListValue: ($) => seq("(", optional($["ParameterList"]!), ")"),
 
-    OMITTED_PARAMETER: () => "$",
+    OMITTED_PARAMETER: () => semanticToken("keyword", "$"),
 
-    DERIVED_PARAMETER: () => "*",
+    DERIVED_PARAMETER: () => semanticToken("operator", "*"),
 
     // Terminals
-    ENTITY_INSTANCE_NAME: () => /#[0-9]+/,
+    ENTITY_INSTANCE_NAME: () => semanticToken("variable", /#[0-9]+/),
 
-    VALUE_INSTANCE_NAME: () => /@[0-9]+/,
+    VALUE_INSTANCE_NAME: () => semanticToken("variable", /@[0-9]+/),
 
-    URI_REFERENCE: () => /<[^>\r\n]*>/,
+    URI_REFERENCE: () => semanticToken("namespace", /<[^>\r\n]*>/),
 
-    KEYWORD: () => /[A-Z][A-Z0-9_]*/,
+    KEYWORD: () => semanticToken("type", /[A-Z][A-Z0-9_]*/),
 
-    INTEGER: () => /[+-]?[0-9]+/,
+    INTEGER: () => semanticToken("number", /[+-]?[0-9]+/),
 
-    REAL: () => /[+-]?[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?/,
+    REAL: () => semanticToken("number", /[+-]?[0-9]+\.[0-9]*([eE][+-]?[0-9]+)?/),
 
-    STRING: () => /'([^']|'')*'/,
+    STRING: () => semanticToken("string", /'([^']|'')*'/),
 
-    BINARY: () => /"[0-9A-Fa-f]*"/,
+    BINARY: () => semanticToken("number", /"[0-9A-Fa-f]*"/),
 
-    SIGNATURE_BASE64: () => /[A-Za-z0-9+][A-Za-z0-9+/=]*[a-z=][A-Za-z0-9+/=]*/,
+    SIGNATURE_BASE64: () => semanticToken("string", /[A-Za-z0-9+][A-Za-z0-9+/=]*[a-z=][A-Za-z0-9+/=]*/),
 
-    ENUMERATION: () => /\.[A-Z][A-Z0-9_]*\./,
+    ENUMERATION: () => semanticToken("enumMember", /\.[A-Z][A-Z0-9_]*\./),
 
-    BLOCK_COMMENT: () => /\/\*[^*]*\*+([^/*][^*]*\*+)*\//,
+    BLOCK_COMMENT: () => semanticToken("comment", /\/\*[^*]*\*+([^/*][^*]*\*+)*\//),
   },
 });
 

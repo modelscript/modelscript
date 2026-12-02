@@ -4,7 +4,7 @@
  * ModelScript Optical Fiber Outside Plant (OSP) & GIS Language Definition.
  */
 
-import { jsonRules, language } from "@modelscript/dsl";
+import { choice, field, jsonRules, language, semanticToken, seq } from "@modelscript/dsl";
 import { DAEBuilder } from "@modelscript/runtime";
 import { findNetworkSrlgSpofs, type SrlgNetwork, type SrlgPath } from "./analysis/srlg-analyzer.js";
 import { lowerFiberNetworkToDae } from "./dae/lowering.js";
@@ -18,7 +18,15 @@ export const fiberLanguage = language({
   fileExtensions: [".fiber.geojson", ".osp.json"],
   maturity: "beta",
   extras: () => [/[ \t\r\n]+/],
-  rules: jsonRules,
+  rules: {
+    ...jsonRules,
+    JsonPair: ($) =>
+      seq(semanticToken("property", field("key", $["JsonString"]!)), ":", field("value", $["JsonValue"]!)),
+    JsonString: () => semanticToken("string", /"([^"\\]|\\.)*"/),
+    JsonNumber: () => semanticToken("number", /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/),
+    JsonBoolean: () => semanticToken("keyword", choice("true", "false")),
+    JsonNull: () => semanticToken("keyword", "null"),
+  },
   indexing: {
     indexFile: indexFiberDocument,
     canIndex: canIndexFiber,

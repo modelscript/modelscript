@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type ActionExecutionContext, choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import {
+  type ActionExecutionContext,
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+} from "@modelscript/dsl";
 import { registerBuiltInEasy5LibrarySync } from "./catalog/library-package-adapter.js";
 import { indexEasy5Document } from "./indexing.js";
 import { Easy5ErrorCode } from "./lints/index.js";
@@ -123,95 +132,112 @@ export const easy5Language = language({
 
     ModelHeader: ($) =>
       choice(
-        seq("MODEL", ":", field("name", $["Identifier"]!)),
-        seq("TITLE", ":", field("title", $["StringLiteral"]!)),
+        seq(
+          semanticToken("keyword", "MODEL"),
+          ":",
+          field("name", semanticToken("class", $["Identifier"]!, ["declaration"])),
+        ),
+        seq(semanticToken("keyword", "TITLE"), ":", field("title", $["StringLiteral"]!)),
       ),
 
-    ComponentsSection: ($) => seq(choice("COMPONENTS:", "COMPONENTS"), repeat($["ComponentDeclaration"]!)),
+    ComponentsSection: ($) =>
+      seq(semanticToken("keyword", choice("COMPONENTS:", "COMPONENTS")), repeat($["ComponentDeclaration"]!)),
 
     ComponentDeclaration: ($) =>
       seq(
-        field("id", $["Identifier"]!),
-        optional(seq("TYPE", "=")),
-        field("type", choice($["Identifier"]!, $["QualifiedType"]!)),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        optional(seq(semanticToken("keyword", "TYPE"), semanticToken("operator", "="))),
+        field("type", semanticToken("type", choice($["Identifier"]!, $["QualifiedType"]!))),
         repeat($["Attribute"]!),
       ),
 
     Attribute: ($) =>
       choice(
-        seq("TITLE", "=", $["StringLiteral"]!),
-        seq("X", "=", $["NumberLiteral"]!),
-        seq("Y", "=", $["NumberLiteral"]!),
-        seq("XP", ":", repeat($["ParameterAssignment"]!)),
-        seq("S0", ":", repeat($["StateAssignment"]!)),
-        seq("PORTS", ":", repeat($["PortDeclaration"]!)),
+        seq(semanticToken("property", "TITLE"), semanticToken("operator", "="), $["StringLiteral"]!),
+        seq(semanticToken("property", "X"), semanticToken("operator", "="), $["NumberLiteral"]!),
+        seq(semanticToken("property", "Y"), semanticToken("operator", "="), $["NumberLiteral"]!),
+        seq(semanticToken("property", "XP"), ":", repeat($["ParameterAssignment"]!)),
+        seq(semanticToken("property", "S0"), ":", repeat($["StateAssignment"]!)),
+        seq(semanticToken("property", "PORTS"), ":", repeat($["PortDeclaration"]!)),
       ),
 
     ParameterAssignment: ($) =>
       seq(
-        field("name", $["Identifier"]!),
-        "=",
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["ArrayLiteral"]!, $["StringLiteral"]!)),
       ),
 
-    StateAssignment: ($) => seq(field("name", $["Identifier"]!), "=", field("value", $["NumberLiteral"]!)),
+    StateAssignment: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("value", $["NumberLiteral"]!),
+      ),
 
     PortDeclaration: ($) =>
-      seq(field("name", $["Identifier"]!), "=", field("kind", choice("input", "output", "bidirectional"))),
+      seq(
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("kind", semanticToken("type", choice("input", "output", "bidirectional"))),
+      ),
 
-    ConnectionsSection: ($) => seq(choice("CONNECTIONS:", "CONNECTIONS"), repeat($["Connection"]!)),
+    ConnectionsSection: ($) =>
+      seq(semanticToken("keyword", choice("CONNECTIONS:", "CONNECTIONS")), repeat($["Connection"]!)),
 
     Connection: ($) =>
       choice(
         seq(
           field("fromComp", $["Identifier"]!),
           ".",
-          field("fromPort", $["Identifier"]!),
-          choice("->", "-->", "=>"),
+          field("fromPort", semanticToken("property", $["Identifier"]!)),
+          semanticToken("operator", choice("->", "-->", "=>")),
           field("toComp", $["Identifier"]!),
           ".",
-          field("toPort", $["Identifier"]!),
+          field("toPort", semanticToken("property", $["Identifier"]!)),
         ),
         seq(
-          "CONNECT",
+          semanticToken("keyword", "CONNECT"),
           field("fromComp", $["Identifier"]!),
           optional("."),
-          field("fromPort", $["Identifier"]!),
-          "TO",
+          field("fromPort", semanticToken("property", $["Identifier"]!)),
+          semanticToken("keyword", "TO"),
           field("toComp", $["Identifier"]!),
           optional("."),
-          field("toPort", $["Identifier"]!),
+          field("toPort", semanticToken("property", $["Identifier"]!)),
         ),
         seq(
           field("toComp", $["Identifier"]!),
           ".",
-          field("toPort", $["Identifier"]!),
-          "=",
+          field("toPort", semanticToken("property", $["Identifier"]!)),
+          semanticToken("operator", "="),
           field("fromComp", $["Identifier"]!),
           ".",
-          field("fromPort", $["Identifier"]!),
+          field("fromPort", semanticToken("property", $["Identifier"]!)),
         ),
       ),
 
-    SimulationSection: ($) => seq(choice("SIMULATION:", "SIMULATION"), repeat($["ConfigAssignment"]!)),
+    SimulationSection: ($) =>
+      seq(semanticToken("keyword", choice("SIMULATION:", "SIMULATION")), repeat($["ConfigAssignment"]!)),
 
-    LinearSection: ($) => seq(choice("LINEAR:", "LINEAR"), repeat($["ConfigAssignment"]!)),
+    LinearSection: ($) => seq(semanticToken("keyword", choice("LINEAR:", "LINEAR")), repeat($["ConfigAssignment"]!)),
 
     ConfigAssignment: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
       ),
 
-    QualifiedType: ($) => seq($["Identifier"]!, "/", $["Identifier"]!),
+    QualifiedType: ($) =>
+      seq(semanticToken("namespace", $["Identifier"]!), "/", semanticToken("type", $["Identifier"]!)),
 
     ArrayLiteral: ($) => seq("[", repeat(choice($["NumberLiteral"]!, ",")), "]"),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
-    Comment: () => /(!|#|--).*|\bC\s+.*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
+    Comment: () => semanticToken("comment", /(!|#|--).*|\bC\s+.*/),
   },
 
   actions: [

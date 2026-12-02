@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInRinexLibrarySync } from "./catalog/library-package-adapter.js";
 import { RinexErrorCode } from "./errors.js";
 import { rinexIndexing } from "./indexing.js";
@@ -73,18 +73,20 @@ export const rinexLanguage = language({
     _HeaderTokens: ($) => repeat($["HeaderToken"]!),
     _ObsTypes: ($) => repeat(field("obsType", $["ObsTypeCode"]!)),
 
-    VersionTypeHeader: ($) => seq(field("version", $["NumberLiteral"]!), $["_HeaderTokens"]!, "RINEX VERSION / TYPE"),
+    VersionTypeHeader: ($) =>
+      seq(field("version", $["NumberLiteral"]!), $["_HeaderTokens"]!, semanticToken("keyword", "RINEX VERSION / TYPE")),
 
-    PgmRunByDateHeader: ($) => seq($["_HeaderTokens"]!, "PGM / RUN BY / DATE"),
+    PgmRunByDateHeader: ($) => seq($["_HeaderTokens"]!, semanticToken("keyword", "PGM / RUN BY / DATE")),
 
-    MarkerNameHeader: ($) => seq(field("marker", $["HeaderToken"]!), $["_HeaderTokens"]!, "MARKER NAME"),
+    MarkerNameHeader: ($) =>
+      seq(field("marker", $["HeaderToken"]!), $["_HeaderTokens"]!, semanticToken("keyword", "MARKER NAME")),
 
     ApproxPositionHeader: ($) =>
       seq(
         field("x", $["NumberLiteral"]!),
         field("y", $["NumberLiteral"]!),
         field("z", $["NumberLiteral"]!),
-        "APPROX POSITION XYZ",
+        semanticToken("keyword", "APPROX POSITION XYZ"),
       ),
 
     AntennaDeltaHeader: ($) =>
@@ -92,10 +94,11 @@ export const rinexLanguage = language({
         field("h", $["NumberLiteral"]!),
         field("e", $["NumberLiteral"]!),
         field("n", $["NumberLiteral"]!),
-        "ANTENNA: DELTA H/E/N",
+        semanticToken("keyword", "ANTENNA: DELTA H/E/N"),
       ),
 
-    ObsTypesHeader: ($) => seq(field("count", $["NumberLiteral"]!), $["_ObsTypes"]!, "# / TYPES OF OBSERV"),
+    ObsTypesHeader: ($) =>
+      seq(field("count", $["NumberLiteral"]!), $["_ObsTypes"]!, semanticToken("keyword", "# / TYPES OF OBSERV")),
 
     TimeOfFirstObsHeader: ($) =>
       seq(
@@ -105,34 +108,49 @@ export const rinexLanguage = language({
         field("hour", $["NumberLiteral"]!),
         field("minute", $["NumberLiteral"]!),
         field("second", $["NumberLiteral"]!),
-        optional($["Identifier"]!),
-        "TIME OF FIRST OBS",
+        optional(semanticToken("enumMember", $["Identifier"]!)),
+        semanticToken("keyword", "TIME OF FIRST OBS"),
       ),
 
     IonAlphaHeader: ($) =>
-      seq($["NumberLiteral"]!, $["NumberLiteral"]!, $["NumberLiteral"]!, $["NumberLiteral"]!, "ION ALPHA"),
+      seq(
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        semanticToken("keyword", "ION ALPHA"),
+      ),
 
     IonBetaHeader: ($) =>
-      seq($["NumberLiteral"]!, $["NumberLiteral"]!, $["NumberLiteral"]!, $["NumberLiteral"]!, "ION BETA"),
+      seq(
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        $["NumberLiteral"]!,
+        semanticToken("keyword", "ION BETA"),
+      ),
 
     GenericHeader: ($) =>
       seq(
         $["_HeaderTokens"]!,
-        choice(
-          "MARKER NUMBER",
-          "OBSERVER / AGENCY",
-          "REC # / TYPE / VERS",
-          "ANT # / TYPE",
-          "WAVELENGTH FACT L1/2",
-          "INTERVAL",
-          "TIME OF LAST OBS",
-          "LEAP SECONDS",
-          "DELTA-UTC: A0,A1,T,W",
-          "COMMENT",
+        semanticToken(
+          "keyword",
+          choice(
+            "MARKER NUMBER",
+            "OBSERVER / AGENCY",
+            "REC # / TYPE / VERS",
+            "ANT # / TYPE",
+            "WAVELENGTH FACT L1/2",
+            "INTERVAL",
+            "TIME OF LAST OBS",
+            "LEAP SECONDS",
+            "DELTA-UTC: A0,A1,T,W",
+            "COMMENT",
+          ),
         ),
       ),
 
-    EndOfHeaderRecord: () => "END OF HEADER",
+    EndOfHeaderRecord: () => semanticToken("keyword", "END OF HEADER"),
 
     BodySection: ($) => repeat(choice($["ObsEpochRecord"]!, $["NavEphemerisRecord"]!)),
 
@@ -164,11 +182,11 @@ export const rinexLanguage = language({
 
     HeaderToken: ($) =>
       choice($["SatPrn"]!, $["ObsTypeCode"]!, $["NumberLiteral"]!, $["Identifier"]!, $["PunctToken"]!),
-    SatPrn: () => /[GRESCJ][0-9]{2}/,
-    ObsTypeCode: () => /(?:C1|P1|P2|L1|L2|D1|D2|S1|S2|C2|C5|L5)/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.\-/]*/,
-    PunctToken: () => /[:#/,+()-]/,
+    SatPrn: () => semanticToken("enumMember", /[GRESCJ][0-9]{2}/),
+    ObsTypeCode: () => semanticToken("type", /(?:C1|P1|P2|L1|L2|D1|D2|S1|S2|C2|C5|L5)/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.\-/]*/),
+    PunctToken: () => semanticToken("operator", /[:#/,+()-]/),
   },
 });
 

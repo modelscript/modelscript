@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInLsDynaLibrarySync } from "./catalog/library-package-adapter.js";
 import { LsDynaErrorCode } from "./errors.js";
 import { lsdynaIndexing } from "./indexing.js";
@@ -50,45 +50,47 @@ export const lsdynaLanguage = language({
         ),
       ),
 
-    KeywordSection: () => "*KEYWORD",
-    EndSection: () => "*END",
+    KeywordSection: () => semanticToken("keyword", "*KEYWORD"),
+    EndSection: () => semanticToken("keyword", "*END"),
 
-    TitleSection: ($) => seq("*TITLE", optional(field("title", $["Identifier"]!))),
+    TitleSection: ($) =>
+      seq(semanticToken("keyword", "*TITLE"), optional(semanticToken("string", field("title", $["Identifier"]!)))),
 
-    NodeSection: ($) => seq("*NODE", repeat($["DataRow"]!)),
+    NodeSection: ($) => seq(semanticToken("keyword", "*NODE"), repeat($["DataRow"]!)),
 
-    ElementSolidSection: ($) => seq("*ELEMENT_SOLID", repeat($["DataRow"]!)),
-    ElementShellSection: ($) => seq("*ELEMENT_SHELL", repeat($["DataRow"]!)),
-    ElementBeamSection: ($) => seq("*ELEMENT_BEAM", repeat($["DataRow"]!)),
+    ElementSolidSection: ($) => seq(semanticToken("keyword", "*ELEMENT_SOLID"), repeat($["DataRow"]!)),
+    ElementShellSection: ($) => seq(semanticToken("keyword", "*ELEMENT_SHELL"), repeat($["DataRow"]!)),
+    ElementBeamSection: ($) => seq(semanticToken("keyword", "*ELEMENT_BEAM"), repeat($["DataRow"]!)),
 
-    PartSection: ($) => seq("*PART", repeat(choice($["PartHeader"]!, $["DataRow"]!))),
-    PartHeader: ($) => field("name", $["Identifier"]!),
+    PartSection: ($) => seq(semanticToken("keyword", "*PART"), repeat(choice($["PartHeader"]!, $["DataRow"]!))),
+    PartHeader: ($) => semanticToken("class", field("name", $["Identifier"]!), ["declaration"]),
 
-    SectionSolidCard: ($) => seq("*SECTION_SOLID", repeat($["DataRow"]!)),
-    SectionShellCard: ($) => seq("*SECTION_SHELL", repeat($["DataRow"]!)),
-    SectionBeamCard: ($) => seq("*SECTION_BEAM", repeat($["DataRow"]!)),
+    SectionSolidCard: ($) => seq(semanticToken("keyword", "*SECTION_SOLID"), repeat($["DataRow"]!)),
+    SectionShellCard: ($) => seq(semanticToken("keyword", "*SECTION_SHELL"), repeat($["DataRow"]!)),
+    SectionBeamCard: ($) => seq(semanticToken("keyword", "*SECTION_BEAM"), repeat($["DataRow"]!)),
 
-    MatElasticCard: ($) => seq(choice("*MAT_ELASTIC", "*MAT_001"), repeat($["DataRow"]!)),
-    MatPlasticKinematicCard: ($) => seq(choice("*MAT_PLASTIC_KINEMATIC", "*MAT_003"), repeat($["DataRow"]!)),
-    MatRigidCard: ($) => seq(choice("*MAT_RIGID", "*MAT_020"), repeat($["DataRow"]!)),
+    MatElasticCard: ($) => seq(semanticToken("keyword", choice("*MAT_ELASTIC", "*MAT_001")), repeat($["DataRow"]!)),
+    MatPlasticKinematicCard: ($) =>
+      seq(semanticToken("keyword", choice("*MAT_PLASTIC_KINEMATIC", "*MAT_003")), repeat($["DataRow"]!)),
+    MatRigidCard: ($) => seq(semanticToken("keyword", choice("*MAT_RIGID", "*MAT_020")), repeat($["DataRow"]!)),
 
-    BoundarySpcNodeCard: ($) => seq("*BOUNDARY_SPC_NODE", repeat($["DataRow"]!)),
-    BoundarySpcSetCard: ($) => seq("*BOUNDARY_SPC_SET", repeat($["DataRow"]!)),
+    BoundarySpcNodeCard: ($) => seq(semanticToken("keyword", "*BOUNDARY_SPC_NODE"), repeat($["DataRow"]!)),
+    BoundarySpcSetCard: ($) => seq(semanticToken("keyword", "*BOUNDARY_SPC_SET"), repeat($["DataRow"]!)),
 
-    InitialVelocityCard: ($) => seq("*INITIAL_VELOCITY", repeat($["DataRow"]!)),
-    LoadNodePointCard: ($) => seq("*LOAD_NODE_POINT", repeat($["DataRow"]!)),
-    DefineCurveCard: ($) => seq("*DEFINE_CURVE", repeat($["DataRow"]!)),
-    SetNodeListCard: ($) => seq("*SET_NODE_LIST", repeat($["DataRow"]!)),
+    InitialVelocityCard: ($) => seq(semanticToken("keyword", "*INITIAL_VELOCITY"), repeat($["DataRow"]!)),
+    LoadNodePointCard: ($) => seq(semanticToken("keyword", "*LOAD_NODE_POINT"), repeat($["DataRow"]!)),
+    DefineCurveCard: ($) => seq(semanticToken("keyword", "*DEFINE_CURVE"), repeat($["DataRow"]!)),
+    SetNodeListCard: ($) => seq(semanticToken("keyword", "*SET_NODE_LIST"), repeat($["DataRow"]!)),
 
-    ControlTerminationCard: ($) => seq("*CONTROL_TERMINATION", repeat($["DataRow"]!)),
-    ControlTimestepCard: ($) => seq("*CONTROL_TIMESTEP", repeat($["DataRow"]!)),
-    DatabaseGlstatCard: ($) => seq("*DATABASE_GLSTAT", repeat($["DataRow"]!)),
+    ControlTerminationCard: ($) => seq(semanticToken("keyword", "*CONTROL_TERMINATION"), repeat($["DataRow"]!)),
+    ControlTimestepCard: ($) => seq(semanticToken("keyword", "*CONTROL_TIMESTEP"), repeat($["DataRow"]!)),
+    DatabaseGlstatCard: ($) => seq(semanticToken("keyword", "*DATABASE_GLSTAT"), repeat($["DataRow"]!)),
 
     DataRow: ($) => seq($["NumberLiteral"]!, optional(",")),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Comment: () => /\$.*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Comment: () => semanticToken("comment", /\$.*/),
   },
 });
 

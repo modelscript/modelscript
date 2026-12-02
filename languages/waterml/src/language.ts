@@ -4,7 +4,7 @@
  * ModelScript OGC WaterML 2.0 / TimeseriesML Language Definition.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { fitRatingCurve } from "./analysis/rating-curve.js";
 import { lowerWaterMlToDae } from "./dae/waterml-to-dae.js";
 import { canIndexWaterMlFile, indexWaterMlFile } from "./indexing.js";
@@ -215,7 +215,11 @@ export const watermlLanguage = language({
       },
     },
   ],
-  extras: ($) => [/[ \t\r\n]+/, $["COMMENT"]!, $["PROCESSING_INSTRUCTION"]!],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
   rules: xmlRules,
 });
 

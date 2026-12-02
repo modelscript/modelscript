@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { compressEditorPayload, decompressEditorPayload } from "@modelscript/editor/workbench/util/permalink";
 import { ModelScriptEmbed } from "@modelscript/embed";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -28,9 +29,31 @@ describe("Embed RPC & URL Parameter Contract Suite", () => {
 
     assert.ok(
       embedPageSrc.includes('searchParams.get("readOnly")') &&
+        embedPageSrc.includes('searchParams.get("readonly")') &&
         embedPageSrc.includes('readOnlyParam === "1" || readOnlyParam === "true"') &&
         embedPageSrc.includes("readOnly={isReadOnly}"),
-      "EmbedModelScriptEditorPage must parse ?readOnly=1|true and forward readOnly={isReadOnly} to ModelScriptEditor",
+      "EmbedModelScriptEditorPage must parse ?readOnly=1|true and ?readonly=1|true and forward readOnly={isReadOnly} to ModelScriptEditor",
+    );
+
+    assert.ok(
+      embedPageSrc.includes("protocolVersion: 1") &&
+        embedPageSrc.includes('type: "EMBED_ERROR"') &&
+        embedPageSrc.includes('type: "EMBED_LOADED"') &&
+        embedPageSrc.includes('data-testid="embed-load-error"'),
+      "EmbedModelScriptEditorPage must send protocolVersion: 1, EMBED_LOADED, EMBED_ERROR, and render an explicit load error card",
+    );
+
+    assert.ok(
+      embedPageSrc.includes('params.delete("embed_token")') && embedPageSrc.includes('params.delete("parentOrigin")'),
+      "EmbedModelScriptEditorPage must strip embed_token and parentOrigin from Open-in-editor launch URLs",
+    );
+
+    assert.ok(
+      embedPageSrc.includes("top: 12px;") &&
+        embedPageSrc.includes("right: 16px;") &&
+        embedPageSrc.includes("top: 10px;") &&
+        embedPageSrc.includes("right: 10px;"),
+      "EmbedModelScriptEditorPage WatermarkPill must position cleanly without colliding with bottom-right diagram toolbar",
     );
 
     assert.ok(
@@ -221,5 +244,43 @@ describe("Embed RPC & URL Parameter Contract Suite", () => {
       globalRecord.document = origDocument;
       globalRecord.window = origWindow;
     }
+  });
+
+  it("rejects decompression bombs, v > 1, and non-string files in decompressEditorPayload", () => {
+    const valid = compressEditorPayload({
+      v: 1,
+      lang: "modelica",
+      code: "model Ok end Ok;",
+      files: { "Main.mo": "model Ok end Ok;" },
+    });
+    const decodedValid = decompressEditorPayload(`#m=${valid}`);
+    assert.ok(decodedValid);
+    assert.strictEqual(decodedValid.code, "model Ok end Ok;");
+    assert.deepStrictEqual(decodedValid.files, { "Main.mo": "model Ok end Ok;" });
+
+    // 1. Decompression bomb (> 5 MB inflated)
+    const bombToken = compressEditorPayload({
+      v: 1,
+      lang: "modelica",
+      code: "A".repeat(5 * 1024 * 1024 + 4096),
+    });
+    assert.strictEqual(decompressEditorPayload(`#m=${bombToken}`), null);
+
+    // 2. Unsupported schema version v > 1
+    const futureToken = compressEditorPayload({
+      v: 2,
+      lang: "modelica",
+      code: "model Future end Future;",
+    });
+    assert.strictEqual(decompressEditorPayload(`#m=${futureToken}`), null);
+
+    // 3. Non-string values inside files map
+    const badFilesToken = compressEditorPayload({
+      v: 1,
+      lang: "modelica",
+      code: "model BadFiles end BadFiles;",
+      files: { "Main.mo": 123 as unknown as string },
+    });
+    assert.strictEqual(decompressEditorPayload(`#m=${badFilesToken}`), null);
   });
 });

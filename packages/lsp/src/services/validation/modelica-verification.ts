@@ -36,7 +36,7 @@ import type { ParserService } from "../parser-service.js";
 import { inferPolyglotFfiLanguage, WorkspacePolyglotFfiVerifier } from "../polyglot-ffi-verifier.js";
 import { createFlattenArenaFromInstance } from "../server-lifecycle.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
-import { hasWordMatch, splitLinesPreserve } from "./text-helpers.js";
+import { findFirstNonWsIndex, findNextWordMatchIndex, hasWordMatch, splitLinesPreserve } from "./text-helpers.js";
 
 export type VerificationResultLike = VerificationResult & {
   requiredLimit?: unknown;
@@ -707,6 +707,90 @@ export function populateClassWrappersImpl(
   }
 }
 
+function isNonEmptyLspRange(r: Range | null | undefined): boolean {
+  if (!r) return false;
+  return r.end.line > r.start.line || (r.end.line === r.start.line && r.end.character > r.start.character);
+}
+
+function pushLocalSearchCandidates(raw: string | undefined, out: string[]): void {
+  if (!raw) return;
+  const clean = raw.trim().replace(/^<|>$/g, "");
+  if (!clean) return;
+  if (!out.includes(clean)) out.push(clean);
+  for (const sep of ["#", "/", ":", "."]) {
+    if (clean.includes(sep)) {
+      const tail = clean.split(sep).pop()?.trim();
+      if (tail && !out.includes(tail)) out.push(tail);
+    }
+  }
+}
+
+/**
+ * Resolves a non-empty LSP source range for a failed SysML v2 verification result,
+ * falling back to searching the document text for `constraintId`, `standardClause`,
+ * or local identifiers, and finally to the first non-empty line.
+ */
+export function resolveSysmlVerificationRange(
+  findRangeForIri: ((iri: string, currentUri: string) => Range | null) | undefined,
+  textDocument: Pick<TextDocument, "getText" | "positionAt">,
+  uri: string,
+  v: Pick<VerificationResult, "constraintId" | "standardClause" | "requirementName" | "lhsName">,
+): Range {
+  const constraintIdRaw = v.constraintId !== undefined && v.constraintId !== null ? String(v.constraintId) : "";
+  const iriRange = findRangeForIri && constraintIdRaw ? findRangeForIri(constraintIdRaw, uri) : null;
+  if (iriRange && isNonEmptyLspRange(iriRange)) {
+    return iriRange;
+  }
+
+  const candidates: string[] = [];
+  if (constraintIdRaw && !/^\d+$/.test(constraintIdRaw)) {
+    pushLocalSearchCandidates(constraintIdRaw, candidates);
+  }
+  pushLocalSearchCandidates(v.standardClause, candidates);
+  pushLocalSearchCandidates(v.requirementName, candidates);
+  pushLocalSearchCandidates(v.lhsName, candidates);
+
+  const text = textDocument.getText();
+  for (const cand of candidates) {
+    const idx = findNextWordMatchIndex(text, cand, 0);
+    if (idx !== -1) {
+      const start = textDocument.positionAt(idx);
+      const end = textDocument.positionAt(idx + cand.length);
+      if (isNonEmptyLspRange({ start, end })) {
+        return { start, end };
+      }
+      return {
+        start,
+        end: { line: start.line, character: start.character + 1 },
+      };
+    }
+  }
+
+  const lines = splitLinesPreserve(text);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const firstNonWs = findFirstNonWsIndex(line);
+    const trimmedEnd = line.trimEnd().length;
+    if (firstNonWs !== -1 && trimmedEnd > firstNonWs) {
+      return {
+        start: { line: i, character: firstNonWs },
+        end: { line: i, character: trimmedEnd },
+      };
+    }
+  }
+
+  if (iriRange) {
+    return {
+      start: iriRange.start,
+      end: { line: iriRange.start.line, character: iriRange.start.character + 1 },
+    };
+  }
+  return {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 1 },
+  };
+}
+
 /**
  * Executes SysML v2 verification cases in `uri` by flattening and simulating linked Modelica models
  * and evaluating requirement constraints against simulated trajectories.
@@ -1009,10 +1093,12 @@ export async function runVerificationForUriImpl(
           .map((v) => {
             const vExt = v as unknown as VerificationResultLike;
             return {
-              range: ctx.findRangeForIri(v.constraintId as unknown as string, uri) || {
-                start: { line: 0, character: 0 },
-                end: { line: 0, character: 0 },
-              },
+              range: resolveSysmlVerificationRange(
+                (iri, docUri) => ctx.findRangeForIri(iri, docUri),
+                textDocument,
+                uri,
+                v,
+              ),
               message: v.message || "Constraint violated",
               severity: DiagnosticSeverity.Error,
               source: "sysml2-verifier",

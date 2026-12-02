@@ -23,17 +23,41 @@ export interface TouchstoneDiagnostic {
   range: TouchstoneRange;
 }
 
+function ensureNonEmptyTouchstoneRange(range: TouchstoneRange): TouchstoneRange {
+  const startLine = Math.max(1, range.startLine);
+  const startCol = Math.max(1, range.startCol);
+  const endLine = Math.max(startLine, range.endLine);
+  const endCol = endLine === startLine ? Math.max(startCol + 1, range.endCol) : Math.max(1, range.endCol);
+  return { startLine, startCol, endLine, endCol };
+}
+
+function resolveTouchstoneAnchorLine(deck: TouchstoneDeck, preferOptions = false): number {
+  if (preferOptions) {
+    return (
+      deck.options.line ?? deck.invalidTokens?.[0]?.line ?? deck.incompleteRows?.[0]?.line ?? deck.points[0]?.line ?? 1
+    );
+  }
+  return (
+    deck.points[0]?.line ?? deck.invalidTokens?.[0]?.line ?? deck.incompleteRows?.[0]?.line ?? deck.options.line ?? 1
+  );
+}
+
 export function lintTouchstone(deck: TouchstoneDeck): TouchstoneDiagnostic[] {
-  const diags: TouchstoneDiagnostic[] = [];
+  const rawDiags: TouchstoneDiagnostic[] = [];
+  const pushDiag = (diag: TouchstoneDiagnostic) => {
+    rawDiags.push({ ...diag, range: ensureNonEmptyTouchstoneRange(diag.range) });
+  };
+  const diags = { push: pushDiag };
 
   // M8306: Missing '#' option line
   if (deck.hasOptionLine === false) {
+    const anchorLine = resolveTouchstoneAnchorLine(deck, false);
     diags.push({
       code: TouchstoneErrorCode.MISSING_OPTION_LINE.code,
       rule: TouchstoneErrorCode.MISSING_OPTION_LINE.rule,
       severity: TouchstoneErrorCode.MISSING_OPTION_LINE.severity,
       message: TouchstoneErrorCode.MISSING_OPTION_LINE.message(),
-      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      range: { startLine: anchorLine, startCol: 1, endLine: anchorLine, endCol: 20 },
     });
   }
 
@@ -65,14 +89,15 @@ export function lintTouchstone(deck: TouchstoneDeck): TouchstoneDiagnostic[] {
 
   // 1. M8311: No frequency points
   if (deck.points.length === 0) {
+    const anchorLine = resolveTouchstoneAnchorLine(deck, true);
     diags.push({
       code: TouchstoneErrorCode.NO_FREQUENCY_POINTS.code,
       rule: TouchstoneErrorCode.NO_FREQUENCY_POINTS.rule,
       severity: TouchstoneErrorCode.NO_FREQUENCY_POINTS.severity,
       message: TouchstoneErrorCode.NO_FREQUENCY_POINTS.message(),
-      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      range: { startLine: anchorLine, startCol: 1, endLine: anchorLine, endCol: 20 },
     });
-    return diags;
+    return rawDiags;
   }
 
   // 2. M8309: Negative or zero reference resistance
@@ -212,5 +237,5 @@ export function lintTouchstone(deck: TouchstoneDeck): TouchstoneDiagnostic[] {
     }
   }
 
-  return diags;
+  return rawDiags;
 }

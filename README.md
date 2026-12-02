@@ -81,10 +81,10 @@ Inspired by Rust's Salsa, compilation, name resolution, and specialized class in
 
 ModelScript provides first-class support for **174 engineering languages and simulation formats** under `languages/`, organized across domain clusters and powered by native WebAssembly parsers, linear-memory CST arenas, static pre-flight linters, and direct `DAEBuilder` lowering.
 
-> **Maturity Tiers** (enforced in `package.json#modelscript.tier` via `pnpm run lint:manifests` and audited via `pnpm run audit:languages`; currently **`0 Beta`**, **`128 Alpha`**, **`46 Pre-Alpha`**):
+> **Maturity Tiers** (enforced in `package.json#modelscript.tier` via `pnpm run lint:manifests` and audited via `pnpm run audit:languages`; currently **`0 Beta`**, **`19 Alpha`**, **`155 Pre-Alpha`**):
 >
 > - **`Beta`** — Externally conformance-certified (`modelscript.betaCertified: true`) with $\ge 100$ test files and $\ge 500$ test cases across all 6 hardened pillars.
-> - **`Alpha`** — Domain-complete across all 6 hardened pillars (native parser, static domain linter, `DAEBuilder`/solver lowering, numerical benchmarks, zero-GC arena, and LSP services) with $\ge 8$ test files.
+> - **`Alpha`** — Domain-complete across all 6 hardened pillars (native parser, static domain linter, `DAEBuilder`/solver lowering, numerical benchmarks, zero-GC arena, and LSP services) with $\ge 10\text{k}$ `src/` LOC and $\ge 10$ test files (or curated priority coverage with $\ge 8$ test files).
 > - **`Pre-Alpha`** — Early-stage native parser and DAE lowering undergoing 6-pillar verification.
 
 ### 1. Native & Core Systems Engineering (11)

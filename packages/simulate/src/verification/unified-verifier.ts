@@ -242,8 +242,9 @@ interface Sysml2VerifierModule {
 
 interface CadVerifierModule {
   verifyAssemblyClearance?: (assembly: unknown) => {
+    assemblyName?: string;
     pairsChecked?: number;
-    violations?: Array<{ description?: string } & Record<string, unknown>>;
+    violations?: Array<{ partA?: string; partB?: string; description?: string } & Record<string, unknown>>;
   };
 }
 
@@ -286,6 +287,151 @@ async function importOptionalModule<T = Record<string, unknown>>(moduleName: str
   } catch {
     return null;
   }
+}
+
+/**
+ * Non-empty 1-indexed source span location for a formal verification violation.
+ */
+export interface ViolationLocation {
+  uri?: string | undefined;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+const PRIMARY_DECL_LINE_RE =
+  /^\s*(?:(?:partial|encapsulated|abstract|private|public)\s+)*(?:model|package|part\s+def|action\s+def|calc\s+def|state\s+def|requirement\s+def|constraint\s+def|block|class|function|record|connector|type)\b/i;
+
+function offsetToLineCol(text: string, offset: number): { line: number; column: number } {
+  const clamped = Math.max(0, Math.min(offset, text.length));
+  const prefix = text.slice(0, clamped);
+  const lastNl = prefix.lastIndexOf("\n");
+  const line = prefix.split("\n").length;
+  const column = clamped - (lastNl + 1) + 1;
+  return { line, column };
+}
+
+function offsetRangeToLocation(
+  text: string | undefined,
+  uri: string | undefined,
+  startOffset: number,
+  endOffset?: number,
+): ViolationLocation {
+  if (!text) {
+    return { uri, line: 1, column: 1, endLine: 1, endColumn: 2 };
+  }
+  const safeStart = Math.max(0, Math.min(startOffset, text.length));
+  const start = offsetToLineCol(text, safeStart);
+  const safeEndOffset =
+    endOffset !== undefined && endOffset > safeStart
+      ? Math.min(endOffset, text.length)
+      : Math.min(safeStart + 1, text.length);
+  const end = offsetToLineCol(text, safeEndOffset);
+  const endLine = Math.max(start.line, end.line);
+  const endColumn = endLine === start.line ? Math.max(start.column + 1, end.column) : Math.max(1, end.column);
+  return {
+    uri,
+    line: start.line,
+    column: start.column,
+    endLine,
+    endColumn,
+  };
+}
+
+function normalizeSpanLocation(
+  uri: string | undefined,
+  startLine?: number,
+  startCol?: number,
+  endLine?: number,
+  endCol?: number,
+): ViolationLocation {
+  const line = Math.max(1, startLine ?? 1);
+  const column = Math.max(1, startCol ?? 1);
+  const resolvedEndLine = endLine !== undefined ? Math.max(line, endLine) : line;
+  const rawEndColumn = endCol !== undefined ? Math.max(1, endCol) : column + 1;
+  const resolvedEndColumn = resolvedEndLine === line ? Math.max(column + 1, rawEndColumn) : rawEndColumn;
+  return {
+    uri,
+    line,
+    column,
+    endLine: resolvedEndLine,
+    endColumn: resolvedEndColumn,
+  };
+}
+
+/**
+ * Resolves a 1-indexed, non-empty source location for a formal verification violation
+ * by searching `sourceText` for the first matching culprit identifier or snippet,
+ * falling back to the primary declaration header line (or `1:1-1:2`).
+ */
+export function resolveViolationLocation(
+  sourceText: string | undefined,
+  uri: string | undefined,
+  candidates: readonly (string | undefined)[],
+): ViolationLocation {
+  if (!sourceText || sourceText.trim().length === 0) {
+    return { uri, line: 1, column: 1, endLine: 1, endColumn: 2 };
+  }
+
+  const expanded: string[] = [];
+  const seen = new Set<string>();
+  const pushCandidate = (value: string | undefined) => {
+    const trimmed = value?.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    expanded.push(trimmed);
+  };
+
+  for (const raw of candidates) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    pushCandidate(trimmed);
+    if (trimmed.includes("->")) {
+      for (const part of trimmed.split("->")) {
+        pushCandidate(part);
+      }
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*(?:(?:\.|::)[A-Za-z_][A-Za-z0-9_]*)+$/.test(trimmed)) {
+      const leaf = trimmed.split(/\.|::/).pop();
+      pushCandidate(leaf);
+    }
+  }
+
+  for (const cand of expanded) {
+    if (/^[A-Za-z0-9_.$:]+$/.test(cand)) {
+      const escaped = cand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const wordRe = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`);
+      const m = wordRe.exec(sourceText);
+      if (m && m.index !== undefined) {
+        return offsetRangeToLocation(sourceText, uri, m.index, m.index + m[0].length);
+      }
+    } else {
+      const idx = sourceText.indexOf(cand);
+      if (idx >= 0) {
+        return offsetRangeToLocation(sourceText, uri, idx, idx + cand.length);
+      }
+    }
+  }
+
+  const lines = sourceText.split(/\r?\n/);
+  let fallbackIdx = lines.findIndex((l) => PRIMARY_DECL_LINE_RE.test(l));
+  if (fallbackIdx < 0) {
+    fallbackIdx = lines.findIndex((l) => l.trim().length > 0);
+  }
+  if (fallbackIdx < 0) {
+    return { uri, line: 1, column: 1, endLine: 1, endColumn: 2 };
+  }
+  const rawLine = lines[fallbackIdx] ?? "";
+  const trimmedEnd = rawLine.trimEnd();
+  const lineNum = fallbackIdx + 1;
+  return {
+    uri,
+    line: lineNum,
+    column: 1,
+    endLine: lineNum,
+    endColumn: Math.max(2, trimmedEnd.length + 1),
+  };
 }
 
 /**
@@ -691,6 +837,7 @@ export class UnifiedVerifier {
     target: string = "model",
     uri?: string,
     options: UnifiedVerificationOptions = {},
+    sourceText?: string,
   ): UnifiedVerificationReport {
     const t0 = Date.now();
     const satRes = coordinator.checkSat(50, options.cancellationToken);
@@ -747,7 +894,7 @@ export class UnifiedVerifier {
           stage: stageKey,
           severity: "error",
           message: conflict.explanation,
-          location: { uri },
+          location: resolveViolationLocation(sourceText, uri, conflict.culpritEntities ?? []),
           witness: conflict.culpritEntities,
         });
       }
@@ -775,7 +922,7 @@ export class UnifiedVerifier {
         stage: "theory_coordination",
         severity: "error",
         message: conflict.explanation,
-        location: { uri },
+        location: resolveViolationLocation(sourceText, uri, conflict.culpritEntities ?? []),
         witness: conflict.culpritEntities,
       });
     }
@@ -894,7 +1041,13 @@ export class UnifiedVerifier {
       coordinator.registerOracle(new FlowAlgebraOracle());
     }
 
-    const report = this.synthesizeFromCoordinator(coordinator, options.target || ctx.uri, ctx.uri, options);
+    const report = this.synthesizeFromCoordinator(
+      coordinator,
+      options.target || ctx.uri,
+      ctx.uri,
+      options,
+      ctx.sourceText,
+    );
     if (report.summary.overallPassed) {
       ctx.contractedStateSpace = new Map();
       const bounds = coordinator.getAllCanonicalBounds();
@@ -962,23 +1115,30 @@ export class UnifiedVerifier {
 
       for (const [name, res] of resultsMap.entries()) {
         if (!res.isExhaustive) {
+          const gapVars = res.unhandledScenarioBox ? Object.keys(res.unhandledScenarioBox) : [];
           violations.push({
             id: "MSC-VERIFY-DECISION-GAP",
             stage: "decisions",
             severity: "error",
             message: `Decision table '${name}' has uncovered input gap(s). Missing witness: ${JSON.stringify(res.unhandledScenarioBox || {})}`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [name, ...gapVars]),
             witness: res.unhandledScenarioBox,
           });
         }
         if (!res.isDeterministic) {
           const overlapWitness = res.overlappingBranches?.[0];
+          const overlapVars = overlapWitness?.witnessBox ? Object.keys(overlapWitness.witnessBox) : [];
           violations.push({
             id: "MSC-VERIFY-DECISION-OVERLAP",
             stage: "decisions",
             severity: "error",
             message: `Decision table '${name}' contains non-deterministic overlapping branches. Overlap witness: ${JSON.stringify(overlapWitness || {})}`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+              overlapWitness?.branchA,
+              overlapWitness?.branchB,
+              name,
+              ...overlapVars,
+            ]),
             witness: overlapWitness,
           });
         }
@@ -1004,7 +1164,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Decision table check error: ${errMsg(err)}`,
-        violations: [{ stage: "decisions", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "decisions",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1069,7 +1236,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Region decomposition error: ${errMsg(err)}`,
-        violations: [{ stage: "regionDecomposition", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "regionDecomposition",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1128,7 +1302,7 @@ export class UnifiedVerifier {
             stage: "contracts",
             severity: "error",
             message: `Contract '${res.name}' violated: ${res.message || "Assumptions do not guarantee requirements."}`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [res.name]),
           });
         }
       }
@@ -1153,7 +1327,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Contract verification error: ${errMsg(err)}`,
-        violations: [{ stage: "contracts", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "contracts",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1225,7 +1406,10 @@ export class UnifiedVerifier {
                 stage: "stateMachines",
                 severity: "error",
                 message: `Activity '${act.name}' unsound: ${diagMsg || res.summary || "Deadlock detected"}`,
-                location: { uri: ctx.uri },
+                location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+                  ...(res.diagnostics?.map((d) => d.nodeName) ?? []),
+                  act.name,
+                ]),
               });
             }
           }
@@ -1241,7 +1425,10 @@ export class UnifiedVerifier {
                   stage: "stateMachines",
                   severity: "error",
                   message: diag.message,
-                  location: { uri: ctx.uri },
+                  location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+                    diag.stateName,
+                    ...states.map((s) => s.name),
+                  ]),
                 });
               }
             } else {
@@ -1250,7 +1437,11 @@ export class UnifiedVerifier {
                 stage: "stateMachines",
                 severity: "error",
                 message: "State machine verification failed.",
-                location: { uri: ctx.uri },
+                location: resolveViolationLocation(
+                  ctx.sourceText,
+                  ctx.uri,
+                  states.map((s) => s.name),
+                ),
               });
             }
           }
@@ -1286,7 +1477,7 @@ export class UnifiedVerifier {
             stage: "stateMachines",
             severity: "error",
             message: `Activity unsound: ${diagMsg || res.summary || "Deadlock detected"}`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, res.diagnostics?.map((d) => d.nodeName) ?? []),
           });
         }
         const passed = violations.length === 0;
@@ -1319,7 +1510,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `State machine verification error: ${errMsg(err)}`,
-        violations: [{ stage: "stateMachines", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "stateMachines",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1373,6 +1571,10 @@ export class UnifiedVerifier {
               : "";
 
         if (!passed) {
+          const hybridCandidates: (string | undefined)[] = [
+            result.segments?.[0]?.modeName,
+            ...(ctx.contractedStateSpace ? Array.from(ctx.contractedStateSpace.keys()) : []),
+          ];
           violations.push({
             id: "MSC-VERIFY-FLOWPIPE-UNSAFE",
             stage: "flowpipes",
@@ -1381,7 +1583,7 @@ export class UnifiedVerifier {
               result.violations.length > 0
                 ? `Reachability enclosure crosses a requirement limit (not proven; no concrete witness).`
                 : `Reachability not proven (${unknownReason}): ${result.verdict.detail ?? "inconclusive"}`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, hybridCandidates),
           });
         }
 
@@ -1432,7 +1634,7 @@ export class UnifiedVerifier {
                 stage: "flowpipes",
                 severity: "warning",
                 message: `Continuous dynamic system could not be compiled to index-1 semi-explicit DAE: ${compiled.reason}`,
-                location: { uri: ctx.uri },
+                location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
               },
             ],
             details: { error: compiled.reason },
@@ -1596,7 +1798,7 @@ export class UnifiedVerifier {
                 daeRes.verdict.kind === "violated"
                   ? `DAE reachability enclosure crosses a requirement limit.`
                   : `DAE reachability not proven (${unknownReason}): ${daeRes.verdict.detail ?? "inconclusive"}`,
-              location: { uri: ctx.uri },
+              location: resolveViolationLocation(ctx.sourceText, ctx.uri, [...stateNames, ...algebraicNames]),
             });
           }
 
@@ -1631,7 +1833,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Flowpipe reachability error: ${errMsg(err)}`,
-        violations: [{ stage: "flowpipes", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "flowpipes",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1705,6 +1914,7 @@ export class UnifiedVerifier {
                     stage: "barriers",
                     message: barrierRes.summary,
                     severity: "warning",
+                    location: resolveViolationLocation(ctx.sourceText, ctx.uri, stateNames),
                   },
                 ],
             details: { ...barrierRes, stateNames, initialRadius, unsafeRadius },
@@ -1728,7 +1938,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Barrier synthesis error: ${errMsg(err)}`,
-        violations: [{ stage: "barriers", message: errMsg(err), severity: "warning" }],
+        violations: [
+          {
+            stage: "barriers",
+            message: errMsg(err),
+            severity: "warning",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1751,7 +1968,7 @@ export class UnifiedVerifier {
               stage: "trajectories",
               severity: "error",
               message: res.message || `Trajectory violated requirement #${res.requirementId}`,
-              location: { uri: ctx.uri },
+              location: resolveViolationLocation(ctx.sourceText, ctx.uri, [res.requirementName, res.lhsName]),
               witness: { peakValue: res.peakValue, limitValue: res.limitValue, violationTime: res.violationTime },
             });
           }
@@ -1787,7 +2004,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Trajectory verification error: ${errMsg(err)}`,
-        violations: [{ stage: "trajectories", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "trajectories",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1809,6 +2033,7 @@ export class UnifiedVerifier {
             stage: "clearance",
             severity: "error",
             message: v.description || `Clearance collision between parts`,
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [v.partA, v.partB, report.assemblyName]),
             witness: v,
           });
         }
@@ -1844,7 +2069,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `CAD clearance verification error: ${errMsg(err)}`,
-        violations: [{ stage: "clearance", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "clearance",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -1901,7 +2133,7 @@ export class UnifiedVerifier {
             stage: "b2b",
             severity: "error",
             message: `MiL-vs-SiL discrepancy on signal '${disc.variable}' at t=${disc.time.toFixed(4)}s: |MiL(${disc.milValue.toExponential(3)}) - SiL(${disc.silValue.toExponential(3)})| = ${disc.absError.toExponential(3)} > tol (${disc.tolerance.toExponential(3)})`,
-            location: { uri: ctx.uri },
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [disc.variable]),
             witness: disc,
           });
         }
@@ -1924,7 +2156,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `B2B execution error: ${errMsg(err)}`,
-        violations: [{ stage: "b2b", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "b2b",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -2009,13 +2248,6 @@ export class UnifiedVerifier {
       const functionResults: unknown[] = [];
       const matrixLines: string[] = [];
 
-      const getLineCol = (offset?: number) => {
-        if (offset === undefined || offset < 0) return { line: 1, column: 1 };
-        const prefix = text.slice(0, offset);
-        const lines = prefix.split("\n");
-        return { line: lines.length, column: lines[lines.length - 1]!.length + 1 };
-      };
-
       while ((match = funcRegex.exec(text)) !== null) {
         const _kind = match[1]!;
         void _kind;
@@ -2083,44 +2315,28 @@ export class UnifiedVerifier {
         totalDeadCode += result.deadCodeBlocks;
         matrixLines.push(result.formattedMatrix);
 
-        for (const bug of result.definiteBugs) {
-          const loc = getLineCol(bug.startOffset ?? algOffset);
-          const endLoc = getLineCol(bug.endOffset ?? (bug.startOffset ? bug.startOffset + 10 : algOffset + 10));
+        const emitAlgoViolation = (
+          bug: { message: string; startOffset?: number; endOffset?: number } & Record<string, unknown>,
+          isDefinite: boolean,
+        ) => {
+          const startOff = bug.startOffset !== undefined && bug.startOffset >= 0 ? bug.startOffset : algOffset;
+          const endOff = bug.endOffset !== undefined && bug.endOffset > startOff ? bug.endOffset : startOff + 10;
           violations.push({
-            id: "MSC-VERIFY-ALGO-DEFECT",
+            id: isDefinite ? "MSC-VERIFY-ALGO-DEFECT" : "MSC-VERIFY-ALGO-UNPROVEN",
             stage: "algorithms",
-            severity: "error",
-            message: `[Formal Proof Defect in '${name}'] ${bug.message}`,
-            location: {
-              uri: ctx.uri,
-              line: loc.line,
-              column: loc.column,
-              endLine: endLoc.line,
-              endColumn: endLoc.column,
-            },
+            severity: isDefinite ? "error" : "warning",
+            message: `[Formal Proof ${isDefinite ? "Defect" : "Unproven"} in '${name}'] ${bug.message}`,
+            location: offsetRangeToLocation(text, ctx.uri, startOff, endOff),
             witness: { functionName: name, ...bug },
           });
+        };
+
+        for (const bug of result.definiteBugs) {
+          emitAlgoViolation(bug, true);
         }
 
         for (const unproven of result.potentialBugs) {
-          const loc = getLineCol(unproven.startOffset ?? algOffset);
-          const endLoc = getLineCol(
-            unproven.endOffset ?? (unproven.startOffset ? unproven.startOffset + 10 : algOffset + 10),
-          );
-          violations.push({
-            id: "MSC-VERIFY-ALGO-UNPROVEN",
-            stage: "algorithms",
-            severity: "warning",
-            message: `[Formal Proof Unproven in '${name}'] ${unproven.message}`,
-            location: {
-              uri: ctx.uri,
-              line: loc.line,
-              column: loc.column,
-              endLine: endLoc.line,
-              endColumn: endLoc.column,
-            },
-            witness: { functionName: name, ...unproven },
-          });
+          emitAlgoViolation(unproven, false);
         }
       }
 
@@ -2139,28 +2355,34 @@ export class UnifiedVerifier {
           totalDeadCode += result.deadCodeBlocks;
           matrixLines.push(result.formattedMatrix);
 
-          for (const bug of result.definiteBugs) {
-            const loc = getLineCol(bug.startOffset);
+          const emitFallbackAlgoViolation = (
+            bug: { message: string; startOffset?: number; endOffset?: number } & Record<string, unknown>,
+            isDefinite: boolean,
+          ) => {
+            const witnessKeys =
+              bug["witnessValues"] && typeof bug["witnessValues"] === "object"
+                ? Object.keys(bug["witnessValues"] as Record<string, unknown>)
+                : [];
+            const location =
+              bug.startOffset !== undefined && bug.startOffset >= 0
+                ? offsetRangeToLocation(text, ctx.uri, bug.startOffset, bug.endOffset)
+                : resolveViolationLocation(text, ctx.uri, [...witnessKeys, options.target]);
             violations.push({
-              id: "MSC-VERIFY-ALGO-DEFECT",
+              id: isDefinite ? "MSC-VERIFY-ALGO-DEFECT" : "MSC-VERIFY-ALGO-UNPROVEN",
               stage: "algorithms",
-              severity: "error",
-              message: `[Formal Proof Defect] ${bug.message}`,
-              location: { uri: ctx.uri, line: loc.line, column: loc.column },
+              severity: isDefinite ? "error" : "warning",
+              message: `[Formal Proof ${isDefinite ? "Defect" : "Unproven"}] ${bug.message}`,
+              location,
               witness: bug,
             });
+          };
+
+          for (const bug of result.definiteBugs) {
+            emitFallbackAlgoViolation(bug, true);
           }
 
           for (const unproven of result.potentialBugs) {
-            const loc = getLineCol(unproven.startOffset);
-            violations.push({
-              id: "MSC-VERIFY-ALGO-UNPROVEN",
-              stage: "algorithms",
-              severity: "warning",
-              message: `[Formal Proof Unproven] ${unproven.message}`,
-              location: { uri: ctx.uri, line: loc.line, column: loc.column },
-              witness: unproven,
-            });
+            emitFallbackAlgoViolation(unproven, false);
           }
         }
       }
@@ -2208,7 +2430,14 @@ export class UnifiedVerifier {
         passed: false,
         durationMs: Date.now() - t0,
         summary: `Algorithmic analysis error: ${errMsg(err)}`,
-        violations: [{ stage: "algorithms", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "algorithms",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -2271,6 +2500,7 @@ export class UnifiedVerifier {
                 stage: "uq",
                 message: `Guaranteed probabilistic violation: ${verdict.detail ?? key}`,
                 severity: "error",
+                location: resolveViolationLocation(ctx.sourceText, ctx.uri, [req.state]),
               });
             } else {
               inconclusiveCount++;
@@ -2318,6 +2548,10 @@ export class UnifiedVerifier {
                 stage: "uq",
                 message: `Guaranteed all-time probabilistic violation: ${verdict.detail ?? key}`,
                 severity: "error",
+                location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+                  key.split(/\s+/)[0],
+                  ...requirements.map((r) => r.state),
+                ]),
               });
             } else {
               inconclusiveCount++;
@@ -2427,6 +2661,10 @@ export class UnifiedVerifier {
               stage: "uq",
               message: `[${method.toUpperCase()} estimate] ${label} breached: estimated Pf=${pf.toExponential(3)} (beta=${beta?.toFixed(3) ?? "n/a"}).`,
               severity: "error",
+              location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+                req.state,
+                ...(cfg.randomVars?.map((rv) => rv.name) ?? []),
+              ]),
             });
           }
         }
@@ -2511,6 +2749,10 @@ export class UnifiedVerifier {
             stage: "uq",
             message: `[${method.toUpperCase()} estimate] ${label} breached: estimated Pf=${pf.toExponential(3)} (mean=${m.mean.toPrecision(4)}, std=${m.stddev.toPrecision(4)}).`,
             severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, [
+              req.state,
+              ...(cfg.randomVars?.map((rv) => rv.name) ?? []),
+            ]),
           });
         }
       }
@@ -2542,7 +2784,14 @@ export class UnifiedVerifier {
         certified: false,
         durationMs: Date.now() - t0,
         summary: `UQ stage error: ${errMsg(err)}`,
-        violations: [{ stage: "uq", message: errMsg(err), severity: "error" }],
+        violations: [
+          {
+            stage: "uq",
+            message: errMsg(err),
+            severity: "error",
+            location: resolveViolationLocation(ctx.sourceText, ctx.uri, []),
+          },
+        ],
       };
     }
   }
@@ -2817,13 +3066,7 @@ export class UnifiedVerifier {
             message: d.message,
             severity: d.severity === "warning" ? "warning" : d.severity === "info" ? "note" : "error",
             stage: stageKey,
-            location: {
-              uri,
-              line: d.startLine ?? 1,
-              column: d.startCol ?? 1,
-              endLine: d.endLine ?? d.startLine ?? 1,
-              endColumn: d.endCol ?? d.startCol ?? 1,
-            },
+            location: normalizeSpanLocation(uri, d.startLine, d.startCol, d.endLine, d.endCol),
           });
         }
       }
@@ -2836,7 +3079,7 @@ export class UnifiedVerifier {
           message: c.explanation || threadRes.summaryText,
           severity: "error",
           stage: stageKey,
-          location: report.target ? { uri: report.target, line: 1, column: 1 } : undefined,
+          location: resolveViolationLocation(undefined, report.target, c.culpritEntities ?? []),
         });
       }
     }

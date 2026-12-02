@@ -15,6 +15,7 @@ import {
   createOnDidChangeContentHandler,
   createOnDidCloseHandler,
   isCrossDomainPeer,
+  isFastSyntaxOrCstDiagnostic,
   simpleHash,
 } from "../src/services/server-lifecycle.js";
 import { ValidationService } from "../src/services/validation-service.js";
@@ -263,5 +264,74 @@ describe("server-lifecycle shared helpers", () => {
     // Clean up any remaining Tier 2 timer
     const shortTimer = timers.activeShortDebounceTimers.get(uri);
     if (shortTimer) clearTimeout(shortTimer);
+  });
+
+  it("Tier 1 immediately clears code-less and M1001 syntax diagnostics even when lastSyntaxErrorsCount was 0", () => {
+    const uri = "file:///workspace/InstantClear.mo";
+    const docFixed = TextDocument.create(uri, "modelica", 2, "model InstantClear\n  Real x;\nend InstantClear;");
+    const sentDiagnostics: Array<{ uri: string; diagnostics: Diagnostic[] }> = [];
+    const conn = createMockConnection(sentDiagnostics);
+    const { docs } = createMockDocuments([docFixed]);
+    const docMgr = new DocumentManager(
+      docs,
+      () => ({ getText: () => null, getNode: () => null }) as unknown as CSTTree,
+    );
+    const wsMgr = createMockWorkspaceManager();
+    const parserSvc = {
+      ...createMockParserService(),
+      isParserReady: () => true,
+      getParser: () => ({
+        parse: () => ({
+          rootNode: {
+            hasError: () => false,
+            type: "stored_definition",
+            startOffset: 0,
+            endOffset: docFixed.getText().length,
+          },
+          delete: () => {},
+        }),
+      }),
+    } as unknown as ParserService;
+    const valSvc = new ValidationService(conn, docMgr, wsMgr, parserSvc);
+    valSvc.collectSyntaxErrors = () => ({ syntaxDiags: [], wasmLintDiags: [] });
+    valSvc.syncDocumentForDiagram = async () => false;
+
+    const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 8 } };
+    // Simulate diagnostics previously emitted by didOpen/Tier 3 (lastSyntaxErrorsCount is still 0)
+    valSvc.lastSemanticDiagnostics.set(uri, [
+      { severity: 1, range, message: "Syntax error", source: "modelscript" },
+      { severity: 1, code: "M1001", range, message: "Unexpected token", source: "modelscript" },
+      { severity: 1, code: "M7101", range, message: "Over-constrained DAE", source: "modelscript-verifier" },
+      { severity: 1, code: "M9001", range, message: "Preserved non-syntax error", source: "modelscript" },
+    ]);
+    assert.equal(isFastSyntaxOrCstDiagnostic({ severity: 1, range, message: "Syntax error" }), true);
+    assert.equal(isFastSyntaxOrCstDiagnostic({ severity: 1, code: "M1001", range, message: "Unexpected token" }), true);
+    assert.equal(isFastSyntaxOrCstDiagnostic({ severity: 1, code: "M9001", range, message: "Preserved" }), false);
+
+    const timers = createDocumentLifecycleTimers();
+    const onDidChangeContent = createOnDidChangeContentHandler({
+      connection: conn,
+      documents: docs,
+      documentManager: docMgr,
+      workspaceManager: wsMgr,
+      parserService: parserSvc,
+      validationService: valSvc,
+      timers,
+      debounceMs: 5000,
+    });
+
+    onDidChangeContent({ document: docFixed });
+
+    // Tier 1 should have cleared syntax/M1001/verifier diagnostics synchronously without waiting for debounceMs
+    assert.equal(sentDiagnostics.length, 1);
+    assert.deepEqual(
+      sentDiagnostics[0]!.diagnostics.map((d) => d.code),
+      ["M9001"],
+    );
+
+    const shortTimer = timers.activeShortDebounceTimers.get(uri);
+    if (shortTimer) clearTimeout(shortTimer);
+    const tier3Timer = valSvc.activeValidationTimers.get(uri);
+    if (tier3Timer) clearTimeout(tier3Timer);
   });
 });

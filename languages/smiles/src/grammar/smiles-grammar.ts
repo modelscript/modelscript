@@ -7,12 +7,12 @@
  * enabling compilation into native WebAssembly GLR parse tables and linear-memory CST.
  */
 
-import { choice, field, language, repeat } from "@modelscript/dsl";
+import { choice, field, language, repeat, semanticToken } from "@modelscript/dsl";
 
 export const smilesGrammar = language({
   name: "Smiles",
   word: ($) => $.Identifier,
-  extras: ($) => [/[ \t\r\n]+/, $.CommentLine],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $.CommentLine)],
   lsp: {
     folding: ["MoleculeEntry", "MolfileRecord"],
     outline: ["MoleculeEntry", "MolfileRecord"],
@@ -24,14 +24,14 @@ export const smilesGrammar = language({
 
     MoleculeEntry: ($) => field("smiles", choice($.SmilesPattern, $.Identifier, $.QuotedString)),
 
-    MolfileRecord: () => /M[ \t]+(END|CHG|ISO|RAD|RGP|V30)[^\r\n]*/,
-    SdfDataHeader: () => />[ \t]*<[^>\r\n]+>[^\r\n]*/,
-    SdfDelimiter: () => /\$\$\$\$/,
-    QuotedString: () => /"[^"\r\n]*"|'[^'\r\n]*'/,
+    MolfileRecord: () => semanticToken("macro", /M[ \t]+(END|CHG|ISO|RAD|RGP|V30)[^\r\n]*/),
+    SdfDataHeader: () => semanticToken("property", />[ \t]*<[^>\r\n]+>[^\r\n]*/),
+    SdfDelimiter: () => semanticToken("keyword", /\$\$\$\$/),
+    QuotedString: () => semanticToken("string", /"[^"\r\n]*"|'[^'\r\n]*'/),
 
-    SmilesPattern: () => /[A-Za-z0-9@+\-[\]()/\\#=.:%*,~&!;]+/,
+    SmilesPattern: () => semanticToken("type", /[A-Za-z0-9@+\-[\]()/\\#=.:%*,~&!;]+/),
 
-    CommentLine: () => /(#|\/\/)[^\r\n]*/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_\-.]*/,
+    CommentLine: () => semanticToken("comment", /(#|\/\/)[^\r\n]*/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_\-.]*/),
   },
 });

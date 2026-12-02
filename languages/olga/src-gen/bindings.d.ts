@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,13 +1460,29 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  SourceFile = 16,
-  XmlElement = 17,
-  FlowpathElement = 18,
-  ValveElement = 19,
-  NodeElement = 20,
-  START = 21,
-  _START = 21,
+  SourceFile = 26,
+  KeyStatement = 27,
+  KeyParam = 28,
+  KeyValue = 29,
+  KeyTupleItem = 30,
+  UnitSpec = 31,
+  XmlElement = 32,
+  FlowpathElement = 33,
+  ValveElement = 34,
+  NodeElement = 35,
+  XmlText = 36,
+  START = 37,
+  _START = 37,
+  IDENT = 61,
+  NUMBER = 62,
+  STRING = 63,
+  TEXTCHUNK = 64,
+  TEXT_CHUNK = 64,
+  LINECOMMENT = 65,
+  LINE_COMMENT = 65,
+  COMMENT = 66,
+  PROCESSINGINSTRUCTION = 67,
+  PROCESSING_INSTRUCTION = 67,
   EOF = 1023,
 }
 
@@ -1459,6 +1498,26 @@ export interface SourceFileNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SourceFile;
 }
 export declare function isSourceFile(node: SyntaxNode | null | undefined): node is SourceFileNode;
+export interface KeyStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeyStatement;
+}
+export declare function isKeyStatement(node: SyntaxNode | null | undefined): node is KeyStatementNode;
+export interface KeyParamNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeyParam;
+}
+export declare function isKeyParam(node: SyntaxNode | null | undefined): node is KeyParamNode;
+export interface KeyValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeyValue;
+}
+export declare function isKeyValue(node: SyntaxNode | null | undefined): node is KeyValueNode;
+export interface KeyTupleItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeyTupleItem;
+}
+export declare function isKeyTupleItem(node: SyntaxNode | null | undefined): node is KeyTupleItemNode;
+export interface UnitSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UnitSpec;
+}
+export declare function isUnitSpec(node: SyntaxNode | null | undefined): node is UnitSpecNode;
 export interface XmlElementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.XmlElement;
 }
@@ -1475,6 +1534,38 @@ export interface NodeElementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NodeElement;
 }
 export declare function isNodeElement(node: SyntaxNode | null | undefined): node is NodeElementNode;
+export interface XmlTextNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.XmlText;
+}
+export declare function isXmlText(node: SyntaxNode | null | undefined): node is XmlTextNode;
+export interface IDENTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IDENT;
+}
+export declare function isIDENT(node: SyntaxNode | null | undefined): node is IDENTNode;
+export interface NUMBERNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NUMBER;
+}
+export declare function isNUMBER(node: SyntaxNode | null | undefined): node is NUMBERNode;
+export interface STRINGNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.STRING;
+}
+export declare function isSTRING(node: SyntaxNode | null | undefined): node is STRINGNode;
+export interface TEXTCHUNKNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TEXTCHUNK;
+}
+export declare function isTEXTCHUNK(node: SyntaxNode | null | undefined): node is TEXTCHUNKNode;
+export interface LINECOMMENTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LINECOMMENT;
+}
+export declare function isLINECOMMENT(node: SyntaxNode | null | undefined): node is LINECOMMENTNode;
+export interface COMMENTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.COMMENT;
+}
+export declare function isCOMMENT(node: SyntaxNode | null | undefined): node is COMMENTNode;
+export interface PROCESSINGINSTRUCTIONNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PROCESSINGINSTRUCTION;
+}
+export declare function isPROCESSINGINSTRUCTION(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1482,6 +1573,31 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is SourceFileNode;
+  };
+  export const KeyStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeyStatementNode;
+  };
+  export const KeyParam: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeyParamNode;
+  };
+  export const KeyValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeyValueNode;
+  };
+  export const KeyTupleItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeyTupleItemNode;
+  };
+  export const UnitSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UnitSpecNode;
   };
   export const XmlElement: {
     readonly typeId: number;
@@ -1502,5 +1618,45 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is NodeElementNode;
+  };
+  export const XmlText: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is XmlTextNode;
+  };
+  export const IDENT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IDENTNode;
+  };
+  export const NUMBER: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NUMBERNode;
+  };
+  export const STRING: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is STRINGNode;
+  };
+  export const TEXTCHUNK: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TEXTCHUNKNode;
+  };
+  export const LINECOMMENT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LINECOMMENTNode;
+  };
+  export const COMMENT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is COMMENTNode;
+  };
+  export const PROCESSINGINSTRUCTION: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
   };
 }

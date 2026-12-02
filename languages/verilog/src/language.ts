@@ -246,7 +246,11 @@ export const verilogLanguage = language({
 
     _OptionalTernary: ($) => optional(seq("?", $["Expression"]!, ":", $["Expression"]!)),
 
-    UnaryExpr: ($) => choice(seq(choice("~", "!", "-", "+", "&", "|", "^"), $["PrimaryExpr"]!), $["PrimaryExpr"]!),
+    UnaryExpr: ($) =>
+      choice(
+        seq(semanticToken("operator", choice("~", "!", "-", "+", "&", "|", "^")), $["PrimaryExpr"]!),
+        $["PrimaryExpr"]!,
+      ),
 
     PrimaryExpr: ($) =>
       choice(
@@ -258,34 +262,37 @@ export const verilogLanguage = language({
       ),
 
     BinaryOp: () =>
-      choice(
-        "===",
-        "!==",
-        "<<<",
-        ">>>",
-        "==",
-        "!=",
-        "<=",
-        ">=",
-        "&&",
-        "||",
-        "<<",
-        ">>",
-        "+",
-        "-",
-        "*",
-        "/",
-        "%",
-        "&",
-        "|",
-        "^",
-        "<",
-        ">",
+      semanticToken(
+        "operator",
+        choice(
+          "===",
+          "!==",
+          "<<<",
+          ">>>",
+          "==",
+          "!=",
+          "<=",
+          ">=",
+          "&&",
+          "||",
+          "<<",
+          ">>",
+          "+",
+          "-",
+          "*",
+          "/",
+          "%",
+          "&",
+          "|",
+          "^",
+          "<",
+          ">",
+        ),
       ),
 
     SizedNumber: () => semanticToken("number", /\d*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+/),
     NumberLiteral: () => semanticToken("number", /\d[\d_]*/),
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_$]*/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_$]*/),
     Comment: () => semanticToken("comment", /(?:\/\/[^\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
   },
 });

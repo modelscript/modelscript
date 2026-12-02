@@ -65,6 +65,11 @@ tel
     assert.strictEqual(diag.severity, "error");
     assert.strictEqual(diag.nodeName, "UnsafeCounter");
     assert.strictEqual(diag.line, 5);
+    assert.strictEqual(diag.column, 15);
+    assert.strictEqual(diag.endLine, 5);
+    assert.strictEqual(diag.endColumn, 21);
+    assert.ok(diag.startOffset !== undefined && diag.endOffset !== undefined && diag.endOffset > diag.startOffset);
+    assert.strictEqual(unsafeCounter.slice(diag.startOffset, diag.endOffset), "c <= 3");
     assert.ok(Array.isArray(diag.counterexample) && diag.counterexample.length >= 2);
     const lastStep = diag.counterexample[diag.counterexample.length - 1];
     assert.ok(
@@ -89,6 +94,15 @@ tel
     assert.ok(divDiag, `Expected LUSTRE_DIV_BY_ZERO, got: ${JSON.stringify(badRes.diagnostics)}`);
     assert.strictEqual(divDiag.nodeName, "DivRamp");
     assert.strictEqual(divDiag.line, 7);
+    assert.strictEqual(divDiag.endLine, 7);
+    assert.ok(divDiag.column !== undefined && divDiag.endColumn !== undefined && divDiag.endColumn > divDiag.column);
+    assert.ok(
+      divDiag.startOffset !== undefined && divDiag.endOffset !== undefined && divDiag.endOffset > divDiag.startOffset,
+    );
+    assert.ok(
+      unsafeDiv.slice(divDiag.startOffset, divDiag.endOffset).startsWith("x / (d - 2.0"),
+      `Unexpected division span slice: ${unsafeDiv.slice(divDiag.startOffset, divDiag.endOffset)}`,
+    );
     assert.ok(Array.isArray(divDiag.counterexample) && divDiag.counterexample.length >= 2);
 
     const safeDiv = `

@@ -435,6 +435,16 @@ export const FEATURE_FLAGS: Record<string, FeatureFlagDefinition> = {
     maturity: "alpha",
     allowedRoles: ["admin", "beta_tester"],
   },
+  cad_variable_bindings: {
+    key: "cad_variable_bindings",
+    name: "3D CAD Variable Binding Picker",
+    description:
+      "Enable the 'Link 3D CAD Geometry to Simulation Variables' modal and selection ribbon action inside the 3D CAD Viewer.",
+    defaultValue: false,
+    category: "experimental",
+    maturity: "alpha",
+    allowedRoles: ["admin", "beta_tester"],
+  },
   feeds_page: {
     key: "feeds_page",
     name: "External RSS Feeds Page",

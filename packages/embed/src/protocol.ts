@@ -25,7 +25,7 @@ export type EmbedDialect =
   | (string & {});
 
 /** Visual artifact presentation mode */
-export type EmbedViewMode = "diagram" | "cad" | "plot" | "code" | "split-columns" | "split-rows";
+export type EmbedViewMode = "diagram" | "cad" | "plot" | "code" | "simulation" | "3d" | "split-columns" | "split-rows";
 
 /** Wheel / Scroll zoom interaction policy for embedded viewers */
 export type ZoomInterceptionMode = "ctrl-wheel" | "always" | "click-to-interact";
@@ -73,23 +73,67 @@ export interface UniversalEmbedPayload {
   embedToken?: string | undefined;
 }
 
+/** RPC namespace identifier for postMessage validation */
+export const EMBED_RPC_NAMESPACE = "modelscript-embed" as const;
+
+/** Current host <-> embed RPC protocol version */
+export const EMBED_PROTOCOL_VERSION = 1 as const;
+
 /** Messages sent from Host -> Embed Iframe */
 export type HostToEmbedMessage =
   | { type: "SET_CODE"; code: string }
   | { type: "SET_VIEW"; view: EmbedViewMode }
-  | { type: "SET_THEME"; theme: "dark" | "light" }
+  | { type: "SET_THEME"; theme: "dark" | "light" | "auto" }
   | { type: "SET_ANCHOR"; anchor: ModelElementAnchor }
   | { type: "SET_ZOOM_MODE"; zoomMode: ZoomInterceptionMode }
-  | { type: "SET_PARAMETERS"; params: Record<string, number> }
+  | { type: "SET_PARAM"; name: string; value: string | number | boolean }
+  | { type: "SET_PARAMETERS"; params: Record<string, string | number | boolean> }
   | { type: "TRIGGER_SIMULATE"; options?: { stopTime?: number; stepSize?: number } }
   | { type: "REQUEST_EXPORT_SVG" };
 
 /** Messages sent from Embed Iframe -> Host */
 export type EmbedToHostMessage =
-  | { type: "EMBED_READY"; capabilities: string[] }
-  | { type: "CODE_CHANGED"; code: string }
-  | { type: "ANCHOR_CLICKED"; anchor: ModelElementAnchor }
-  | { type: "SIMULATION_STATUS"; status: "running" | "completed" | "error"; error?: string }
-  | { type: "SIMULATION_RESULTS"; variables?: string[]; data?: unknown; results?: unknown }
-  | { type: "EXPORTED_SVG"; svg: string }
-  | { type: "OPEN_TARGET_REQUESTED"; target: "modelscript" | "ide"; url: string };
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      protocolVersion?: number;
+      type: "EMBED_READY";
+      capabilities: string[];
+    }
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      type: "EMBED_LOADED";
+      source?: "snippet" | "hash" | "query" | "artifact" | "default";
+      title?: string | undefined;
+      dialect?: EmbedDialect | undefined;
+    }
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      type: "EMBED_ERROR";
+      code?: string | undefined;
+      message: string;
+      recoverable?: boolean | undefined;
+    }
+  | { namespace?: typeof EMBED_RPC_NAMESPACE; type: "CODE_CHANGED"; code: string }
+  | { namespace?: typeof EMBED_RPC_NAMESPACE; type: "PROJECT_FILES_CHANGED"; fileName: string; content: string }
+  | { namespace?: typeof EMBED_RPC_NAMESPACE; type: "ANCHOR_CLICKED"; anchor: ModelElementAnchor }
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      type: "SIMULATION_STATUS";
+      status: "running" | "completed" | "error";
+      error?: string;
+    }
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      type: "SIMULATION_RESULTS";
+      variables?: string[];
+      data?: unknown;
+      results?: unknown;
+    }
+  | { namespace?: typeof EMBED_RPC_NAMESPACE; type: "EXPORTED_SVG"; svg: string }
+  | { namespace?: typeof EMBED_RPC_NAMESPACE; type: "RESIZE"; height: number }
+  | {
+      namespace?: typeof EMBED_RPC_NAMESPACE;
+      type: "OPEN_TARGET_REQUESTED";
+      target: "modelscript" | "ide";
+      url: string;
+    };

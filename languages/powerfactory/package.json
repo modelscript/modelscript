@@ -97,7 +97,7 @@
     }
   },
   "modelscript": {
-    "tier": "alpha",
+    "tier": "pre-alpha",
     "category": "language"
   }
 }

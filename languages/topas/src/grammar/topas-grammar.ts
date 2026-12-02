@@ -25,38 +25,42 @@ export const topasDeckGrammar = language({
     ParameterAssignment: ($) =>
       seq(
         field("typePrefix", $.ScalarPrefix),
-        ":",
+        semanticToken("operator", ":"),
         field("path", $.ParamPath),
-        "=",
+        semanticToken("operator", "="),
         field("value", choice($.NumberLiteral, $.StringLiteral, $.Identifier)),
-        optional(field("unit", $.Identifier)),
+        optional(semanticToken("type", field("unit", $.Identifier))),
       ),
 
     VectorAssignment: ($) =>
       seq(
         field("typePrefix", $.VectorPrefix),
-        ":",
+        semanticToken("operator", ":"),
         field("path", $.ParamPath),
-        "=",
+        semanticToken("operator", "="),
         field("count", choice($.NumberLiteral, $.Identifier)),
         repeat(field("item", choice($.NumberLiteral, $.StringLiteral, $.Identifier))),
       ),
 
     IncludeDirective: ($) =>
-      seq(semanticToken("keyword", "includeFile"), "=", field("path", choice($.StringLiteral, $.Identifier))),
+      seq(
+        semanticToken("keyword", "includeFile"),
+        semanticToken("operator", "="),
+        field("path", choice($.StringLiteral, $.Identifier)),
+      ),
 
     GateCommand: ($) =>
       seq(field("command", $.GatePath), repeat(field("arg", choice($.NumberLiteral, $.StringLiteral, $.Identifier)))),
 
-    ScalarPrefix: () => choice("d", "i", "b", "s", "u"),
-    VectorPrefix: () => choice("dv", "iv", "bv", "sv", "uv"),
+    ScalarPrefix: () => semanticToken("type", choice("d", "i", "b", "s", "u")),
+    VectorPrefix: () => semanticToken("type", choice("dv", "iv", "bv", "sv", "uv")),
 
-    ParamPath: () => /[a-zA-Z_][a-zA-Z0-9_.-]*\/[a-zA-Z0-9_/.-]*/,
-    GatePath: () => /\/gate\/[a-zA-Z0-9_/.-]*/,
+    ParamPath: () => semanticToken("property", /[a-zA-Z_][a-zA-Z0-9_.-]*\/[a-zA-Z0-9_/.-]*/),
+    GatePath: () => semanticToken("function", /\/gate\/[a-zA-Z0-9_/.-]*/),
 
-    CommentLine: () => /([#].*)/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/,
+    CommentLine: () => semanticToken("comment", /([#].*)/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/),
   },
 });

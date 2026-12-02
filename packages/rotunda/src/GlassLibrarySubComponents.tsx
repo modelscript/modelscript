@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { adaptSvgColors } from "@modelscript/diagram";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -130,7 +131,12 @@ const sharedSubSvgCache = new Map<string, HTMLImageElement | "loading" | "error"
 
 export function requestSharedGlassSvg(svgString: string, onReady: () => void): HTMLImageElement | null {
   if (typeof window === "undefined" || typeof Image === "undefined") return null;
-  const normalized = svgString.replace(/currentColor/gi, "#e2e8f0");
+  const normalized = adaptSvgColors(svgString.replace(/currentColor/gi, "#e2e8f0"), {
+    isDark: true,
+    targetBg: "#1e1e22",
+    context: "icon",
+    iconSizePx: 48,
+  });
   const key = hashStringFnv1a(normalized);
   const cached = sharedSubSvgCache.get(key);
   if (cached instanceof HTMLImageElement) return cached;

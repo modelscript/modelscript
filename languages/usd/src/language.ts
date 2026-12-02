@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, seq } from "@modelscript/dsl";
+import { choice, language, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { lowerUsdToDae } from "./dae/usd-to-dae.js";
 import { indexUsdFile } from "./indexing.js";
 import { lintUsdStage } from "./lints/index.js";
@@ -99,16 +99,20 @@ export const usdLanguage = language({
   rules: {
     Stage: ($) => seq(choice($["Header"]!, ""), repeat(choice($["PrimDef"]!, $["Comment"]!, $["MetadataAssignment"]!))),
 
-    Header: () => /#usda\s+[0-9]+\.[0-9]+/,
+    Header: () => semanticToken("macro", /#usda\s+[0-9]+\.[0-9]+/),
 
     MetadataAssignment: ($) =>
-      seq($["Identifier"]!, "=", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)),
+      seq(
+        semanticToken("property", $["Identifier"]!),
+        semanticToken("operator", "="),
+        choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!),
+      ),
 
     PrimDef: ($) =>
       seq(
-        choice("def", "over", "class"),
-        $["Identifier"]!,
-        $["StringLiteral"]!,
+        semanticToken("keyword", choice("def", "over", "class")),
+        semanticToken("type", $["Identifier"]!),
+        semanticToken("class", $["StringLiteral"]!, ["declaration"]),
         choice(seq("(", repeat(choice($["MetadataItem"]!, $["Comment"]!)), ")"), ""),
         "{",
         repeat(choice($["PrimDef"]!, $["AttributeDef"]!, $["RelationshipDef"]!, $["Comment"]!)),
@@ -117,18 +121,38 @@ export const usdLanguage = language({
 
     AttributeDef: ($) =>
       seq(
-        choice("uniform", ""),
+        choice(semanticToken("keyword", "uniform"), ""),
         $["TypeIdentifier"]!,
-        $["Identifier"]!,
-        choice(seq("=", $["Value"]!), seq(".timeSamples", "=", "{", repeat($["TimeSample"]!), "}")),
+        semanticToken("property", $["Identifier"]!, ["declaration"]),
+        choice(
+          seq(semanticToken("operator", "="), $["Value"]!),
+          seq(
+            semanticToken("property", ".timeSamples"),
+            semanticToken("operator", "="),
+            "{",
+            repeat($["TimeSample"]!),
+            "}",
+          ),
+        ),
       ),
 
     RelationshipDef: ($) =>
-      seq("rel", $["Identifier"]!, "=", choice($["PathReference"]!, seq("[", repeat($["PathReference"]!), "]"))),
+      seq(
+        semanticToken("keyword", "rel"),
+        semanticToken("property", $["Identifier"]!, ["declaration"]),
+        semanticToken("operator", "="),
+        choice($["PathReference"]!, seq("[", repeat($["PathReference"]!), "]")),
+      ),
 
-    MetadataItem: ($) => seq(choice("prepend", "append", ""), $["Identifier"]!, "=", $["Value"]!),
+    MetadataItem: ($) =>
+      seq(
+        choice(semanticToken("keyword", "prepend"), semanticToken("keyword", "append"), ""),
+        semanticToken("parameter", $["Identifier"]!),
+        semanticToken("operator", "="),
+        $["Value"]!,
+      ),
 
-    TimeSample: ($) => seq($["NumberLiteral"]!, ":", $["Value"]!, choice(",", "")),
+    TimeSample: ($) => seq($["NumberLiteral"]!, semanticToken("operator", ":"), $["Value"]!, choice(",", "")),
 
     Value: ($) =>
       choice(
@@ -144,13 +168,13 @@ export const usdLanguage = language({
     TupleValue: ($) => seq("(", repeat(choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!, ",")), ")"),
     ArrayValue: ($) => seq("[", repeat(choice($["Value"]!, ",")), "]"),
 
-    PathReference: () => /<[^>]+>/,
-    TypeIdentifier: () => /[A-Za-z_][A-Za-z0-9_:[\]]*/,
-    Identifier: () => /[A-Za-z_:][A-Za-z0-9_:-]*/,
-    StringLiteral: () => /"[^"]*"|'[^']*'/,
-    NumberLiteral: () => /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/,
-    BooleanLiteral: () => choice("true", "false"),
-    Comment: () => /#[^\n]*/,
+    PathReference: () => semanticToken("namespace", /<[^>]+>/),
+    TypeIdentifier: () => semanticToken("type", /[A-Za-z_][A-Za-z0-9_:[\]]*/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_:][A-Za-z0-9_:-]*/),
+    StringLiteral: () => semanticToken("string", /"[^"]*"|'[^']*'/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?/),
+    BooleanLiteral: () => semanticToken("keyword", choice("true", "false")),
+    Comment: () => semanticToken("comment", /#[^\n]*/),
   },
 });
 

@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  jsonRules,
+  language,
+  optional,
+  repeat,
+  repeat1,
+  semanticToken,
+  seq,
+  token,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { lowerOcppToDae } from "./dae/ocpp-to-dae.js";
 import { indexOcppFile } from "./indexing.js";
 import { lintOcpp } from "./lints/rules.js";
@@ -30,8 +42,45 @@ export const ocppLanguage = language({
   lsp: {
     fileExtensions: [".ocpp", ".ocpp.json", ".cpo"],
   },
+  extras: () => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", token(choice(/\/\/[^\r\n]*/, /#[^\r\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//))),
+  ],
   rules: {
-    Root: () => "ocpp",
+    ...jsonRules,
+    Document: ($) => optional(choice(repeat1($["OcppBlock"]!), $["JsonValue"]!)),
+    OcppBlock: ($) =>
+      seq(
+        semanticToken("keyword", choice("station", "evse", "connector")),
+        optional(
+          field(
+            "name",
+            choice($["JsonString"]!, $["JsonNumber"]!, semanticToken("class", $["OcppIdentifier"]!, ["declaration"])),
+          ),
+        ),
+        "{",
+        repeat(choice($["OcppBlock"]!, $["OcppEntry"]!)),
+        "}",
+      ),
+    OcppNestedBlock: ($) => seq("{", repeat(choice($["OcppBlock"]!, $["OcppEntry"]!)), "}"),
+    OcppEntry: ($) =>
+      seq(
+        field("key", semanticToken("property", $["OcppIdentifier"]!)),
+        semanticToken("operator", choice(":", "=")),
+        field(
+          "value",
+          choice(
+            $["OcppNestedBlock"]!,
+            $["JsonString"]!,
+            $["JsonNumber"]!,
+            $["JsonBoolean"]!,
+            $["JsonNull"]!,
+            $["OcppIdentifier"]!,
+          ),
+        ),
+        optional(choice(",", ";")),
+      ),
+    OcppIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
   },
 
   ui: {

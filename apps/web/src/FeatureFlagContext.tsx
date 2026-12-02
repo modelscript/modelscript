@@ -2,8 +2,12 @@
 
 import {
   getLanguageFlagKey,
+  isDevFeatureFlagOverrideMode,
   isLanguageEnabledInFlags as isEditorLanguageEnabledInFlags,
+  isEnableAllFlagsEnvActive,
   POLYGLOT_LANGUAGE_IDS,
+  PRE_ALPHA_LANGUAGE_IDS,
+  readBrowserFlagOverride,
 } from "@modelscript/editor/host";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api from "./api";
@@ -26,8 +30,11 @@ export interface FeatureFlagContextType {
 
 export const FeatureFlagContext = createContext<FeatureFlagContextType | null>(null);
 
-const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
-  POLYGLOT_LANGUAGE_IDS.map((id) => [getLanguageFlagKey(id), id !== "modelscript"]),
+export const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
+  POLYGLOT_LANGUAGE_IDS.map((id) => {
+    const enabledByDefault = id !== "modelscript" && !PRE_ALPHA_LANGUAGE_IDS.has(id);
+    return [getLanguageFlagKey(id), enabledByDefault] as const;
+  }),
 );
 
 export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
@@ -61,11 +68,13 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   modelscript_ai: false,
   ml_arena: false,
   vr_rotunda: false,
+  editor_labs: false,
   inspector_calibration: false,
   inspector_rtm_contracts: false,
   inspector_opt_uq: false,
   inspector_repl: false,
   inspector_modelica_diagram: false,
+  cad_variable_bindings: false,
   feeds_page: false,
   spaces_hub: false,
   space_chat: false,
@@ -74,16 +83,6 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
 };
 
 const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v2";
-
-function isEnableAllFlagsEnvActive(): boolean {
-  try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-    const val = metaEnv?.["VITE_ENABLE_ALL_FEATURE_FLAGS"]?.toLowerCase().trim();
-    return val === "true" || val === "1";
-  } catch {
-    return false;
-  }
-}
 
 function getEffectiveDefaultFlags(): FeatureFlags {
   if (!isEnableAllFlagsEnvActive()) return DEFAULT_FRONTEND_FLAGS;
@@ -109,13 +108,9 @@ function readCachedFlags(): FeatureFlags {
   return defaults;
 }
 
-function isDevMode(): boolean {
-  return Boolean(typeof import.meta !== "undefined" && import.meta.env && import.meta.env.DEV);
-}
-
 function readStorageOverrides(): Record<string, boolean> {
   const overrides: Record<string, boolean> = {};
-  if (!isDevMode()) return overrides;
+  if (!isDevFeatureFlagOverrideMode()) return overrides;
   if (typeof window === "undefined" || !window.localStorage) return overrides;
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -179,7 +174,7 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
   }, [token, refreshFlags]);
 
   const setFlagOverride = useCallback((key: string, enabled: boolean | null) => {
-    if (!isDevMode()) return;
+    if (!isDevFeatureFlagOverrideMode()) return;
     if (typeof window !== "undefined") {
       try {
         if (enabled === null) {
@@ -222,7 +217,7 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
 
   const isEnabled = useCallback(
     (key: string): boolean => {
-      if (isDevMode()) {
+      if (isDevFeatureFlagOverrideMode()) {
         // 1. Check URL search param override (e.g., ?ff_cae_cloud_solver=1 or ?ff_cae_cloud_solver=true)
         if (typeof window !== "undefined") {
           const params = new URLSearchParams(window.location.search);
@@ -235,6 +230,10 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
         // 2. Check local storage / in-memory developer override (e.g., ff_cae_cloud_solver)
         if (overrides[key] !== undefined) {
           return overrides[key];
+        }
+        const browserOverride = readBrowserFlagOverride(key);
+        if (browserOverride !== undefined) {
+          return browserOverride;
         }
       }
 
@@ -298,10 +297,20 @@ export function useFeatureFlags(): FeatureFlagContextType {
 }
 
 export function isLanguageEnabledInFlags(langId: string, isEnabledFn?: (key: string) => boolean): boolean {
-  return isEditorLanguageEnabledInFlags(
-    langId,
-    isEnabledFn ?? ((k: string) => DEFAULT_FRONTEND_FLAGS[k] ?? k !== "lang_modelscript"),
-  );
+  const normalizedId = langId.trim().toLowerCase();
+  const effectiveChecker =
+    isEnabledFn ??
+    ((k: string) =>
+      DEFAULT_FRONTEND_FLAGS[k] ??
+      (k !== "lang_modelscript" && k !== "editor_labs" && !PRE_ALPHA_LANGUAGE_IDS.has(normalizedId)));
+  if (PRE_ALPHA_LANGUAGE_IDS.has(normalizedId)) {
+    return (
+      effectiveChecker(getLanguageFlagKey(normalizedId)) ||
+      effectiveChecker("editor_labs") ||
+      isEnableAllFlagsEnvActive()
+    );
+  }
+  return isEditorLanguageEnabledInFlags(normalizedId, effectiveChecker);
 }
 
 export function useLanguageEnabled(langId: string): boolean {

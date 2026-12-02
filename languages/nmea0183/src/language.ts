@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInNmea0183LibrarySync } from "./catalog/library-package-adapter.js";
 import { Nmea0183ErrorCode } from "./errors.js";
 import { nmea0183Indexing } from "./indexing.js";
@@ -40,15 +40,15 @@ export const nmea0183Language = language({
     Sentence: ($) =>
       seq(field("header", $["SentenceHeader"]!), repeat($["FieldEntry"]!), optional(field("checksum", $["Checksum"]!))),
 
-    FieldEntry: ($) => seq(",", optional(field("value", $["FieldValue"]!))),
+    FieldEntry: ($) => seq(semanticToken("operator", ","), optional(field("value", $["FieldValue"]!))),
 
-    SentenceHeader: () => /[$!][A-Z]{2}[A-Z0-9]{3}/,
+    SentenceHeader: () => semanticToken("keyword", /[$!][A-Z]{2}[A-Z0-9]{3}/),
 
-    Checksum: () => /\*[0-9A-Fa-f]{2}/,
+    Checksum: () => semanticToken("macro", /\*[0-9A-Fa-f]{2}/),
 
-    FieldValue: () => /[^,*\r\n$!#\s]+/,
+    FieldValue: () => semanticToken("variable", /[^,*\r\n$!#\s]+/),
 
-    Comment: () => /#[^\r\n]*/,
+    Comment: () => semanticToken("comment", /#[^\r\n]*/),
   },
 });
 

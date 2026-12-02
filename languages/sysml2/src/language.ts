@@ -3368,7 +3368,7 @@ export const sysml2Language = language({
     LiteralReal: ($) => semanticToken("number", field("value", $["RealValue"]!)),
     RealValue: ($) =>
       choice(seq(optional($["DECIMAL_VALUE"]!), ".", choice($["DECIMAL_VALUE"]!, $["EXP_VALUE"]!)), $["EXP_VALUE"]!),
-    LiteralInfinity: () => "*",
+    LiteralInfinity: () => semanticToken("operator", "*"),
 
     // =====================================================================
     // NAMES
@@ -3387,11 +3387,11 @@ export const sysml2Language = language({
     // TERMINALS
     // =====================================================================
 
-    DECIMAL_VALUE: () => token(/[0-9]+/),
-    EXP_VALUE: () => token(/[0-9]+[eE][+-]?[0-9]+/),
-    ID: () => token(/[a-zA-Z_][a-zA-Z_0-9\u00B2\u00B3\u00B9\u2070-\u2079]*/),
-    UNRESTRICTED_NAME: () => token(/'(?:[^'\\]|\\.)*'/),
-    STRING_VALUE: () => token(/"(?:[^"\\]|\\.)*"/),
+    DECIMAL_VALUE: () => semanticToken("number", token(/[0-9]+/)),
+    EXP_VALUE: () => semanticToken("number", token(/[0-9]+[eE][+-]?[0-9]+/)),
+    ID: () => semanticToken("variable", token(/[a-zA-Z_][a-zA-Z_0-9\u00B2\u00B3\u00B9\u2070-\u2079]*/)),
+    UNRESTRICTED_NAME: () => semanticToken("variable", token(/'(?:[^'\\]|\\.)*'/)),
+    STRING_VALUE: () => semanticToken("string", token(/"(?:[^"\\]|\\.)*"/)),
     REGULAR_COMMENT: () => semanticToken("comment", token(/\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
     ML_NOTE: () => semanticToken("comment", token(/\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
     SL_NOTE: () => semanticToken("comment", token(/\/\/[^\r\n]*/)),

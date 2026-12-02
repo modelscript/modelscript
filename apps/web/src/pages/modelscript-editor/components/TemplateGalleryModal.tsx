@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getLanguageInfo } from "@modelscript/editor/workbench/constants";
+import { EDITOR_LANGUAGE_MAP, getLanguageInfo } from "@modelscript/editor/workbench/constants";
+import { useFocusTrap } from "@modelscript/editor/workbench/hooks/useFocusTrap";
 import { buildEquationFallbackPreviewSvg } from "@modelscript/editor/workbench/openModelCatalog";
 import {
   getClassSource,
@@ -53,6 +54,27 @@ export interface TemplateGalleryModalProps {
 }
 
 const MODEL_PAGE_SIZE = 48;
+
+const TIER_BADGE_STYLE: React.CSSProperties = {
+  fontSize: 9.5,
+  fontWeight: 600,
+  letterSpacing: "0.02em",
+  padding: "1px 5px",
+  borderRadius: 4,
+  backgroundColor: "var(--ms-surface-hover, rgba(148, 163, 184, 0.14))",
+  border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.12))",
+  color: "var(--ms-text-2, #475569)",
+  lineHeight: 1.3,
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+};
+
+function getLanguageTierBadgeLabel(langId?: string | null): "Alpha" | "Pre-Alpha" | null {
+  if (!langId) return null;
+  const info = EDITOR_LANGUAGE_MAP.get(langId.trim().toLowerCase());
+  if (!info?.tier || info.tier === "beta") return null;
+  return info.tier === "pre-alpha" ? "Pre-Alpha" : "Alpha";
+}
 
 function mapHeroDomain(ex: HeroExample): Exclude<EngineeringDomainId, "all"> {
   const raw = `${ex.domain || ""} ${ex.category}`.toLowerCase();
@@ -124,8 +146,18 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogCardRef = useRef<HTMLDivElement | null>(null);
   const loadingMoreRef = useRef(false);
   const hydratedIdsRef = useRef<Set<string>>(new Set());
+  // Keep prop accepted for backwards compatibility while allowing dismissal on first-run
+  void requireChoice;
+
+  useFocusTrap({
+    isOpen,
+    containerRef: dialogCardRef,
+    onEscape: onClose,
+    initialFocusRef: searchInputRef,
+  });
 
   const mountedMap = useMemo(() => {
     const map = new Map<string, MountedLibraryEntry>();
@@ -148,19 +180,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       .catch(() => {
         // ignore if LSP worker is not ready yet
       });
-    const timer = setTimeout(() => searchInputRef.current?.focus(), 60);
-    return () => clearTimeout(timer);
   }, [isOpen, currentLang, lockedLanguage]);
-
-  // Escape key to close
-  useEffect(() => {
-    if (!isOpen || requireChoice) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose, requireChoice]);
 
   // Stream openable models + diagram.svg thumbnails from the ModelScript package registry
   useEffect(() => {
@@ -425,6 +445,8 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       Boolean(l),
     );
   }, [visibleModelScriptEditorLanguages]);
+
+  const pinnedLangIdSet = useMemo(() => new Set(pinnedLanguages.map((l) => l.id.toLowerCase())), [pinnedLanguages]);
 
   const groupedLanguages = useMemo(() => {
     const byId = new Map(visibleModelScriptEditorLanguages.map((l) => [l.id, l]));
@@ -708,6 +730,10 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
 
   const renderLangRailItem = (lang: (typeof visibleModelScriptEditorLanguages)[number], keyPrefix = "") => {
     const isSelected = lang.id.toLowerCase() === selectedLang.toLowerCase();
+    const isHighlighted =
+      isSelected &&
+      (Boolean(normalizedLangQuery) || keyPrefix === "pinned-" || !pinnedLangIdSet.has(lang.id.toLowerCase()));
+    const tierBadge = getLanguageTierBadgeLabel(lang.id);
     const count =
       lang.id.toLowerCase() === "modelica" && registryTotal !== null
         ? registryTotal
@@ -722,33 +748,36 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
           setPackageFilter(null);
         }}
         onMouseEnter={(e) => {
-          if (!isSelected) e.currentTarget.style.backgroundColor = "var(--ms-surface-hover)";
+          if (!isHighlighted) e.currentTarget.style.backgroundColor = "var(--ms-surface-hover)";
         }}
         onMouseLeave={(e) => {
-          if (!isSelected) e.currentTarget.style.backgroundColor = "transparent";
+          if (!isHighlighted) e.currentTarget.style.backgroundColor = "transparent";
         }}
         style={{
           width: "100%",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 8,
-          padding: "6px 10px",
+          gap: 6,
+          padding: "6px 8px",
           borderRadius: 8,
           border: "none",
-          backgroundColor: isSelected ? palette.accentSoft : "transparent",
-          color: isSelected ? palette.accent : palette.fg,
+          backgroundColor: isHighlighted ? palette.accentSoft : "transparent",
+          color: isHighlighted ? palette.accent : palette.fg,
           fontSize: 12,
-          fontWeight: isSelected ? 600 : 500,
+          fontWeight: isHighlighted ? 600 : 500,
           cursor: "pointer",
           textAlign: "left",
           transition: "background-color 0.12s ease",
         }}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-          {lang.label}
-        </span>
+        <span style={{ minWidth: 0, lineHeight: 1.25, wordBreak: "break-word" }}>{lang.label}</span>
         <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          {tierBadge && (
+            <span style={TIER_BADGE_STYLE} title={`Language maturity: ${tierBadge}`}>
+              {tierBadge}
+            </span>
+          )}
           {count > 0 && (
             <span
               style={{
@@ -756,10 +785,10 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                 fontWeight: 600,
                 padding: "1px 5px",
                 borderRadius: 999,
-                backgroundColor: isSelected
+                backgroundColor: isHighlighted
                   ? "color-mix(in srgb, var(--ms-brand, #0891b2) 18%, transparent)"
                   : palette.subtleBorder,
-                color: isSelected ? palette.accent : palette.muted,
+                color: isHighlighted ? palette.accent : palette.muted,
                 fontVariantNumeric: "tabular-nums",
               }}
             >
@@ -783,12 +812,9 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
 
   return createPortal(
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="New Model & Starter Templates"
       data-testid="template-gallery-modal"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !requireChoice) onClose();
+        if (e.target === e.currentTarget) onClose();
       }}
       style={{
         position: "fixed",
@@ -805,6 +831,11 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       }}
     >
       <div
+        ref={dialogCardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="template-gallery-modal-title"
+        tabIndex={-1}
         style={{
           width: "100%",
           maxWidth: 1080,
@@ -817,6 +848,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          outline: "none",
           fontFamily: "var(--ms-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif)",
         }}
       >
@@ -850,7 +882,12 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
               <PackageIcon size={16} />
             </div>
             <div>
-              <div style={{ fontSize: 15, fontWeight: 650, lineHeight: 1.2 }}>New Model</div>
+              <h2
+                id="template-gallery-modal-title"
+                style={{ margin: 0, fontSize: 15, fontWeight: 650, lineHeight: 1.2 }}
+              >
+                New Model
+              </h2>
               <div style={{ fontSize: 11.5, color: palette.muted }}>
                 Choose a language, add a blank model, or pick a starter template ({totalCount.toLocaleString()} in{" "}
                 {selectedLangOption.label})
@@ -858,7 +895,25 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
             </div>
           </div>
 
-          {!requireChoice && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              data-testid="template-gallery-start-blank"
+              onClick={handleCreateBlank}
+              style={{
+                border: `1px solid ${palette.border}`,
+                backgroundColor: palette.bg,
+                color: palette.fg,
+                borderRadius: 8,
+                padding: "5px 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Start blank
+            </button>
             <IconButton
               icon={XIcon}
               aria-label="Close New Model gallery"
@@ -866,7 +921,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
               size="small"
               onClick={onClose}
             />
-          )}
+          </div>
         </div>
 
         {/* ── Two-Pane Body: Language Rail (Left) + Blank Tile & Templates (Right) ── */}
@@ -875,7 +930,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
           <aside
             aria-label="Languages"
             style={{
-              width: 244,
+              width: 284,
               flexShrink: 0,
               borderRight: `1px solid ${palette.border}`,
               backgroundColor: palette.subtleBg,
@@ -974,9 +1029,8 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 6,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
+                        minWidth: 0,
+                        lineHeight: 1.25,
                       }}
                     >
                       <span aria-hidden="true">🥽</span>
@@ -1045,9 +1099,8 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                         display: "inline-flex",
                         alignItems: "center",
                         gap: 6,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
+                        minWidth: 0,
+                        lineHeight: 1.25,
                       }}
                     >
                       <span aria-hidden="true">🧬</span>
@@ -1096,7 +1149,11 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     })),
                   ].map((section) => {
                     const isCollapsed = Boolean(collapsedCategories[section.key]);
-                    const hasActiveChild = section.items.some((l) => l.id.toLowerCase() === selectedLang.toLowerCase());
+                    const hasActiveChild = section.items.some(
+                      (l) =>
+                        l.id.toLowerCase() === selectedLang.toLowerCase() &&
+                        (section.prefix === "pinned-" || !pinnedLangIdSet.has(l.id.toLowerCase())),
+                    );
                     return (
                       <div key={section.key}>
                         <button
@@ -1168,7 +1225,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                         {!isCollapsed && (
                           <div
                             style={{
-                              marginLeft: 13,
+                              marginLeft: 10,
                               paddingLeft: 8,
                               marginTop: 3,
                               borderLeft: `1px solid ${palette.border}`,
@@ -1236,12 +1293,24 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     <PlusIcon size={18} />
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 650, color: palette.fg }}>
-                      {isVrShowcaseSelected
-                        ? "Blank 3D CAD Model (OpenSCAD)"
-                        : isPolyglotShowcaseSelected
-                          ? "Blank Polyglot Workspace (SysML v2)"
-                          : `Blank ${selectedLangOption.label} Model`}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 650, color: palette.fg }}>
+                        {isVrShowcaseSelected
+                          ? "Blank 3D CAD Model (OpenSCAD)"
+                          : isPolyglotShowcaseSelected
+                            ? "Blank Polyglot Workspace (SysML v2)"
+                            : `Blank ${selectedLangOption.label} Model`}
+                      </span>
+                      {!isVrShowcaseSelected &&
+                        !isPolyglotShowcaseSelected &&
+                        (() => {
+                          const selectedTierBadge = getLanguageTierBadgeLabel(selectedLang);
+                          return selectedTierBadge ? (
+                            <span style={TIER_BADGE_STYLE} title={`Language maturity: ${selectedTierBadge}`}>
+                              {selectedTierBadge}
+                            </span>
+                          ) : null;
+                        })()}
                     </div>
                     <div style={{ fontSize: 11.5, color: palette.muted, marginTop: 2 }}>
                       {isVrShowcaseSelected
@@ -1490,45 +1559,56 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                   {fallbackStarters.map((ex) => {
                     const isCurrent = currentTemplateId === ex.id;
                     const isVrFeatured = Boolean(ex.tags?.some((t) => t.toLowerCase() === "vr"));
+                    const tierBadge = getLanguageTierBadgeLabel(ex.lang);
                     const previewSvg = buildEquationFallbackPreviewSvg(ex.title, ex.category, isDark);
+                    const fileCount = ex.fileCount ?? (ex.files ? Object.keys(ex.files).length : 1);
 
                     return (
                       <div
                         key={ex.id}
                         className="ms-modal-tile"
                         data-testid={`template-card-${ex.id}`}
-                        role="button"
-                        tabIndex={0}
                         draggable
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", ex.code);
                           e.dataTransfer.setData("application/modelscript-template", JSON.stringify(ex));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => {
-                          handleSelectCard(ex);
-                        }}
-                        onDoubleClick={() => {
-                          handleSelectCard(ex);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            handleSelectCard(ex);
-                          }
-                        }}
                         title={`${ex.title}\nClick to open or drag onto workspace`}
                         style={{
+                          position: "relative",
                           border: `1px solid ${isCurrent ? palette.accent : isVrFeatured ? (isDark ? "rgba(56, 189, 248, 0.38)" : "rgba(2, 132, 199, 0.32)") : palette.border}`,
                           borderRadius: 12,
                           backgroundColor: palette.cardBg,
                           display: "flex",
                           flexDirection: "column",
                           overflow: "hidden",
-                          cursor: "pointer",
                           boxShadow: isCurrent ? `0 0 0 2px ${palette.accentSoft}` : "none",
                         }}
                       >
+                        <button
+                          type="button"
+                          aria-label={`Open ${ex.title}`}
+                          onClick={() => {
+                            handleSelectCard(ex);
+                          }}
+                          onDoubleClick={() => {
+                            onSelectTemplate(ex);
+                            onClose();
+                          }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            zIndex: 0,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            margin: 0,
+                            cursor: "pointer",
+                            borderRadius: "inherit",
+                            userSelect: "none",
+                          }}
+                        />
                         <div
                           style={{
                             height: 124,
@@ -1544,6 +1624,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                             position: "relative",
                             padding: "8px 10px",
                             overflow: "hidden",
+                            pointerEvents: "none",
                           }}
                         >
                           <div
@@ -1609,18 +1690,35 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                             flexDirection: "column",
                             gap: 5,
                             flex: 1,
+                            pointerEvents: "none",
                           }}
                         >
                           <div
                             style={{
-                              fontSize: 13.5,
-                              fontWeight: 650,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                              minWidth: 0,
                             }}
                           >
-                            {ex.title}
+                            <div
+                              style={{
+                                fontSize: 13.5,
+                                fontWeight: 650,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                minWidth: 0,
+                              }}
+                            >
+                              {ex.title}
+                            </div>
+                            {tierBadge && (
+                              <span style={TIER_BADGE_STYLE} title={`Language maturity: ${tierBadge}`}>
+                                {tierBadge}
+                              </span>
+                            )}
                           </div>
                           <div
                             style={{
@@ -1637,19 +1735,19 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                             {ex.description || ex.category}
                           </div>
 
-                          <div
-                            style={{
-                              marginTop: "auto",
-                              paddingTop: 7,
-                              borderTop: `1px solid ${palette.subtleBorder}`,
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              gap: 6,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            {(ex.fileCount ?? (ex.files ? Object.keys(ex.files).length : 1)) > 1 && (
+                          {fileCount > 1 && (
+                            <div
+                              style={{
+                                marginTop: "auto",
+                                paddingTop: 7,
+                                borderTop: `1px solid ${palette.subtleBorder}`,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 6,
+                                flexWrap: "wrap",
+                              }}
+                            >
                               <span
                                 title={(ex.fileNames ?? Object.keys(ex.files ?? {})).join(", ")}
                                 style={{
@@ -1663,10 +1761,10 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                                   whiteSpace: "nowrap",
                                 }}
                               >
-                                {ex.fileCount ?? Object.keys(ex.files ?? {}).length} files
+                                {fileCount} files
                               </span>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1676,6 +1774,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     const isPkgMounted = mountedMap.has(model.packageName.toLowerCase());
                     const isBusy = busyId === model.id;
                     const isCurrent = currentTemplateId === model.id;
+                    const modelTierBadge = getLanguageTierBadgeLabel(model.dialect);
                     const previewSvg =
                       livePreviews[model.id]?.svg ||
                       model.diagramSvg ||
@@ -1685,39 +1784,45 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                       <div
                         key={model.id}
                         className="ms-modal-tile"
-                        role="button"
-                        tabIndex={0}
                         draggable={!isBusy}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", model.fqn);
                           e.dataTransfer.setData("application/modelscript-model", JSON.stringify(model));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => {
-                          if (!isBusy) void handleOpenRegistryModel(model);
-                        }}
-                        onDoubleClick={() => {
-                          if (!isBusy) void handleOpenRegistryModel(model);
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !isBusy) {
-                            e.preventDefault();
-                            void handleOpenRegistryModel(model);
-                          }
-                        }}
                         title={`${model.fqn}\nClick to open or drag onto workspace`}
                         style={{
+                          position: "relative",
                           border: `1px solid ${isCurrent ? palette.accent : palette.border}`,
                           borderRadius: 12,
                           backgroundColor: palette.cardBg,
                           display: "flex",
                           flexDirection: "column",
                           overflow: "hidden",
-                          cursor: isBusy ? "wait" : "pointer",
                           transition: "border-color 0.14s ease, box-shadow 0.14s ease",
                           boxShadow: isCurrent ? `0 0 0 2px ${palette.accentSoft}` : "none",
                         }}
                       >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          aria-label={`Open ${model.title}`}
+                          onClick={() => {
+                            if (!isBusy) void handleOpenRegistryModel(model);
+                          }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            zIndex: 0,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            margin: 0,
+                            cursor: isBusy ? "wait" : "pointer",
+                            borderRadius: "inherit",
+                            userSelect: "none",
+                          }}
+                        />
                         {/* Graphical Diagram Thumbnail Stage */}
                         <div
                           style={{
@@ -1734,6 +1839,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                             position: "relative",
                             padding: "8px 10px",
                             overflow: "hidden",
+                            pointerEvents: "none",
                           }}
                         >
                           <div
@@ -1798,18 +1904,35 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                             flexDirection: "column",
                             gap: 5,
                             flex: 1,
+                            pointerEvents: "none",
                           }}
                         >
                           <div
                             style={{
-                              fontSize: 13.5,
-                              fontWeight: 650,
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 6,
+                              minWidth: 0,
                             }}
                           >
-                            {model.title}
+                            <div
+                              style={{
+                                fontSize: 13.5,
+                                fontWeight: 650,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                minWidth: 0,
+                              }}
+                            >
+                              {model.title}
+                            </div>
+                            {modelTierBadge && (
+                              <span style={TIER_BADGE_STYLE} title={`Language maturity: ${modelTierBadge}`}>
+                                {modelTierBadge}
+                              </span>
+                            )}
                           </div>
                           <div
                             style={{
@@ -1857,6 +1980,9 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                                 setPackageFilter((prev) => (prev === model.packageName ? null : model.packageName));
                               }}
                               style={{
+                                position: "relative",
+                                zIndex: 1,
+                                pointerEvents: "auto",
                                 border: "none",
                                 background: "transparent",
                                 padding: 0,

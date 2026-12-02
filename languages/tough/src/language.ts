@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { iniSectionRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { iniSectionRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { registerBuiltInToughLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerToughToDae } from "./dae/index.js";
 import { canIndexToughFile, indexToughFile } from "./indexing.js";
@@ -102,7 +102,7 @@ export const toughLanguage = language({
       },
     },
   ],
-  extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["IniComment"]!)],
   rules: iniSectionRules,
 });
 

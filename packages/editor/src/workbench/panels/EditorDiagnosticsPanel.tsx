@@ -275,26 +275,51 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
       <div style={cardStyle}>
         {/* Header Bar */}
         <div
-          onClick={onToggleExpand}
           style={{
-            height: headerHeight,
+            minHeight: headerHeight,
+            height: isExpanded ? "auto" : headerHeight,
             flexShrink: 0,
             display: "flex",
+            flexWrap: isExpanded ? "wrap" : "nowrap",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
-            padding: "0 12px",
+            rowGap: 6,
+            columnGap: 8,
+            padding: isExpanded ? "6px 12px" : "0 12px",
             boxSizing: "border-box",
-            cursor: "pointer",
             userSelect: "none",
             borderBottom: isExpanded ? `1px solid ${borderColor}` : "none",
             color: textPrimary,
             fontSize: 12,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            aria-label={isExpanded ? "Collapse diagnostics panel" : "Expand diagnostics panel"}
+            onClick={onToggleExpand}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              minWidth: 0,
+              flex: "1 1 auto",
+              flexWrap: "wrap",
+              background: "transparent",
+              border: "none",
+              padding: 0,
+              margin: 0,
+              color: "inherit",
+              font: "inherit",
+              textAlign: "left",
+              cursor: "pointer",
+            }}
+          >
+            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", color: textMuted }}>
+              {isExpanded ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
+            </span>
             {(isExpanded || counts.total > 0) && (
-              <span style={{ fontWeight: 600, letterSpacing: "0.01em" }}>Diagnostics</span>
+              <span style={{ fontWeight: 600, letterSpacing: "0.01em", whiteSpace: "nowrap" }}>Diagnostics</span>
             )}
 
             {counts.total === 0 ? (
@@ -313,7 +338,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                 <span>No problems</span>
               </span>
             ) : (
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", flexShrink: 0 }}>
                 {counts.errors > 0 && (
                   <span
                     style={{
@@ -368,21 +393,31 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                     <span>{counts.infos}</span>
                   </span>
                 )}
-              </div>
+              </span>
             )}
-          </div>
+          </button>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              flexWrap: isExpanded ? "wrap" : "nowrap",
+              gap: 6,
+              minWidth: 0,
+              flexShrink: 1,
+            }}
+          >
             {isExpanded && hasProjectScope && (
               <div
-                onClick={(e) => e.stopPropagation()}
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 2,
-                  marginRight: 6,
+                  marginRight: 4,
                   paddingRight: 6,
                   borderRight: `1px solid ${borderColor}`,
+                  flexShrink: 0,
                 }}
               >
                 {(["project", "file"] as ScopeFilter[]).map((key) => {
@@ -391,6 +426,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setScope(key)}
                       style={{
                         padding: "2px 8px",
@@ -399,6 +435,8 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                         borderRadius: 6,
                         border: "none",
                         cursor: "pointer",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
                         backgroundColor: active
                           ? isDark
                             ? "rgba(56, 189, 248, 0.16)"
@@ -415,8 +453,14 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
             )}
             {isExpanded && counts.total > 0 && (
               <div
-                onClick={(e) => e.stopPropagation()}
-                style={{ display: "flex", alignItems: "center", gap: 2, marginRight: 4 }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 2,
+                  marginRight: 4,
+                  flexWrap: "wrap",
+                  flexShrink: 0,
+                }}
               >
                 {(["all", "error", "warning"] as SeverityFilter[]).map((key) => {
                   const active = filter === key;
@@ -430,6 +474,7 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setFilter(key)}
                       style={{
                         padding: "2px 8px",
@@ -438,6 +483,8 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                         borderRadius: 6,
                         border: "none",
                         cursor: "pointer",
+                        whiteSpace: "nowrap",
+                        flexShrink: 0,
                         backgroundColor: active
                           ? isDark
                             ? "rgba(255, 255, 255, 0.12)"
@@ -454,10 +501,10 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
             )}
             {onRunOnDemandLints && (
               <div
-                onClick={(e) => e.stopPropagation()}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
+                  flexShrink: 0,
                   borderRadius: 7,
                   border: `1px solid ${isDark ? "rgba(56, 189, 248, 0.28)" : "rgba(8, 145, 178, 0.28)"}`,
                   backgroundColor: isDark ? "rgba(56, 189, 248, 0.10)" : "rgba(8, 145, 178, 0.08)",
@@ -499,8 +546,12 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
+                        flexShrink: 0,
+                        minWidth: 22,
                         padding: "3px 5px",
-                        border: "none",
+                        borderTop: "none",
+                        borderRight: "none",
+                        borderBottom: "none",
                         borderLeft: `1px solid ${isDark ? "rgba(56, 189, 248, 0.22)" : "rgba(8, 145, 178, 0.22)"}`,
                         background: "transparent",
                         color: isDark ? "#38bdf8" : "#0891b2",
@@ -532,28 +583,6 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                 </ActionMenu>
               </div>
             )}
-            <button
-              type="button"
-              aria-label={isExpanded ? "Collapse diagnostics panel" : "Expand diagnostics panel"}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleExpand();
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: 24,
-                height: 24,
-                borderRadius: 6,
-                border: "none",
-                background: "transparent",
-                color: textMuted,
-                cursor: "pointer",
-              }}
-            >
-              {isExpanded ? <ChevronDownIcon size={14} /> : <ChevronUpIcon size={14} />}
-            </button>
           </div>
         </div>
 
@@ -590,30 +619,14 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                 const codeStr = formatMarkerCode(d.code);
                 const sourceLabel = d.source ? (codeStr ? `${d.source}(${codeStr})` : d.source) : codeStr;
                 return (
-                  <button
+                  <div
                     key={`${fileName ?? ""}:${d.startLineNumber}:${d.startColumn}:${codeStr ?? ""}:${idx}`}
-                    type="button"
-                    onClick={() => {
-                      if (fileName && onSelectProjectDiagnostic) {
-                        onSelectProjectDiagnostic(fileName, d);
-                      } else {
-                        onSelectDiagnostic(d);
-                      }
-                    }}
                     style={{
                       width: "100%",
                       display: "flex",
-                      alignItems: "flex-start",
-                      gap: 8,
-                      padding: "5px 8px",
+                      alignItems: "center",
+                      gap: 4,
                       borderRadius: 6,
-                      border: "none",
-                      background: "transparent",
-                      textAlign: "left",
-                      cursor: "pointer",
-                      color: textPrimary,
-                      fontSize: 12,
-                      lineHeight: 1.4,
                     }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.backgroundColor = isDark
@@ -624,114 +637,153 @@ export const EditorDiagnosticsPanel: React.FC<EditorDiagnosticsPanelProps> = ({
                       e.currentTarget.style.backgroundColor = "transparent";
                     }}
                   >
-                    <span
-                      style={{
-                        flexShrink: 0,
-                        marginTop: 2,
-                        color: isErr
-                          ? isDark
-                            ? "#f85149"
-                            : "#dc2626"
-                          : isWarn
-                            ? isDark
-                              ? "#e3b341"
-                              : "#d97706"
-                            : isDark
-                              ? "#38bdf8"
-                              : "#0284c7",
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (fileName && onSelectProjectDiagnostic) {
+                          onSelectProjectDiagnostic(fileName, d);
+                        } else {
+                          onSelectDiagnostic(d);
+                        }
                       }}
-                    >
-                      {isErr ? (
-                        <XCircleFillIcon size={13} />
-                      ) : isWarn ? (
-                        <AlertIcon size={13} />
-                      ) : (
-                        <InfoIcon size={13} />
-                      )}
-                    </span>
-
-                    {effectiveScope === "project" && fileName && (
-                      <span
-                        style={{
-                          flexShrink: 0,
-                          padding: "1px 6px",
-                          borderRadius: 4,
-                          fontSize: 11,
-                          fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
-                          backgroundColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
-                          color: isDark ? "#e2e8f0" : "#334155",
-                        }}
-                      >
-                        {fileName}
-                      </span>
-                    )}
-
-                    <span
                       style={{
                         flex: 1,
                         minWidth: 0,
-                        wordBreak: "break-word",
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: 8,
+                        padding: "5px 8px",
+                        borderRadius: 6,
+                        border: "none",
+                        background: "transparent",
+                        textAlign: "left",
+                        cursor: "pointer",
+                        color: textPrimary,
+                        fontSize: 12,
+                        lineHeight: 1.4,
                       }}
                     >
-                      {d.message}
-                    </span>
-
-                    {sourceLabel && (
                       <span
                         style={{
                           flexShrink: 0,
-                          fontSize: 11,
-                          fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
-                          color: textMuted,
+                          marginTop: 2,
+                          color: isErr
+                            ? isDark
+                              ? "#f85149"
+                              : "#dc2626"
+                            : isWarn
+                              ? isDark
+                                ? "#e3b341"
+                                : "#d97706"
+                              : isDark
+                                ? "#38bdf8"
+                                : "#0284c7",
                         }}
                       >
-                        {sourceLabel}
+                        {isErr ? (
+                          <XCircleFillIcon size={13} />
+                        ) : isWarn ? (
+                          <AlertIcon size={13} />
+                        ) : (
+                          <InfoIcon size={13} />
+                        )}
                       </span>
-                    )}
 
-                    <span
-                      style={{
-                        flexShrink: 0,
-                        fontSize: 11,
-                        fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
-                        color: textMuted,
-                        minWidth: 72,
-                        textAlign: "right",
-                      }}
-                    >
-                      Ln {d.startLineNumber}, Col {d.startColumn}
-                    </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          display: "flex",
+                          flexWrap: "wrap",
+                          alignItems: "baseline",
+                          gap: "4px 8px",
+                        }}
+                      >
+                        {effectiveScope === "project" && fileName && (
+                          <span
+                            style={{
+                              flexShrink: 0,
+                              padding: "1px 6px",
+                              borderRadius: 4,
+                              fontSize: 11,
+                              fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
+                              backgroundColor: isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)",
+                              color: isDark ? "#e2e8f0" : "#334155",
+                            }}
+                          >
+                            {fileName}
+                          </span>
+                        )}
+
+                        <span
+                          style={{
+                            flex: "1 1 180px",
+                            minWidth: "min(180px, 100%)",
+                            wordBreak: "break-word",
+                          }}
+                        >
+                          {d.message}
+                        </span>
+
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 8,
+                            flexShrink: 0,
+                            marginLeft: "auto",
+                          }}
+                        >
+                          {sourceLabel && (
+                            <span
+                              style={{
+                                flexShrink: 0,
+                                fontSize: 11,
+                                fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
+                                color: textMuted,
+                              }}
+                            >
+                              {sourceLabel}
+                            </span>
+                          )}
+
+                          <span
+                            style={{
+                              flexShrink: 0,
+                              fontSize: 11,
+                              fontFamily: "var(--ms-font-mono, ui-monospace, monospace)",
+                              color: textMuted,
+                              minWidth: 72,
+                              textAlign: "right",
+                            }}
+                          >
+                            Ln {d.startLineNumber}, Col {d.startColumn}
+                          </span>
+                        </span>
+                      </span>
+                    </button>
 
                     {onFixWithAi && (isErr || isWarn) && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onFixWithAi(d, fileName);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onFixWithAi(d, fileName);
-                          }
-                        }}
+                      <button
+                        type="button"
+                        onClick={() => onFixWithAi(d, fileName)}
                         style={{
                           flexShrink: 0,
+                          marginRight: 8,
                           fontSize: 11,
                           fontWeight: 600,
                           padding: "1px 7px",
                           borderRadius: 4,
                           border: "1px solid var(--borderColor-accent-muted, rgba(56, 139, 253, 0.4))",
+                          background: "transparent",
                           color: isDark ? "#58a6ff" : "#0969da",
                           cursor: "pointer",
                         }}
                       >
                         Fix with AI
-                      </span>
+                      </button>
                     )}
-                  </button>
+                  </div>
                 );
               })
             )}

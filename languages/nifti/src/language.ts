@@ -8,7 +8,7 @@
  * linear-memory compartmental DAEBuilder lowering, and OpenSCAD / STEP projections.
  */
 
-import { choice, field, jsonRules, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, jsonRules, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { indexNiftiFile } from "./indexing.js";
 import { lintNiftiDocument } from "./lints/rules.js";
 import { extractIsoSurfaceMesh, lowerNiftiToDae } from "./mesh/index.js";
@@ -22,7 +22,12 @@ export const niftiLanguage = language({
   fileExtensions: [".nii.json", ".nii.gz", ".nii", ".nrrd", ".nhdr"],
   maturity: "experimental",
   word: ($) => $["Identifier"]!,
-  extras: () => [/[ \t\r\n]+/, /(?:#|\/\/)[^\r\n]*/, /<!--([^-]|-[^-]|--[^>])*-->/, /<\?([^?]|\?+[^?>])*\?+>/],
+  extras: () => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", /(?:#|\/\/)[^\r\n]*/),
+    semanticToken("comment", /<!--([^-]|-[^-]|--[^>])*-->/),
+    semanticToken("macro", /<\?([^?]|\?+[^?>])*\?+>/),
+  ],
   lsp: {
     fileExtensions: [".nii.json", ".nii.gz", ".nii", ".nrrd", ".nhdr"],
     folding: ["JsonObject", "JsonArray", "NrrdDocument", "DslDocument"],
@@ -38,8 +43,8 @@ export const niftiLanguage = language({
 
     NrrdDocument: ($) => seq(field("magic", $["NrrdMagic"]!), repeat(choice($["NrrdField"]!, $["NumberVal"]!))),
 
-    NrrdMagic: () => /NRRD000[0-9]/i,
-    NrrdField: () => /[A-Za-z][A-Za-z0-9_ -]*:=?[^\r\n]*/,
+    NrrdMagic: () => semanticToken("macro", /NRRD000[0-9]/i),
+    NrrdField: () => semanticToken("property", /[A-Za-z][A-Za-z0-9_ -]*:=?[^\r\n]*/),
 
     XmlElement: ($) =>
       choice(
@@ -52,10 +57,16 @@ export const niftiLanguage = language({
       ),
 
     EmptyTag: () =>
-      /<[A-Za-z_:][A-Za-z0-9_.:-]*([ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*=[ \t\r\n]*("[^"]*"|'[^']*'))*[ \t\r\n]*\/>/,
+      semanticToken(
+        "keyword",
+        /<[A-Za-z_:][A-Za-z0-9_.:-]*([ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*=[ \t\r\n]*("[^"]*"|'[^']*'))*[ \t\r\n]*\/>/,
+      ),
     StartTag: () =>
-      /<[A-Za-z_:][A-Za-z0-9_.:-]*([ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*=[ \t\r\n]*("[^"]*"|'[^']*'))*[ \t\r\n]*>/,
-    CloseTag: () => /<\/[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*>/,
+      semanticToken(
+        "keyword",
+        /<[A-Za-z_:][A-Za-z0-9_.:-]*([ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*=[ \t\r\n]*("[^"]*"|'[^']*'))*[ \t\r\n]*>/,
+      ),
+    CloseTag: () => semanticToken("keyword", /<\/[A-Za-z_:][A-Za-z0-9_.:-]*[ \t\r\n]*>/),
 
     DslDocument: ($) => seq($["DslStatement"]!, repeat($["DslStatement"]!)),
 
@@ -63,17 +74,38 @@ export const niftiLanguage = language({
       seq(
         field(
           "keyword",
-          choice("NIFTI", "VOLUME", "DIM", "PIXDIM", "SPACING", "QFORM", "SFORM", "SCALING", "LABEL", "ROI", "VOXELS"),
+          semanticToken(
+            "keyword",
+            choice(
+              "NIFTI",
+              "VOLUME",
+              "DIM",
+              "PIXDIM",
+              "SPACING",
+              "QFORM",
+              "SFORM",
+              "SCALING",
+              "LABEL",
+              "ROI",
+              "VOXELS",
+            ),
+          ),
         ),
         repeat(choice($["DslAssign"]!, $["DslAtom"]!)),
       ),
 
-    DslAssign: ($) => seq(field("key", $["Identifier"]!), "=", field("value", $["DslValue"]!)),
+    DslAssign: ($) =>
+      seq(
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
+        field("value", $["DslValue"]!),
+      ),
     DslValue: ($) => choice($["JsonString"]!, $["NumberVal"]!, $["JsonBoolean"]!, $["Identifier"]!, $["JsonArray"]!),
     DslAtom: ($) => choice($["NumberVal"]!, $["JsonString"]!, $["Identifier"]!),
 
-    NumberVal: ($) => choice($["JsonNumber"]!, /\+(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/),
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
+    NumberVal: ($) =>
+      choice($["JsonNumber"]!, semanticToken("number", /\+(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/)),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
   },
 
   ui: {

@@ -7,6 +7,7 @@ import {
   language,
   optional,
   repeat,
+  semanticToken,
   seq,
   type QueryDB,
   type SymbolEntry,
@@ -294,11 +295,11 @@ export const csvLanguage = language({
       return choice(getRule("_quoted_cell"), getRule("_unquoted_cell"));
     },
 
-    _comment: () => /#[^\r\n]*/,
-    _quoted_cell: () => /"([^"]|"")*"/,
-    _unquoted_cell: () => /[^#,\r\n\t;"][^,\r\n\t;"]*/,
+    _comment: () => semanticToken("comment", /#[^\r\n]*/),
+    _quoted_cell: () => semanticToken("string", /"([^"]|"")*"/),
+    _unquoted_cell: () => semanticToken("variable", /[^#,\r\n\t;"][^,\r\n\t;"]*/),
 
-    _delimiter: () => choice(",", ";", "\t"),
+    _delimiter: () => semanticToken("operator", choice(",", ";", "\t")),
     _newline: () => /[\r\n]+/,
 
     // =====================================================================

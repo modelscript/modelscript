@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, type ActionExecutionContext } from "@modelscript/dsl";
+import { choice, language, repeat, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerHecRasToDae } from "./dae/hec-ras-to-dae.js";
 import { indexHecRasFile } from "./indexing.js";
 import { lintHecRas } from "./lints/rules.js";
@@ -19,8 +19,41 @@ export const hecRasLanguage = language({
   indexing: {
     indexFile: indexHecRasFile,
   },
+  extras: () => [/[ \t\r\n]+/],
   rules: {
-    Root: () => "hec-ras",
+    Document: ($) => repeat($["Item"]!),
+    Item: ($) => choice($["RasNumber"]!, $["RasString"]!, $["RasKeyword"]!, $["RasIdentifier"]!, $["RasOperator"]!),
+    RasKeyword: () =>
+      semanticToken(
+        "keyword",
+        choice(
+          "Geom",
+          "Flow",
+          "Plan",
+          "Proj",
+          "Title",
+          "Program",
+          "Version",
+          "River",
+          "Reach",
+          "Boundary",
+          "Type",
+          "Friction",
+          "Slope",
+          "Hydrograph",
+          "Station",
+          "Elevation",
+          "Data",
+          "Bank",
+          "Sta",
+          "DESCRIPTION",
+          "Units",
+        ),
+      ),
+    RasNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    RasString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    RasIdentifier: () => semanticToken("variable", /[A-Za-z_#][A-Za-z0-9_./:#-]*/),
+    RasOperator: () => semanticToken("operator", /[,;=+&/*()-]+/),
   },
 
   ui: {

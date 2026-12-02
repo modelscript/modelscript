@@ -197,7 +197,23 @@ export function evictDocumentArena(fileId: u32): void {
   s.docChunkHead.delete(fileId as u64);
   s.docActiveChunk.delete(fileId as u64);
   s.docActiveOffset.delete(fileId as u64);
+  if (s.activeDocChunkCount == 0 && s.activeRootCount == 0) {
+    resetSubArenas();
+  }
   s.releaseLock();
+}
+
+export function getDocumentChunkCount(fileId: u32): u32 {
+  if (fileId == 0) return 0;
+  let s = S();
+  if (changetype<usize>(s.docChunkHead) == 0) return 0;
+  let count: u32 = 0;
+  let chunk = s.docChunkHead.get(fileId as u64);
+  while (chunk != 0) {
+    count++;
+    chunk = load<u32>(chunk as usize);
+  }
+  return count;
 }
 
 @inline
@@ -589,7 +605,7 @@ export function clearAstMarks(rootToKeep: u32): void {
       if (node.isGcMarked) {
         hasLive = true;
         lastLivePtr = ptr + step;
-        node.clearFlag((FLAG_GC_MARK | 8 /* FLAG_LSP_VISITED */ | FLAG_IS_TAINED) as u16);
+        node.clearFlag((FLAG_GC_MARK | 8 /* FLAG_LSP_VISITED */) as u16);
       }
       ptr += step;
     }

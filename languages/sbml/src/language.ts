@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { language, xmlRules, type ActionExecutionContext } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules, type ActionExecutionContext, type Rule } from "@modelscript/dsl";
 import { lowerSbmlToDae } from "./dae/sbml-to-dae.js";
 import { sbmlIndexing } from "./indexing.js";
 import { lintSbml } from "./lints/index.js";
@@ -12,6 +12,12 @@ import { sbmlPolyglotConfig } from "./tgg/index.js";
 /**
  * ModelScript Systems Biology Markup Language (.sbml, .xml) Language Definition.
  */
+function rule($: Record<string, Rule<string>>, name: string): Rule<string> {
+  const r = $[name];
+  if (!r) throw new Error(`Missing grammar rule: ${name}`);
+  return r;
+}
+
 export const sbmlLanguage = language({
   polyglot: sbmlPolyglotConfig,
   name: "sbml",
@@ -169,7 +175,11 @@ export const sbmlLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", rule($, "COMMENT")),
+    semanticToken("macro", rule($, "PROCESSING_INSTRUCTION")),
+  ],
   rules: xmlRules,
 });
 

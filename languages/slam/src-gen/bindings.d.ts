@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,46 +1460,47 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Model = 42,
-  GenStatement = 43,
-  LimitsStatement = 44,
-  ContinuousStatement = 45,
-  OptArgValue = 46,
-  _OptArgValue = 46,
-  IntlcStatement = 47,
-  InitializeStatement = 48,
-  NetworkStatement = 49,
-  EndNetworkStatement = 50,
-  FinStatement = 51,
-  StateEquation = 52,
-  NetworkNode = 53,
-  CreateNode = 54,
-  QueueNode = 55,
-  ActivityNode = 56,
-  AssignNode = 57,
-  AwaitNode = 58,
-  FreeNode = 59,
-  ResourceNode = 60,
-  GateNode = 61,
-  OpenNode = 62,
-  CloseNode = 63,
-  ColctNode = 64,
-  DetectNode = 65,
-  TerminateNode = 66,
-  Assignment = 67,
-  StateRef = 68,
-  ArgValue = 69,
-  ArgToken = 70,
-  Expr = 71,
-  Term = 72,
-  Factor = 73,
-  FunctionCall = 74,
-  START = 75,
-  _START = 75,
-  Identifier = 111,
-  NumberLiteral = 112,
-  StringLiteral = 113,
-  Comment = 114,
+  Model = 43,
+  GenStatement = 44,
+  LimitsStatement = 45,
+  ContinuousStatement = 46,
+  OptArgValue = 47,
+  _OptArgValue = 47,
+  IntlcStatement = 48,
+  InitializeStatement = 49,
+  NetworkStatement = 50,
+  EndNetworkStatement = 51,
+  FinStatement = 52,
+  StateEquation = 53,
+  NetworkNode = 54,
+  CreateNode = 55,
+  QueueNode = 56,
+  ActivityNode = 57,
+  AssignNode = 58,
+  AwaitNode = 59,
+  FreeNode = 60,
+  ResourceNode = 61,
+  GateNode = 62,
+  OpenNode = 63,
+  CloseNode = 64,
+  ColctNode = 65,
+  DetectNode = 66,
+  TerminateNode = 67,
+  Assignment = 68,
+  StateRef = 69,
+  ArgValue = 70,
+  ArgToken = 71,
+  Expr = 72,
+  Term = 73,
+  Factor = 74,
+  FunctionCall = 75,
+  START = 76,
+  _START = 76,
+  DateLiteral = 112,
+  Identifier = 113,
+  NumberLiteral = 114,
+  StringLiteral = 115,
+  Comment = 116,
   EOF = 1023,
 }
 
@@ -1646,6 +1670,10 @@ export interface FunctionCallNode extends SyntaxNode {
   readonly typeId: SyntaxKind.FunctionCall;
 }
 export declare function isFunctionCall(node: SyntaxNode | null | undefined): node is FunctionCallNode;
+export interface DateLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DateLiteral;
+}
+export declare function isDateLiteral(node: SyntaxNode | null | undefined): node is DateLiteralNode;
 export interface IdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Identifier;
 }
@@ -1854,6 +1882,11 @@ export declare namespace Cst {
     is(node: SyntaxNode | null | undefined): node is FunctionCallNode;
     callee(node: SyntaxNode | null | undefined): SyntaxNode | null;
     calleeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DateLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DateLiteralNode;
   };
   export const Identifier: {
     readonly typeId: number;

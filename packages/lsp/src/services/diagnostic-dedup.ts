@@ -281,6 +281,28 @@ export function tryDeduplicateOrMergeSemanticDiagnostic(
   return false;
 }
 
+const SYNTAX_ERROR_CODES = new Set(["1001", "1002", "M1001", "M1002", "S1001", "S1002", "MSC-SYNTAX-ERROR", "ERROR"]);
+
+function isSyntaxErrorDiagnostic(d: Diagnostic): boolean {
+  const msg = String(d.message ?? "")
+    .trim()
+    .toLowerCase();
+  if (msg.startsWith("syntax error") || msg.startsWith("expected ")) {
+    return true;
+  }
+  if (d.code !== undefined && SYNTAX_ERROR_CODES.has(String(d.code).toUpperCase())) {
+    return true;
+  }
+  return false;
+}
+
+function isGenericSyntaxMessage(message: string | undefined): boolean {
+  const m = String(message ?? "")
+    .trim()
+    .toLowerCase();
+  return m === "syntax error" || m === "syntax error detected in source file.";
+}
+
 /**
  * Clean deduplication pass over a list of diagnostics to remove exact or shadowed duplicates.
  */
@@ -315,6 +337,30 @@ export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic
             isDup = true;
             break;
           }
+        }
+
+        // Collapse overlapping syntax errors at the exact same start position (e.g. "Syntax Error: Unexpected '1'"
+        // vs "Syntax Error: Unexpected '1', expected 'identifier', ..."), keeping the more specific message.
+        if (isSyntaxErrorDiagnostic(existing) && isSyntaxErrorDiagnostic(d)) {
+          const existingGeneric = isGenericSyntaxMessage(existing.message);
+          const dGeneric = isGenericSyntaxMessage(d.message);
+          const pickIncoming =
+            (existingGeneric && !dGeneric) ||
+            (existingGeneric === dGeneric && String(d.message ?? "").length > String(existing.message ?? "").length);
+          const chosen = pickIncoming ? { ...d } : { ...existing };
+          const other = pickIncoming ? existing : d;
+          if (chosen.code === undefined && other.code !== undefined) {
+            chosen.code = other.code;
+          }
+          if (
+            chosen.range.end.line === other.range.end.line &&
+            other.range.end.character > chosen.range.end.character
+          ) {
+            chosen.range = { ...chosen.range, end: other.range.end };
+          }
+          result[idx] = chosen;
+          isDup = true;
+          break;
         }
 
         if (

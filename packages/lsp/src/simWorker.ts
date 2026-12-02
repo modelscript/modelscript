@@ -654,7 +654,10 @@ self.onmessage = async (event: MessageEvent<SimWorkerRequest>) => {
       await sharedFs!.prefetchUris(prefetch);
     }
 
-    const arena = sharedCtx!.flattenArena(req.className, undefined, undefined, { arrayMode: "scalarize" });
+    const arena = sharedCtx!.flattenArena(req.className, undefined, undefined, {
+      arrayMode: "scalarize",
+      omcCompatibility: true,
+    });
     if (!arena) {
       const resp: SimWorkerResponse = {
         id: req.id,

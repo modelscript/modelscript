@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, repeat1, seq } from "@modelscript/dsl";
+import { choice, language, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 import { lowerTouchstoneToDae } from "./dae/touchstone-to-dae.js";
 import { indexTouchstoneFile } from "./indexing.js";
 import { lintTouchstone } from "./lints/index.js";
@@ -34,12 +34,13 @@ const touchstoneGrammar = language({
     Document: ($) => repeat($.Item),
     Item: ($) =>
       choice($.KeywordHeader, $.OptionMarker, $.TouchstoneComment, $.DeckNumber, $.DeckIdentifier, $.DeckColon),
-    KeywordHeader: ($) => seq("[", repeat1(choice($.DeckIdentifier, $.DeckNumber)), "]"),
-    OptionMarker: () => "#",
-    TouchstoneComment: () => /![^\r\n]*/,
-    DeckNumber: () => /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/,
-    DeckIdentifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    DeckColon: () => ":",
+    KeywordHeader: ($) =>
+      seq("[", repeat1(choice(semanticToken("namespace", $.DeckIdentifier, ["declaration"]), $.DeckNumber)), "]"),
+    OptionMarker: () => semanticToken("macro", "#"),
+    TouchstoneComment: () => semanticToken("comment", /![^\r\n]*/),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    DeckColon: () => semanticToken("operator", ":"),
   },
 });
 

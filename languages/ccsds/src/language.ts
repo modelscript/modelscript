@@ -8,7 +8,16 @@
  * Modelica export, and SysML v2 export.
  */
 
-import { language, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { lowerCcsdsToDae } from "./dae/ccsds-to-dae.js";
 import { canIndexCcsds, indexCcsdsDocument } from "./indexing.js";
 import { lintCcsds } from "./lints/rules.js";
@@ -29,8 +38,46 @@ export const ccsdsLanguage = language({
   lsp: {
     fileExtensions: [".oem", ".opm", ".omm", ".xtce", ".xml"],
   },
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
   rules: {
-    Root: () => "ccsds",
+    Document: ($) =>
+      repeat(
+        choice(
+          $["SectionMarker"]!,
+          $["KeyValuePair"]!,
+          $["EpochLiteral"]!,
+          $["DesignatorLiteral"]!,
+          $["NumberLiteral"]!,
+          $["StringLiteral"]!,
+          $["Identifier"]!,
+        ),
+      ),
+
+    SectionMarker: () =>
+      semanticToken(
+        "keyword",
+        choice("META_START", "META_STOP", "DATA_START", "DATA_STOP", "COVARIANCE_START", "COVARIANCE_STOP"),
+      ),
+
+    KeyValuePair: ($) =>
+      seq(
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
+        field("value", $["KvnValue"]!),
+        optional($["UnitBracket"]!),
+      ),
+
+    KvnValue: ($) =>
+      choice($["EpochLiteral"]!, $["DesignatorLiteral"]!, $["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!),
+
+    UnitBracket: ($) => seq("[", semanticToken("type", $["Identifier"]!), "]"),
+
+    EpochLiteral: () => semanticToken("string", /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?/),
+    DesignatorLiteral: () => semanticToken("string", /\d{4}-\d{3}[A-Za-z]+/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"]*"|'[^']*'/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.:/-]*/),
+    Comment: () => semanticToken("comment", /\bCOMMENT[^\r\n]*/),
   },
 
   ui: {

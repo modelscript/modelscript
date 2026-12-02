@@ -1045,5 +1045,29 @@ end BouncingBall;`;
       assert.strictEqual(syntaxDiags.length, 0, "No false syntax errors");
       assert.strictEqual(wasmLintDiags.length, 0, "No false CST lint errors should be emitted for BouncingBall");
     });
+
+    it("deduplicateAllDiagnostics collapses overlapping syntax errors at the same start position", () => {
+      const diags = deduplicateAllDiagnostics([
+        {
+          range: { start: { line: 8, character: 0 }, end: { line: 8, character: 1 } },
+          severity: 1,
+          message: "Syntax Error: Unexpected '1'",
+        },
+        {
+          range: { start: { line: 8, character: 0 }, end: { line: 8, character: 1 } },
+          severity: 1,
+          code: 1001,
+          message:
+            "Syntax Error: Unexpected '1', expected 'identifier', 'final', 'encapsulated', 'partial', 'class' or 33 others",
+        },
+      ]);
+
+      assert.strictEqual(diags.length, 1, "Should collapse two syntax errors at L9:1 into 1");
+      assert.ok(
+        diags[0]!.message.includes("expected 'identifier'"),
+        "Should keep the more specific expected-token message",
+      );
+      assert.strictEqual(diags[0]!.code, 1001);
+    });
   });
 });

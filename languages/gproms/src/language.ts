@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, language, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import { choice, language, repeat, semanticToken, seq, type ActionExecutionContext } from "@modelscript/dsl";
 import { registerBuiltInGpromsLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerGpromsToDae } from "./dae/gproms-to-dae.js";
 import { indexGpromsDocument } from "./indexing.js";
@@ -30,17 +30,17 @@ const gpromsGrammar = language({
       ),
     ParenGroup: ($) => seq("(", repeat($.Item), ")"),
     BracketGroup: ($) => seq("[", repeat($.Item), "]"),
-    AssignOp: () => ":=",
-    PowerOp: () => "**",
-    CompareOp: () => choice("<=", ">=", "<>", "=="),
-    DomainInteriorOp: () => /\|\+|\|-/,
-    StringLiteral: () => /"[^"\r\n]*"|'[^'\r\n]*'/,
-    NumberLiteral: () => /[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?|\.[0-9]+([eE][-+]?[0-9]+)?/,
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    SymbolToken: () => /[$=:;,.+\-*/^<>]/,
-    LineComment: () => /(#|\/\/)[^\r\n]*/,
-    BraceComment: () => /\{[^}]*\}/,
-    BlockComment: () => /\/\*[^*]*\*+([^/*][^*]*\*+)*\//,
+    AssignOp: () => semanticToken("operator", ":="),
+    PowerOp: () => semanticToken("operator", "**"),
+    CompareOp: () => semanticToken("operator", choice("<=", ">=", "<>", "==")),
+    DomainInteriorOp: () => semanticToken("operator", /\|\+|\|-/),
+    StringLiteral: () => semanticToken("string", /"[^"\r\n]*"|'[^'\r\n]*'/),
+    NumberLiteral: () => semanticToken("number", /[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?|\.[0-9]+([eE][-+]?[0-9]+)?/),
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    SymbolToken: () => semanticToken("operator", /[$=:;,.+\-*/^<>]/),
+    LineComment: () => semanticToken("comment", /(#|\/\/)[^\r\n]*/),
+    BraceComment: () => semanticToken("comment", /\{[^}]*\}/),
+    BlockComment: () => semanticToken("comment", /\/\*[^*]*\*+([^/*][^*]*\*+)*\//),
   },
 });
 

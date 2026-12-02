@@ -13,7 +13,7 @@ import {
   type ZonotopeWorkbenchState,
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ComputeDialPreset } from "../panels";
+import type { ComputeDialPreset } from "../panels/ModelScriptTrainingStudioPanel";
 import type { EditorXRayTokenHeat } from "../util/hypergraph-overlay";
 import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge";
 

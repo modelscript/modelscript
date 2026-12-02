@@ -23,7 +23,7 @@ const isOpen = computed(() => activeMenuId.value === MENU_ID);
 const isHovered = ref(false);
 const isFocused = ref(false);
 
-const { editorUrl } = useWorkbenchUrls();
+const { editorUrl, studioUrl } = useWorkbenchUrls();
 const hostLabel = computed(() => {
   try {
     const u = new URL(editorUrl.value);
@@ -34,6 +34,7 @@ const hostLabel = computed(() => {
 });
 
 const editorHref = computed(() => editorUrl.value);
+const studioHref = computed(() => studioUrl.value);
 
 let openTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -155,9 +156,28 @@ onBeforeUnmount(() => {
       </div>
       <p class="editor-screen-desc">Zero-install web modeling, schematics &amp; live simulation</p>
     </a>
+
+    <a
+      :href="studioHref"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="VPNavScreenMenuLink editor-screen-link editor-screen-link--studio"
+      @click="onScreenClick"
+    >
+      <div class="editor-screen-row">
+        <span class="editor-screen-title">
+          <svg class="studio-vscode-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z" />
+          </svg>
+          <span>ModelScript Studio</span>
+        </span>
+        <span class="editor-screen-arrow" aria-hidden="true">↗</span>
+      </div>
+      <p class="editor-screen-desc">Full VS Code workbench in the browser with debugger &amp; plots</p>
+    </a>
   </div>
 
-  <!-- Desktop nav bar pill button + compact popover -->
+  <!-- Desktop nav bar: Editor pill + Studio VS Code icon + refined margin callout -->
   <div v-else class="editor-nav-wrapper" @focusout="onFocusOut">
     <a
       :href="editorHref"
@@ -189,41 +209,66 @@ onBeforeUnmount(() => {
     </a>
 
     <a
-      v-if="isHomePage"
-      :href="editorHref"
+      :href="studioHref"
       target="_blank"
       rel="noopener noreferrer"
+      class="studio-nav-icon"
+      aria-label="Open ModelScript Studio"
+      title="ModelScript Studio — VS Code workbench in the browser"
+    >
+      <svg class="studio-vscode-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+        <path d="M23.15 2.587L18.21.21a1.494 1.494 0 0 0-1.705.29l-9.46 8.63-4.12-3.128a.999.999 0 0 0-1.276.057L.327 7.261A1 1 0 0 0 .326 8.74L3.899 12 .326 15.26a1 1 0 0 0 .001 1.479L1.65 17.94a.999.999 0 0 0 1.276.057l4.12-3.128 9.46 8.63a1.492 1.492 0 0 0 1.704.29l4.942-2.377A1.5 1.5 0 0 0 24 20.06V3.939a1.5 1.5 0 0 0-.85-1.352zm-5.146 14.861L10.826 12l7.178-5.448v10.896z" />
+      </svg>
+    </a>
+
+    <!-- Handwritten margin note pointing up to both Editor and Studio -->
+    <div
+      v-if="isHomePage"
       class="editor-landing-cta"
       :class="{ 'is-hidden': !isAtTop || isOpen }"
-      :tabindex="isAtTop && !isOpen ? 0 : -1"
-      :aria-hidden="!isAtTop || isOpen"
+      aria-hidden="true"
     >
-      <svg
-        class="editor-landing-arrow"
-        viewBox="0 0 72 52"
-        fill="none"
-        aria-hidden="true"
-      >
+      <svg class="editor-landing-arrow" viewBox="0 0 116 42" fill="none">
+        <!-- Left prong pointing up to Open Editor -->
         <path
-          d="M 56 46 C 36 42, 18 28, 12 6"
+          class="editor-arrow-stroke"
+          d="M 46 38 C 34 26, 26 16, 22 4"
           stroke="currentColor"
-          stroke-width="2.4"
+          stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
         <path
-          d="M 4 15 Q 8 10.5 12 6 Q 17 9.5 22 13"
+          class="editor-arrow-head"
+          d="M 15 11 L 22 4 L 29 9"
           stroke="currentColor"
-          stroke-width="2.4"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <!-- Right prong pointing up to Studio (VS Code) icon -->
+        <path
+          class="editor-arrow-stroke editor-arrow-stroke--delay"
+          d="M 64 38 C 78 26, 90 16, 98 6"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <path
+          class="editor-arrow-head editor-arrow-head--delay"
+          d="M 90 9 L 98 6 L 99 14"
+          stroke="currentColor"
+          stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
       </svg>
       <span class="editor-landing-text">
         Zero-install<br />
-        web editor!
+        Editor &amp; Studio!
       </span>
-    </a>
+    </div>
 
     <Transition name="editor-tooltip-fade">
       <div
@@ -237,11 +282,13 @@ onBeforeUnmount(() => {
         <div class="editor-tooltip-arrow" aria-hidden="true" />
 
         <div class="editor-tooltip-header">
-          <span class="editor-tooltip-title">ModelScript Editor</span>
+          <span class="editor-tooltip-title">Editor &amp; Studio</span>
           <span class="editor-tooltip-host">{{ hostLabel }}</span>
         </div>
 
-        <p class="editor-tooltip-desc">Zero-install web modeling, schematics, and live simulation powered by ModelScript.</p>
+        <p class="editor-tooltip-desc">
+          Zero-install web modeling in Editor, or click the Studio icon next to it for the full VS Code workbench.
+        </p>
       </div>
     </Transition>
   </div>
@@ -253,28 +300,72 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 6px;
   height: var(--vp-nav-height);
 }
 
-/* ── Mobile Screen Link ── */
+/* ── Studio VS Code icon button paired beside Open Editor ── */
+.studio-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: #0284c7;
+  background: color-mix(in srgb, var(--vp-c-bg-soft) 90%, transparent);
+  border: 1px solid color-mix(in srgb, #0284c7 30%, var(--vp-c-divider));
+  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.08);
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.18s ease,
+    color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.studio-nav-icon:hover {
+  transform: translateY(-1px);
+  color: #0369a1;
+  border-color: color-mix(in srgb, #0284c7 60%, var(--vp-c-divider));
+  background: color-mix(in srgb, #0284c7 10%, var(--vp-c-bg-elv));
+  box-shadow: 0 4px 12px -4px rgba(2, 132, 199, 0.35);
+}
+
+.studio-nav-icon:focus-visible {
+  outline: none;
+  box-shadow: var(--ms-focus-ring);
+}
+
+/* ── Mobile Screen Links ── */
 .editor-screen-item {
-  border-bottom: 1px solid var(--vp-c-divider);
-  padding: 10px 0 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--vp-c-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .editor-screen-link {
   display: flex !important;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start !important;
+  gap: 3px;
   text-decoration: none !important;
   border-bottom: none !important;
   padding: 0 !important;
+}
+
+.editor-screen-link--studio {
+  padding-top: 6px !important;
 }
 
 .editor-screen-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
 }
 
 .editor-screen-title {
@@ -284,6 +375,10 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
   font-weight: var(--ms-fw-semibold);
   color: var(--vp-c-text-1);
+}
+
+.editor-screen-link--studio .studio-vscode-svg {
+  color: #38bdf8;
 }
 
 .editor-screen-arrow {
@@ -304,7 +399,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 264px;
+  width: 276px;
   padding: 12px 14px;
   border-radius: 12px;
   z-index: 100;
@@ -322,7 +417,6 @@ onBeforeUnmount(() => {
     0 4px 12px -2px rgba(15, 23, 42, 0.08);
 }
 
-/* Hover bridge so mouse movement into tooltip is continuous */
 .editor-tooltip::before {
   content: "";
   position: absolute;
@@ -332,11 +426,10 @@ onBeforeUnmount(() => {
   height: 12px;
 }
 
-/* Triangle arrow pointer */
 .editor-tooltip-arrow {
   position: absolute;
   top: -6px;
-  right: 28px;
+  right: 54px;
   width: 10px;
   height: 10px;
   transform: rotate(45deg);
@@ -345,7 +438,6 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--vp-c-divider, rgba(15, 23, 42, 0.12));
 }
 
-/* Header */
 .editor-tooltip-header {
   display: flex;
   align-items: baseline;
@@ -368,7 +460,6 @@ onBeforeUnmount(() => {
   color: var(--vp-c-brand-1, #0e7490);
 }
 
-/* Description */
 .editor-tooltip-desc {
   margin: 0;
   font-size: 12px;
@@ -378,7 +469,6 @@ onBeforeUnmount(() => {
   color: var(--vp-c-text-2, #475569);
 }
 
-/* Transition */
 .editor-tooltip-fade-enter-active,
 .editor-tooltip-fade-leave-active {
   transition:
@@ -392,70 +482,96 @@ onBeforeUnmount(() => {
   transform: translateY(-4px);
 }
 
-/* ── Handwritten Landing CTA pointing up to 'Open Editor' ── */
+/* ── Refined Handwritten Margin Note pointing to Editor & Studio ── */
 .editor-landing-cta {
   display: none;
-  position: absolute;
-  top: calc(100% - 8px);
-  left: 52%;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0;
-  padding: 2px 6px;
-  color: var(--vp-c-brand-1);
-  text-decoration: none;
-  white-space: nowrap;
+  align-items: center;
+  position: absolute;
+  top: calc(100% + 2px);
+  right: -12px;
+  width: 136px;
+  color: var(--vp-c-brand-1, #0284c7);
+  opacity: 0.85;
+  pointer-events: none;
   user-select: none;
-  z-index: 20;
   transition:
     opacity 0.22s ease,
-    color 0.18s ease,
-    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.editor-landing-cta:hover {
-  color: #0284c7;
-  transform: translateY(-2px);
+    transform 0.22s ease;
 }
 
 .editor-landing-cta.is-hidden {
   opacity: 0;
-  pointer-events: none;
-  transform: translateY(-6px);
+  transform: translateY(-4px);
 }
 
 .editor-landing-arrow {
-  width: clamp(64px, 5vw, 76px);
+  width: 112px;
   height: auto;
-  flex-shrink: 0;
-  margin-bottom: -4px;
   overflow: visible;
-  transition: transform 0.2s ease;
 }
 
-.editor-landing-cta:hover .editor-landing-arrow {
-  transform: translate(-1px, -2px);
+.editor-arrow-stroke,
+.editor-arrow-head {
+  stroke-dasharray: 72;
+  stroke-dashoffset: 72;
+  animation: editor-draw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards;
+}
+
+.editor-arrow-stroke--delay,
+.editor-arrow-head--delay {
+  animation-delay: 0.32s;
+}
+
+@keyframes editor-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 .editor-landing-text {
-  margin-left: 44px;
+  margin-top: -2px;
   font-family: "Caveat", "Segoe Print", "Bradley Hand", cursive;
-  font-size: clamp(26px, 2.2vw, 31px);
+  font-size: 22px;
   font-weight: 600;
-  line-height: 1.02;
+  line-height: 0.98;
   letter-spacing: 0.01em;
   text-align: center;
-  transform: rotate(3deg);
+  white-space: nowrap;
+  transform: rotate(-3deg);
 }
 
-@media (min-width: 1280px) {
+@media (min-width: 1380px) {
   .editor-landing-cta {
-    display: inline-flex;
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-arrow-stroke,
+  .editor-arrow-head {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none;
   }
 }
 </style>
 
 <style>
+html.dark .studio-nav-icon {
+  color: #38bdf8;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(56, 189, 248, 0.34);
+  box-shadow: 0 2px 10px -4px rgba(56, 189, 248, 0.3);
+}
+
+html.dark .studio-nav-icon:hover {
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+  box-shadow: 0 4px 14px -4px rgba(56, 189, 248, 0.45);
+}
+
 html.dark .editor-tooltip {
   background: #0b1120;
   color: #f8fafc;
@@ -471,9 +587,5 @@ html.dark .editor-tooltip-arrow {
 
 html.dark .editor-landing-cta {
   color: #38bdf8;
-}
-
-html.dark .editor-landing-cta:hover {
-  color: #7dd3fc;
 }
 </style>

@@ -25,13 +25,18 @@ export const gridlabdGrammar = language({
 
     PreprocessorDirective: ($) =>
       choice(
-        seq(semanticToken("keyword", "#set"), field("name", $.Identifier), "=", field("value", $.DirectiveValue)),
         seq(
-          semanticToken("keyword", "#define"),
-          field("name", $.Identifier),
-          optional(seq("=", field("value", $.DirectiveValue))),
+          semanticToken("macro", "#set"),
+          semanticToken("variable", field("name", $.Identifier), ["declaration"]),
+          semanticToken("operator", "="),
+          field("value", $.DirectiveValue),
         ),
-        seq(semanticToken("keyword", "#include"), field("path", choice($.StringLiteral, $.Identifier))),
+        seq(
+          semanticToken("macro", "#define"),
+          semanticToken("variable", field("name", $.Identifier), ["declaration"]),
+          optional(seq(semanticToken("operator", "="), field("value", $.DirectiveValue))),
+        ),
+        seq(semanticToken("macro", "#include"), field("path", choice($.StringLiteral, $.Identifier))),
       ),
 
     DirectiveValue: ($) => choice($.StringLiteral, $.ComplexLiteral, $.NumberLiteral, $.Identifier),
@@ -41,7 +46,7 @@ export const gridlabdGrammar = language({
     ModuleBlock: ($) =>
       seq(
         semanticToken("keyword", "module"),
-        field("name", $.Identifier),
+        semanticToken("namespace", field("name", $.Identifier), ["declaration"]),
         optional(seq("{", repeat($.PropertyAssignment), "}")),
         optional(";"),
       ),
@@ -49,7 +54,7 @@ export const gridlabdGrammar = language({
     ClassBlock: ($) =>
       seq(
         semanticToken("keyword", "class"),
-        field("name", $.Identifier),
+        semanticToken("class", field("name", $.Identifier), ["declaration"]),
         "{",
         repeat($.ClassFieldDecl),
         "}",
@@ -58,49 +63,54 @@ export const gridlabdGrammar = language({
 
     ClassFieldDecl: ($) =>
       seq(
-        field("fieldType", $.Identifier),
-        field("fieldName", $.Identifier),
-        optional(seq("[", field("unit", $.Identifier), "]")),
+        semanticToken("type", field("fieldType", $.Identifier)),
+        semanticToken("property", field("fieldName", $.Identifier), ["declaration"]),
+        optional(seq("[", semanticToken("type", field("unit", $.Identifier)), "]")),
         ";",
       ),
 
     ScheduleBlock: ($) =>
       seq(
         semanticToken("keyword", "schedule"),
-        field("name", $.Identifier),
+        semanticToken("function", field("name", $.Identifier), ["declaration"]),
         "{",
         repeat($.ScheduleEntry),
         "}",
         optional(";"),
       ),
 
-    ScheduleEntry: ($) => seq(repeat(choice($.NumberLiteral, $.Identifier, "*", "-", "/", ",")), ";"),
+    ScheduleEntry: ($) =>
+      seq(repeat(choice($.NumberLiteral, $.Identifier, semanticToken("operator", choice("*", "-", "/")), ",")), ";"),
 
     ObjectBlock: ($) =>
       seq(
         semanticToken("keyword", "object"),
-        field("className", $.Identifier),
-        optional(seq(":", field("objectId", choice($.Identifier, $.NumberLiteral)))),
+        semanticToken("type", field("className", $.Identifier)),
+        optional(
+          seq(":", semanticToken("class", field("objectId", choice($.Identifier, $.NumberLiteral)), ["declaration"])),
+        ),
         "{",
         repeat(choice($.PropertyAssignment, $.ObjectBlock)),
         "}",
         optional(";"),
       ),
 
-    PropertyAssignment: ($) => seq(field("key", $.Identifier), field("value", $.PropertyValue), ";"),
+    PropertyAssignment: ($) =>
+      seq(semanticToken("property", field("key", $.Identifier)), field("value", $.PropertyValue), ";"),
 
     PropertyValue: ($) =>
       seq(
         choice($.StringLiteral, $.ComplexLiteral, $.NumberLiteral, $.Identifier),
-        optional(field("unit", $.Identifier)),
+        optional(semanticToken("type", field("unit", $.Identifier))),
       ),
 
-    ComplexLiteral: () => /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[+-]\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[ij]/,
-    NumberLiteral: () => /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.:-]*/,
+    ComplexLiteral: () =>
+      semanticToken("number", /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[+-]\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[ij]/),
+    NumberLiteral: () => semanticToken("number", /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.:-]*/),
 
-    LineComment: () => /\/\/[^\n]*/,
-    BlockComment: () => /\/\*([^*]|\*+[^*/])*\*+\//,
+    LineComment: () => semanticToken("comment", /\/\/[^\n]*/),
+    BlockComment: () => semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
   },
 });

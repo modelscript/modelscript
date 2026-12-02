@@ -8,7 +8,7 @@
  * linear-memory DAE lowering, and Modelica / URDF projections.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { lowerOpenSimToDae } from "./dae/index.js";
 import { indexOpenSimFile } from "./indexing.js";
 import { lintOpenSimDocument } from "./lints/index.js";
@@ -120,7 +120,9 @@ export const openSimLanguage = language({
   extras: ($) => {
     const comment = $["COMMENT"];
     const pi = $["PROCESSING_INSTRUCTION"];
-    return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
+    return comment && pi
+      ? [/[ \t\r\n]+/, semanticToken("comment", comment), semanticToken("macro", pi)]
+      : [/[ \t\r\n]+/];
   },
   rules: xmlRules,
 

@@ -4,7 +4,7 @@
  * ModelScript Vector CAN / CAN-FD (.dbc) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { printArenaDAE } from "@modelscript/runtime";
 import { lowerDbcToDae } from "./dae/dbc-to-dae.js";
 import { canIndexCanDbc, indexCanDbcDocument } from "./indexing.js";
@@ -133,8 +133,15 @@ export const canDbcLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    Comment: () => semanticToken("comment", /(?:\/\/[^\r\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
+  },
 });
 
 export default canDbcLanguage;

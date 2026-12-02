@@ -4,8 +4,13 @@ import react from "@vitejs/plugin-react";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, gzip, constants as zlibConstants } from "node:zlib";
 import { defineConfig, type Plugin } from "vite";
 import tsconfigPaths from "vite-tsconfig-paths";
+
+const gzipAsync = promisify(gzip);
+const brotliCompressAsync = promisify(brotliCompress);
 
 interface StaticCopyTarget {
   src?: string;
@@ -294,7 +299,7 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
         next();
       });
     },
-    async closeBundle() {
+    async writeBundle() {
       const outDir = path.resolve(import.meta.dirname, "dist");
       for (const target of targets) {
         const fileName = target.rename || (target.src ? path.basename(target.src) : "");
@@ -316,6 +321,74 @@ function inlineStaticCopy(targets: StaticCopyTarget[]): Plugin {
           }
         }
       }
+    },
+  };
+}
+
+const PRECOMPRESS_MIN_BYTES = 10 * 1024;
+const PRECOMPRESS_EXTENSIONS = new Set([".js", ".css", ".wasm", ".svg", ".json"]);
+const PRECOMPRESS_SKIP_EXTENSIONS = new Set([".gz", ".br", ".zip"]);
+
+async function collectPrecompressFiles(dir: string, out: string[]): Promise<void> {
+  if (!fs.existsSync(dir)) return;
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await collectPrecompressFiles(fullPath, out);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    const ext = path.extname(entry.name).toLowerCase();
+    if (PRECOMPRESS_SKIP_EXTENSIONS.has(ext) || !PRECOMPRESS_EXTENSIONS.has(ext)) {
+      continue;
+    }
+    const stat = await fs.promises.stat(fullPath);
+    if (stat.size > PRECOMPRESS_MIN_BYTES) {
+      out.push(fullPath);
+    }
+  }
+}
+
+/**
+ * Precompresses static build artifacts (> 10 KB) under `dist/assets/`,
+ * `dist/lsp/server/dist/`, and `dist/wasm/` into `.gz` and `.br` sidecars during `vite build`.
+ */
+function precompressDistPlugin(): Plugin {
+  return {
+    name: "precompress-dist",
+    apply: "build",
+    async closeBundle() {
+      const outDir = path.resolve(import.meta.dirname, "dist");
+      const candidates: string[] = [];
+      await collectPrecompressFiles(path.join(outDir, "assets"), candidates);
+      await collectPrecompressFiles(path.join(outDir, "lsp", "server", "dist"), candidates);
+      await collectPrecompressFiles(path.join(outDir, "wasm"), candidates);
+      if (candidates.length === 0) return;
+
+      const concurrency = 8;
+      let nextIndex = 0;
+      const worker = async () => {
+        while (nextIndex < candidates.length) {
+          const idx = nextIndex++;
+          const filePath = candidates[idx];
+          if (!filePath) continue;
+          const raw = await fs.promises.readFile(filePath);
+          const [gzBuf, brBuf] = await Promise.all([
+            gzipAsync(raw, { level: 6 }),
+            brotliCompressAsync(raw, {
+              params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
+            }),
+          ]);
+          await Promise.all([
+            fs.promises.writeFile(`${filePath}.gz`, gzBuf),
+            fs.promises.writeFile(`${filePath}.br`, brBuf),
+          ]);
+        }
+      };
+
+      const workerCount = Math.min(concurrency, candidates.length);
+      await Promise.all(Array.from({ length: workerCount }, () => worker()));
     },
   };
 }
@@ -790,6 +863,11 @@ export default defineConfig({
           dest: "lsp/server/dist",
         },
         {
+          src: "../../packages/webgpu-slm/build/release.wasm",
+          dest: "lsp/server/dist",
+          rename: "slm-release.wasm",
+        },
+        {
           src: "../../node_modules/occt-import-js/dist/occt-import-js.wasm",
           dest: "lsp/server/dist",
         },
@@ -842,6 +920,7 @@ export default defineConfig({
         return exists;
       }),
     ),
+    precompressDistPlugin(),
   ],
   worker: {
     format: "es",
@@ -855,74 +934,125 @@ export default defineConfig({
       resolveDependencies(_filename, deps, { hostType }) {
         if (hostType !== "html") return deps;
         const lazyOnlyChunks = [
-          "vendor-cad",
           "vendor-three",
           "vendor-charts",
-          "vendor-compiler",
           "vendor-monaco",
           "vendor-webllm",
+          "vendor-graph-layout",
           "vendor-mermaid",
           "vendor-antv",
         ];
         return deps.filter((dep) => !lazyOnlyChunks.some((chunk) => dep.includes(chunk)));
       },
     },
-    rollupOptions: {
+    rolldownOptions: {
+      preserveEntrySignatures: "allow-extension",
       onwarn(warning, warn) {
         if (warning.code === "INEFFECTIVE_DYNAMIC_IMPORT") return;
         warn(warning);
       },
       output: {
-        manualChunks(id) {
-          if (
-            id.includes("vite/preload-helper") ||
-            /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|styled-components|stylis|@emotion\/is-prop-valid|shallowequal)\//.test(
-              id,
-            )
-          ) {
-            return "core-react";
-          }
-          if (id.includes("packages/cad") || id.includes("@modelscript/cad") || id.includes("occt-import-js")) {
-            return "vendor-cad";
-          }
-          if (
-            id.includes("packages/dsl") ||
-            id.includes("@modelscript/dsl") ||
-            id.includes("languages/modelica") ||
-            id.includes("@modelscript/modelica")
-          ) {
-            return "vendor-compiler";
-          }
-          if (id.includes("node_modules")) {
-            if (id.includes("monaco-editor") || id.includes("@monaco-editor")) {
-              return "vendor-monaco";
-            }
-            if (id.includes("three") || id.includes("@react-three")) {
-              return "vendor-three";
-            }
-            if (
-              id.includes("mermaid") ||
-              id.includes("cytoscape") ||
-              id.includes("dagre") ||
-              id.includes("katex") ||
-              id.includes("elkjs")
-            ) {
-              return "vendor-mermaid";
-            }
-            if (id.includes("@antv")) {
-              return "vendor-antv";
-            }
-            if (id.includes("recharts") || id.includes("d3-scale") || id.includes("vega")) {
-              return "vendor-charts";
-            }
-            if (id.includes("@primer")) {
-              return "vendor-primer";
-            }
-            if (id.includes("@mlc-ai/web-llm")) {
-              return "vendor-webllm";
-            }
-          }
-          return undefined;
+        strictExecutionOrder: true,
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: "core-react",
+              priority: 100,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return (
+                  normId.includes("vite/preload-helper") ||
+                  /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|styled-components|stylis|@emotion\/is-prop-valid|shallowequal|@oxc-project\/runtime|clsx|react-is)\//.test(
+                    normId,
+                  )
+                );
+              },
+            },
+            {
+              name: "vendor-primer",
+              priority: 95,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return normId.includes("/node_modules/") && normId.includes("@primer");
+              },
+            },
+            {
+              name: "vendor-dompurify",
+              priority: 90,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return normId.includes("/node_modules/") && normId.includes("dompurify");
+              },
+            },
+            {
+              name: "vendor-three",
+              priority: 80,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return (
+                  normId.includes("/node_modules/") && (normId.includes("three") || normId.includes("@react-three"))
+                );
+              },
+            },
+            {
+              name: "vendor-charts",
+              priority: 75,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return (
+                  normId.includes("/node_modules/") &&
+                  (normId.includes("recharts") || normId.includes("d3-scale") || normId.includes("vega"))
+                );
+              },
+            },
+            {
+              name: "vendor-antv",
+              priority: 70,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return normId.includes("/node_modules/") && normId.includes("@antv");
+              },
+            },
+            {
+              name: "vendor-graph-layout",
+              priority: 68,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return normId.includes("/node_modules/") && (normId.includes("dagre") || normId.includes("elkjs"));
+              },
+            },
+            {
+              name: "vendor-mermaid",
+              priority: 65,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return (
+                  normId.includes("/node_modules/") &&
+                  (normId.includes("mermaid") || normId.includes("cytoscape") || normId.includes("katex"))
+                );
+              },
+            },
+            {
+              name: "vendor-monaco",
+              priority: 60,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return (
+                  normId.includes("/node_modules/") &&
+                  (normId.includes("monaco-editor") || normId.includes("@monaco-editor"))
+                );
+              },
+            },
+            {
+              name: "vendor-webllm",
+              priority: 55,
+              test(id: string) {
+                const normId = id.replace(/\\/g, "/");
+                return normId.includes("/node_modules/") && normId.includes("@mlc-ai/web-llm");
+              },
+            },
+          ],
         },
       },
     },
@@ -932,6 +1062,9 @@ export default defineConfig({
     "process.browser": true,
     "process.versions": {},
     __AVAILABLE_FILE_ICONS__: JSON.stringify(discoverAvailableFileIcons()),
+    __APP_RELEASE__: JSON.stringify(
+      process.env["VITE_APP_RELEASE"] || process.env["GITHUB_SHA"]?.slice(0, 12) || "dev",
+    ),
   },
   resolve: {
     alias: [

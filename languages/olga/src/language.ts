@@ -11,7 +11,9 @@ import {
   choice,
   def,
   language,
+  optional,
   repeat,
+  semanticToken,
   seq,
   type ActionExecutionContext,
   type QueryDB,
@@ -280,12 +282,17 @@ export const olgaLanguage = language({
     lineComment: "<!--",
   },
 
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("comment", $["LINE_COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
 
   rules: {
     SourceFile: ($) =>
       def({
-        syntax: repeat($["XmlElement"]!),
+        syntax: repeat(choice($["XmlElement"]!, $["KeyStatement"]!)),
         symbol: () => ({
           kind: "Class",
           name: "OlgaCase",
@@ -297,6 +304,36 @@ export const olgaLanguage = language({
         },
       }),
 
+    KeyStatement: ($) =>
+      seq(semanticToken("keyword", $["IDENT"]!), optional(seq($["KeyParam"]!, repeat(seq(",", $["KeyParam"]!))))),
+
+    KeyParam: ($) => seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["KeyValue"]!),
+
+    KeyValue: ($) =>
+      choice(
+        seq($["NUMBER"]!, optional($["UnitSpec"]!)),
+        $["STRING"]!,
+        $["IDENT"]!,
+        seq("(", $["KeyTupleItem"]!, repeat(seq(",", $["KeyTupleItem"]!)), ")"),
+      ),
+
+    KeyTupleItem: ($) => choice(seq($["NUMBER"]!, optional($["UnitSpec"]!)), $["STRING"]!, $["IDENT"]!),
+
+    UnitSpec: ($) =>
+      choice(
+        semanticToken("type", "%"),
+        seq(
+          semanticToken("type", $["IDENT"]!),
+          optional(
+            seq(
+              semanticToken("operator", "/"),
+              semanticToken("type", $["IDENT"]!),
+              optional(seq(semanticToken("operator", "-"), semanticToken("type", $["IDENT"]!))),
+            ),
+          ),
+        ),
+      ),
+
     XmlElement: ($) =>
       choice(
         $["FlowpathElement"]!,
@@ -304,35 +341,76 @@ export const olgaLanguage = language({
         $["NodeElement"]!,
         seq(
           "<",
-          /[A-Za-z0-9_]+/,
-          repeat(seq(/[A-Za-z0-9_]+/, "=", /"[^"]*"/)),
-          choice("/>", seq(">", repeat(choice($["XmlElement"]!, /[^<]+/)), "</", /[A-Za-z0-9_]+/, ">")),
+          semanticToken("keyword", $["IDENT"]!),
+          repeat(seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["STRING"]!)),
+          choice(
+            "/>",
+            seq(">", repeat(choice($["XmlElement"]!, $["XmlText"]!)), "</", semanticToken("keyword", $["IDENT"]!), ">"),
+          ),
         ),
       ),
 
     FlowpathElement: ($) =>
       seq(
         "<",
-        choice("Flowpath", "FLOWPATH"),
-        repeat(seq(/[A-Za-z0-9_]+/, "=", /"[^"]*"/)),
-        choice("/>", seq(">", repeat(choice($["XmlElement"]!, /[^<]+/)), "</", choice("Flowpath", "FLOWPATH"), ">")),
+        semanticToken("keyword", choice("Flowpath", "FLOWPATH")),
+        repeat(seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["STRING"]!)),
+        choice(
+          "/>",
+          seq(
+            ">",
+            repeat(choice($["XmlElement"]!, $["XmlText"]!)),
+            "</",
+            semanticToken("keyword", choice("Flowpath", "FLOWPATH")),
+            ">",
+          ),
+        ),
       ),
 
     ValveElement: ($) =>
       seq(
         "<",
-        choice("Valve", "VALVE"),
-        repeat(seq(/[A-Za-z0-9_]+/, "=", /"[^"]*"/)),
-        choice("/>", seq(">", repeat(choice($["XmlElement"]!, /[^<]+/)), "</", choice("Valve", "VALVE"), ">")),
+        semanticToken("keyword", choice("Valve", "VALVE")),
+        repeat(seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["STRING"]!)),
+        choice(
+          "/>",
+          seq(
+            ">",
+            repeat(choice($["XmlElement"]!, $["XmlText"]!)),
+            "</",
+            semanticToken("keyword", choice("Valve", "VALVE")),
+            ">",
+          ),
+        ),
       ),
 
     NodeElement: ($) =>
       seq(
         "<",
-        choice("Node", "NODE"),
-        repeat(seq(/[A-Za-z0-9_]+/, "=", /"[^"]*"/)),
-        choice("/>", seq(">", repeat(choice($["XmlElement"]!, /[^<]+/)), "</", choice("Node", "NODE"), ">")),
+        semanticToken("keyword", choice("Node", "NODE")),
+        repeat(seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["STRING"]!)),
+        choice(
+          "/>",
+          seq(
+            ">",
+            repeat(choice($["XmlElement"]!, $["XmlText"]!)),
+            "</",
+            semanticToken("keyword", choice("Node", "NODE")),
+            ">",
+          ),
+        ),
       ),
+
+    XmlText: ($) =>
+      choice($["TEXT_CHUNK"]!, $["IDENT"]!, $["NUMBER"]!, $["STRING"]!, "=", ">", "/>", "/", ",", "(", ")", "%"),
+
+    IDENT: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_:-]*/),
+    NUMBER: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    STRING: () => semanticToken("string", /"[^"]*"|'[^']*'/),
+    TEXT_CHUNK: () => /[^<>"'=/\s(),%]+/,
+    LINE_COMMENT: () => semanticToken("comment", /![^\r\n]*/),
+    COMMENT: () => semanticToken("comment", /<!--([^-]|-[^-]|--[^>])*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([^?]|\?[^>])*\?>/),
   },
 });
 

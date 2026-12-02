@@ -8,6 +8,7 @@ import {
   optional,
   prec,
   repeat,
+  semanticToken,
   seq,
   type ActionExecutionContext,
   type QueryDB,
@@ -288,7 +289,11 @@ export const cfdLanguage = language({
     lineComment: "%",
   },
 
-  extras: () => [/[ \t\r\n]+/, /(?:%|\/\/|#)[^\r\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//],
+  extras: () => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", /(?:%|\/\/|#)[^\r\n]*/),
+    semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
+  ],
 
   rules: {
     // Root configuration file rule exposing Salsa instantiation and name-resolution queries
@@ -318,9 +323,12 @@ export const cfdLanguage = language({
     Directive: ($) =>
       def({
         syntax: seq(
-          field("key", choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!, $["STRING"]!)),
+          field(
+            "key",
+            semanticToken("property", choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!, $["STRING"]!), ["declaration"]),
+          ),
           choice(
-            seq("=", field("value", $["DirectiveValue"]!)),
+            seq(semanticToken("operator", "="), field("value", $["DirectiveValue"]!)),
             seq("{", repeat($["Directive"]!), "}", optional(";")),
             seq(optional(field("value", $["FoamValue"]!)), ";"),
           ),
@@ -345,8 +353,8 @@ export const cfdLanguage = language({
           choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!),
           repeat(
             choice(
-              seq("/", choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!, $["NUMBER"]!)),
-              seq("-", choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!)),
+              seq(semanticToken("operator", "/"), choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!, $["NUMBER"]!)),
+              seq(semanticToken("operator", "-"), choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!)),
               seq("[", choice($["NUMBER"]!, $["IDENTIFIER"]!), "]"),
             ),
           ),
@@ -372,7 +380,7 @@ export const cfdLanguage = language({
     // Embedded template expression (`{{ expr }}`) for parametric CFD materialization
     EmbeddedExpression: ($) =>
       def({
-        syntax: seq("{{", field("expr", $["Expression"]!), "}}"),
+        syntax: seq(semanticToken("macro", "{{"), field("expr", $["Expression"]!), semanticToken("macro", "}}")),
         symbol: (self: Record<string, string>) => ({
           kind: "ExpressionBinding",
           name: self["expr"] ?? "",
@@ -383,16 +391,19 @@ export const cfdLanguage = language({
 
     BinaryExpression: ($) =>
       choice(
-        prec.left(PREC.ADDITIVE, seq($["Expression"]!, choice("+", "-"), $["Expression"]!)),
-        prec.left(PREC.MULTIPLICATIVE, seq($["Expression"]!, choice("*", "/"), $["Expression"]!)),
-        prec.right(PREC.EXPONENTIATION, seq($["Expression"]!, "^", $["Expression"]!)),
+        prec.left(PREC.ADDITIVE, seq($["Expression"]!, semanticToken("operator", choice("+", "-")), $["Expression"]!)),
+        prec.left(
+          PREC.MULTIPLICATIVE,
+          seq($["Expression"]!, semanticToken("operator", choice("*", "/")), $["Expression"]!),
+        ),
+        prec.right(PREC.EXPONENTIATION, seq($["Expression"]!, semanticToken("operator", "^"), $["Expression"]!)),
       ),
 
-    UnaryExpression: ($) => prec(PREC.UNARY, seq(choice("+", "-"), $["Expression"]!)),
+    UnaryExpression: ($) => prec(PREC.UNARY, seq(semanticToken("operator", choice("+", "-")), $["Expression"]!)),
 
     CallExpression: ($) =>
       seq(
-        field("callee", $["QualifiedIdentifier"]!),
+        field("callee", semanticToken("function", $["QualifiedIdentifier"]!)),
         "(",
         optional(seq($["Expression"]!, repeat(seq(",", $["Expression"]!)))),
         ")",
@@ -409,9 +420,9 @@ export const cfdLanguage = language({
 
     QualifiedIdentifier: ($) => choice($["IDENTIFIER"]!, $["QUALIFIED_IDENT"]!),
 
-    QUALIFIED_IDENT: () => /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/,
-    IDENTIFIER: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NUMBER: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    STRING: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
+    QUALIFIED_IDENT: () => semanticToken("namespace", /[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/),
+    IDENTIFIER: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NUMBER: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    STRING: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
   },
 });

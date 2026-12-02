@@ -2,8 +2,15 @@
 
 import { SyncIcon, VersionsIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, IconButton, TextInput, ToggleSwitch } from "@primer/react";
-import { useCallback, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { useEditorModelingPreferences as useModelingPreferences } from "../host";
+
+export interface LiveSimulationContextValue {
+  liveSimulate: boolean;
+  onToggleLiveSimulate: (enabled: boolean) => void;
+}
+
+export const LiveSimulationContext = createContext<LiveSimulationContextValue | null>(null);
 
 export interface ParameterInfo {
   name: string;
@@ -34,6 +41,10 @@ interface SimulationParametersProps {
   onReset: (name: string) => void;
   /** Called when the sweep mode is toggled or sweep config is changed. */
   onSweepChange?: ((sweep: SweepState | null) => void) | undefined;
+  /** Whether parameter edits automatically re-run simulation after a 350ms debounce. */
+  liveSimulate?: boolean | undefined;
+  /** Called when the user toggles Live Simulation mode. */
+  onToggleLiveSimulate?: ((enabled: boolean) => void) | undefined;
 }
 
 // ──────────────────────────────────────────────────────────────────
@@ -200,10 +211,19 @@ function NumericParameterRow({
           </label>
         </div>
       ) : (
-        <div style={{ width: 90, maxWidth: 90, flexShrink: 0, overflow: "hidden" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 4,
+            flexShrink: 0,
+            minWidth: 80,
+            maxWidth: unit ? 164 : 120,
+          }}
+        >
           <TextInput
             size="small"
-            block
+            aria-label={unit ? `${info.name} (${unit})` : info.name}
             value={editValue}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
               e.stopPropagation();
@@ -216,17 +236,28 @@ function NumericParameterRow({
                 (e.target as HTMLInputElement).blur();
               }
             }}
-            trailingVisual={
-              unit
-                ? () => (
-                    <span style={{ fontSize: 10, color: "var(--fgColor-muted, #656d76)", whiteSpace: "nowrap" }}>
-                      {unit}
-                    </span>
-                  )
-                : undefined
-            }
-            style={{ width: "100%", minWidth: 0, height: 24, fontSize: 12 }}
+            style={{
+              width: Math.min(116, Math.max(84, editValue.length * 9 + 24)),
+              minWidth: 84,
+              height: 24,
+              fontFamily: "var(--ms-font-mono, monospace)",
+              fontSize: 12,
+              fontVariantNumeric: "tabular-nums",
+            }}
           />
+          {unit && (
+            <span
+              title={unit}
+              style={{
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              {unit}
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -249,17 +280,16 @@ function BooleanParameterRow({
   onChange: (name: string, value: number) => void;
   onReset: (name: string) => void;
 }) {
-  // Use a ref-based stable callback to prevent Primer ToggleSwitch from infinite looping in useEffect
-  // because the `onChange` prop passed from parent components changes every render.
+  // In controlled mode, Primer's ToggleSwitch only calls `onClick` on interaction and fires
+  // `onChange(Boolean(checked))` inside an effect, so handle toggles via `onClick` instead.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const currentValueRef = useRef(currentValue);
+  currentValueRef.current = currentValue;
 
-  const handleToggle = useCallback(
-    (checked: boolean) => {
-      onChangeRef.current(info.name, checked ? 1 : 0);
-    },
-    [info.name],
-  );
+  const handleToggle = useCallback(() => {
+    onChangeRef.current(info.name, currentValueRef.current === 0 ? 1 : 0);
+  }, [info.name]);
 
   return (
     <div style={ROW_STYLE}>
@@ -269,7 +299,7 @@ function BooleanParameterRow({
       </span>
       <ToggleSwitch
         checked={currentValue !== 0}
-        onChange={handleToggle}
+        onClick={handleToggle}
         size="small"
         aria-label={info.name}
         aria-labelledby={`sim-param-label-${info.name}`}
@@ -363,6 +393,8 @@ function labelStyle(isOverridden: boolean): React.CSSProperties {
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+    fontFamily: "var(--ms-font-mono, monospace)",
+    fontSize: 11.5,
     fontWeight: isOverridden ? 600 : 400,
     color: isOverridden ? "var(--color-accent-fg)" : "var(--color-fg-default)",
   };
@@ -378,7 +410,23 @@ export function SimulationParameters({
   onChange,
   onReset,
   onSweepChange,
+  liveSimulate,
+  onToggleLiveSimulate,
 }: SimulationParametersProps) {
+  const liveCtx = useContext(LiveSimulationContext);
+  const effectiveLiveSimulate = liveSimulate ?? liveCtx?.liveSimulate ?? false;
+  const effectiveOnToggleLiveSimulate = onToggleLiveSimulate ?? liveCtx?.onToggleLiveSimulate;
+
+  // In controlled mode, Primer's ToggleSwitch fires `onChange` inside an effect and expects
+  // `onClick` for user interactions, so toggle via `onClick` using stable refs.
+  const onToggleLiveRef = useRef(effectiveOnToggleLiveSimulate);
+  onToggleLiveRef.current = effectiveOnToggleLiveSimulate;
+  const effectiveLiveSimulateRef = useRef(effectiveLiveSimulate);
+  effectiveLiveSimulateRef.current = effectiveLiveSimulate;
+  const handleToggleLive = useCallback(() => {
+    onToggleLiveRef.current?.(!effectiveLiveSimulateRef.current);
+  }, []);
+
   if (parameters.length === 0) {
     return (
       <div style={{ padding: "12px", color: "var(--color-fg-muted)", fontSize: 13 }}>No parameters available.</div>
@@ -387,6 +435,52 @@ export function SimulationParameters({
 
   return (
     <div style={{ paddingTop: 4, paddingBottom: 4 }}>
+      {effectiveOnToggleLiveSimulate && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            padding: "5px 8px 7px 8px",
+            marginBottom: 2,
+            borderBottom: "1px solid var(--borderColor-muted, var(--ms-divider, rgba(128,128,128,0.16)))",
+            fontSize: 12,
+          }}
+        >
+          <span
+            id="sim-live-sim-label"
+            title="Automatically re-run simulation (350ms debounce) whenever a parameter override changes"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              fontWeight: 600,
+              color: effectiveLiveSimulate
+                ? "var(--fgColor-accent, var(--ms-brand))"
+                : "var(--fgColor-default, var(--color-fg-default))",
+            }}
+          >
+            <span>Live Sim</span>
+            <span
+              style={{
+                fontSize: 10,
+                fontWeight: 500,
+                color: "var(--fgColor-muted, var(--color-fg-muted))",
+              }}
+            >
+              350ms
+            </span>
+          </span>
+          <ToggleSwitch
+            checked={effectiveLiveSimulate}
+            onClick={handleToggleLive}
+            size="small"
+            aria-label="Live Sim"
+            aria-labelledby="sim-live-sim-label"
+          />
+        </div>
+      )}
       {parameters.map((info) => {
         const isOverridden = overrides.has(info.name);
         const currentValue = isOverridden ? (overrides.get(info.name) ?? info.defaultValue) : info.defaultValue;

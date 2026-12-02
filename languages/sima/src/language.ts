@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSimaLibrarySync } from "./catalog/library-package-adapter.js";
 import { simaIndexing } from "./indexing.js";
 import { SimaErrorCode } from "./lints/error-codes.js";
@@ -71,24 +71,24 @@ export const simaLanguage = language({
 
     SysCard: ($) =>
       seq(
-        choice("SYS", "SYSTEM"),
+        semanticToken("keyword", choice("SYS", "SYSTEM")),
         field("depth", $["NumberLiteral"]!),
         optional(seq(field("density", $["NumberLiteral"]!), optional(field("gravity", $["NumberLiteral"]!)))),
       ),
 
     BodyCard: ($) =>
       seq(
-        choice("BODY", "VESSEL"),
-        field("id", $["Identifier"]!),
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", choice("BODY", "VESSEL")),
+        field("id", semanticToken("class", $["Identifier"]!, ["declaration"])),
+        field("name", semanticToken("variable", $["Identifier"]!)),
         repeat($["NumberLiteral"]!),
       ),
 
     FairleadCard: ($) =>
       seq(
-        choice("FAIRLEAD", "ATTACH"),
-        field("id", $["Identifier"]!),
-        field("vessel", $["Identifier"]!),
+        semanticToken("keyword", choice("FAIRLEAD", "ATTACH")),
+        field("id", semanticToken("property", $["Identifier"]!, ["declaration"])),
+        field("vessel", semanticToken("class", $["Identifier"]!)),
         field("x", $["NumberLiteral"]!),
         field("y", $["NumberLiteral"]!),
         field("z", $["NumberLiteral"]!),
@@ -96,42 +96,59 @@ export const simaLanguage = language({
 
     LineCard: ($) =>
       seq(
-        choice("LINE", "MOORING"),
-        field("id", $["Identifier"]!),
-        field("type", $["Identifier"]!),
-        field("fairlead", $["Identifier"]!),
+        semanticToken("keyword", choice("LINE", "MOORING")),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        field("type", semanticToken("type", $["Identifier"]!)),
+        field("fairlead", semanticToken("property", $["Identifier"]!)),
         field("anchorX", $["NumberLiteral"]!),
         field("anchorY", $["NumberLiteral"]!),
         field("anchorZ", $["NumberLiteral"]!),
       ),
 
     SegmentCard: ($) =>
-      seq(choice("SEGM", "SEGMENT", "CRS"), field("typeRef", $["Identifier"]!), repeat($["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", choice("SEGM", "SEGMENT", "CRS")),
+        field("typeRef", semanticToken("type", $["Identifier"]!)),
+        repeat($["NumberLiteral"]!),
+      ),
 
     WaveCard: ($) =>
       seq(
-        "WAVE",
-        field("spectrum", $["Identifier"]!),
+        semanticToken("keyword", "WAVE"),
+        field("spectrum", semanticToken("enumMember", $["Identifier"]!)),
         field("hs", $["NumberLiteral"]!),
         field("tp", $["NumberLiteral"]!),
         repeat($["NumberLiteral"]!),
       ),
 
-    WindCard: ($) => seq("WIND", field("speed", $["NumberLiteral"]!), field("direction", $["NumberLiteral"]!)),
+    WindCard: ($) =>
+      seq(
+        semanticToken("keyword", "WIND"),
+        field("speed", $["NumberLiteral"]!),
+        field("direction", $["NumberLiteral"]!),
+      ),
 
     CurrentCard: ($) =>
-      seq(choice("CURR", "CURRENT"), field("speed", $["NumberLiteral"]!), field("direction", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", choice("CURR", "CURRENT")),
+        field("speed", $["NumberLiteral"]!),
+        field("direction", $["NumberLiteral"]!),
+      ),
 
     TimeCard: ($) =>
-      seq(choice("TIME", "DYNMOD"), field("dt", $["NumberLiteral"]!), field("duration", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", choice("TIME", "DYNMOD")),
+        field("dt", $["NumberLiteral"]!),
+        field("duration", $["NumberLiteral"]!),
+      ),
 
     GenericCard: ($) =>
       seq($["Identifier"]!, repeat(choice($["NumberLiteral"]!, $["Identifier"]!, $["StringLiteral"]!))),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_:-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:!.*|\*.*|#.*|\/\/.*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_:-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:!.*|\*.*|#.*|\/\/.*)/),
   },
 });
 

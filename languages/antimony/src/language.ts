@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerAntimonyToDae } from "./dae/antimony-to-dae.js";
 import { indexAntimonyDocument } from "./indexing.js";
 import { lintAntimony } from "./lints/index.js";
@@ -197,8 +197,15 @@ export const antimonyLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    Comment: () => semanticToken("comment", /(?:\/\/[^\r\n]*|#[^\r\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
+  },
 });
 
 export default antimonyLanguage;

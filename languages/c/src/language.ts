@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, def, field, language, optional, prec, repeat, repeat1, seq, token } from "@modelscript/dsl";
+import {
+  choice,
+  def,
+  field,
+  language,
+  optional,
+  prec,
+  repeat,
+  repeat1,
+  semanticToken,
+  seq,
+  token,
+} from "@modelscript/dsl";
 import { cPolyglotConfig } from "./tgg/index.js";
 
 /**
@@ -182,7 +194,11 @@ export const cLanguage = language({
     [$["_OptionalElse"]!],
   ],
 
-  extras: () => [/[ \t\r\n]+/, /\/\/[^\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//],
+  extras: () => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", /\/\/[^\n]*/),
+    semanticToken("comment", /\/\*([^*]|\*+[^*/])*\*+\//),
+  ],
 
   rules: {
     SourceFile: ($) => repeat(choice($["FunctionDefinition"]!, $["Declaration"]!, $["Statement"]!)),
@@ -208,7 +224,8 @@ export const cLanguage = language({
         ),
       ),
 
-    AttributeSpecifier: ($) => seq("__attribute__", "(", "(", repeat($["_AttributeToken"]!), ")", ")"),
+    AttributeSpecifier: ($) =>
+      seq(semanticToken("macro", "__attribute__"), "(", "(", repeat($["_AttributeToken"]!), ")", ")"),
 
     _AttributeToken: ($) =>
       choice(
@@ -229,13 +246,13 @@ export const cLanguage = language({
         seq("[", repeat($["_AttributeToken"]!), "]"),
       ),
 
-    StorageClassSpecifier: () => choice("typedef", "extern", "static", "auto", "register"),
+    StorageClassSpecifier: () => semanticToken("keyword", choice("typedef", "extern", "static", "auto", "register")),
 
-    TypeQualifier: () => choice("const", "volatile", "restrict", "_Atomic"),
+    TypeQualifier: () => semanticToken("keyword", choice("const", "volatile", "restrict", "_Atomic")),
 
-    FunctionSpecifier: () => choice("inline", "_Noreturn"),
+    FunctionSpecifier: () => semanticToken("keyword", choice("inline", "_Noreturn")),
 
-    AtomicTypeSpecifier: ($) => seq("_Atomic", "(", field("type", $["TypeName"]!), ")"),
+    AtomicTypeSpecifier: ($) => seq(semanticToken("keyword", "_Atomic"), "(", field("type", $["TypeName"]!), ")"),
 
     TypeSpecifier: ($) =>
       choice(
@@ -248,39 +265,42 @@ export const cLanguage = language({
       ),
 
     PrimitiveType: () =>
-      choice(
-        "void",
-        "char",
-        "short",
-        "int",
-        "long",
-        "float",
-        "double",
-        "signed",
-        "unsigned",
-        "_Bool",
-        "_Complex",
-        "_Imaginary",
-        "bool",
-        "size_t",
-        "uint8_t",
-        "uint16_t",
-        "uint32_t",
-        "uint64_t",
-        "int8_t",
-        "int16_t",
-        "int32_t",
-        "int64_t",
-        "float32_t",
-        "float64_t",
-        seq("unsigned", choice("char", "short", "int", "long")),
-        seq("signed", choice("char", "short", "int", "long")),
-        seq("long", "long"),
-        seq("unsigned", "long", "long"),
-        seq("long", "double"),
+      semanticToken(
+        "type",
+        choice(
+          "void",
+          "char",
+          "short",
+          "int",
+          "long",
+          "float",
+          "double",
+          "signed",
+          "unsigned",
+          "_Bool",
+          "_Complex",
+          "_Imaginary",
+          "bool",
+          "size_t",
+          "uint8_t",
+          "uint16_t",
+          "uint32_t",
+          "uint64_t",
+          "int8_t",
+          "int16_t",
+          "int32_t",
+          "int64_t",
+          "float32_t",
+          "float64_t",
+          seq("unsigned", choice("char", "short", "int", "long")),
+          seq("signed", choice("char", "short", "int", "long")),
+          seq("long", "long"),
+          seq("unsigned", "long", "long"),
+          seq("long", "double"),
+        ),
       ),
 
-    TypedefName: ($) => field("name", $["IDENTIFIER"]!),
+    TypedefName: ($) => field("name", semanticToken("type", $["IDENTIFIER"]!)),
 
     TypeName: ($) =>
       seq(
@@ -305,9 +325,12 @@ export const cLanguage = language({
     StructSpecifier: ($) =>
       def({
         syntax: seq(
-          "struct",
+          semanticToken("keyword", "struct"),
           choice(
-            seq(field("name", $["IDENTIFIER"]!), optional(field("body", $["StructDeclarationList"]!))),
+            seq(
+              field("name", semanticToken("class", $["IDENTIFIER"]!, ["declaration"])),
+              optional(field("body", $["StructDeclarationList"]!)),
+            ),
             field("body", $["StructDeclarationList"]!),
           ),
         ),
@@ -319,9 +342,12 @@ export const cLanguage = language({
 
     UnionSpecifier: ($) =>
       seq(
-        "union",
+        semanticToken("keyword", "union"),
         choice(
-          seq(field("name", $["IDENTIFIER"]!), optional(field("body", $["StructDeclarationList"]!))),
+          seq(
+            field("name", semanticToken("class", $["IDENTIFIER"]!, ["declaration"])),
+            optional(field("body", $["StructDeclarationList"]!)),
+          ),
           field("body", $["StructDeclarationList"]!),
         ),
       ),
@@ -347,16 +373,23 @@ export const cLanguage = language({
 
     EnumSpecifier: ($) =>
       seq(
-        "enum",
+        semanticToken("keyword", "enum"),
         choice(
-          seq(field("name", $["IDENTIFIER"]!), optional(field("body", $["EnumeratorList"]!))),
+          seq(
+            field("name", semanticToken("type", $["IDENTIFIER"]!, ["declaration"])),
+            optional(field("body", $["EnumeratorList"]!)),
+          ),
           field("body", $["EnumeratorList"]!),
         ),
       ),
 
     EnumeratorList: ($) => seq("{", $["Enumerator"]!, repeat(seq(",", $["Enumerator"]!)), optional(","), "}"),
 
-    Enumerator: ($) => seq(field("name", $["IDENTIFIER"]!), optional(seq("=", field("value", $["Expression"]!)))),
+    Enumerator: ($) =>
+      seq(
+        field("name", semanticToken("enumMember", $["IDENTIFIER"]!, ["declaration"])),
+        optional(seq(semanticToken("operator", "="), field("value", $["Expression"]!))),
+      ),
 
     InitDeclaratorList: ($) => seq($["InitDeclarator"]!, repeat(seq(",", $["InitDeclarator"]!))),
 
@@ -364,7 +397,9 @@ export const cLanguage = language({
       seq(
         field("declarator", $["Declarator"]!),
         repeat($["AttributeSpecifier"]!),
-        optional(seq("=", field("initializer", choice($["InitializerList"]!, $["Expression"]!)))),
+        optional(
+          seq(semanticToken("operator", "="), field("initializer", choice($["InitializerList"]!, $["Expression"]!))),
+        ),
       ),
 
     InitializerList: ($) =>
@@ -381,10 +416,17 @@ export const cLanguage = language({
       ),
 
     Designator: ($) =>
-      choice(seq(".", field("field", $["IDENTIFIER"]!)), seq("[", field("index", $["Expression"]!), "]")),
+      choice(
+        seq(".", field("field", semanticToken("property", $["IDENTIFIER"]!))),
+        seq("[", field("index", $["Expression"]!), "]"),
+      ),
 
     DesignatedInitializer: ($) =>
-      seq(repeat1($["Designator"]!), "=", field("value", choice($["InitializerList"]!, $["Expression"]!))),
+      seq(
+        repeat1($["Designator"]!),
+        semanticToken("operator", "="),
+        field("value", choice($["InitializerList"]!, $["Expression"]!)),
+      ),
 
     Declarator: ($) =>
       seq(
@@ -399,19 +441,27 @@ export const cLanguage = language({
 
     _PointerPrefix: ($) => repeat(seq("*", repeat($["TypeQualifier"]!))),
 
-    VariableDeclarator: ($) => field("name", $["IDENTIFIER"]!),
+    VariableDeclarator: ($) => field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
 
     ArrayDeclarator: ($) =>
-      seq(field("name", $["IDENTIFIER"]!), repeat1(seq("[", optional(field("size", $["Expression"]!)), "]"))),
+      seq(
+        field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+        repeat1(seq("[", optional(field("size", $["Expression"]!)), "]")),
+      ),
 
     FunctionDeclarator: ($) =>
-      seq(field("name", $["IDENTIFIER"]!), "(", optional(field("parameters", $["ParameterList"]!)), ")"),
+      seq(
+        field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+      ),
 
     FunctionPointerDeclarator: ($) =>
       seq(
         "(",
         repeat1(seq("*", repeat($["TypeQualifier"]!))),
-        optional(field("name", $["IDENTIFIER"]!)),
+        optional(field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"]))),
         ")",
         "(",
         optional(field("parameters", $["ParameterList"]!)),
@@ -477,7 +527,7 @@ export const cLanguage = language({
     IfStatement: ($) =>
       prec.right(
         seq(
-          "if",
+          semanticToken("keyword", "if"),
           "(",
           field("condition", $["Expression"]!),
           ")",
@@ -486,27 +536,49 @@ export const cLanguage = language({
         ),
       ),
 
-    _OptionalElse: ($) => optional(seq("else", field("alternative", $["Statement"]!))),
+    _OptionalElse: ($) => optional(seq(semanticToken("keyword", "else"), field("alternative", $["Statement"]!))),
 
     SwitchStatement: ($) =>
-      seq("switch", "(", field("condition", $["Expression"]!), ")", field("body", $["Statement"]!)),
+      seq(
+        semanticToken("keyword", "switch"),
+        "(",
+        field("condition", $["Expression"]!),
+        ")",
+        field("body", $["Statement"]!),
+      ),
 
-    CaseClause: ($) => seq("case", field("value", $["Expression"]!), ":"),
+    CaseClause: ($) => seq(semanticToken("keyword", "case"), field("value", $["Expression"]!), ":"),
 
-    DefaultClause: () => seq("default", ":"),
+    DefaultClause: () => seq(semanticToken("keyword", "default"), ":"),
 
-    LabeledStatement: ($) => seq(field("label", $["IDENTIFIER"]!), ":"),
+    LabeledStatement: ($) => seq(field("label", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])), ":"),
 
-    GotoStatement: ($) => seq("goto", field("label", $["IDENTIFIER"]!), ";"),
+    GotoStatement: ($) =>
+      seq(semanticToken("keyword", "goto"), field("label", semanticToken("variable", $["IDENTIFIER"]!)), ";"),
 
-    WhileStatement: ($) => seq("while", "(", field("condition", $["Expression"]!), ")", field("body", $["Statement"]!)),
+    WhileStatement: ($) =>
+      seq(
+        semanticToken("keyword", "while"),
+        "(",
+        field("condition", $["Expression"]!),
+        ")",
+        field("body", $["Statement"]!),
+      ),
 
     DoWhileStatement: ($) =>
-      seq("do", field("body", $["Statement"]!), "while", "(", field("condition", $["Expression"]!), ")", ";"),
+      seq(
+        semanticToken("keyword", "do"),
+        field("body", $["Statement"]!),
+        semanticToken("keyword", "while"),
+        "(",
+        field("condition", $["Expression"]!),
+        ")",
+        ";",
+      ),
 
     ForStatement: ($) =>
       seq(
-        "for",
+        semanticToken("keyword", "for"),
         "(",
         field("init", choice($["Declaration"]!, $["ExpressionStatement"]!)),
         optional(field("condition", $["Expression"]!)),
@@ -516,11 +588,11 @@ export const cLanguage = language({
         field("body", $["Statement"]!),
       ),
 
-    ReturnStatement: ($) => seq("return", optional(field("value", $["Expression"]!)), ";"),
+    ReturnStatement: ($) => seq(semanticToken("keyword", "return"), optional(field("value", $["Expression"]!)), ";"),
 
-    BreakStatement: () => seq("break", ";"),
+    BreakStatement: () => seq(semanticToken("keyword", "break"), ";"),
 
-    ContinueStatement: () => seq("continue", ";"),
+    ContinueStatement: () => seq(semanticToken("keyword", "continue"), ";"),
 
     // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -539,7 +611,22 @@ export const cLanguage = language({
         C_PREC.ASSIGN,
         seq(
           field("left", $["UnaryExpression"]!),
-          field("operator", choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")),
+          field(
+            "operator",
+            choice(
+              semanticToken("operator", "="),
+              semanticToken("operator", "+="),
+              semanticToken("operator", "-="),
+              semanticToken("operator", "*="),
+              semanticToken("operator", "/="),
+              semanticToken("operator", "%="),
+              semanticToken("operator", "&="),
+              semanticToken("operator", "|="),
+              semanticToken("operator", "^="),
+              semanticToken("operator", "<<="),
+              semanticToken("operator", ">>="),
+            ),
+          ),
           field("right", $["Expression"]!),
         ),
       ),
@@ -549,39 +636,79 @@ export const cLanguage = language({
         C_PREC.CONDITIONAL,
         seq(
           field("condition", $["Expression"]!),
-          "?",
+          semanticToken("operator", "?"),
           field("consequence", $["Expression"]!),
-          ":",
+          semanticToken("operator", ":"),
           field("alternative", $["Expression"]!),
         ),
       ),
 
     BinaryExpression: ($) =>
       choice(
-        prec.left(C_PREC.LOGICAL_OR, seq(field("left", $["Expression"]!), "||", field("right", $["Expression"]!))),
-        prec.left(C_PREC.LOGICAL_AND, seq(field("left", $["Expression"]!), "&&", field("right", $["Expression"]!))),
-        prec.left(C_PREC.BITWISE_OR, seq(field("left", $["Expression"]!), "|", field("right", $["Expression"]!))),
-        prec.left(C_PREC.BITWISE_XOR, seq(field("left", $["Expression"]!), "^", field("right", $["Expression"]!))),
-        prec.left(C_PREC.BITWISE_AND, seq(field("left", $["Expression"]!), "&", field("right", $["Expression"]!))),
+        prec.left(
+          C_PREC.LOGICAL_OR,
+          seq(field("left", $["Expression"]!), semanticToken("operator", "||"), field("right", $["Expression"]!)),
+        ),
+        prec.left(
+          C_PREC.LOGICAL_AND,
+          seq(field("left", $["Expression"]!), semanticToken("operator", "&&"), field("right", $["Expression"]!)),
+        ),
+        prec.left(
+          C_PREC.BITWISE_OR,
+          seq(field("left", $["Expression"]!), semanticToken("operator", "|"), field("right", $["Expression"]!)),
+        ),
+        prec.left(
+          C_PREC.BITWISE_XOR,
+          seq(field("left", $["Expression"]!), semanticToken("operator", "^"), field("right", $["Expression"]!)),
+        ),
+        prec.left(
+          C_PREC.BITWISE_AND,
+          seq(field("left", $["Expression"]!), semanticToken("operator", "&"), field("right", $["Expression"]!)),
+        ),
         prec.left(
           C_PREC.EQUALITY,
-          seq(field("left", $["Expression"]!), choice("==", "!="), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            choice(semanticToken("operator", "=="), semanticToken("operator", "!=")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           C_PREC.RELATIONAL,
-          seq(field("left", $["Expression"]!), choice("<", "<=", ">", ">="), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            choice(
+              semanticToken("operator", "<"),
+              semanticToken("operator", "<="),
+              semanticToken("operator", ">"),
+              semanticToken("operator", ">="),
+            ),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           C_PREC.SHIFT,
-          seq(field("left", $["Expression"]!), choice("<<", ">>"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            choice(semanticToken("operator", "<<"), semanticToken("operator", ">>")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           C_PREC.ADDITIVE,
-          seq(field("left", $["Expression"]!), choice("+", "-"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            choice(semanticToken("operator", "+"), semanticToken("operator", "-")),
+            field("right", $["Expression"]!),
+          ),
         ),
         prec.left(
           C_PREC.MULTIPLICATIVE,
-          seq(field("left", $["Expression"]!), choice("*", "/", "%"), field("right", $["Expression"]!)),
+          seq(
+            field("left", $["Expression"]!),
+            choice(semanticToken("operator", "*"), semanticToken("operator", "/"), semanticToken("operator", "%")),
+            field("right", $["Expression"]!),
+          ),
         ),
       ),
 
@@ -590,10 +717,32 @@ export const cLanguage = language({
 
     UnaryExpression: ($) =>
       choice(
-        prec.right(C_PREC.UNARY, seq(choice("-", "+", "!", "~", "*", "&"), field("operand", $["Expression"]!))),
-        prec.right(C_PREC.UNARY, seq(choice("++", "--"), field("operand", $["UnaryExpression"]!))),
-        prec.right(C_PREC.UNARY, seq("sizeof", "(", field("type", choice($["TypeName"]!, $["Expression"]!)), ")")),
-        prec.right(C_PREC.UNARY, seq("sizeof", field("operand", $["IDENTIFIER"]!))),
+        prec.right(
+          C_PREC.UNARY,
+          seq(
+            choice(
+              semanticToken("operator", "-"),
+              semanticToken("operator", "+"),
+              semanticToken("operator", "!"),
+              semanticToken("operator", "~"),
+              semanticToken("operator", "*"),
+              semanticToken("operator", "&"),
+            ),
+            field("operand", $["Expression"]!),
+          ),
+        ),
+        prec.right(
+          C_PREC.UNARY,
+          seq(
+            choice(semanticToken("operator", "++"), semanticToken("operator", "--")),
+            field("operand", $["UnaryExpression"]!),
+          ),
+        ),
+        prec.right(
+          C_PREC.UNARY,
+          seq(semanticToken("keyword", "sizeof"), "(", field("type", choice($["TypeName"]!, $["Expression"]!)), ")"),
+        ),
+        prec.right(C_PREC.UNARY, seq(semanticToken("keyword", "sizeof"), field("operand", $["IDENTIFIER"]!))),
         $["CastExpression"]!,
         $["PostfixExpression"]!,
       ),
@@ -624,12 +773,29 @@ export const cLanguage = language({
       prec(C_PREC.POSTFIX, seq(field("array", $["PostfixExpression"]!), "[", field("index", $["Expression"]!), "]")),
 
     MemberExpression: ($) =>
-      prec(C_PREC.POSTFIX, seq(field("target", $["PostfixExpression"]!), ".", field("field", $["IDENTIFIER"]!))),
+      prec(
+        C_PREC.POSTFIX,
+        seq(field("target", $["PostfixExpression"]!), ".", field("field", semanticToken("property", $["IDENTIFIER"]!))),
+      ),
 
     PointerMemberExpression: ($) =>
-      prec(C_PREC.POSTFIX, seq(field("target", $["PostfixExpression"]!), "->", field("field", $["IDENTIFIER"]!))),
+      prec(
+        C_PREC.POSTFIX,
+        seq(
+          field("target", $["PostfixExpression"]!),
+          semanticToken("operator", "->"),
+          field("field", semanticToken("property", $["IDENTIFIER"]!)),
+        ),
+      ),
 
-    PostfixIncrement: ($) => prec(C_PREC.POSTFIX, seq(field("operand", $["PostfixExpression"]!), choice("++", "--"))),
+    PostfixIncrement: ($) =>
+      prec(
+        C_PREC.POSTFIX,
+        seq(
+          field("operand", $["PostfixExpression"]!),
+          choice(semanticToken("operator", "++"), semanticToken("operator", "--")),
+        ),
+      ),
 
     PrimaryExpression: ($) =>
       choice(
@@ -642,14 +808,17 @@ export const cLanguage = language({
 
     // ── Lexical Terminals ────────────────────────────────────────────────────
 
-    IDENTIFIER: () => /[A-Za-z_][A-Za-z0-9_]*/,
+    IDENTIFIER: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
 
     NUMBER: () =>
-      /(?:0[xX][0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/,
+      semanticToken(
+        "number",
+        /(?:0[xX][0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/,
+      ),
 
-    STRING_LITERAL: () => /"(?:[^"\\]|\\.)*"/,
+    STRING_LITERAL: () => semanticToken("string", /"(?:[^"\\]|\\.)*"/),
 
-    CHAR_LITERAL: () => /'(?:[^'\\]|\\.)*'/,
+    CHAR_LITERAL: () => semanticToken("string", /'(?:[^'\\]|\\.)*'/),
   },
   ui: {
     toolbarButtons: [

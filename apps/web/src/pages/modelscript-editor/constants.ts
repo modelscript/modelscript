@@ -1839,9 +1839,25 @@ ASCII
     domain: "Mechanics & Multibody",
     description:
       "5 MW variable-speed pitch-controlled offshore wind turbine coupling aerodynamic rotor torque, 2-mass flexible drivetrain + 1:97 nacelle planetary gearbox, generator torque control, and PI blade pitch regulation.",
-    tags: ["VR", "Modelica", "Wind Turbine", "Drivetrain", "Pitch Control", "Renewable"],
+    tags: ["VR", "3D", "Modelica", "Wind Turbine", "Drivetrain", "Pitch Control", "Renewable"],
     lang: "modelica",
     code: `model OffshoreWindTurbine5MW "5 MW variable-speed wind turbine drivetrain, nacelle gearbox & blade pitch controller"
+  package Visualizers "Lightweight 3D MultiBody visualizer shapes"
+    model FixedShape "Fixed-geometry 3D primitive shape"
+      parameter String shapeType = "box" "Shape primitive";
+      parameter Real r[3] = {0, 0, 0} "Origin position (m)";
+      parameter Real r_shape[3] = {0, 0, 0} "Local shape offset (m)";
+      parameter Real lengthDirection[3] = {1, 0, 0} "Length axis";
+      parameter Real widthDirection[3] = {0, 1, 0} "Width axis";
+      parameter Real length = 1.0 "Length (m)";
+      parameter Real width = 1.0 "Width (m)";
+      parameter Real height = 1.0 "Height (m)";
+      parameter Real extra = 0.0 "Extra shape parameter";
+      parameter Real color[3] = {220, 225, 232} "RGB color";
+      Real R_T[3, 3] "Rotation matrix";
+    end FixedShape;
+  end Visualizers;
+
   parameter Real rho = 1.225 "Air density (kg/m3)";
   parameter Real R_blade = 63.0 "Rotor blade radius (m)";
   parameter Real N_gear = 97.0 "Nacelle planetary gearbox ratio";
@@ -1861,6 +1877,7 @@ ASCII
   Real omega_r(start = 1.18) "Rotor low-speed shaft velocity (rad/s)";
   Real omega_g(start = 114.46) "Generator high-speed shaft velocity (rad/s)";
   Real theta_twist(start = 0.0042) "Drivetrain torsional shaft twist (rad)";
+  Real theta_rotor(start = 0.0) "Rotor azimuth angle (rad)";
   Real beta_deg(start = 4.5) "Collective blade pitch angle (deg)";
   Real pitch_int(start = 4.5) "Blade pitch PI integrator state (deg)";
 
@@ -1874,6 +1891,75 @@ ASCII
   Real beta_cmd "Clamped blade pitch command (deg)";
   Real P_elec_MW "Net electrical power output (MW)";
   Real rpm_rotor "Rotor speed (rpm)";
+
+  Visualizers.FixedShape tower(
+    shapeType = "cylinder",
+    r = {0, 0, 0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {1, 0, 0},
+    length = 90.0,
+    width = 6.0,
+    height = 6.0,
+    color = {215, 222, 230}
+  ) "Tubular offshore steel tower";
+
+  Visualizers.FixedShape nacelle(
+    shapeType = "box",
+    r = {0, 91.5, -5.0},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 16.0,
+    width = 6.2,
+    height = 6.2,
+    color = {232, 237, 242}
+  ) "Nacelle housing & 1:97 planetary gearbox";
+
+  Visualizers.FixedShape hub(
+    shapeType = "cone",
+    r = {0, 91.5, 11.0},
+    lengthDirection = {0, 0, 1},
+    widthDirection = {1, 0, 0},
+    length = 6.5,
+    width = 5.4,
+    height = 5.4,
+    color = {200, 210, 220}
+  ) "Aerodynamic rotor spinner hub";
+
+  Visualizers.FixedShape blade1(
+    shapeType = "box",
+    r = {0, 91.5, 13.5},
+    r_shape = {0, 0, 0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {1, 0, 0},
+    length = 63.0,
+    width = 3.2,
+    height = 0.9,
+    color = {245, 248, 252}
+  ) "Rotor blade 1";
+
+  Visualizers.FixedShape blade2(
+    shapeType = "box",
+    r = {0, 91.5, 13.5},
+    r_shape = {0, 0, 0},
+    lengthDirection = {0.8660254, -0.5, 0},
+    widthDirection = {0.5, 0.8660254, 0},
+    length = 63.0,
+    width = 3.2,
+    height = 0.9,
+    color = {245, 248, 252}
+  ) "Rotor blade 2";
+
+  Visualizers.FixedShape blade3(
+    shapeType = "box",
+    r = {0, 91.5, 13.5},
+    r_shape = {0, 0, 0},
+    lengthDirection = {-0.8660254, -0.5, 0},
+    widthDirection = {0.5, -0.8660254, 0},
+    length = 63.0,
+    width = 3.2,
+    height = 0.9,
+    color = {245, 248, 252}
+  ) "Rotor blade 3";
 equation
   v_wind = v_wind_mean + v_gust_amp * sin(0.35 * time);
   tsr = omega_r * R_blade / (if v_wind > 1.0 then v_wind else 1.0);
@@ -1886,6 +1972,7 @@ equation
   T_gen = P_rated / (eta_gear * (if omega_g > 10.0 then omega_g else 10.0));
 
   der(theta_twist) = omega_r - omega_g / N_gear;
+  der(theta_rotor) = omega_r;
   J_rotor * der(omega_r) = T_aero - T_shaft;
   J_gen * der(omega_g) = (T_shaft / N_gear) - T_gen;
 
@@ -1896,6 +1983,13 @@ equation
 
   P_elec_MW = eta_gear * T_gen * omega_g * 1.0e-6;
   rpm_rotor = omega_r * 9.54929659;
+
+  tower.R_T = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  nacelle.R_T = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  hub.R_T = {{cos(theta_rotor), -sin(theta_rotor), 0}, {sin(theta_rotor), cos(theta_rotor), 0}, {0, 0, 1}};
+  blade1.R_T = {{cos(theta_rotor), -sin(theta_rotor), 0}, {sin(theta_rotor), cos(theta_rotor), 0}, {0, 0, 1}};
+  blade2.R_T = {{cos(theta_rotor), -sin(theta_rotor), 0}, {sin(theta_rotor), cos(theta_rotor), 0}, {0, 0, 1}};
+  blade3.R_T = {{cos(theta_rotor), -sin(theta_rotor), 0}, {sin(theta_rotor), cos(theta_rotor), 0}, {0, 0, 1}};
 
   annotation(experiment(StartTime = 0, StopTime = 30, Interval = 0.1));
 end OffshoreWindTurbine5MW;`,

@@ -18,7 +18,57 @@ import { computeSteadyStateInit } from "../dae/init-steady-state.js";
 import { PsseErrorCode } from "../errors.js";
 import type { PsseTransientResult } from "../solver/ac-powerflow.js";
 import { solveContinuationPowerFlow } from "../solver/continuation-powerflow.js";
-import type { PsseCase, PsseDiagnostic } from "../types.js";
+import type { PsseCase, PsseDiagnostic, SourceSpan } from "../types.js";
+
+const DEFAULT_PSSE_SPAN: SourceSpan = { startOffset: 0, endOffset: 1, line: 1, column: 1 };
+
+function resolveSpan(span?: SourceSpan, fallback?: SourceSpan): SourceSpan {
+  const s = span ?? fallback ?? DEFAULT_PSSE_SPAN;
+  const startOffset = Math.max(0, s.startOffset);
+  const endOffset = s.endOffset > startOffset ? s.endOffset : startOffset + 1;
+  return {
+    startOffset,
+    endOffset,
+    line: Math.max(1, s.line),
+    column: Math.max(1, s.column),
+  };
+}
+
+function makeDiag(
+  severity: PsseDiagnostic["severity"],
+  code: string,
+  message: string,
+  span?: SourceSpan,
+  fallback?: SourceSpan,
+  rigor?: PsseDiagnostic["rigor"],
+): PsseDiagnostic {
+  const s = resolveSpan(span, fallback);
+  return {
+    severity,
+    code,
+    message,
+    startOffset: s.startOffset,
+    endOffset: s.endOffset,
+    line: s.line,
+    column: s.column,
+    ...(rigor ? { rigor } : {}),
+  };
+}
+
+function resolveSignalSpan(
+  psseCase: PsseCase | undefined,
+  signalKey: string,
+  fallback?: SourceSpan,
+): SourceSpan | undefined {
+  if (!psseCase) return fallback;
+  const match = /(\d+)$/.exec(signalKey);
+  if (match) {
+    const busNum = Number.parseInt(match[1]!, 10);
+    const busSpan = psseCase.buses.get(busNum)?.span;
+    if (busSpan) return busSpan;
+  }
+  return fallback ?? psseCase.header.span;
+}
 
 export interface FormalRasSchemeInput {
   id: string;
@@ -26,9 +76,11 @@ export interface FormalRasSchemeInput {
   triggerTag?: string | undefined;
   /** Optional guard predicate that disables or enables this scheme under a relay tag. */
   guardTag?: string | undefined;
+  span?: SourceSpan | undefined;
   actions: Array<{
     kind: "open_branch" | "close_branch" | "trip_generator" | "shed_load" | "restore_load";
     target: string;
+    span?: SourceSpan | undefined;
   }>;
 }
 
@@ -156,14 +208,16 @@ export function verifyRasSpsBmc(schemes: readonly FormalRasSchemeInput[]): PsseD
           solver.destroy();
 
           if (sat.status === "SAT") {
-            diagnostics.push({
-              severity: PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
-              code: PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
-              message: PsseErrorCode.RAS_SPS_RACE_CONDITION.message(actA.target, sA.id, sB.id),
-              startOffset: 0,
-              endOffset: 0,
-              rigor: "rigorous",
-            });
+            diagnostics.push(
+              makeDiag(
+                PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
+                PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
+                PsseErrorCode.RAS_SPS_RACE_CONDITION.message(actA.target, sA.id, sB.id),
+                actA.span ?? sA.span,
+                actB.span ?? sB.span,
+                "rigorous",
+              ),
+            );
           }
         }
       }
@@ -188,58 +242,60 @@ export function verifyDyrProtectionCoordinationSmt(c: PsseCase): PsseDiagnostic[
     if (m.startsWith("FRQTP") || m.startsWith("FRQDC") || m.startsWith("VTGTP") || m.startsWith("VTGDC")) {
       const lo = rec.namedParams["FL"] ?? rec.namedParams["VL"] ?? rec.con[0];
       const hi = rec.namedParams["FU"] ?? rec.namedParams["VU"] ?? rec.con[1];
+      const recFallback = c.buses.get(rec.ibus)?.span ?? c.header.span;
       if (lo !== undefined && hi !== undefined && lo > 0 && hi > 0 && lo >= hi) {
-        diagnostics.push({
-          severity: PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
-          code: PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
-          message: PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
-            `Bus ${rec.ibus} (${rec.model})`,
-            `under-trip <= ${lo}`,
-            `over-trip >= ${hi}`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
+              `Bus ${rec.ibus} (${rec.model})`,
+              `under-trip <= ${lo}`,
+              `over-trip >= ${hi}`,
+            ),
+            rec.span,
+            recFallback,
+            "rigorous",
           ),
-          startOffset: rec.span?.startOffset ?? 0,
-          endOffset: rec.span?.endOffset ?? 0,
-          line: rec.span?.line,
-          column: rec.span?.column,
-          rigor: "rigorous",
-        });
+        );
       }
     } else if (m.startsWith("LDSH") || m.startsWith("LSHED") || m.startsWith("UVLS")) {
       // Multi-stage load-shedding relays: F1 > F2 > F3 (or V1 > V2 > V3) must be strictly descending
+      const recFallback = c.buses.get(rec.ibus)?.span ?? c.header.span;
       const s1 = rec.namedParams["F1"] ?? rec.namedParams["V1"] ?? rec.con[0];
       const s2 = rec.namedParams["F2"] ?? rec.namedParams["V2"] ?? rec.con[3];
       const s3 = rec.namedParams["F3"] ?? rec.namedParams["V3"] ?? rec.con[6];
       if (s1 !== undefined && s2 !== undefined && s1 > 0 && s2 > 0 && s1 <= s2) {
-        diagnostics.push({
-          severity: PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
-          code: PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
-          message: PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
-            `Bus ${rec.ibus} (${rec.model})`,
-            `Stage 1 (${s1})`,
-            `Stage 2 (${s2})`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
+              `Bus ${rec.ibus} (${rec.model})`,
+              `Stage 1 (${s1})`,
+              `Stage 2 (${s2})`,
+            ),
+            rec.span,
+            recFallback,
+            "rigorous",
           ),
-          startOffset: rec.span?.startOffset ?? 0,
-          endOffset: rec.span?.endOffset ?? 0,
-          line: rec.span?.line,
-          column: rec.span?.column,
-          rigor: "rigorous",
-        });
+        );
       }
       if (s2 !== undefined && s3 !== undefined && s2 > 0 && s3 > 0 && s2 <= s3) {
-        diagnostics.push({
-          severity: PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
-          code: PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
-          message: PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
-            `Bus ${rec.ibus} (${rec.model})`,
-            `Stage 2 (${s2})`,
-            `Stage 3 (${s3})`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.severity,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.code,
+            PsseErrorCode.RAS_SPS_RACE_CONDITION.message(
+              `Bus ${rec.ibus} (${rec.model})`,
+              `Stage 2 (${s2})`,
+              `Stage 3 (${s3})`,
+            ),
+            rec.span,
+            recFallback,
+            "rigorous",
           ),
-          startOffset: rec.span?.startOffset ?? 0,
-          endOffset: rec.span?.endOffset ?? 0,
-          line: rec.span?.line,
-          column: rec.span?.column,
-          rigor: "rigorous",
-        });
+        );
       }
     }
   }
@@ -367,15 +423,13 @@ export function analyzeFrequencyNadirReachability(
 
   const diagnostic: PsseDiagnostic | undefined = safe
     ? undefined
-    : {
-        severity: PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.severity,
-        code: PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.code,
-        message: PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.message(worstFreqHz, uflsHz, lossMw, hEq),
-        startOffset: c.header.span?.startOffset ?? 0,
-        endOffset: c.header.span?.endOffset ?? 0,
-        line: c.header.span?.line,
-        column: c.header.span?.column,
-      };
+    : makeDiag(
+        PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.severity,
+        PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.code,
+        PsseErrorCode.FREQUENCY_NADIR_UFLS_BREACH.message(worstFreqHz, uflsHz, lossMw, hEq),
+        c.header.span,
+        onlineGens[0]?.span,
+      );
 
   // Non-convex ConstrainedZonotope governor deadband/saturation clipping + TaylorModel sin(delta) swing envelope
   const czGov = new ConstrainedZonotope(
@@ -413,6 +467,8 @@ export interface PsseStlVerifyOptions {
   /** Optional post-fault recovery start time in seconds (default: sim.summary.faultClearSec + 0.5). */
   recoveryStartSec?: number | undefined;
   vRecoveryMinPu?: number | undefined;
+  psseCase?: PsseCase | undefined;
+  span?: SourceSpan | undefined;
 }
 
 /**
@@ -468,13 +524,15 @@ export function verifyPsseTrajectoryStl(
     if (ev.robustness < overallMinRho) overallMinRho = ev.robustness;
     if (!ev.isSatisfied) {
       anyViolated = true;
-      diagnostics.push({
-        severity: PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
-        code: PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
-        message: PsseErrorCode.NERC_PRC_STL_VIOLATION.message(vk, ev.robustness, ev.timeOfWorstViolation ?? 0),
-        startOffset: 0,
-        endOffset: 0,
-      });
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.message(vk, ev.robustness, ev.timeOfWorstViolation ?? 0),
+          resolveSignalSpan(options.psseCase, vk, options.span),
+          options.span ?? options.psseCase?.header.span,
+        ),
+      );
     }
   }
 
@@ -487,13 +545,15 @@ export function verifyPsseTrajectoryStl(
     if (ev.robustness < overallMinRho) overallMinRho = ev.robustness;
     if (!ev.isSatisfied) {
       anyViolated = true;
-      diagnostics.push({
-        severity: PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
-        code: PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
-        message: PsseErrorCode.NERC_PRC_STL_VIOLATION.message(fk, ev.robustness, ev.timeOfWorstViolation ?? 0),
-        startOffset: 0,
-        endOffset: 0,
-      });
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.message(fk, ev.robustness, ev.timeOfWorstViolation ?? 0),
+          resolveSignalSpan(options.psseCase, fk, options.span),
+          options.span ?? options.psseCase?.header.span,
+        ),
+      );
     }
   }
 
@@ -504,17 +564,18 @@ export function verifyPsseTrajectoryStl(
     overallMinRho = Math.min(rhoV, rhoF);
     if (overallMinRho < 0) {
       anyViolated = true;
-      diagnostics.push({
-        severity: PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
-        code: PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
-        message: PsseErrorCode.NERC_PRC_STL_VIOLATION.message(
-          rhoV < rhoF ? "summary.minBusVoltagePu" : "summary.maxFreqDeviationHz",
-          overallMinRho,
-          sim.summary.faultClearSec,
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.severity,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.code,
+          PsseErrorCode.NERC_PRC_STL_VIOLATION.message(
+            rhoV < rhoF ? "summary.minBusVoltagePu" : "summary.maxFreqDeviationHz",
+            overallMinRho,
+            sim.summary.faultClearSec,
+          ),
+          options.span ?? options.psseCase?.header.span,
         ),
-        startOffset: 0,
-        endOffset: 0,
-      });
+      );
     }
   }
 
@@ -576,15 +637,15 @@ export function verifyCriticalClearingBarrier(
     if (pmPu >= pMaxPost) {
       minCctSec = 0;
       criticalMachine = key;
-      diagnostics.push({
-        severity: PsseErrorCode.CRITICAL_CLEARING_BARRIER.severity,
-        code: PsseErrorCode.CRITICAL_CLEARING_BARRIER.code,
-        message: PsseErrorCode.CRITICAL_CLEARING_BARRIER.message(g.i, g.id.trim() || "1", 0, clearingSec * 1e3),
-        startOffset: g.span?.startOffset ?? 0,
-        endOffset: g.span?.endOffset ?? 0,
-        line: g.span?.line,
-        column: g.span?.column,
-      });
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.severity,
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.code,
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.message(g.i, g.id.trim() || "1", 0, clearingSec * 1e3),
+          g.span,
+          c.buses.get(g.i)?.span ?? c.header.span,
+        ),
+      );
       continue;
     }
 
@@ -621,20 +682,15 @@ export function verifyCriticalClearingBarrier(
       criticalMachine = key;
     }
     if (cctSec < clearingSec || initialRadius >= unsafeRadius || !barrier.candidateFound) {
-      diagnostics.push({
-        severity: PsseErrorCode.CRITICAL_CLEARING_BARRIER.severity,
-        code: PsseErrorCode.CRITICAL_CLEARING_BARRIER.code,
-        message: PsseErrorCode.CRITICAL_CLEARING_BARRIER.message(
-          g.i,
-          g.id.trim() || "1",
-          cctSec * 1e3,
-          clearingSec * 1e3,
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.severity,
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.code,
+          PsseErrorCode.CRITICAL_CLEARING_BARRIER.message(g.i, g.id.trim() || "1", cctSec * 1e3, clearingSec * 1e3),
+          g.span,
+          c.buses.get(g.i)?.span ?? c.header.span,
         ),
-        startOffset: g.span?.startOffset ?? 0,
-        endOffset: g.span?.endOffset ?? 0,
-        line: g.span?.line,
-        column: g.span?.column,
-      });
+      );
     }
   }
 
@@ -714,16 +770,16 @@ export function verifyPocketInfeasibilityHc4(c: PsseCase): PsseDiagnostic[] {
       vBox,
     );
     if (Number.isFinite(transferInterval.hi) && sDemandMva > 1.5 * transferInterval.hi) {
-      diagnostics.push({
-        severity: PsseErrorCode.UNSOLVABLE_LOAD_POCKET.severity,
-        code: PsseErrorCode.UNSOLVABLE_LOAD_POCKET.code,
-        message: PsseErrorCode.UNSOLVABLE_LOAD_POCKET.message(busId, sDemandMva, transferInterval.hi),
-        startOffset: (load.span ?? b.span)?.startOffset ?? 0,
-        endOffset: (load.span ?? b.span)?.endOffset ?? 0,
-        line: (load.span ?? b.span)?.line,
-        column: (load.span ?? b.span)?.column,
-        rigor: "rigorous",
-      });
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.UNSOLVABLE_LOAD_POCKET.severity,
+          PsseErrorCode.UNSOLVABLE_LOAD_POCKET.code,
+          PsseErrorCode.UNSOLVABLE_LOAD_POCKET.message(busId, sDemandMva, transferInterval.hi),
+          load.span ?? b.span,
+          c.header.span,
+          "rigorous",
+        ),
+      );
     }
   }
   return diagnostics;
@@ -749,36 +805,37 @@ export function verifyTrueSteadyStateInit(c: PsseCase): PsseDiagnostic[] {
       if (exc) {
         const vrMax = exc.namedParams["VRMAX"];
         const vrMin = exc.namedParams["VRMIN"];
+        const genFallback = c.buses.get(g.i)?.span ?? c.header.span;
         if (vrMax !== undefined && vrMax > 0 && gInit.efd0 > vrMax) {
-          diagnostics.push({
-            severity: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.severity,
-            code: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.code,
-            message: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.message(
-              gId,
-              g.i,
-              `solved STRT Efd0=${gInit.efd0.toFixed(3)} p.u. exceeds exciter '${exc.model}' VRMAX=${vrMax.toFixed(3)} p.u.`,
+          diagnostics.push(
+            makeDiag(
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.severity,
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.code,
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.message(
+                gId,
+                g.i,
+                `solved STRT Efd0=${gInit.efd0.toFixed(3)} p.u. exceeds exciter '${exc.model}' VRMAX=${vrMax.toFixed(3)} p.u.`,
+              ),
+              exc.span ?? g.span,
+              genFallback,
+              "float-sound",
             ),
-            startOffset: (exc.span ?? g.span)?.startOffset ?? 0,
-            endOffset: (exc.span ?? g.span)?.endOffset ?? 0,
-            line: (exc.span ?? g.span)?.line,
-            column: (exc.span ?? g.span)?.column,
-            rigor: "float-sound",
-          });
+          );
         } else if (vrMin !== undefined && gInit.efd0 < vrMin) {
-          diagnostics.push({
-            severity: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.severity,
-            code: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.code,
-            message: PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.message(
-              gId,
-              g.i,
-              `solved STRT Efd0=${gInit.efd0.toFixed(3)} p.u. is below exciter '${exc.model}' VRMIN=${vrMin.toFixed(3)} p.u.`,
+          diagnostics.push(
+            makeDiag(
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.severity,
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.code,
+              PsseErrorCode.DYR_INITIAL_CONDITION_SUSPECT.message(
+                gId,
+                g.i,
+                `solved STRT Efd0=${gInit.efd0.toFixed(3)} p.u. is below exciter '${exc.model}' VRMIN=${vrMin.toFixed(3)} p.u.`,
+              ),
+              exc.span ?? g.span,
+              genFallback,
+              "float-sound",
             ),
-            startOffset: (exc.span ?? g.span)?.startOffset ?? 0,
-            endOffset: (exc.span ?? g.span)?.endOffset ?? 0,
-            line: (exc.span ?? g.span)?.line,
-            column: (exc.span ?? g.span)?.column,
-            rigor: "float-sound",
-          });
+          );
         }
       }
     }
@@ -801,16 +858,16 @@ export function verifyVoltageCollapseMarginPalc(
   try {
     const cpf = solveContinuationPowerFlow(c, { maxSteps: 25, stepSize: 0.1, traceLowerBranch: false });
     if (Number.isFinite(cpf.lambdaMax) && cpf.lambdaMax < minLoadingMarginPu) {
-      diagnostics.push({
-        severity: PsseErrorCode.JACOBIAN_VOLTAGE_COLLAPSE.severity,
-        code: PsseErrorCode.JACOBIAN_VOLTAGE_COLLAPSE.code,
-        message: `PALC continuation power flow indicates low voltage-collapse loading margin (λ_max=${cpf.lambdaMax.toFixed(3)} < ${minLoadingMarginPu.toFixed(2)}, margin=${cpf.marginMw.toFixed(1)} MW).`,
-        startOffset: c.header.span?.startOffset ?? 0,
-        endOffset: c.header.span?.endOffset ?? 0,
-        line: c.header.span?.line,
-        column: c.header.span?.column,
-        rigor: "heuristic",
-      });
+      diagnostics.push(
+        makeDiag(
+          PsseErrorCode.JACOBIAN_VOLTAGE_COLLAPSE.severity,
+          PsseErrorCode.JACOBIAN_VOLTAGE_COLLAPSE.code,
+          `PALC continuation power flow indicates low voltage-collapse loading margin (λ_max=${cpf.lambdaMax.toFixed(3)} < ${minLoadingMarginPu.toFixed(2)}, margin=${cpf.marginMw.toFixed(1)} MW).`,
+          c.header.span,
+          c.buses.values().next().value?.span,
+          "heuristic",
+        ),
+      );
     }
     return { lambdaMax: cpf.lambdaMax, diagnostics };
   } catch {

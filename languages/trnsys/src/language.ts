@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInTrnsysLibrarySync } from "./catalog/library-package-adapter.js";
 import { TrnsysErrorCode } from "./errors.js";
 import { trnsysIndexing } from "./indexing.js";
@@ -44,85 +44,108 @@ export const trnsysLanguage = language({
         ),
       ),
 
-    VersionCard: ($) => seq("VERSION", field("version", $["NumberLiteral"]!)),
+    VersionCard: ($) => seq(semanticToken("keyword", "VERSION"), field("version", $["NumberLiteral"]!)),
 
     SimulationCard: ($) =>
       seq(
-        "SIMULATION",
+        semanticToken("keyword", "SIMULATION"),
         field("tStart", $["ValueToken"]!),
         field("tStop", $["ValueToken"]!),
         field("dt", $["ValueToken"]!),
       ),
 
     TolerancesCard: ($) =>
-      seq("TOLERANCES", field("integration", $["NumberLiteral"]!), field("convergence", $["NumberLiteral"]!)),
+      seq(
+        semanticToken("keyword", "TOLERANCES"),
+        field("integration", $["NumberLiteral"]!),
+        field("convergence", $["NumberLiteral"]!),
+      ),
 
     LimitsCard: ($) =>
       seq(
-        "LIMITS",
+        semanticToken("keyword", "LIMITS"),
         field("maxIterations", $["NumberLiteral"]!),
         field("maxWarnings", $["NumberLiteral"]!),
         optional(field("traceLimit", $["NumberLiteral"]!)),
       ),
 
-    DfqCard: ($) => seq("DFQ", field("method", $["NumberLiteral"]!)),
+    DfqCard: ($) => seq(semanticToken("keyword", "DFQ"), field("method", $["NumberLiteral"]!)),
 
-    WidthCard: ($) => seq("WIDTH", field("columns", $["NumberLiteral"]!)),
+    WidthCard: ($) => seq(semanticToken("keyword", "WIDTH"), field("columns", $["NumberLiteral"]!)),
 
-    ListCard: () => choice("LIST", "NOLIST"),
+    ListCard: () => semanticToken("keyword", choice("LIST", "NOLIST")),
 
-    MapCard: () => "MAP",
+    MapCard: () => semanticToken("keyword", "MAP"),
 
-    ConstantsCard: ($) => seq("CONSTANTS", field("count", $["NumberLiteral"]!), repeat($["Assignment"]!)),
+    ConstantsCard: ($) =>
+      seq(semanticToken("keyword", "CONSTANTS"), field("count", $["NumberLiteral"]!), repeat($["Assignment"]!)),
 
-    EquationsCard: ($) => seq("EQUATIONS", field("count", $["NumberLiteral"]!), repeat($["Assignment"]!)),
+    EquationsCard: ($) =>
+      seq(semanticToken("keyword", "EQUATIONS"), field("count", $["NumberLiteral"]!), repeat($["Assignment"]!)),
 
-    Assignment: ($) => seq(field("name", $["Identifier"]!), "=", field("expression", $["Expression"]!)),
+    Assignment: ($) =>
+      seq(
+        field("name", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("expression", $["Expression"]!),
+      ),
 
-    Expression: ($) => seq($["ExprAtom"]!, repeat(seq(choice("+", "-", "*", "/", "^"), $["ExprAtom"]!))),
+    Expression: ($) =>
+      seq($["ExprAtom"]!, repeat(seq(semanticToken("operator", choice("+", "-", "*", "/", "^")), $["ExprAtom"]!))),
 
     ExprAtom: ($) =>
       choice(
         seq("(", $["Expression"]!, ")"),
-        seq($["Identifier"]!, "(", optional(seq($["Expression"]!, repeat(seq(",", $["Expression"]!)))), ")"),
+        seq(
+          semanticToken("function", $["Identifier"]!),
+          "(",
+          optional(seq($["Expression"]!, repeat(seq(",", $["Expression"]!)))),
+          ")",
+        ),
         $["NumberLiteral"]!,
         $["Identifier"]!,
       ),
 
     UnitCard: ($) =>
       seq(
-        "UNIT",
+        semanticToken("keyword", "UNIT"),
         field("unitNumber", $["NumberLiteral"]!),
-        "TYPE",
+        semanticToken("keyword", "TYPE"),
         field("typeNumber", $["NumberLiteral"]!),
-        optional(field("label", $["Identifier"]!)),
+        optional(field("label", semanticToken("class", $["Identifier"]!, ["declaration"]))),
       ),
 
-    ParametersCard: ($) => seq("PARAMETERS", field("count", $["NumberLiteral"]!), repeat($["ValueToken"]!)),
+    ParametersCard: ($) =>
+      seq(semanticToken("keyword", "PARAMETERS"), field("count", $["NumberLiteral"]!), repeat($["ValueToken"]!)),
 
     InputsCard: ($) =>
-      seq("INPUTS", field("count", $["NumberLiteral"]!), repeat(choice($["InputConnection"]!, $["ValueToken"]!))),
+      seq(
+        semanticToken("keyword", "INPUTS"),
+        field("count", $["NumberLiteral"]!),
+        repeat(choice($["InputConnection"]!, $["ValueToken"]!)),
+      ),
 
     InputConnection: ($) =>
       seq(field("sourceUnit", $["NumberLiteral"]!), ",", field("outputIndex", $["NumberLiteral"]!)),
 
-    DerivativesCard: ($) => seq("DERIVATIVES", field("count", $["NumberLiteral"]!), repeat($["ValueToken"]!)),
+    DerivativesCard: ($) =>
+      seq(semanticToken("keyword", "DERIVATIVES"), field("count", $["NumberLiteral"]!), repeat($["ValueToken"]!)),
 
     AssignCard: ($) =>
       seq(
-        "ASSIGN",
+        semanticToken("keyword", "ASSIGN"),
         field("filename", choice($["StringLiteral"]!, $["Identifier"]!)),
         field("logicalUnit", $["NumberLiteral"]!),
       ),
 
-    EndCard: () => "END",
+    EndCard: () => semanticToken("keyword", "END"),
 
     ValueToken: ($) => choice($["NumberLiteral"]!, $["Identifier"]!),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:![^\r\n]*|\*[^\r\n]*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:![^\r\n]*|\*[^\r\n]*)/),
   },
 });
 

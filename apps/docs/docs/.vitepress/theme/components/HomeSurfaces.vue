@@ -1,11 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
+import { isHomeEditorInstallEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import { type Tone, toneStyle } from "../data/tones";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
+
+const HomeVsCode = isHomeEditorInstallEnabled
+  ? defineAsyncComponent(() => import("./HomeVsCode.vue"))
+  : null;
 
 type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop";
 
@@ -225,6 +230,8 @@ const surfaces = computed<Surface[]>(() => [
           <span class="surf-cta">{{ s.cta }} <MsIcon name="arrowRight" :size="14" :stroke="2" /></span>
         </a>
       </div>
+
+      <HomeVsCode v-if="HomeVsCode" embedded />
     </div>
   </section>
 </template>

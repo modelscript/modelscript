@@ -79,7 +79,7 @@ export const scaleDeckGrammar = language({
         $.GenericLineToken,
       ),
 
-    SequenceCard: ($) => seq("=", semanticToken("keyword", field("sequence", $.Identifier))),
+    SequenceCard: ($) => seq(semanticToken("operator", "="), semanticToken("keyword", field("sequence", $.Identifier))),
 
     CompBlock: ($) =>
       seq(
@@ -162,7 +162,13 @@ export const scaleDeckGrammar = language({
     OrigenCaseBlock: ($) =>
       seq(
         semanticToken("keyword", $.CaseKw),
-        optional(seq("(", field("caseId", choice($.Identifier, $.NumberLiteral)), ")")),
+        optional(
+          seq(
+            "(",
+            field("caseId", choice(semanticToken("class", $.Identifier, ["declaration"]), $.NumberLiteral)),
+            ")",
+          ),
+        ),
         "{",
         repeat($.OrigenStatement),
         "}",
@@ -173,8 +179,8 @@ export const scaleDeckGrammar = language({
         seq(semanticToken("keyword", $.LibKw), $.BraceBlock),
         seq(semanticToken("keyword", $.MatKw), $.BraceBlock),
         seq(semanticToken("keyword", $.TimeKw), $.BraceBlock),
-        seq(semanticToken("keyword", $.PowerKw), "=", $.BracketList),
-        seq(semanticToken("keyword", $.FluxKw), "=", $.BracketList),
+        seq(semanticToken("keyword", $.PowerKw), semanticToken("operator", "="), $.BracketList),
+        seq(semanticToken("keyword", $.FluxKw), semanticToken("operator", "="), $.BracketList),
         seq(semanticToken("keyword", $.SaveKw), $._OptBraceBlock),
         $.KeyValuePair,
         $.BraceBlock,
@@ -195,11 +201,25 @@ export const scaleDeckGrammar = language({
     _KeyIdent: ($) => choice($.Identifier, $.PowerKw, $.FluxKw, $.TimeKw, $.LibKw, $.MatKw, $.SaveKw),
 
     KeyValuePair: ($) =>
-      seq(field("key", $._KeyIdent), "=", field("value", choice($.BracketList, $.BraceBlock, $.ValueAtom))),
+      seq(
+        semanticToken("property", field("key", $._KeyIdent)),
+        semanticToken("operator", "="),
+        field("value", choice($.BracketList, $.BraceBlock, $.ValueAtom)),
+      ),
 
     GenericLineToken: ($) => choice($.KeyValuePair, $.ValueAtom),
 
-    ValueAtom: ($) => choice($.NumberLiteral, $.StringLiteral, $.Identifier, ",", ":", ";", "*", "/"),
+    ValueAtom: ($) =>
+      choice(
+        $.NumberLiteral,
+        $.StringLiteral,
+        $.Identifier,
+        ",",
+        ":",
+        ";",
+        semanticToken("operator", "*"),
+        semanticToken("operator", "/"),
+      ),
 
     ReadKw: () => choice("read", "READ"),
     EndKw: () => choice("end", "END"),
@@ -226,9 +246,9 @@ export const scaleDeckGrammar = language({
     FluxKw: () => choice("flux", "FLUX"),
     SaveKw: () => choice("save", "SAVE"),
 
-    CommentLine: () => /'[^\r\n]*/,
-    NumberLiteral: () => /[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/,
-    StringLiteral: () => /"([^"\\\r\n]|\\.)*"/,
-    Identifier: () => /[a-zA-Z_][a-zA-Z0-9_.-]*/,
+    CommentLine: () => semanticToken("comment", /'[^\r\n]*/),
+    NumberLiteral: () => semanticToken("number", /[-+]?[0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /"([^"\\\r\n]|\\.)*"/),
+    Identifier: () => semanticToken("variable", /[a-zA-Z_][a-zA-Z0-9_.-]*/),
   },
 });

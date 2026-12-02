@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { iniSectionRules, language, type ActionExecutionContext } from "@modelscript/dsl";
+import { iniSectionRules, language, semanticToken, token, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerModflowToDae } from "./dae/index.js";
 import { lintModflow } from "./lints/index.js";
 import { parseModflow } from "./parser/index.js";
@@ -190,7 +190,10 @@ export const modflowLanguage = language({
     },
   ],
   extras: ($) => [/[ \t\r\n]+/, $["IniComment"]!],
-  rules: iniSectionRules,
+  rules: {
+    ...iniSectionRules,
+    IniComment: () => semanticToken("comment", token(/[;#][^\r\n]*/)),
+  },
 });
 
 export default modflowLanguage;

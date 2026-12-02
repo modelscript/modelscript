@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInCsmpLibrarySync } from "./catalog/library-package-adapter.js";
 import { CsmpErrorCode } from "./errors.js";
 import { csmpIndexing } from "./indexing.js";
@@ -43,27 +43,44 @@ export const csmpLanguage = language({
         ),
       ),
 
-    TitleStmt: () => seq("TITLE", /[^\r\n]*/),
+    TitleStmt: () => seq(semanticToken("keyword", "TITLE"), semanticToken("string", /[^\r\n]*/)),
 
-    SectionHeader: () => choice("INITIAL", "DYNAMIC", "TERMINAL"),
+    SectionHeader: () => semanticToken("keyword", choice("INITIAL", "DYNAMIC", "TERMINAL")),
 
-    SortDirective: () => choice("SORT", "NOSORT"),
+    SortDirective: () => semanticToken("macro", choice("SORT", "NOSORT")),
 
-    ParamDecl: ($) => seq(choice("PARAM", "PARAMETER"), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
+    ParamDecl: ($) =>
+      seq(semanticToken("keyword", choice("PARAM", "PARAMETER")), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
 
-    ConstDecl: ($) => seq(choice("CONST", "CONSTANT"), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
+    ConstDecl: ($) =>
+      seq(semanticToken("keyword", choice("CONST", "CONSTANT")), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
 
-    InconDecl: ($) => seq("INCON", $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
+    InconDecl: ($) => seq(semanticToken("keyword", "INCON"), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
 
     DataItem: ($) =>
-      seq(field("name", $["Identifier"]!), "=", field("value", choice($["NumberLiteral"]!, $["ValueList"]!))),
+      seq(
+        field("name", semanticToken("parameter", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("value", choice($["NumberLiteral"]!, $["ValueList"]!)),
+      ),
 
     ValueList: ($) => seq("(", $["NumberLiteral"]!, repeat(seq(",", $["NumberLiteral"]!)), ")"),
 
-    FixedDecl: ($) => seq("FIXED", $["Identifier"]!, repeat(seq(",", $["Identifier"]!))),
+    FixedDecl: ($) =>
+      seq(
+        semanticToken("type", "FIXED"),
+        semanticToken("variable", $["Identifier"]!, ["declaration"]),
+        repeat(seq(",", semanticToken("variable", $["Identifier"]!, ["declaration"]))),
+      ),
 
     FunctionDecl: ($) =>
-      seq("FUNCTION", field("name", $["Identifier"]!), "=", $["PointPair"]!, repeat(seq(",", $["PointPair"]!))),
+      seq(
+        semanticToken("keyword", "FUNCTION"),
+        field("name", semanticToken("function", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        $["PointPair"]!,
+        repeat(seq(",", $["PointPair"]!)),
+      ),
 
     PointPair: ($) =>
       choice(
@@ -73,65 +90,79 @@ export const csmpLanguage = language({
 
     MacroBlock: ($) =>
       seq(
-        "MACRO",
+        semanticToken("keyword", "MACRO"),
         $["IdentifierList"]!,
-        "=",
-        field("name", $["Identifier"]!),
+        semanticToken("operator", "="),
+        field("name", semanticToken("macro", $["Identifier"]!, ["declaration"])),
         "(",
         optional($["IdentifierList"]!),
         ")",
         repeat(choice($["AssignmentStmt"]!, $["Comment"]!)),
-        choice("ENDMAC", "ENDMACRO"),
+        semanticToken("keyword", choice("ENDMAC", "ENDMACRO")),
       ),
 
     ProcedureBlock: ($) =>
       seq(
-        "PROCEDURE",
+        semanticToken("keyword", "PROCEDURE"),
         $["IdentifierList"]!,
-        "=",
-        field("name", $["Identifier"]!),
+        semanticToken("operator", "="),
+        field("name", semanticToken("function", $["Identifier"]!, ["declaration"])),
         "(",
         optional($["IdentifierList"]!),
         ")",
         repeat(choice($["AssignmentStmt"]!, $["Comment"]!)),
-        choice("ENDPRO", "ENDPROCEDURE"),
+        semanticToken("keyword", choice("ENDPRO", "ENDPROCEDURE")),
       ),
 
     IdentifierList: ($) => seq($["Identifier"]!, repeat(seq(",", $["Identifier"]!))),
 
-    TimerStmt: ($) => seq("TIMER", $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
+    TimerStmt: ($) => seq(semanticToken("keyword", "TIMER"), $["DataItem"]!, repeat(seq(",", $["DataItem"]!))),
 
-    MethodStmt: ($) => seq("METHOD", field("method", $["Identifier"]!)),
+    MethodStmt: ($) =>
+      seq(semanticToken("keyword", "METHOD"), field("method", semanticToken("enumMember", $["Identifier"]!))),
 
-    PrintStmt: ($) => seq("PRINT", $["Identifier"]!, repeat(seq(",", $["Identifier"]!))),
+    PrintStmt: ($) => seq(semanticToken("keyword", "PRINT"), $["Identifier"]!, repeat(seq(",", $["Identifier"]!))),
 
     PrtpltStmt: ($) =>
       seq(
-        "PRTPLT",
+        semanticToken("keyword", "PRTPLT"),
         $["Identifier"]!,
         optional(seq("(", $["IdentifierList"]!, ")")),
         repeat(seq(",", $["Identifier"]!)),
       ),
 
-    ControlKeyword: () => choice("END", "STOP", "ENDJOB", "CONTINUE", "RESET"),
+    ControlKeyword: () => semanticToken("keyword", choice("END", "STOP", "ENDJOB", "CONTINUE", "RESET")),
 
-    AssignmentStmt: ($) => seq(field("target", $["Identifier"]!), "=", field("expr", $["Expr"]!)),
+    AssignmentStmt: ($) =>
+      seq(
+        field("target", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("expr", $["Expr"]!),
+      ),
 
-    Expr: ($) => seq($["Term"]!, repeat(seq(choice("+", "-"), $["Term"]!))),
+    Expr: ($) => seq($["Term"]!, repeat(seq(semanticToken("operator", choice("+", "-")), $["Term"]!))),
 
-    Term: ($) => seq($["Factor"]!, repeat(seq(choice("*", "/"), $["Factor"]!))),
+    Term: ($) => seq($["Factor"]!, repeat(seq(semanticToken("operator", choice("*", "/")), $["Factor"]!))),
 
     Factor: ($) =>
-      choice(seq(choice("+", "-"), $["Factor"]!), seq($["Primary"]!, optional(seq(choice("**", "^"), $["Factor"]!)))),
+      choice(
+        seq(semanticToken("operator", choice("+", "-")), $["Factor"]!),
+        seq($["Primary"]!, optional(seq(semanticToken("operator", choice("**", "^")), $["Factor"]!))),
+      ),
 
     Primary: ($) => choice($["CallExpr"]!, $["NumberLiteral"]!, $["Identifier"]!, seq("(", $["Expr"]!, ")")),
 
     CallExpr: ($) =>
-      seq(field("callee", $["Identifier"]!), "(", optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))), ")"),
+      seq(
+        field("callee", semanticToken("function", $["Identifier"]!)),
+        "(",
+        optional(seq($["Expr"]!, repeat(seq(",", $["Expr"]!)))),
+        ")",
+      ),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/,
-    Comment: () => /(?:\*[^\r\n]*|\/\/[^\r\n]*|![^\r\n]*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][+-]?\d+)?/),
+    Comment: () => semanticToken("comment", /(?:\*[^\r\n]*|\/\/[^\r\n]*|![^\r\n]*)/),
   },
 });
 

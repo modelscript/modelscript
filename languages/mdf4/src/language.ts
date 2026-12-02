@@ -4,7 +4,7 @@
  * ModelScript ASAM MDF4 (.mf4, .mdf) Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, language, semanticToken } from "@modelscript/dsl";
 import { printArenaDAE } from "@modelscript/runtime";
 import { lowerMdf4ToDae } from "./dae/mdf4-to-dae.js";
 import { canIndexMdf4, indexMdf4Document, stringToMdf4Buffer } from "./indexing.js";
@@ -137,7 +137,13 @@ export const mdf4Language = language({
     },
   ],
   extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  rules: {
+    ...cardDeckRules,
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+  },
 });
 
 export default mdf4Language;

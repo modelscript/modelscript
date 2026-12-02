@@ -27,6 +27,7 @@ export interface CadInspectorDrawerProps {
   components: CadComponent[];
   selectedName?: string | null | undefined;
   onSelectPart?: ((name: string) => void) | undefined;
+  renderPartIcon?: ((comp: CadComponent, context: { selected: boolean; dark: boolean }) => React.ReactNode) | undefined;
   partOverrides: Record<string, PartAppearanceOverride>;
   onChangePartOverride: (name: string, patch: Partial<PartAppearanceOverride>) => void;
   onResetPartOverrides: () => void;
@@ -53,6 +54,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
   components,
   selectedName,
   onSelectPart,
+  renderPartIcon,
   partOverrides,
   onChangePartOverride,
   onResetPartOverrides,
@@ -346,21 +348,43 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
                     onClick={() => onSelectPart?.(comp.name)}
                     style={{
                       flex: 1,
+                      minWidth: 0,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
                       textAlign: "left",
                       background: "transparent",
                       border: "none",
                       color: "inherit",
+                      fontFamily: "var(--ms-font-mono, monospace)",
                       fontWeight: isSel ? 700 : 500,
                       fontSize: 11.5,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
                       cursor: "pointer",
                       padding: 0,
                     }}
                     title={comp.name}
                   >
-                    {formatCadPartDisplayName(comp.name)}
+                    {renderPartIcon && (
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {renderPartIcon(comp, { selected: isSel, dark })}
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {formatCadPartDisplayName(comp.name)}
+                    </span>
                   </button>
                   <button
                     type="button"

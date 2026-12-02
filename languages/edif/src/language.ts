@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInEdifLibrarySync } from "./catalog/library-package-adapter.js";
 import { EdifErrorCode } from "./errors.js";
 import { edifIndexing } from "./indexing.js";
@@ -23,8 +23,8 @@ export const edifLanguage = language({
     EdifFile: ($) =>
       seq(
         "(",
-        "edif",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "edif"),
+        field("name", semanticToken("namespace", $["NameDef"]!, ["declaration"])),
         repeat(
           choice(
             $["EdifVersion"]!,
@@ -44,24 +44,24 @@ export const edifLanguage = language({
     EdifVersion: ($) =>
       seq(
         "(",
-        "edifVersion",
+        semanticToken("keyword", "edifVersion"),
         field("major", $["NumberLiteral"]!),
         field("minor", $["NumberLiteral"]!),
         field("patch", $["NumberLiteral"]!),
         ")",
       ),
 
-    EdifLevel: ($) => seq("(", "edifLevel", field("level", $["NumberLiteral"]!), ")"),
+    EdifLevel: ($) => seq("(", semanticToken("keyword", "edifLevel"), field("level", $["NumberLiteral"]!), ")"),
 
-    KeywordMap: ($) => seq("(", "keywordMap", repeat($["GenericForm"]!), ")"),
+    KeywordMap: ($) => seq("(", semanticToken("keyword", "keywordMap"), repeat($["GenericForm"]!), ")"),
 
-    Status: ($) => seq("(", "status", repeat($["GenericForm"]!), ")"),
+    Status: ($) => seq("(", semanticToken("keyword", "status"), repeat($["GenericForm"]!), ")"),
 
     External: ($) =>
       seq(
         "(",
-        "external",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "external"),
+        field("name", semanticToken("namespace", $["NameDef"]!, ["declaration"])),
         repeat(choice($["EdifLevel"]!, $["Technology"]!, $["Cell"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
@@ -69,105 +69,171 @@ export const edifLanguage = language({
     Library: ($) =>
       seq(
         "(",
-        "library",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "library"),
+        field("name", semanticToken("namespace", $["NameDef"]!, ["declaration"])),
         repeat(choice($["EdifLevel"]!, $["Technology"]!, $["Cell"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    Technology: ($) => seq("(", "technology", repeat($["GenericForm"]!), ")"),
+    Technology: ($) => seq("(", semanticToken("keyword", "technology"), repeat($["GenericForm"]!), ")"),
 
     Cell: ($) =>
       seq(
         "(",
-        "cell",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "cell"),
+        field("name", semanticToken("class", $["NameDef"]!, ["declaration"])),
         repeat(choice($["CellType"]!, $["View"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    CellType: ($) => seq("(", "cellType", field("type", $["Identifier"]!), ")"),
+    CellType: ($) =>
+      seq("(", semanticToken("keyword", "cellType"), field("type", semanticToken("enumMember", $["Identifier"]!)), ")"),
 
     View: ($) =>
       seq(
         "(",
-        "view",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "view"),
+        field("name", semanticToken("class", $["NameDef"]!, ["declaration"])),
         repeat(choice($["ViewType"]!, $["Interface"]!, $["Contents"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    ViewType: ($) => seq("(", "viewType", field("type", $["Identifier"]!), ")"),
+    ViewType: ($) =>
+      seq("(", semanticToken("keyword", "viewType"), field("type", semanticToken("enumMember", $["Identifier"]!)), ")"),
 
-    Interface: ($) => seq("(", "interface", repeat(choice($["Port"]!, $["Property"]!, $["GenericForm"]!)), ")"),
+    Interface: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "interface"),
+        repeat(choice($["Port"]!, $["Property"]!, $["GenericForm"]!)),
+        ")",
+      ),
 
     Port: ($) =>
       seq(
         "(",
-        "port",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "port"),
+        field("name", semanticToken("parameter", $["NameDef"]!, ["declaration"])),
         repeat(choice($["Direction"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    Direction: ($) => seq("(", "direction", field("dir", $["Identifier"]!), ")"),
+    Direction: ($) =>
+      seq("(", semanticToken("keyword", "direction"), field("dir", semanticToken("enumMember", $["Identifier"]!)), ")"),
 
     Contents: ($) =>
-      seq("(", "contents", repeat(choice($["Instance"]!, $["Net"]!, $["Property"]!, $["GenericForm"]!)), ")"),
+      seq(
+        "(",
+        semanticToken("keyword", "contents"),
+        repeat(choice($["Instance"]!, $["Net"]!, $["Property"]!, $["GenericForm"]!)),
+        ")",
+      ),
 
     Instance: ($) =>
       seq(
         "(",
-        "instance",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "instance"),
+        field("name", semanticToken("variable", $["NameDef"]!, ["declaration"])),
         repeat(choice($["ViewRef"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    ViewRef: ($) => seq("(", "viewRef", field("view", $["NameDef"]!), optional($["CellRef"]!), ")"),
+    ViewRef: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "viewRef"),
+        field("view", semanticToken("class", $["NameDef"]!)),
+        optional($["CellRef"]!),
+        ")",
+      ),
 
-    CellRef: ($) => seq("(", "cellRef", field("cell", $["NameDef"]!), optional($["LibraryRef"]!), ")"),
+    CellRef: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "cellRef"),
+        field("cell", semanticToken("class", $["NameDef"]!)),
+        optional($["LibraryRef"]!),
+        ")",
+      ),
 
-    LibraryRef: ($) => seq("(", "libraryRef", field("library", $["NameDef"]!), ")"),
+    LibraryRef: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "libraryRef"),
+        field("library", semanticToken("namespace", $["NameDef"]!)),
+        ")",
+      ),
 
     Net: ($) =>
       seq(
         "(",
-        "net",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "net"),
+        field("name", semanticToken("variable", $["NameDef"]!, ["declaration"])),
         repeat(choice($["Joined"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    Joined: ($) => seq("(", "joined", repeat($["PortRef"]!), ")"),
+    Joined: ($) => seq("(", semanticToken("keyword", "joined"), repeat($["PortRef"]!), ")"),
 
-    PortRef: ($) => seq("(", "portRef", field("port", $["NameDef"]!), optional($["InstanceRef"]!), ")"),
+    PortRef: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "portRef"),
+        field("port", semanticToken("parameter", $["NameDef"]!)),
+        optional($["InstanceRef"]!),
+        ")",
+      ),
 
-    InstanceRef: ($) => seq("(", "instanceRef", field("instance", $["NameDef"]!), ")"),
+    InstanceRef: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "instanceRef"),
+        field("instance", semanticToken("variable", $["NameDef"]!)),
+        ")",
+      ),
 
     Property: ($) =>
-      seq("(", "property", field("name", $["NameDef"]!), repeat(choice($["Atom"]!, $["GenericForm"]!)), ")"),
+      seq(
+        "(",
+        semanticToken("keyword", "property"),
+        field("name", semanticToken("property", $["NameDef"]!, ["declaration"])),
+        repeat(choice($["Atom"]!, $["GenericForm"]!)),
+        ")",
+      ),
 
     Design: ($) =>
       seq(
         "(",
-        "design",
-        field("name", $["NameDef"]!),
+        semanticToken("keyword", "design"),
+        field("name", semanticToken("namespace", $["NameDef"]!, ["declaration"])),
         repeat(choice($["CellRef"]!, $["ViewRef"]!, $["Property"]!, $["GenericForm"]!)),
         ")",
       ),
 
-    Rename: ($) => seq("(", "rename", field("id", $["Identifier"]!), field("original", $["StringLiteral"]!), ")"),
+    Rename: ($) =>
+      seq(
+        "(",
+        semanticToken("keyword", "rename"),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        field("original", $["StringLiteral"]!),
+        ")",
+      ),
 
     NameDef: ($) => choice($["Identifier"]!, $["Rename"]!),
 
-    GenericForm: ($) => seq("(", field("head", $["Identifier"]!), repeat(choice($["Atom"]!, $["GenericForm"]!)), ")"),
+    GenericForm: ($) =>
+      seq(
+        "(",
+        field("head", semanticToken("keyword", $["Identifier"]!)),
+        repeat(choice($["Atom"]!, $["GenericForm"]!)),
+        ")",
+      ),
 
     Atom: ($) => choice($["Identifier"]!, $["NumberLiteral"]!, $["StringLiteral"]!),
 
-    Identifier: () => /[A-Za-z_&][A-Za-z0-9_$-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_&][A-Za-z0-9_$-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
   },
 });
 

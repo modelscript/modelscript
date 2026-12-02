@@ -8,10 +8,11 @@ import {
 import { XIcon } from "@primer/octicons-react";
 import { Button, IconButton, SegmentedControl } from "@primer/react";
 import DOMPurify from "dompurify";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { sanitizeSvgMarkup } from "../internal/svg-sanitize";
 import { detectLanguageFromFilename, getLanguageExtension } from "./constants";
+import { useFocusTrap } from "./hooks/useFocusTrap";
 import {
   buildEquationFallbackPreviewSvg,
   CURATED_OPEN_MODELS,
@@ -152,8 +153,17 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
   const [localError, setLocalError] = useState<string | null>(null);
   const [isResolvingUrl, setIsResolvingUrl] = useState(false);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useFocusTrap({
+    isOpen,
+    containerRef: dialogRef,
+    onEscape: onClose,
+    initialFocusRef: mode === "gallery" ? searchInputRef : undefined,
+  });
 
   const refreshMounted = useCallback(async () => {
     const res = await getMountedLibraries();
@@ -171,14 +181,11 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
     return () => clearTimeout(timer);
   }, [isOpen, mode, refreshMounted]);
 
-  // Escape & Cmd/Ctrl+K shortcuts
+  // Cmd/Ctrl+K shortcut (Escape handled by useFocusTrap)
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setMode("gallery");
         searchInputRef.current?.focus();
@@ -186,7 +193,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const mountedSet = useMemo(() => {
     const map = new Map<string, string>();
@@ -780,9 +787,6 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
 
   return createPortal(
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Open Model"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -801,6 +805,11 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         style={{
           width: "100%",
           maxWidth: 1080,
@@ -813,6 +822,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
+          outline: "none",
         }}
       >
         {/* ── Top Header & 3-Mode Segmented Control ── */}
@@ -854,7 +864,9 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
               </svg>
             </div>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>Open Model</div>
+              <h2 id={titleId} style={{ margin: 0, fontSize: 16, fontWeight: 700, letterSpacing: "-0.01em" }}>
+                Open Model
+              </h2>
               <div style={{ fontSize: 12, color: textMuted }}>
                 Open runnable schematics from Editor packages, workspace classes, or local files
               </div>
@@ -1100,39 +1112,45 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                       <div
                         key={item.id}
                         className="ms-modal-tile"
-                        role="button"
-                        tabIndex={0}
                         draggable={!isBusy}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", item.fqn || item.suggestedFilename || item.title);
                           e.dataTransfer.setData("application/modelscript-model", JSON.stringify(item));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => {
-                          if (!isBusy) void handleOpenCuratedModel(item, "split");
-                        }}
-                        onDoubleClick={() => {
-                          if (!isBusy) void handleOpenCuratedModel(item, "split");
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !isBusy) {
-                            e.preventDefault();
-                            void handleOpenCuratedModel(item, "split");
-                          }
-                        }}
                         title={`${item.fqn || item.title}\nClick to open or drag onto workspace`}
                         style={{
+                          position: "relative",
                           borderRadius: 12,
                           border: `1px solid ${isSelected ? brand : borderCol}`,
                           backgroundColor: cardBg,
                           display: "flex",
                           flexDirection: "column",
                           overflow: "hidden",
-                          cursor: isBusy ? "wait" : "pointer",
                           boxShadow: isSelected ? "0 0 0 2px var(--ms-brand-soft)" : "none",
                           transition: "border-color 0.14s ease, box-shadow 0.14s ease",
                         }}
                       >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          aria-label={`Open ${item.title}`}
+                          onClick={() => {
+                            if (!isBusy) void handleOpenCuratedModel(item, "split");
+                          }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            zIndex: 0,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            margin: 0,
+                            cursor: isBusy ? "wait" : "pointer",
+                            borderRadius: "inherit",
+                            userSelect: "none",
+                          }}
+                        />
                         {/* Blueprint Connected Schematic Stage */}
                         <div
                           style={{
@@ -1149,6 +1167,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                             alignItems: "center",
                             justifyContent: "center",
                             overflow: "hidden",
+                            pointerEvents: "none",
                           }}
                         >
                           <div
@@ -1197,7 +1216,14 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
 
                         {/* Metadata & Open CTA */}
                         <div
-                          style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}
+                          style={{
+                            padding: "12px 14px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                            flex: 1,
+                            pointerEvents: "none",
+                          }}
                         >
                           <div
                             style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
@@ -1283,6 +1309,9 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                                   void handleOpenCuratedModel(item, "diagram");
                                 }}
                                 style={{
+                                  position: "relative",
+                                  zIndex: 1,
+                                  pointerEvents: "auto",
                                   border: `1px solid ${borderCol}`,
                                   backgroundColor: "transparent",
                                   color: textPrimary,
@@ -1321,39 +1350,45 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                       <div
                         key={reg.id}
                         className="ms-modal-tile"
-                        role="button"
-                        tabIndex={0}
                         draggable={!isBusy}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", reg.fqn);
                           e.dataTransfer.setData("application/modelscript-model", JSON.stringify(reg));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => {
-                          if (!isBusy) void handleOpenStreamedModel(reg, "split");
-                        }}
-                        onDoubleClick={() => {
-                          if (!isBusy) void handleOpenStreamedModel(reg, "split");
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !isBusy) {
-                            e.preventDefault();
-                            void handleOpenStreamedModel(reg, "split");
-                          }
-                        }}
                         title={`${reg.fqn}\nClick to open or drag onto workspace`}
                         style={{
+                          position: "relative",
                           borderRadius: 12,
                           border: `1px solid ${isSelected ? brand : borderCol}`,
                           backgroundColor: cardBg,
                           display: "flex",
                           flexDirection: "column",
                           overflow: "hidden",
-                          cursor: isBusy ? "wait" : "pointer",
                           boxShadow: isSelected ? "0 0 0 2px var(--ms-brand-soft)" : "none",
                           transition: "border-color 0.14s ease, box-shadow 0.14s ease",
                         }}
                       >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          aria-label={`Open ${reg.title}`}
+                          onClick={() => {
+                            if (!isBusy) void handleOpenStreamedModel(reg, "split");
+                          }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            zIndex: 0,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            margin: 0,
+                            cursor: isBusy ? "wait" : "pointer",
+                            borderRadius: "inherit",
+                            userSelect: "none",
+                          }}
+                        />
                         <div
                           style={{
                             position: "relative",
@@ -1369,6 +1404,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                             alignItems: "center",
                             justifyContent: "center",
                             overflow: "hidden",
+                            pointerEvents: "none",
                           }}
                         >
                           <div
@@ -1412,7 +1448,14 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                         </div>
 
                         <div
-                          style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}
+                          style={{
+                            padding: "12px 14px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                            flex: 1,
+                            pointerEvents: "none",
+                          }}
                         >
                           <div
                             style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
@@ -1498,6 +1541,9 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                                   void handleOpenStreamedModel(reg, "diagram");
                                 }}
                                 style={{
+                                  position: "relative",
+                                  zIndex: 1,
+                                  pointerEvents: "auto",
                                   border: `1px solid ${borderCol}`,
                                   backgroundColor: "transparent",
                                   color: textPrimary,
@@ -1534,39 +1580,45 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                       <div
                         key={dyn.id}
                         className="ms-modal-tile"
-                        role="button"
-                        tabIndex={0}
                         draggable={!isBusy}
                         onDragStart={(e) => {
                           e.dataTransfer.setData("text/plain", dyn.fqn);
                           e.dataTransfer.setData("application/modelscript-model", JSON.stringify(dyn));
                           e.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => {
-                          if (!isBusy) void handleOpenDynamicModel(dyn, "split");
-                        }}
-                        onDoubleClick={() => {
-                          if (!isBusy) void handleOpenDynamicModel(dyn, "split");
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && !isBusy) {
-                            e.preventDefault();
-                            void handleOpenDynamicModel(dyn, "split");
-                          }
-                        }}
                         title={`${dyn.fqn}\nClick to open or drag onto workspace`}
                         style={{
+                          position: "relative",
                           borderRadius: 12,
                           border: `1px solid ${isSelected ? brand : borderCol}`,
                           backgroundColor: cardBg,
                           display: "flex",
                           flexDirection: "column",
                           overflow: "hidden",
-                          cursor: isBusy ? "wait" : "pointer",
                           boxShadow: isSelected ? "0 0 0 2px var(--ms-brand-soft)" : "none",
                           transition: "border-color 0.14s ease, box-shadow 0.14s ease",
                         }}
                       >
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          aria-label={`Open ${dyn.title}`}
+                          onClick={() => {
+                            if (!isBusy) void handleOpenDynamicModel(dyn, "split");
+                          }}
+                          style={{
+                            position: "absolute",
+                            inset: 0,
+                            zIndex: 0,
+                            border: "none",
+                            background: "transparent",
+                            padding: 0,
+                            margin: 0,
+                            cursor: isBusy ? "wait" : "pointer",
+                            borderRadius: "inherit",
+                            userSelect: "none",
+                          }}
+                        />
                         <div
                           style={{
                             position: "relative",
@@ -1577,6 +1629,7 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
+                            pointerEvents: "none",
                           }}
                         >
                           <div
@@ -1619,7 +1672,14 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                           </span>
                         </div>
                         <div
-                          style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6, flex: 1 }}
+                          style={{
+                            padding: "12px 14px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                            flex: 1,
+                            pointerEvents: "none",
+                          }}
                         >
                           <div style={{ fontSize: 13.5, fontWeight: 700, color: textPrimary }}>{dyn.title}</div>
                           <div style={{ fontSize: 11.5, color: textMuted, minHeight: 32 }}>{dyn.summary}</div>

@@ -4,7 +4,7 @@
  * ModelScript IEEE 1815 / DNP3 Language Definition.
  */
 
-import { cardDeckRules, language } from "@modelscript/dsl";
+import { cardDeckRules, choice, language, semanticToken } from "@modelscript/dsl";
 import { processTelemetryStream } from "./analysis/telemetry-processor.js";
 import { lowerDnp3ToDae } from "./dae/dnp3-to-dae.js";
 import { canIndexDnp3, indexDnp3Document } from "./indexing.js";
@@ -156,8 +156,39 @@ export const dnp3Language = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
-  rules: cardDeckRules,
+  extras: ($) => [/[ \t\r\n]+/, $["DeckComment"]!],
+  rules: {
+    ...cardDeckRules,
+    DeckToken: ($) =>
+      choice($["DeckKeyword"]!, $["DeckNumber"]!, $["DeckString"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
+    DeckKeyword: () =>
+      semanticToken(
+        "keyword",
+        choice(
+          "OUTSTATION",
+          "MASTER",
+          "ADDRESS",
+          "MASTER_ADDRESS",
+          "POINT",
+          "BI",
+          "BO",
+          "AI",
+          "AO",
+          "CI",
+          "CLASS",
+          "SCALE",
+          "OFFSET",
+          "DEADBAND",
+          "UNIT",
+          "VARIATION",
+        ),
+      ),
+    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
+    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
+    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    DeckComment: () => semanticToken("comment", /(?:\/\/|#)[^\r\n]*/),
+  },
 });
 
 export default dnp3Language;

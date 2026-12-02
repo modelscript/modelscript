@@ -23,6 +23,44 @@ const DEFAULT_RANGE: CellmlSourceRange = {
   endColumn: 2,
 };
 
+function isNonEmptyRange(range: CellmlSourceRange | undefined): range is CellmlSourceRange {
+  return Boolean(
+    range &&
+    (range.endOffset > range.startOffset || range.endLine > range.startLine || range.endColumn > range.startColumn),
+  );
+}
+
+function ensureNonEmptyRange(range: CellmlSourceRange): CellmlSourceRange {
+  const startLine = Math.max(1, range.startLine);
+  const startColumn = Math.max(1, range.startColumn);
+  const endLine = Math.max(startLine, range.endLine);
+  const endColumn = endLine === startLine ? Math.max(startColumn + 1, range.endColumn) : Math.max(1, range.endColumn);
+  const startOffset = Math.max(0, range.startOffset);
+  const endOffset = Math.max(startOffset + 1, range.endOffset);
+  return { startOffset, endOffset, startLine, startColumn, endLine, endColumn };
+}
+
+function resolveRange(candidate: CellmlSourceRange | undefined, fallback: CellmlSourceRange): CellmlSourceRange {
+  return isNonEmptyRange(candidate) ? ensureNonEmptyRange(candidate) : ensureNonEmptyRange(fallback);
+}
+
+function resolveDocumentRange(doc: CellmlDocument): CellmlSourceRange {
+  if (isNonEmptyRange(doc.range)) return ensureNonEmptyRange(doc.range);
+  const firstUnit = doc.units.values().next().value;
+  if (isNonEmptyRange(firstUnit?.range)) return ensureNonEmptyRange(firstUnit.range);
+  const firstComp = doc.components.values().next().value;
+  if (isNonEmptyRange(firstComp?.range)) return ensureNonEmptyRange(firstComp.range);
+  if (isNonEmptyRange(doc.connections[0]?.range)) return ensureNonEmptyRange(doc.connections[0]!.range);
+  if (isNonEmptyRange(doc.encapsulation[0]?.range)) return ensureNonEmptyRange(doc.encapsulation[0]!.range);
+  if (isNonEmptyRange(doc.duplicateComponents?.[0]?.range)) {
+    return ensureNonEmptyRange(doc.duplicateComponents![0]!.range);
+  }
+  if (isNonEmptyRange(doc.unresolvedUnitRefs?.[0]?.range)) {
+    return ensureNonEmptyRange(doc.unresolvedUnitRefs![0]!.range);
+  }
+  return DEFAULT_RANGE;
+}
+
 export const CellmlErrorCode = {
   MISSING_MODEL_NAME: {
     code: "M9301",
@@ -106,6 +144,7 @@ export function formatDimensionVector(dim: CellmlDimensionVector): string {
 
 export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
   const diagnostics: CellmlDiagnostic[] = [];
+  const docRange = resolveDocumentRange(doc);
 
   // M9301: Missing model name
   if (!doc.name || doc.name.trim() === "") {
@@ -114,7 +153,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
       rule: CellmlErrorCode.MISSING_MODEL_NAME.rule,
       severity: CellmlErrorCode.MISSING_MODEL_NAME.severity,
       message: CellmlErrorCode.MISSING_MODEL_NAME.message(),
-      range: doc.range ?? DEFAULT_RANGE,
+      range: docRange,
     });
   }
 
@@ -126,7 +165,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         rule: CellmlErrorCode.UNRESOLVED_UNITS.rule,
         severity: CellmlErrorCode.UNRESOLVED_UNITS.severity,
         message: CellmlErrorCode.UNRESOLVED_UNITS.message(uRef.unitsName, uRef.refUnitName),
-        range: uRef.range,
+        range: resolveRange(uRef.range, docRange),
       });
     }
   }
@@ -139,13 +178,15 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         rule: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.rule,
         severity: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.severity,
         message: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.message("component", dup.name),
-        range: dup.range,
+        range: resolveRange(dup.range, docRange),
       });
     }
   }
 
   // Per-component checks
   for (const [compName, comp] of doc.components) {
+    const compFallback = resolveRange(comp.range, docRange);
+
     // M9310: Duplicate variables in component
     if (comp.duplicateVariables) {
       for (const dupVar of comp.duplicateVariables) {
@@ -154,7 +195,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
           rule: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.rule,
           severity: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.severity,
           message: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.message("variable", `${compName}.${dupVar.name}`),
-          range: dupVar.range,
+          range: resolveRange(dupVar.range, compFallback),
         });
       }
     }
@@ -167,7 +208,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
           rule: CellmlErrorCode.UNRESOLVED_UNITS.rule,
           severity: CellmlErrorCode.UNRESOLVED_UNITS.severity,
           message: CellmlErrorCode.UNRESOLVED_UNITS.message(`${compName}.${varName}`, v.units || ""),
-          range: v.range,
+          range: resolveRange(v.range, compFallback),
         });
       }
     }
@@ -175,6 +216,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
     // Equations checks: M9305, M9308, M9309
     const assignedTargets = new Set<string>();
     for (const eq of comp.equations) {
+      const eqRange = resolveRange(eq.range, compFallback);
       const targetVar = comp.variables.get(eq.targetVariable);
 
       if (eq.targetVariable) {
@@ -184,7 +226,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
             rule: CellmlErrorCode.UNDEFINED_MATH_CI.rule,
             severity: CellmlErrorCode.UNDEFINED_MATH_CI.severity,
             message: CellmlErrorCode.UNDEFINED_MATH_CI.message(compName, eq.targetVariable),
-            range: eq.range,
+            range: eqRange,
           });
         } else {
           // M9305: Uninitialized state variable
@@ -199,7 +241,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
               rule: CellmlErrorCode.UNINITIALIZED_STATE_VARIABLE.rule,
               severity: CellmlErrorCode.UNINITIALIZED_STATE_VARIABLE.severity,
               message: CellmlErrorCode.UNINITIALIZED_STATE_VARIABLE.message(compName, eq.targetVariable),
-              range: targetVar.range,
+              range: resolveRange(targetVar.range, eqRange),
             });
           }
 
@@ -214,7 +256,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
               rule: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.rule,
               severity: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.severity,
               message: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.message(compName, eq.targetVariable),
-              range: eq.range,
+              range: eqRange,
             });
           }
           assignedTargets.add(eq.targetVariable);
@@ -227,7 +269,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
           rule: CellmlErrorCode.UNDEFINED_MATH_CI.rule,
           severity: CellmlErrorCode.UNDEFINED_MATH_CI.severity,
           message: CellmlErrorCode.UNDEFINED_MATH_CI.message(compName, eq.independentVariable),
-          range: eq.range,
+          range: eqRange,
         });
       }
 
@@ -239,7 +281,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
             rule: CellmlErrorCode.UNDEFINED_MATH_CI.rule,
             severity: CellmlErrorCode.UNDEFINED_MATH_CI.severity,
             message: CellmlErrorCode.UNDEFINED_MATH_CI.message(compName, refId),
-            range: eq.range,
+            range: eqRange,
           });
         }
       }
@@ -248,6 +290,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
 
   // Connections checks: M9303, M9304, M9307
   for (const conn of doc.connections) {
+    const connRange = resolveRange(conn.range, docRange);
     const comp1 = doc.components.get(conn.component1);
     const comp2 = doc.components.get(conn.component2);
 
@@ -257,7 +300,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         rule: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.rule,
         severity: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.severity,
         message: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.message(conn.component1),
-        range: conn.range,
+        range: connRange,
       });
     }
     if (!comp2) {
@@ -266,12 +309,13 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         rule: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.rule,
         severity: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.severity,
         message: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.message(conn.component2),
-        range: conn.range,
+        range: connRange,
       });
     }
     if (!comp1 || !comp2) continue;
 
     for (const mapping of conn.mappings) {
+      const mappingRange = resolveRange(mapping.range, connRange);
       const v1 = comp1.variables.get(mapping.variable1);
       const v2 = comp2.variables.get(mapping.variable2);
 
@@ -281,7 +325,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
           rule: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.rule,
           severity: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.severity,
           message: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.message(`${conn.component1}.${mapping.variable1}`),
-          range: mapping.range,
+          range: mappingRange,
         });
       }
       if (!v2) {
@@ -290,7 +334,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
           rule: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.rule,
           severity: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.severity,
           message: CellmlErrorCode.UNRESOLVED_CONNECTION_MEMBER.message(`${conn.component2}.${mapping.variable2}`),
-          range: mapping.range,
+          range: mappingRange,
         });
       }
       if (!v1 || !v2) continue;
@@ -309,7 +353,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
             `${conn.component2}.${v2.name}`,
             if2,
           ),
-          range: mapping.range,
+          range: mappingRange,
         });
       }
 
@@ -327,7 +371,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
             `${conn.component2}.${v2.name}`,
             v2.units,
           ),
-          range: mapping.range,
+          range: mappingRange,
         });
       }
     }
@@ -341,7 +385,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         rule: CellmlErrorCode.ENCAPSULATION_HIERARCHY_CYCLE.rule,
         severity: CellmlErrorCode.ENCAPSULATION_HIERARCHY_CYCLE.severity,
         message: CellmlErrorCode.ENCAPSULATION_HIERARCHY_CYCLE.message(node.componentRef),
-        range: node.range,
+        range: resolveRange(node.range, docRange),
       });
       return;
     }

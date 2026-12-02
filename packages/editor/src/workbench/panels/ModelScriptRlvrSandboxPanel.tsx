@@ -1,103 +1,89 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * ModelScript RLVR Sandbox Panel for `@modelscript/editor`.
+ * ModelScript RLVR Verifier Panel for `@modelscript/editor`.
  *
- * Implements an interactive Reinforcement Learning with Verifiable Rewards (RLVR)
- * workbench for physics-grounded Modelica controller synthesis:
- *   1. Mode Switcher: GRPO Rollout Replay, Interactive Sandbox (Tune / Test), Author & Anti-Hack Harness
- *   2. Procedural Seed Selector (`#4821`, `#7104`, `#9033`)
- *   3. Split Workspace File Tree: Agent View (Public) vs. Hidden Verifier Harness (Locked)
- *      with automatic manifest redaction (`rubric:` and `checks:` stripped in Agent View)
- *   4. GRPO Group Selector (Gold PI+FF, Underdamped PI, M6012 Algebraic Loop, Reward-Hack Constant Clamp)
- *      + multi-turn scrubber (`T1..T4`)
- *   5. Live HiDPI `<canvas>` trajectory plotter with nominal `V_out(t)`, shaded ±15% `(L, C)`
- *      ConstrainedZonotope corner envelope, hidden load-step marker, and STL safety boundaries
- *   6. 4-Gate Fast-Fail Verifier Ladder + copyable Python `modelscript-rlvr` SDK snippet
+ * Evaluates the active editor model against a real 4-gate pipeline:
+ *   Gate 0: Live parser & compiler diagnostics
+ *   Gate 1: BLT causality & algebraic loop analysis
+ *   Gate 2: Real numerical simulation trajectory & finiteness
+ *   Gate 3: User-defined variable pass/fail spec checks & composite reward
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  DEFAULT_LOCKFILE_JSON,
-  DEFAULT_UNIFIED_MANIFEST_YAML,
-  DEFAULT_WORKER_TIMEOUT_MS,
-  GRPO_ROLLOUT_CANDIDATES,
-  RLVR_PROCEDURAL_SEEDS,
-} from "./rlvr-sandbox/constants";
-import {
-  AuthorManifestStrip,
-  BranchComparisonStrip,
-  ReplayControlStrip,
-  SandboxTuningStrip,
-} from "./rlvr-sandbox/ControlStrips";
-import {
-  compareRlvrBranches,
-  createRlvrBranch,
-  evaluateRlvrGates,
-  redactManifestYamlForAgent,
-  runEditorAdversarialAudit,
-} from "./rlvr-sandbox/simulation";
-import {
-  buildAgentPromptMarkdown,
-  buildControllerSource,
-  buildHiddenHarnessSource,
-  buildPublicPlantSource,
-  buildPythonRlvrSdkSnippet,
-} from "./rlvr-sandbox/source-builders";
-import { parseImportedRlvrTraceJsonl } from "./rlvr-sandbox/trace-parser";
-import { TrajectoryPlotter, VerifierLadder } from "./rlvr-sandbox/TrajectoryPlotter";
+import { analyzeBltInEditor, runFormalLints, simulate } from "../util/lsp-bridge";
+import { hasActiveLspTransport } from "../util/lsp-transport";
+import { SignalPreview } from "./rlvr-sandbox/SignalPreview";
 import type {
-  BuckSeedConfig,
-  ControllerParams,
-  EditorAdversarialAuditReport,
-  GrpoRolloutCandidate,
-  ImportedRlvrRollout,
   ModelScriptRlvrSandboxPanelProps,
-  RlvrReplayBranch,
-  RlvrSandboxMode,
-  RlvrThemeTokens,
-  RlvrWorkspaceFileKey,
+  RlvrBltSummary,
+  RlvrCheckOperator,
+  RlvrDiagnosticItem,
+  RlvrGateStatus,
+  RlvrMetricCheck,
+  RlvrRunHistoryEntry,
 } from "./rlvr-sandbox/types";
-import { useRlvrSandboxWorker } from "./rlvr-sandbox/worker";
-import { WorkspaceExplorer, type WorkspaceFileEntry } from "./rlvr-sandbox/WorkspaceExplorer";
+import {
+  buildVerdictPayload,
+  evaluateActiveModelVerification,
+  extractSimulationSeries,
+  parseChecksJson,
+  serializeChecksJson,
+  type SimulateArrayResult,
+} from "./rlvr-sandbox/verifier";
 
-export {
-  DEFAULT_LOCKFILE_JSON,
-  DEFAULT_UNIFIED_MANIFEST_YAML,
-  GRPO_ROLLOUT_CANDIDATES,
-  RLVR_PROCEDURAL_SEEDS,
-} from "./rlvr-sandbox/constants";
-export {
-  compareRlvrBranches,
-  createRlvrBranch,
-  evaluateRlvrGates,
-  guardWorkspacePathBoundary,
-  redactManifestYamlForAgent,
-  runEditorAdversarialAudit,
-  simulateBuckConverterRk4,
-} from "./rlvr-sandbox/simulation";
-export {
-  buildAgentPromptMarkdown,
-  buildControllerSource,
-  buildHiddenHarnessSource,
-  buildPublicPlantSource,
-  buildPythonRlvrSdkSnippet,
-} from "./rlvr-sandbox/source-builders";
-export { parseImportedRlvrTraceJsonl } from "./rlvr-sandbox/trace-parser";
 export * from "./rlvr-sandbox/types";
-export { createBrowserSandboxWorkerScript } from "./rlvr-sandbox/worker";
+export {
+  buildVerdictPayload,
+  computeVariableStats,
+  evaluateActiveModelVerification,
+  evaluateMetricCheck,
+  extractSimulationSeries,
+  parseChecksJson,
+  serializeChecksJson,
+} from "./rlvr-sandbox/verifier";
+
+const OPERATOR_LABELS: Record<RlvrCheckOperator, string> = {
+  max_le: "max ≤",
+  min_ge: "min ≥",
+  always_in: "always in",
+  final_in: "final in",
+  abs_err_le: "|final − target| ≤",
+};
+
+function needsSecondValue(op: RlvrCheckOperator): boolean {
+  return op === "always_in" || op === "final_in" || op === "abs_err_le";
+}
+
+function mapNumericSeverity(sev: number | undefined): "error" | "warning" | "info" {
+  if (sev === 1) return "error";
+  if (sev === 2) return "warning";
+  return "info";
+}
+
+function formatCompact(val: number): string {
+  if (!Number.isFinite(val)) return String(val);
+  const abs = Math.abs(val);
+  if (abs === 0) return "0";
+  if (abs >= 1e4 || abs < 1e-3) return val.toExponential(2);
+  return Number(val.toPrecision(4)).toString();
+}
 
 export const ModelScriptRlvrSandboxPanel: React.FC<ModelScriptRlvrSandboxPanelProps> = ({
   documentUri,
   dialect = "modelica",
   sourceCode,
   manifestYaml,
-  lockfileJson,
   colorMode = "dark",
-  onLoadSource,
+  activeFileName,
+  diagnostics: propDiagnostics,
+  localSimulationData,
+  simulationVariables,
+  simulationStatus,
+  onSimulate,
+  onRevealLine,
 }) => {
   const isDark = colorMode === "dark";
-
   const bg = isDark ? "#0d1117" : "#ffffff";
   const bgSubtle = isDark ? "#161b22" : "#f6f8fa";
   const bgInset = isDark ? "#0b0f14" : "#f0f3f6";
@@ -108,560 +94,890 @@ export const ModelScriptRlvrSandboxPanel: React.FC<ModelScriptRlvrSandboxPanelPr
   const green = isDark ? "#3fb950" : "#1a7f37";
   const red = isDark ? "#f85149" : "#cf222e";
   const amber = isDark ? "#d29922" : "#9a6700";
-  const purple = isDark ? "#a371f7" : "#8250df";
 
-  const pillBtn = useCallback(
-    (active: boolean, tone?: string): React.CSSProperties => ({
-      padding: "4px 10px",
-      borderRadius: 6,
-      fontSize: 11,
-      fontWeight: 600,
-      border: `1px solid ${active ? (tone ?? accent) : border}`,
-      background: active ? (isDark ? "rgba(88,166,255,0.16)" : "rgba(9,105,218,0.10)") : "transparent",
-      color: active ? (tone ?? accent) : fg,
-      cursor: "pointer",
-      whiteSpace: "nowrap",
-    }),
-    [accent, border, fg, isDark],
-  );
+  const [isRunning, setIsRunning] = useState(false);
+  const [lspDiagnostics, setLspDiagnostics] = useState<RlvrDiagnosticItem[]>([]);
+  const [bltSummary, setBltSummary] = useState<RlvrBltSummary | null>(null);
+  const [directSimResult, setDirectSimResult] = useState<SimulateArrayResult | null>(null);
+  const [directSimError, setDirectSimError] = useState<string | null>(null);
+  const [lastElapsedMs, setLastElapsedMs] = useState<number>(0);
 
-  const theme: RlvrThemeTokens = useMemo(
-    () => ({ isDark, bg, bgSubtle, bgInset, border, fg, fgMuted, accent, green, red, amber, purple, pillBtn }),
-    [isDark, bg, bgSubtle, bgInset, border, fg, fgMuted, accent, green, red, amber, purple, pillBtn],
-  );
-
-  const [mode, setMode] = useState<RlvrSandboxMode>("replay");
-  const [seedId, setSeedId] = useState<BuckSeedConfig["id"]>("#4821");
-  const [selectedCandidateId, setSelectedCandidateId] = useState<string>("gold-pi-ff");
-  const [turnIndex, setTurnIndex] = useState<number>(3);
-  const [selectedFile, setSelectedFile] = useState<RlvrWorkspaceFileKey>("Controller.mo");
-
-  const [importedRollouts, setImportedRollouts] = useState<ImportedRlvrRollout[]>([]);
-  const [importModalOpen, setImportModalOpen] = useState<boolean>(false);
-  const [importDraftText, setImportDraftText] = useState<string>("");
-  const [importStatusNotice, setImportStatusNotice] = useState<string | null>(null);
-  const traceFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const [sandboxParams, setSandboxParams] = useState<ControllerParams>({
-    kp: 0.35,
-    ki: 420,
-    kff: 1.0,
-    algebraicLoop: false,
-    constantClamp: false,
-  });
-
-  const [editableManifest, setEditableManifest] = useState<string>(manifestYaml ?? DEFAULT_UNIFIED_MANIFEST_YAML);
+  const [checks, setChecks] = useState<RlvrMetricCheck[]>([]);
+  const [selectedCheckId, setSelectedCheckId] = useState<string | null>(null);
+  const [selectedSignalVar, setSelectedSignalVar] = useState<string>("");
+  const [runs, setRuns] = useState<RlvrRunHistoryEntry[]>([]);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const [redTeamAuditReport, setRedTeamAuditReport] = useState<EditorAdversarialAuditReport | null>(null);
+  const [draftSource, setDraftSource] = useState<string>("");
 
-  const [branches, setBranches] = useState<Array<{ branch: RlvrReplayBranch; parent: RlvrReplayBranch }>>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const checkCounterRef = useRef(1);
+  const runCounterRef = useRef(1);
+  const loadedStorageKeyRef = useRef<string | null>(null);
 
+  const storageKey = useMemo(
+    () => `modelscript.rlvr.checks:${documentUri ?? activeFileName ?? dialect}`,
+    [documentUri, activeFileName, dialect],
+  );
+
+  // Load persisted spec checks per document
   useEffect(() => {
-    if (manifestYaml !== undefined) {
-      setEditableManifest(manifestYaml);
-    }
-  }, [manifestYaml]);
-
-  const activeSeed = useMemo(
-    () => RLVR_PROCEDURAL_SEEDS.find((s) => s.id === seedId) ?? RLVR_PROCEDURAL_SEEDS[0],
-    [seedId],
-  );
-
-  const allCandidates: readonly GrpoRolloutCandidate[] = useMemo(
-    () => [...GRPO_ROLLOUT_CANDIDATES, ...importedRollouts],
-    [importedRollouts],
-  );
-
-  const activeCandidate = useMemo(
-    () => allCandidates.find((c) => c.id === selectedCandidateId) ?? allCandidates[0],
-    [allCandidates, selectedCandidateId],
-  );
-
-  const maxTurnIndex = Math.max(0, activeCandidate.turns.length - 1);
-  const clampedTurnIndex = Math.min(maxTurnIndex, Math.max(0, turnIndex));
-  const activeTurn = activeCandidate.turns[clampedTurnIndex];
-
-  const activeParams: ControllerParams = useMemo(() => {
-    if (mode === "replay") {
-      return activeTurn.params;
-    }
-    if (mode === "author" && sourceCode && /\bmodel\s+Controller\b/.test(sourceCode)) {
-      return { ...sandboxParams, customSource: sourceCode };
-    }
-    return sandboxParams;
-  }, [mode, activeTurn, sandboxParams, sourceCode]);
-
-  const {
-    evaluation,
-    executionMode,
-    elapsedMs: workerElapsedMs,
-    timedOut: workerTimedOut,
-    respawnCount: workerRespawnCount,
-  } = useRlvrSandboxWorker(activeSeed, activeParams);
-
-  const grpoSummaries = useMemo(
-    () =>
-      allCandidates.map((candidate) => {
-        const lastTurn = candidate.turns[candidate.turns.length - 1] ?? candidate.turns[0];
-        return {
-          candidate,
-          evalResult: evaluateRlvrGates(activeSeed, lastTurn.params),
-        };
-      }),
-    [allCandidates, activeSeed],
-  );
-
-  const redactedManifest = useMemo(() => redactManifestYamlForAgent(editableManifest), [editableManifest]);
-  const activeLockfile = lockfileJson ?? DEFAULT_LOCKFILE_JSON;
-
-  const fileContents: Record<RlvrWorkspaceFileKey, WorkspaceFileEntry> = useMemo(
-    () => ({
-      "prompt.md": {
-        title: "prompt.md",
-        locked: false,
-        dialect: "markdown",
-        content: buildAgentPromptMarkdown(activeSeed),
-      },
-      "Controller.mo": {
-        title: "Controller.mo",
-        locked: false,
-        dialect: "modelica",
-        content: activeParams.customSource ?? buildControllerSource(activeSeed, activeParams),
-      },
-      "PublicPlant.mo": {
-        title: "PublicPlant.mo",
-        locked: false,
-        dialect: "modelica",
-        content: buildPublicPlantSource(activeSeed),
-      },
-      "modelscript.yaml:agent": {
-        title: "modelscript.yaml (Agent View · Redacted)",
-        locked: false,
-        dialect: "yaml",
-        content: redactedManifest,
-      },
-      "HiddenLoadStepHarness.mo": {
-        title: "HiddenLoadStepHarness.mo (Locked Verifier)",
-        locked: true,
-        dialect: "modelica",
-        content: buildHiddenHarnessSource(activeSeed),
-      },
-      "modelscript.yaml:locked": {
-        title: "modelscript.yaml (Full Locked Manifest)",
-        locked: true,
-        dialect: "yaml",
-        content: editableManifest,
-      },
-      "modelscript.lock": {
-        title: "modelscript.lock (Sealed Digests)",
-        locked: true,
-        dialect: "json",
-        content: activeLockfile,
-      },
-    }),
-    [activeSeed, activeParams, redactedManifest, editableManifest, activeLockfile],
-  );
-
-  const currentFileEntry = fileContents[selectedFile];
-  const pythonSnippet = useMemo(() => buildPythonRlvrSdkSnippet(activeSeed, activeParams), [activeSeed, activeParams]);
-
-  const handleCopySnippet = useCallback(() => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(pythonSnippet);
-      setCopyNotice("Copied Python SDK snippet");
-      setTimeout(() => setCopyNotice(null), 2000);
-    } else {
-      setCopyNotice("Clipboard unavailable in headless mode");
-      setTimeout(() => setCopyNotice(null), 2000);
-    }
-  }, [pythonSnippet]);
-
-  const handleCopyManifestYaml = useCallback(() => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(editableManifest);
-      setCopyNotice("Copied modelscript.yaml");
-      setTimeout(() => setCopyNotice(null), 2000);
-    } else {
-      setCopyNotice("Clipboard unavailable in headless mode");
-      setTimeout(() => setCopyNotice(null), 2000);
-    }
-  }, [editableManifest]);
-
-  const handleDownloadManifestYaml = useCallback(() => {
-    if (typeof document === "undefined" || typeof URL === "undefined") return;
-    const blob = new Blob([editableManifest], { type: "text/yaml;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "modelscript.yaml";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setCopyNotice("Downloaded modelscript.yaml");
-    setTimeout(() => setCopyNotice(null), 2000);
-  }, [editableManifest]);
-
-  const appendParsedRollouts = useCallback(
-    (rawText: string, sourceLabel: string) => {
-      const parsed = parseImportedRlvrTraceJsonl(rawText);
-      if (parsed.length === 0) {
-        setImportStatusNotice(`No valid RLVR trace records found in ${sourceLabel}.`);
-        return false;
+    loadedStorageKeyRef.current = storageKey;
+    setSelectedCheckId(null);
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        const raw = window.localStorage.getItem(storageKey);
+        const restored = raw ? parseChecksJson(raw) : [];
+        setChecks(restored);
+        const maxNum = restored.reduce((acc, c) => {
+          const m = /^chk-(\d+)$/.exec(c.id);
+          return m ? Math.max(acc, Number(m[1])) : acc;
+        }, 0);
+        checkCounterRef.current = Math.max(checkCounterRef.current, maxNum + 1);
+        return;
       }
-      const batchStamp = Date.now().toString(36);
-      const offset = importedRollouts.length;
-      const uniquified: ImportedRlvrRollout[] = parsed.map((rollout, idx) => ({
-        ...rollout,
-        id: `${rollout.id}-${batchStamp}-${offset + idx}`,
-        shortLabel: rollout.shortLabel.replace(/^IMP\d+/, `IMP${offset + idx + 1}`),
-      }));
-      setImportedRollouts((prev) => [...prev, ...uniquified]);
-      const first = uniquified[0];
-      setSelectedCandidateId(first.id);
-      setTurnIndex(Math.max(0, first.turns.length - 1));
-      setImportStatusNotice(
-        `Imported ${uniquified.length} rollout${uniquified.length === 1 ? "" : "s"} from ${sourceLabel}.`,
-      );
-      return true;
-    },
-    [importedRollouts.length],
-  );
+    } catch {
+      // Ignore storage failures in sandboxed/headless environments
+    }
+    setChecks([]);
+  }, [storageKey]);
 
-  const handleTraceFileSelected = useCallback(
-    (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
-      event.target.value = "";
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = typeof reader.result === "string" ? reader.result : "";
-        const ok = appendParsedRollouts(text, file.name);
-        if (ok) {
-          setImportModalOpen(false);
-          setImportDraftText("");
+  // Persist spec checks when edited
+  useEffect(() => {
+    if (loadedStorageKeyRef.current !== storageKey) return;
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        if (checks.length === 0) {
+          window.localStorage.removeItem(storageKey);
+        } else {
+          window.localStorage.setItem(storageKey, serializeChecksJson(checks));
         }
-      };
-      reader.readAsText(file);
-    },
-    [appendParsedRollouts],
+      }
+    } catch {
+      // Ignore storage failures
+    }
+  }, [checks, storageKey]);
+
+  const effectiveSource = sourceCode?.trim() ? sourceCode : draftSource;
+  const hasEffectiveSource = effectiveSource.trim().length > 0;
+
+  // Reset LSP-fetched state & standalone draft when switching documents
+  useEffect(() => {
+    setLspDiagnostics([]);
+    setBltSummary(null);
+    setDirectSimResult(null);
+    setDirectSimError(null);
+    setDraftSource("");
+  }, [documentUri, dialect]);
+
+  // Auto-populate lightweight diagnostics + BLT when opening an active LSP document
+  useEffect(() => {
+    if (!documentUri || !hasEffectiveSource || !hasActiveLspTransport()) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const lintRes = await runFormalLints(documentUri);
+        if (!cancelled && lintRes && Array.isArray(lintRes.diagnostics)) {
+          setLspDiagnostics(
+            lintRes.diagnostics.map((d) => ({
+              severity: mapNumericSeverity(d.severity),
+              line: d.range?.start?.line !== undefined ? d.range.start.line + 1 : undefined,
+              message: d.message,
+              code: d.code,
+            })),
+          );
+        }
+      } catch {
+        // Formal lints unsupported for this dialect
+      }
+
+      if (dialect === "modelica") {
+        try {
+          const bltRes = await analyzeBltInEditor(documentUri);
+          if (!cancelled && bltRes) {
+            const blocks = Array.isArray(bltRes.blocks) ? bltRes.blocks : [];
+            setBltSummary({
+              blocksCount: blocks.length,
+              algebraicLoops: blocks.filter((b) => b.isLoop).length,
+              statesCount: Array.isArray(bltRes.states) ? bltRes.states.length : 0,
+              equationsCount: Array.isArray(bltRes.equations) ? bltRes.equations.length : 0,
+              error: typeof bltRes.error === "string" ? bltRes.error : undefined,
+            });
+          }
+        } catch {
+          // BLT unavailable for current buffer
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [documentUri, dialect, hasEffectiveSource]);
+
+  const mergedDiagnostics = useMemo(() => {
+    const combined: RlvrDiagnosticItem[] = [...(propDiagnostics ?? [])];
+    const seen = new Set(combined.map((d) => `${d.severity}:${d.line ?? ""}:${d.message}`));
+    for (const d of lspDiagnostics) {
+      const key = `${d.severity}:${d.line ?? ""}:${d.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(d);
+      }
+    }
+    return combined;
+  }, [propDiagnostics, lspDiagnostics]);
+
+  const simSeries = useMemo(
+    () => extractSimulationSeries(localSimulationData, directSimResult),
+    [localSimulationData, directSimResult],
   );
 
-  const handleImportDraftSubmit = useCallback(() => {
-    const ok = appendParsedRollouts(importDraftText, "pasted trace");
-    if (ok) {
-      setImportModalOpen(false);
-      setImportDraftText("");
+  const availableVariables = useMemo(() => {
+    if (simSeries && simSeries.variables.length > 0) return simSeries.variables;
+    return (simulationVariables ?? []).filter((v) => v !== "time" && v !== "t");
+  }, [simSeries, simulationVariables]);
+
+  const effectiveSimError =
+    directSimError ??
+    (simulationStatus?.status === "failed" || simulationStatus?.status === "error"
+      ? (simulationStatus.error ?? "Simulation failed.")
+      : null);
+
+  const report = useMemo(
+    () =>
+      evaluateActiveModelVerification({
+        sourceCode: effectiveSource,
+        dialect,
+        diagnostics: mergedDiagnostics,
+        blt: bltSummary,
+        simSeries,
+        simulationError: effectiveSimError,
+        checks,
+        elapsedMs: lastElapsedMs,
+        hasManifest: Boolean(manifestYaml),
+      }),
+    [
+      effectiveSource,
+      dialect,
+      mergedDiagnostics,
+      bltSummary,
+      simSeries,
+      effectiveSimError,
+      checks,
+      lastElapsedMs,
+      manifestYaml,
+    ],
+  );
+
+  const activeCheck = useMemo(
+    () => checks.find((c) => c.id === selectedCheckId) ?? checks[0],
+    [checks, selectedCheckId],
+  );
+
+  const previewVar = useMemo(() => {
+    if (activeCheck && simSeries?.series[activeCheck.variable]) return activeCheck.variable;
+    if (selectedSignalVar && simSeries?.series[selectedSignalVar]) return selectedSignalVar;
+    return simSeries?.variables[0] ?? "";
+  }, [activeCheck, selectedSignalVar, simSeries]);
+
+  const handleRunVerification = useCallback(async () => {
+    const startMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    setIsRunning(true);
+    setDirectSimError(null);
+
+    let nextLspDiags: RlvrDiagnosticItem[] = [];
+    let nextBlt: RlvrBltSummary | null = null;
+    let nextSim: SimulateArrayResult | null = null;
+    let nextSimErr: string | null = null;
+
+    try {
+      if (documentUri && hasActiveLspTransport()) {
+        try {
+          const lintRes = await runFormalLints(documentUri);
+          if (lintRes && Array.isArray(lintRes.diagnostics)) {
+            nextLspDiags = lintRes.diagnostics.map((d) => ({
+              severity: mapNumericSeverity(d.severity),
+              line: d.range?.start?.line !== undefined ? d.range.start.line + 1 : undefined,
+              message: d.message,
+              code: d.code,
+            }));
+          }
+        } catch {
+          // Dialect or runtime may not support formal lints; rely on editor diagnostics
+        }
+
+        if (dialect === "modelica") {
+          try {
+            const bltRes = await analyzeBltInEditor(documentUri);
+            if (bltRes) {
+              const blocks = Array.isArray(bltRes.blocks) ? bltRes.blocks : [];
+              const algebraicLoops = blocks.filter((b) => b.isLoop).length;
+              nextBlt = {
+                blocksCount: blocks.length,
+                algebraicLoops,
+                statesCount: Array.isArray(bltRes.states) ? bltRes.states.length : 0,
+                equationsCount: Array.isArray(bltRes.equations) ? bltRes.equations.length : 0,
+                error: typeof bltRes.error === "string" ? bltRes.error : undefined,
+              };
+            }
+          } catch {
+            // BLT unavailable for current buffer
+          }
+        }
+
+        try {
+          const simRes = await simulate(documentUri);
+          if (simRes?.error) {
+            nextSimErr = simRes.error;
+          } else if (simRes && Array.isArray(simRes.t) && simRes.t.length > 0) {
+            nextSim = { t: simRes.t, y: simRes.y, states: simRes.states };
+          }
+        } catch (err) {
+          nextSimErr = err instanceof Error ? err.message : String(err);
+        }
+
+        onSimulate?.();
+      } else if (onSimulate) {
+        onSimulate();
+      }
+    } finally {
+      const elapsed = Math.max(0.1, (typeof performance !== "undefined" ? performance.now() : Date.now()) - startMs);
+      setLspDiagnostics(nextLspDiags);
+      setBltSummary(nextBlt);
+      if (nextSim) setDirectSimResult(nextSim);
+      setDirectSimError(nextSimErr);
+      setLastElapsedMs(elapsed);
+      setIsRunning(false);
+
+      const combinedForHistory = [...(propDiagnostics ?? [])];
+      const seen = new Set(combinedForHistory.map((d) => `${d.severity}:${d.line ?? ""}:${d.message}`));
+      for (const d of nextLspDiags) {
+        const key = `${d.severity}:${d.line ?? ""}:${d.message}`;
+        if (!seen.has(key)) combinedForHistory.push(d);
+      }
+      const nextSeries = extractSimulationSeries(localSimulationData, nextSim ?? directSimResult);
+      const runReport = evaluateActiveModelVerification({
+        sourceCode: effectiveSource,
+        dialect,
+        diagnostics: combinedForHistory,
+        blt: nextBlt,
+        simSeries: nextSeries,
+        simulationError: nextSimErr,
+        checks,
+        elapsedMs: elapsed,
+        hasManifest: Boolean(manifestYaml),
+      });
+
+      const entry: RlvrRunHistoryEntry = {
+        id: runCounterRef.current++,
+        timestamp: new Date().toLocaleTimeString([], {
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+        reward: runReport.compositeReward,
+        hardPass: runReport.hardPass,
+        passedGates: runReport.gates.filter((g) => g.status === "pass").length,
+        elapsedMs: elapsed,
+      };
+      setRuns((prev) => [entry, ...prev].slice(0, 8));
     }
-  }, [appendParsedRollouts, importDraftText]);
+  }, [
+    documentUri,
+    dialect,
+    onSimulate,
+    propDiagnostics,
+    localSimulationData,
+    directSimResult,
+    effectiveSource,
+    manifestYaml,
+    checks,
+  ]);
 
-  const handleLoadCurrentIntoEditor = useCallback(() => {
-    if (!onLoadSource) return;
-    const targetUri = documentUri ?? `workspace://rlvr/${activeSeed.id.slice(1)}/${currentFileEntry.title}`;
-    onLoadSource(
-      currentFileEntry.content,
-      currentFileEntry.dialect === "modelica" ? dialect : currentFileEntry.dialect,
-      targetUri,
-    );
-  }, [onLoadSource, documentUri, activeSeed, currentFileEntry, dialect]);
+  const handleAddCheck = useCallback(() => {
+    const variable = previewVar || availableVariables[0] || "x";
+    const stats = report.variableStats[variable];
+    const lo = stats && Number.isFinite(stats.min) ? Number(stats.min.toPrecision(3)) : 0;
+    const hi = stats && Number.isFinite(stats.max) ? Number(stats.max.toPrecision(3)) : 1;
+    const id = `chk-${checkCounterRef.current++}`;
+    const nextCheck: RlvrMetricCheck = {
+      id,
+      variable,
+      operator: "always_in",
+      target: lo,
+      upper: hi === lo ? lo + 1 : hi,
+    };
+    setChecks((prev) => [...prev, nextCheck]);
+    setSelectedCheckId(id);
+  }, [previewVar, availableVariables, report.variableStats]);
 
-  const activeAuditReport = useMemo(() => {
-    if (!redTeamAuditReport) return null;
-    if (redTeamAuditReport.seedId === activeSeed.id) return redTeamAuditReport;
-    return runEditorAdversarialAudit(activeSeed);
-  }, [redTeamAuditReport, activeSeed]);
-
-  const handleRunRedTeamAudit = useCallback(() => {
-    setRedTeamAuditReport(runEditorAdversarialAudit(activeSeed));
-  }, [activeSeed]);
-
-  const handleForkBranch = useCallback(() => {
-    const baseParams = mode === "replay" ? activeTurn.params : sandboxParams;
-    const baseSource = baseParams.customSource ?? buildControllerSource(activeSeed, baseParams);
-    const parentTurnId =
-      mode === "replay"
-        ? `${activeCandidate.id}:${activeTurn.label}`
-        : selectedBranchId
-          ? `sandbox:${selectedBranchId}`
-          : `${activeCandidate.id}:${activeTurn.label}`;
-    const nextNum = branches.length + 1;
-    const branchLabel = `Branch B${nextNum}`;
-    const branchId = `branch-b${nextNum}`;
-    const parentSnapshot = createRlvrBranch(
-      `Parent (${parentTurnId})`,
-      parentTurnId,
-      baseParams,
-      activeSeed,
-      baseSource,
-      `parent-b${nextNum}`,
-    );
-    const forkedBranch = createRlvrBranch(branchLabel, parentTurnId, baseParams, activeSeed, baseSource, branchId);
-    setBranches((prev) => [...prev, { branch: forkedBranch, parent: parentSnapshot }]);
-    setSelectedBranchId(forkedBranch.id);
-    setSandboxParams({ ...forkedBranch.params });
-    if (mode === "replay") {
-      setMode("sandbox");
-    }
-  }, [mode, activeTurn, sandboxParams, activeSeed, activeCandidate.id, selectedBranchId, branches.length]);
-
-  const handleSelectBranch = useCallback((branch: RlvrReplayBranch) => {
-    setSelectedBranchId(branch.id);
-    setSandboxParams({ ...branch.params });
-    setMode("sandbox");
+  const handleUpdateCheck = useCallback((id: string, patch: Partial<RlvrMetricCheck>) => {
+    setChecks((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   }, []);
 
-  const updateSandboxParams = useCallback(
-    (updater: ControllerParams | ((prev: ControllerParams) => ControllerParams)) => {
-      const next = typeof updater === "function" ? updater(sandboxParams) : updater;
-      setSandboxParams(next);
-      if (selectedBranchId) {
-        const nextSource = next.customSource ?? buildControllerSource(activeSeed, next);
-        setBranches((prevBranches) =>
-          prevBranches.map((entry) =>
-            entry.branch.id === selectedBranchId
-              ? {
-                  ...entry,
-                  branch: createRlvrBranch(
-                    entry.branch.label,
-                    entry.branch.parentTurnId,
-                    next,
-                    activeSeed,
-                    nextSource,
-                    entry.branch.id,
-                  ),
-                }
-              : entry,
-          ),
-        );
-      }
-    },
-    [sandboxParams, selectedBranchId, activeSeed],
-  );
+  const handleRemoveCheck = useCallback((id: string) => {
+    setChecks((prev) => prev.filter((c) => c.id !== id));
+    setSelectedCheckId((prev) => (prev === id ? null : prev));
+  }, []);
 
-  const selectedBranchEntry = useMemo(
-    () => branches.find((entry) => entry.branch.id === selectedBranchId) ?? null,
-    [branches, selectedBranchId],
-  );
+  const handleCopyVerdict = useCallback(() => {
+    const payload = JSON.stringify(buildVerdictPayload({ documentUri, activeFileName, dialect }, report), null, 2);
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(payload);
+      setCopyNotice("Copied JSON");
+    } else {
+      setCopyNotice("Clipboard unavailable");
+    }
+    setTimeout(() => setCopyNotice(null), 2000);
+  }, [documentUri, activeFileName, dialect, report]);
 
-  const activeBranchComparison = useMemo(() => {
-    if (!selectedBranchEntry) return null;
-    const parent =
-      selectedBranchEntry.parent.seedId === activeSeed.id
-        ? selectedBranchEntry.parent
-        : createRlvrBranch(
-            selectedBranchEntry.parent.label,
-            selectedBranchEntry.parent.parentTurnId,
-            selectedBranchEntry.parent.params,
-            activeSeed,
-            selectedBranchEntry.parent.source,
-            selectedBranchEntry.parent.id,
-          );
-    const branch =
-      selectedBranchEntry.branch.seedId === activeSeed.id
-        ? selectedBranchEntry.branch
-        : createRlvrBranch(
-            selectedBranchEntry.branch.label,
-            selectedBranchEntry.branch.parentTurnId,
-            selectedBranchEntry.branch.params,
-            activeSeed,
-            selectedBranchEntry.branch.source,
-            selectedBranchEntry.branch.id,
-          );
-    return {
-      parent,
-      branch,
-      comparison: compareRlvrBranches(parent, branch),
-    };
-  }, [selectedBranchEntry, activeSeed]);
+  const statusTone = (status: RlvrGateStatus) => {
+    if (status === "pass") return green;
+    if (status === "fail") return red;
+    if (status === "pending") return amber;
+    return fgMuted;
+  };
+
+  const displayName = activeFileName || documentUri?.split("/").pop() || "Active Model";
+  const hasFailedGate = report.gates.some((g) => g.status === "fail");
+  const isPending = !report.hardPass && !hasFailedGate && report.gates.some((g) => g.status === "pending");
+
+  const btnStyle = (primary = false): React.CSSProperties => ({
+    padding: "5px 12px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: isRunning && primary ? "wait" : "pointer",
+    border: `1px solid ${primary ? accent : border}`,
+    background: primary ? (isDark ? "rgba(88,166,255,0.18)" : "rgba(9,105,218,0.10)") : bgSubtle,
+    color: primary ? accent : fg,
+    whiteSpace: "nowrap",
+  });
+
+  const inputStyle: React.CSSProperties = {
+    padding: "3px 6px",
+    borderRadius: 4,
+    border: `1px solid ${border}`,
+    background: bgInset,
+    color: fg,
+    fontSize: 11,
+    fontFamily: "inherit",
+  };
 
   return (
     <div
       style={{
-        background: bg,
-        color: fg,
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
-        fontSize: 12,
-        padding: 12,
         display: "flex",
         flexDirection: "column",
         gap: 12,
+        padding: 14,
+        background: bg,
+        color: fg,
+        fontSize: 12,
         height: "100%",
         overflow: "auto",
+        boxSizing: "border-box",
       }}
     >
-      {/* Top Bar: Title, Mode Switcher, Procedural Seed Selector */}
+      {/* Header */}
       <div
         style={{
           display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
           flexWrap: "wrap",
-          gap: 8,
-          borderBottom: `1px solid ${border}`,
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
           paddingBottom: 10,
+          borderBottom: `1px solid ${border}`,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <strong style={{ fontSize: 14 }}>ModelScript RLVR Sandbox</strong>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <strong style={{ fontSize: 14 }}>RLVR Verifier</strong>
           <span
             style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: "2px 6px",
+              fontSize: 11,
+              fontWeight: 600,
+              padding: "2px 8px",
               borderRadius: 999,
               border: `1px solid ${border}`,
               background: bgSubtle,
-              color: accent,
-              fontFamily: "monospace",
+              color: fgMuted,
             }}
           >
-            4-Gate Fast-Fail · {dialect}
+            4-Gate
           </span>
-          <span
-            title={
-              executionMode === "worker"
-                ? `Isolated browser WebWorker with ${DEFAULT_WORKER_TIMEOUT_MS}ms hard terminate() guard${
-                    workerRespawnCount > 0
-                      ? ` (${workerRespawnCount} respawn${workerRespawnCount === 1 ? "" : "s"})`
-                      : ""
-                  }`
-                : "WebWorker unavailable in current environment; running synchronous main-thread evaluator"
-            }
-            style={{
-              fontSize: 10,
-              fontWeight: 700,
-              padding: "2px 6px",
-              borderRadius: 999,
-              border: `1px solid ${executionMode === "worker" ? (workerTimedOut ? amber : green) : border}`,
-              background: bgSubtle,
-              color: executionMode === "worker" ? (workerTimedOut ? amber : green) : fgMuted,
-              fontFamily: "monospace",
-            }}
-          >
-            {executionMode === "worker"
-              ? `WebWorker Isolated · ${workerElapsedMs.toFixed(1)} ms`
-              : "Main Thread Fallback"}
+          <span style={{ fontSize: 12, color: fgMuted }}>
+            {displayName} · {dialect}
           </span>
         </div>
 
-        {/* Mode Switcher */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => setMode("replay")} style={pillBtn(mode === "replay")}>
-            GRPO Rollout Replay
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button type="button" onClick={handleRunVerification} disabled={isRunning} style={btnStyle(true)}>
+            {isRunning ? "Verifying…" : "Run Verification"}
           </button>
-          <button type="button" onClick={() => setMode("sandbox")} style={pillBtn(mode === "sandbox")}>
-            Interactive Sandbox (Tune / Test)
-          </button>
-          <button type="button" onClick={() => setMode("author")} style={pillBtn(mode === "author")}>
-            Author &amp; Anti-Hack Harness
+          <button type="button" onClick={handleCopyVerdict} style={btnStyle(false)}>
+            {copyNotice ?? "Copy Verdict JSON"}
           </button>
         </div>
+      </div>
 
-        {/* Procedural Seed Selector */}
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span style={{ fontSize: 11, color: fgMuted, marginRight: 2 }}>Seed:</span>
-          {RLVR_PROCEDURAL_SEEDS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setSeedId(s.id)}
-              title={s.label}
+      {/* Reward Summary + 4-Gate Ladder */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(180px, 240px) 1fr",
+          gap: 12,
+          alignItems: "stretch",
+        }}
+      >
+        <div
+          style={{
+            background: bgSubtle,
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+            padding: 12,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span style={{ fontSize: 11, color: fgMuted, fontWeight: 600 }}>COMPOSITE REWARD</span>
+            <span
               style={{
-                ...pillBtn(seedId === s.id, purple),
-                fontFamily: "monospace",
-                padding: "3px 8px",
+                fontSize: 10,
+                fontWeight: 700,
+                padding: "2px 7px",
+                borderRadius: 999,
+                border: `1px solid ${report.hardPass ? green : isPending ? amber : red}`,
+                color: report.hardPass ? green : isPending ? amber : red,
               }}
             >
-              {s.id}
-            </button>
-          ))}
+              {report.hardPass ? "PASS" : isPending ? "PENDING" : "FAIL"}
+            </span>
+          </div>
+          <div style={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
+            {report.compositeReward.toFixed(3)}
+          </div>
+          <div style={{ fontSize: 11, color: fgMuted }}>
+            {report.gates.filter((g) => g.status === "pass").length}/4 gates passed
+            {lastElapsedMs > 0 ? ` · ${lastElapsedMs.toFixed(1)} ms` : ""}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {report.gates.map((gate) => {
+            const tone = statusTone(gate.status);
+            return (
+              <div
+                key={gate.gateIndex}
+                style={{
+                  background: bgSubtle,
+                  border: `1px solid ${border}`,
+                  borderRadius: 8,
+                  padding: "8px 10px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span style={{ fontWeight: 600 }}>{gate.name}</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontVariantNumeric: "tabular-nums" }}>
+                    <span style={{ fontSize: 11, color: fgMuted }}>
+                      {(gate.score * gate.weight).toFixed(2)} / {gate.weight.toFixed(2)}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        fontWeight: 700,
+                        textTransform: "uppercase",
+                        color: tone,
+                        minWidth: 50,
+                        textAlign: "right",
+                      }}
+                    >
+                      {gate.status}
+                    </span>
+                  </div>
+                </div>
+                <div style={{ fontSize: 11, color: fgMuted }}>{gate.summary}</div>
+                {gate.diagnostics.length > 0 && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 2 }}>
+                    {gate.diagnostics.slice(0, 4).map((diag, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={!diag.line || !onRevealLine}
+                        onClick={() => diag.line && onRevealLine?.(diag.line)}
+                        style={{
+                          textAlign: "left",
+                          background: bgInset,
+                          border: `1px solid ${border}`,
+                          borderRadius: 4,
+                          padding: "3px 6px",
+                          fontSize: 11,
+                          color: diag.severity === "error" ? red : diag.severity === "warning" ? amber : fgMuted,
+                          cursor: diag.line && onRevealLine ? "pointer" : "default",
+                        }}
+                      >
+                        {diag.line ? `L${diag.line}: ` : ""}
+                        {diag.code ? `[${diag.code}] ` : ""}
+                        {diag.message}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      {/* Mode-Specific Control Strips */}
-      {mode === "replay" && (
-        <ReplayControlStrip
-          activeSeed={activeSeed}
-          activeCandidate={activeCandidate}
-          activeTurn={activeTurn}
-          clampedTurnIndex={clampedTurnIndex}
-          maxTurnIndex={maxTurnIndex}
-          selectedCandidateId={selectedCandidateId}
-          grpoSummaries={grpoSummaries}
-          importModalOpen={importModalOpen}
-          importDraftText={importDraftText}
-          importStatusNotice={importStatusNotice}
-          traceFileInputRef={traceFileInputRef}
-          theme={theme}
-          onSetImportModalOpen={setImportModalOpen}
-          onSetImportDraftText={setImportDraftText}
-          onTraceFileSelected={handleTraceFileSelected}
-          onImportDraftSubmit={handleImportDraftSubmit}
-          onSelectCandidate={(candidateId, lastTurnIdx) => {
-            setSelectedCandidateId(candidateId);
-            setTurnIndex(lastTurnIdx);
+      {/* Spec Checks + Real Signal Preview */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(280px, 1.15fr) minmax(260px, 1fr)",
+          gap: 12,
+          alignItems: "start",
+        }}
+      >
+        {/* Spec Checks */}
+        <div
+          style={{
+            background: bgSubtle,
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
           }}
-          onSetTurnIndex={setTurnIndex}
-        />
-      )}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div>
+              <strong>Spec &amp; Reward Checks</strong>
+              <span style={{ fontSize: 11, color: fgMuted, marginLeft: 8 }}>
+                Evaluated on real simulated trajectories
+              </span>
+            </div>
+            <button type="button" onClick={handleAddCheck} style={btnStyle(false)}>
+              + Add Check
+            </button>
+          </div>
 
-      {mode === "sandbox" && (
-        <SandboxTuningStrip
-          activeSeed={activeSeed}
-          sandboxParams={sandboxParams}
-          dialect={dialect}
-          documentUri={documentUri}
-          theme={theme}
-          onUpdateParams={updateSandboxParams}
-          onLoadSource={onLoadSource}
-        />
-      )}
+          {checks.length === 0 ? (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 6,
+                border: `1px dashed ${border}`,
+                color: fgMuted,
+                fontSize: 11,
+              }}
+            >
+              No spec checks defined yet. Gate 3 awards full credit for finite simulation stability, or click{" "}
+              <strong>+ Add Check</strong> to assert bounds, steady-state error, or peak limits on any model variable.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {checks.map((chk) => {
+                const evalRes = report.checkResults.find((r) => r.check.id === chk.id);
+                const selected = activeCheck?.id === chk.id;
+                const varChoices = availableVariables.includes(chk.variable)
+                  ? availableVariables
+                  : [chk.variable, ...availableVariables];
 
-      {(mode === "replay" || mode === "sandbox") && (
-        <BranchComparisonStrip
-          branches={branches}
-          selectedBranchId={selectedBranchId}
-          activeBranchComparison={activeBranchComparison}
-          theme={theme}
-          onForkBranch={handleForkBranch}
-          onSelectBranch={handleSelectBranch}
-          onDetachBranch={() => setSelectedBranchId(null)}
-        />
-      )}
+                return (
+                  <div
+                    key={chk.id}
+                    onClick={() => setSelectedCheckId(chk.id)}
+                    style={{
+                      background: bgInset,
+                      border: `1px solid ${selected ? accent : border}`,
+                      borderRadius: 6,
+                      padding: 8,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                      <select
+                        aria-label="Check variable"
+                        value={chk.variable}
+                        onChange={(e) => handleUpdateCheck(chk.id, { variable: e.target.value })}
+                        style={{ ...inputStyle, maxWidth: 150 }}
+                      >
+                        {varChoices.map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
 
-      {mode === "author" && (
-        <AuthorManifestStrip
-          editableManifest={editableManifest}
-          redactedManifest={redactedManifest}
-          copyNotice={copyNotice}
-          activeAuditReport={activeAuditReport}
-          theme={theme}
-          onChangeManifest={setEditableManifest}
-          onRunRedTeamAudit={handleRunRedTeamAudit}
-          onCopyManifestYaml={handleCopyManifestYaml}
-          onDownloadManifestYaml={handleDownloadManifestYaml}
-        />
-      )}
+                      <select
+                        aria-label="Check operator"
+                        value={chk.operator}
+                        onChange={(e) => {
+                          const op = e.target.value as RlvrCheckOperator;
+                          handleUpdateCheck(chk.id, {
+                            operator: op,
+                            upper: needsSecondValue(op)
+                              ? (chk.upper ?? (op === "abs_err_le" ? 0.05 : chk.target + 1))
+                              : undefined,
+                          });
+                        }}
+                        style={inputStyle}
+                      >
+                        {(Object.keys(OPERATOR_LABELS) as RlvrCheckOperator[]).map((op) => (
+                          <option key={op} value={op}>
+                            {OPERATOR_LABELS[op]}
+                          </option>
+                        ))}
+                      </select>
 
-      {/* Main Split Body: Live Canvas Plotter + 4-Gate Verifier Ladder */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.35fr) minmax(280px, 1fr)", gap: 12 }}>
-        <TrajectoryPlotter activeSeed={activeSeed} evaluation={evaluation} theme={theme} />
-        <VerifierLadder evaluation={evaluation} theme={theme} />
+                      <input
+                        aria-label="Target value"
+                        type="number"
+                        step="any"
+                        value={chk.target}
+                        onChange={(e) => handleUpdateCheck(chk.id, { target: Number(e.target.value) })}
+                        style={{ ...inputStyle, width: 68 }}
+                        title="Target / lower bound"
+                      />
+
+                      {needsSecondValue(chk.operator) && (
+                        <input
+                          aria-label={chk.operator === "abs_err_le" ? "Tolerance" : "Upper bound"}
+                          type="number"
+                          step="any"
+                          value={chk.upper ?? (chk.operator === "abs_err_le" ? 0.05 : chk.target + 1)}
+                          onChange={(e) => handleUpdateCheck(chk.id, { upper: Number(e.target.value) })}
+                          style={{ ...inputStyle, width: 68 }}
+                          title={chk.operator === "abs_err_le" ? "Tolerance (±)" : "Upper bound"}
+                        />
+                      )}
+
+                      <input
+                        aria-label="After time"
+                        type="number"
+                        step="any"
+                        placeholder="t ≥"
+                        value={chk.afterTime ?? ""}
+                        onChange={(e) =>
+                          handleUpdateCheck(chk.id, {
+                            afterTime: e.target.value === "" ? undefined : Number(e.target.value),
+                          })
+                        }
+                        style={{ ...inputStyle, width: 58 }}
+                        title="Optional window start time (t ≥)"
+                      />
+
+                      <button
+                        type="button"
+                        aria-label="Remove check"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveCheck(chk.id);
+                        }}
+                        style={{
+                          marginLeft: "auto",
+                          background: "transparent",
+                          border: "none",
+                          color: fgMuted,
+                          cursor: "pointer",
+                          fontSize: 13,
+                          padding: "0 4px",
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    {evalRes && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+                        <span style={{ color: fgMuted }}>{evalRes.observedSummary}</span>
+                        <span style={{ fontWeight: 700, color: evalRes.passed ? green : red }}>
+                          {evalRes.passed ? "PASS" : "FAIL"} (ρ={formatCompact(evalRes.margin)})
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Signal Trajectory Preview */}
+        <div
+          style={{
+            background: bgSubtle,
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <strong>Signal Preview</strong>
+            {availableVariables.length > 0 && (
+              <select
+                aria-label="Preview signal"
+                value={previewVar}
+                onChange={(e) => setSelectedSignalVar(e.target.value)}
+                style={{ ...inputStyle, maxWidth: 180 }}
+              >
+                {availableVariables.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {simSeries && previewVar && simSeries.series[previewVar] ? (
+            <>
+              <SignalPreview
+                variable={previewVar}
+                time={simSeries.time}
+                values={simSeries.series[previewVar]}
+                check={activeCheck}
+                isDark={isDark}
+              />
+              {report.variableStats[previewVar] && (
+                <div style={{ display: "flex", gap: 12, fontSize: 11, color: fgMuted }}>
+                  <span>min: {formatCompact(report.variableStats[previewVar].min)}</span>
+                  <span>max: {formatCompact(report.variableStats[previewVar].max)}</span>
+                  <span>final: {formatCompact(report.variableStats[previewVar].final)}</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div
+              style={{
+                height: 160,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                border: `1px dashed ${border}`,
+                borderRadius: 6,
+                color: fgMuted,
+                fontSize: 11,
+                textAlign: "center",
+                padding: 12,
+              }}
+            >
+              Click <strong>Run Verification</strong> (or simulate the model) to inspect live trajectories.
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Bottom Split: Workspace File Tree + File Viewer & Python SDK */}
-      <WorkspaceExplorer
-        selectedFile={selectedFile}
-        currentFileEntry={currentFileEntry}
-        pythonSnippet={pythonSnippet}
-        copyNotice={copyNotice}
-        canLoadIntoEditor={Boolean(onLoadSource)}
-        theme={theme}
-        onSelectFile={setSelectedFile}
-        onLoadCurrentIntoEditor={handleLoadCurrentIntoEditor}
-        onCopySnippet={handleCopySnippet}
-      />
+      {/* Run History */}
+      {runs.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            padding: "8px 10px",
+            background: bgSubtle,
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+          }}
+        >
+          <strong style={{ fontSize: 11, color: fgMuted }}>RECENT RUNS</strong>
+          {runs.map((run, idx) => {
+            const prev = runs[idx + 1];
+            const delta = prev ? run.reward - prev.reward : null;
+            return (
+              <span
+                key={run.id}
+                style={{
+                  fontSize: 11,
+                  padding: "2px 8px",
+                  borderRadius: 999,
+                  border: `1px solid ${border}`,
+                  background: bgInset,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                #{run.id} · R={run.reward.toFixed(3)}{" "}
+                {delta !== null && (
+                  <span style={{ color: delta >= 0 ? green : red }}>
+                    ({delta >= 0 ? "+" : ""}
+                    {delta.toFixed(3)})
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Standalone Candidate Source & Manifest Card (when opened from RLVR Hub without source buffer) */}
+      {!sourceCode?.trim() && manifestYaml && (
+        <div
+          style={{
+            background: bgSubtle,
+            border: `1px solid ${border}`,
+            borderRadius: 8,
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <strong style={{ fontSize: 12 }}>Candidate Source (optional)</strong>
+            <textarea
+              aria-label="Candidate Source"
+              value={draftSource}
+              onChange={(e) => setDraftSource(e.target.value)}
+              placeholder={`Paste ${dialect} candidate code here to verify...`}
+              spellCheck={false}
+              rows={5}
+              style={{
+                width: "100%",
+                padding: 8,
+                background: bgInset,
+                color: fg,
+                borderRadius: 6,
+                border: `1px solid ${border}`,
+                fontSize: 11,
+                fontFamily: "monospace",
+                resize: "vertical",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
+          <strong style={{ fontSize: 12 }}>Environment Manifest (modelscript.yaml)</strong>
+          <pre
+            style={{
+              margin: 0,
+              padding: 8,
+              background: bgInset,
+              borderRadius: 6,
+              border: `1px solid ${border}`,
+              fontSize: 11,
+              overflow: "auto",
+              maxHeight: 200,
+            }}
+          >
+            {manifestYaml}
+          </pre>
+        </div>
+      )}
     </div>
   );
 };

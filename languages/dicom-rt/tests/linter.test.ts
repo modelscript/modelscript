@@ -4,6 +4,7 @@ import assert from "node:assert";
 import { describe, it } from "node:test";
 import { DicomRtErrorCode, lintDicomRtDocument } from "../src/lints/index.js";
 import { parseDicomRt } from "../src/parser/index.js";
+import type { DicomRtDocument } from "../src/types.js";
 
 const VALID_PLAN_XML = `
 <DicomRtPlan
@@ -78,7 +79,11 @@ describe("DICOM-RT Clinical Physics & QUANTEC Linter (M9201–M9210)", () => {
       </DicomRtPlan>
     `;
     const diags = lintDicomRtDocument(parseDicomRt(xml));
-    assert(diags.some((d) => d.code === DicomRtErrorCode.MLC_LEAF_OVERLAP.code));
+    const m9202 = diags.find((d) => d.code === DicomRtErrorCode.MLC_LEAF_OVERLAP.code);
+    assert(m9202 !== undefined);
+    assert.strictEqual(m9202.range.startLine, 7);
+    assert(m9202.range.endOffset > m9202.range.startOffset);
+    assert(m9202.range.endColumn > m9202.range.startColumn || m9202.range.endLine > m9202.range.startLine);
   });
 
   it("detects M9203 (dicom-rt-mlc-speed-exceeded) when leaf travel speed exceeds 25.0 mm/s", () => {
@@ -164,7 +169,10 @@ describe("DICOM-RT Clinical Physics & QUANTEC Linter (M9201–M9210)", () => {
       </DicomRtPlan>
     `;
     const diags = lintDicomRtDocument(parseDicomRt(xml));
-    assert(diags.some((d) => d.code === DicomRtErrorCode.UNCLOSED_ROI_CONTOUR.code));
+    const m9207 = diags.find((d) => d.code === DicomRtErrorCode.UNCLOSED_ROI_CONTOUR.code);
+    assert(m9207 !== undefined);
+    assert.strictEqual(m9207.range.startLine, 5);
+    assert(m9207.range.endOffset > m9207.range.startOffset);
   });
 
   it("detects M9208 (dicom-rt-unresolved-frame-of-reference) when RTSTRUCT or RTDOSE UID mismatches plan", () => {
@@ -212,5 +220,51 @@ describe("DICOM-RT Clinical Physics & QUANTEC Linter (M9201–M9210)", () => {
     const m9210 = diags.find((d) => d.code === DicomRtErrorCode.PTV_UNDERDOSAGE.code);
     assert(m9210 !== undefined);
     assert.strictEqual(m9210.severity, "warning");
+    assert.strictEqual(m9210.range.startLine, 7);
+    assert(m9210.range.endOffset > m9210.range.startOffset);
+  });
+
+  it("never emits zero-width ranges on empty or synthetic documents without doc.range", () => {
+    const emptyDiags = lintDicomRtDocument(parseDicomRt(""));
+    assert(emptyDiags.length >= 1);
+    for (const d of emptyDiags) {
+      assert(d.range.endOffset > d.range.startOffset, `Expected non-empty offset for ${d.code}`);
+      assert(
+        d.range.endLine > d.range.startLine || d.range.endColumn > d.range.startColumn,
+        `Expected non-empty line/col range for ${d.code}`,
+      );
+    }
+
+    const structRange = {
+      startLine: 4,
+      startColumn: 3,
+      endLine: 4,
+      endColumn: 42,
+      startOffset: 30,
+      endOffset: 69,
+    };
+    const syntheticDoc: DicomRtDocument = {
+      planId: "SYN-1",
+      planLabel: "Synthetic",
+      patientId: "PT-1",
+      frameOfReferenceUid: "1.2.3",
+      prescribedDoseGy: 60,
+      fractions: 30,
+      structures: [
+        {
+          roiNumber: 1,
+          name: "Cord",
+          interpretedType: "ORGAN",
+          volumeCc: 10,
+          contours: [],
+          range: structRange,
+        },
+      ],
+      beams: [],
+      dvhs: [],
+    };
+    const synDiags = lintDicomRtDocument(syntheticDoc);
+    assert.strictEqual(synDiags.length, 1);
+    assert.deepStrictEqual(synDiags[0]!.range, structRange);
   });
 });

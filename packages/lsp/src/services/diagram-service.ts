@@ -990,7 +990,10 @@ export class DiagramService {
         buildDiagramData: (params) => {
           // Delegate to the existing SysML2 diagram data builder inline
           try {
-            const unified = this.workspaceManager.unifiedWorkspace.getIndex({ eager: true });
+            const sysmlIdx = this.workspaceManager.getWorkspaceIndex("sysml2") as
+              { ensureIndexed?: (uri: string) => void } | undefined;
+            sysmlIdx?.ensureIndexed?.(params.uri);
+            const unified = this.workspaceManager.unifiedWorkspace.getIndex();
             const diagramTypeRaw = params.diagramType ?? "All";
             const validTypes = [
               "All",

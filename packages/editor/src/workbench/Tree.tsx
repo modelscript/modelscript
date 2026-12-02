@@ -608,7 +608,16 @@ const TreeNode = React.memo(function TreeNode(props: TreeNodeProps) {
             overflow: "hidden",
           }}
         >
-          <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={displayName}>
+          <div
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+              fontFamily: "var(--ms-font-mono, monospace)",
+              fontSize: 11.5,
+            }}
+            title={displayName}
+          >
             {displayName}
           </div>
           {(() => {

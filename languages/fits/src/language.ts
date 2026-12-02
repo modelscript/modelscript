@@ -10,7 +10,16 @@
  * enabling compilation into native WebAssembly GLR parse tables (`dist/parser.wasm`).
  */
 
-import { choice, field, language, optional, repeat, seq, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  field,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { registerBuiltInFitsLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerFitsToDae } from "./dae/fits-to-dae.js";
 import { FitsErrorCode } from "./errors.js";
@@ -56,25 +65,28 @@ export const fitsLanguage = language({
       seq(
         field(
           "keyword",
-          choice("SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "EXTEND", "XTENSION", "PCOUNT", "GCOUNT"),
+          semanticToken(
+            "keyword",
+            choice("SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "EXTEND", "XTENSION", "PCOUNT", "GCOUNT"),
+          ),
         ),
-        "=",
+        semanticToken("operator", "="),
         field("value", $["CardValue"]!),
         optional($["InlineComment"]!),
       ),
 
     ScalingCard: ($) =>
       seq(
-        field("keyword", choice("BSCALE", "BZERO")),
-        "=",
+        field("keyword", semanticToken("keyword", choice("BSCALE", "BZERO"))),
+        semanticToken("operator", "="),
         field("value", $["NumberLiteral"]!),
         optional($["InlineComment"]!),
       ),
 
     TableCard: ($) =>
       seq(
-        field("keyword", choice("TFIELDS", $["IndexedTableKeyword"]!)),
-        "=",
+        field("keyword", choice(semanticToken("keyword", "TFIELDS"), $["IndexedTableKeyword"]!)),
+        semanticToken("operator", "="),
         field("value", $["CardValue"]!),
         optional($["InlineComment"]!),
       ),
@@ -83,53 +95,57 @@ export const fitsLanguage = language({
       seq(
         field(
           "keyword",
-          choice(
-            "CRVAL1",
-            "CRVAL2",
-            "CRPIX1",
-            "CRPIX2",
-            "CDELT1",
-            "CDELT2",
-            "CTYPE1",
-            "CTYPE2",
-            "CD1_1",
-            "CD1_2",
-            "CD2_1",
-            "CD2_2",
-            "CRVAL",
-            "CRPIX",
-            "CDELT",
-            "CTYPE",
+          semanticToken(
+            "keyword",
+            choice(
+              "CRVAL1",
+              "CRVAL2",
+              "CRPIX1",
+              "CRPIX2",
+              "CDELT1",
+              "CDELT2",
+              "CTYPE1",
+              "CTYPE2",
+              "CD1_1",
+              "CD1_2",
+              "CD2_1",
+              "CD2_2",
+              "CRVAL",
+              "CRPIX",
+              "CDELT",
+              "CTYPE",
+            ),
           ),
         ),
-        "=",
+        semanticToken("operator", "="),
         field("value", $["CardValue"]!),
         optional($["InlineComment"]!),
       ),
 
     GenericKeywordCard: ($) =>
       seq(
-        field("keyword", $["KeywordIdentifier"]!),
-        "=",
+        field("keyword", semanticToken("property", $["KeywordIdentifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
         field("value", $["CardValue"]!),
         optional($["InlineComment"]!),
       ),
 
-    HistoryCard: ($) => seq("HISTORY", optional(field("text", $["CommentaryText"]!))),
+    HistoryCard: ($) => choice($["HistoryLine"]!, semanticToken("keyword", "HISTORY")),
 
-    CommentCard: ($) => seq("COMMENT", optional(field("text", $["CommentaryText"]!))),
+    CommentCard: ($) => choice($["CommentLine"]!, semanticToken("keyword", "COMMENT")),
 
-    EndCard: () => "END",
+    EndCard: () => semanticToken("keyword", "END"),
 
     CardValue: ($) => choice($["BooleanLiteral"]!, $["NumberLiteral"]!, $["StringLiteral"]!),
 
-    InlineComment: () => /\/[^\r\n]*/,
-    CommentaryText: () => /[^\r\n]+/,
-    IndexedTableKeyword: () => /(?:TTYPE|TFORM|TUNIT|TBCOL|TSCAL|TZERO)[0-9]+/,
-    KeywordIdentifier: () => /[A-Z][A-Z0-9_-]{0,7}/,
-    BooleanLiteral: () => /[TF]/,
-    NumberLiteral: () => /[-+]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eEdD][-+]?[0-9]+)?/,
-    StringLiteral: () => /'(?:''|[^'\r\n])*'/,
+    InlineComment: () => semanticToken("comment", /\/[^\r\n]*/),
+    HistoryLine: () => semanticToken("comment", /HISTORY[ \t][^\r\n]*/),
+    CommentLine: () => semanticToken("comment", /COMMENT[ \t][^\r\n]*/),
+    IndexedTableKeyword: () => semanticToken("property", /(?:TTYPE|TFORM|TUNIT|TBCOL|TSCAL|TZERO)[0-9]+/),
+    KeywordIdentifier: () => semanticToken("property", /[A-Z][A-Z0-9_-]{0,7}/),
+    BooleanLiteral: () => semanticToken("keyword", choice("T", "F")),
+    NumberLiteral: () => semanticToken("number", /[-+]?(?:[0-9]*\.[0-9]+|[0-9]+)(?:[eEdD][-+]?[0-9]+)?/),
+    StringLiteral: () => semanticToken("string", /'(?:''|[^'\r\n])*'/),
   },
 
   actions: [

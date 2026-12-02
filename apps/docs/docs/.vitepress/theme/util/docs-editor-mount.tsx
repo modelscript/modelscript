@@ -26,6 +26,7 @@ import {
   LANGUAGE_STENCILS,
   LANGUAGE_TOOLBAR_BUTTONS,
 } from "virtual:modelscript-language-ui";
+import { isCadVariableBindingsEnabled } from "../data/feature-flags";
 
 registerEditorLanguageUi({
   editorPanels: EDITOR_PANEL_LOADERS,
@@ -44,6 +45,7 @@ export interface DocsEditorMountProps {
   initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm" | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showLeftSidebar?: boolean | undefined;
+  onLeftSidebarVisibleChange?: ((visible: boolean) => void) | undefined;
   hideProjectFilesInSidebar?: boolean | undefined;
   defaultTreeWidth?: number | undefined;
   floatingEmbedPanels?: boolean | undefined;
@@ -89,8 +91,19 @@ function resolveLspBasePath(explicit?: string): string {
 function buildDocsHost(isDark: boolean, lspBasePath: string): EditorHostAdapter {
   return {
     theme: isDark ? "dark" : "light",
-    isFeatureEnabled: (flag) => flag !== "vr_rotunda" && flag !== "ml_arena",
-    featureFlags: { vr_rotunda: false, ml_arena: false },
+    isFeatureEnabled: (flag) => {
+      const keys = Array.isArray(flag) ? flag : [flag];
+      return keys.every((k) => {
+        if (k === "vr_rotunda" || k === "ml_arena") return false;
+        if (k === "cad_variable_bindings") return isCadVariableBindingsEnabled;
+        return true;
+      });
+    },
+    featureFlags: {
+      vr_rotunda: false,
+      ml_arena: false,
+      cad_variable_bindings: isCadVariableBindingsEnabled,
+    },
     capabilities: {
       localSimulation: true,
       cloudSimulation: false,
@@ -240,6 +253,7 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                 <React.Suspense fallback={fallbackLoading}>
                   <LazyRlvrSandboxPanel
                     documentUri={props.activeFileName ? `file:///sandbox/${props.activeFileName}` : undefined}
+                    activeFileName={props.activeFileName}
                     dialect={props.dialect}
                     sourceCode={props.code}
                     colorMode={colorMode}
@@ -284,6 +298,7 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                 hideFloatingDock={true}
                 hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
                 showLeftSidebar={props.showLeftSidebar}
+                onLeftSidebarVisibleChange={props.onLeftSidebarVisibleChange}
                 hideProjectFilesInSidebar={props.hideProjectFilesInSidebar}
                 defaultTreeWidth={props.defaultTreeWidth}
                 floatingEmbedPanels={props.floatingEmbedPanels}
@@ -421,8 +436,16 @@ export async function verifyAllSharedLsp(
   files: Array<{ fileName: string; langSlug: string; code: string }>,
   activeFileName: string,
   lspBasePath?: string,
-): Promise<{ report: any; activeUri: string; uriByFileName: Record<string, string> }> {
+  verifyOptions?: { mode?: "fast" | "full" },
+): Promise<{
+  report: any;
+  activeUri: string;
+  uriByFileName: Record<string, string>;
+  verifyDurationMs: number;
+  wasColdStart: boolean;
+}> {
   const activeEntry = files.find((f) => f.fileName === activeFileName) ?? files[0];
+  const wasColdStart = !getLsp();
   await ensureSharedDocsLsp(activeEntry?.langSlug ?? "modelica", lspBasePath);
 
   const openUris = getOpenedDocumentUris();
@@ -468,8 +491,15 @@ export async function verifyAllSharedLsp(
   }
 
   const activeUri = uriByFileName[activeFileName] ?? Object.values(uriByFileName)[0] ?? "file:///sandbox/model.mo";
-  const report = await verifyAllInLsp({ uri: activeUri });
-  return { report, activeUri, uriByFileName };
+  const mode = verifyOptions?.mode ?? "full";
+  const rpcStart = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const report = await verifyAllInLsp({
+    uri: activeUri,
+    options: mode === "fast" ? { all: false } : { all: true },
+  });
+  const rpcEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const verifyDurationMs = Math.max(0.1, Math.round((rpcEnd - rpcStart) * 10) / 10);
+  return { report, activeUri, uriByFileName, verifyDurationMs, wasColdStart };
 }
 
 export async function getCodeActionsSharedLsp(

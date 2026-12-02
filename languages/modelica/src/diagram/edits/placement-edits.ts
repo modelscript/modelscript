@@ -2,7 +2,7 @@
 
 import type { EdgeUpdate as EdgeItem, PlacementItem } from "@modelscript/diagram/protocol";
 import { CstUnparser } from "@modelscript/dsl";
-import { Range, TextEdit } from "vscode-languageserver";
+import { Range, TextEdit } from "vscode-languageserver-types";
 import { Cst } from "../../../src-gen/bindings.js";
 import { containsWholeWordOutsideStrings } from "../../flattener/expressions/index.js";
 import {

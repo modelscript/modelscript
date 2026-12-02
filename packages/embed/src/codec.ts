@@ -67,7 +67,13 @@ export function decompressEmbedPayload(rawHash: string): UniversalEmbedPayload |
 
     const decompressed = chunks.join("");
     const parsed = JSON.parse(decompressed);
-    if (parsed && typeof parsed.code === "string") {
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      (parsed.v === undefined || (typeof parsed.v === "number" && Number.isFinite(parsed.v) && parsed.v <= 1)) &&
+      typeof parsed.code === "string"
+    ) {
       return parsed as UniversalEmbedPayload;
     }
   } catch (err) {

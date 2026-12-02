@@ -104,3 +104,37 @@ MISSING_SUB_MODEL Desc
     "Expected M8305 when selector sub-model is missing",
   );
 });
+
+test("IBIS Linter: emits non-empty spans with accurate line numbers for M8322 and section diagnostics", () => {
+  const noModelsWithComp = parseIbis(`[IBIS Ver] 3.2
+[Component] EMPTY_CHIP
+[End]
+`);
+  const compDiags = lintIbis(noModelsWithComp);
+  const noModelsCompDiag = compDiags.find((d) => d.code === 8322);
+  assert.ok(noModelsCompDiag, "Expected M8322 when no models are defined");
+  assert.equal(noModelsCompDiag.range.startLine, 2);
+  assert.equal(noModelsCompDiag.range.endLine, 2);
+  assert.ok(noModelsCompDiag.range.endCol > noModelsCompDiag.range.startCol);
+
+  const noModelsHeaderOnly = parseIbis(`[IBIS Ver] 3.2
+[End]
+`);
+  const hdrDiags = lintIbis(noModelsHeaderOnly);
+  const noModelsHdrDiag = hdrDiags.find((d) => d.code === 8322);
+  assert.ok(noModelsHdrDiag, "Expected M8322 on header-only deck");
+  assert.equal(noModelsHdrDiag.range.startLine, 1);
+  assert.ok(noModelsHdrDiag.range.endCol > noModelsHdrDiag.range.startCol);
+
+  const flawedDiags = lintIbis(parseIbis(FLAWED_IBIS));
+  assert.ok(flawedDiags.length >= 5);
+  for (const d of flawedDiags) {
+    assert.ok(d.range.startLine >= 1);
+    assert.ok(d.range.endLine > d.range.startLine || d.range.endCol > d.range.startCol);
+  }
+  assert.equal(flawedDiags.find((d) => d.code === 8321)?.range.startLine, 2);
+  assert.equal(flawedDiags.find((d) => d.code === 8305)?.range.startLine, 8);
+  assert.equal(flawedDiags.find((d) => d.code === 8317)?.range.startLine, 10);
+  assert.equal(flawedDiags.find((d) => d.code === 8320)?.range.startLine, 10);
+  assert.equal(flawedDiags.find((d) => d.code === 8303)?.range.startLine, 10);
+});

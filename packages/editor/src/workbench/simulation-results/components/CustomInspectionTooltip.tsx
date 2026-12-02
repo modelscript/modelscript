@@ -76,7 +76,7 @@ export function CustomInspectionTooltip({
           paddingBottom: "4px",
           marginBottom: "6px",
           fontWeight: 600,
-          fontFamily: "var(--font-mono, monospace)",
+          fontFamily: "var(--ms-font-mono, monospace)",
           color: "var(--fgColor-accent, var(--ms-brand))",
         }}
       >
@@ -134,9 +134,9 @@ export function CustomInspectionTooltip({
                       flexShrink: 0,
                     }}
                   />
-                  <span style={{ fontFamily: "var(--font-mono, monospace)", fontWeight: 500 }}>{name}</span>
+                  <span style={{ fontFamily: "var(--ms-font-mono, monospace)", fontWeight: 500 }}>{name}</span>
                 </div>
-                <span style={{ fontFamily: "var(--font-mono, monospace)", fontWeight: 600 }}>{displayVal}</span>
+                <span style={{ fontFamily: "var(--ms-font-mono, monospace)", fontWeight: 600 }}>{displayVal}</span>
               </div>
 
               {isComparingBaseline && baseVal !== null && deltaStr && (
@@ -147,7 +147,7 @@ export function CustomInspectionTooltip({
                     paddingLeft: "14px",
                     fontSize: "11px",
                     color: "var(--color-fg-muted, #8b949e)",
-                    fontFamily: "var(--font-mono, monospace)",
+                    fontFamily: "var(--ms-font-mono, monospace)",
                   }}
                 >
                   <span>Base: {baseVal.toFixed(4)}</span>

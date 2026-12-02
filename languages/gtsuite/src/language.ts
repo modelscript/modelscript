@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInGtSuiteLibrarySync } from "./catalog/library-package-adapter.js";
 import { GtSuiteErrorCode } from "./lints/index.js";
 import { parseGtmModel } from "./parser/gtm-parser.js";
@@ -88,55 +88,62 @@ export const gtsuiteLanguage = language({
 
     ModelHeader: ($) =>
       choice(
-        seq(choice("MODEL", "NAME"), ":", field("name", $["Identifier"]!)),
-        seq("SPEED", ":", field("speed", $["NumberLiteral"]!)),
-        seq("LAMBDA", ":", field("lambda", $["NumberLiteral"]!)),
+        seq(
+          semanticToken("keyword", choice("MODEL", "NAME")),
+          ":",
+          field("name", semanticToken("namespace", $["Identifier"]!, ["declaration"])),
+        ),
+        seq(semanticToken("keyword", "SPEED"), ":", field("speed", $["NumberLiteral"]!)),
+        seq(semanticToken("keyword", "LAMBDA"), ":", field("lambda", $["NumberLiteral"]!)),
       ),
 
-    ComponentsSection: ($) => seq(choice("COMPONENTS:", "COMPONENTS"), repeat($["ComponentDeclaration"]!)),
+    ComponentsSection: ($) =>
+      seq(semanticToken("keyword", choice("COMPONENTS:", "COMPONENTS")), repeat($["ComponentDeclaration"]!)),
 
     ComponentDeclaration: ($) =>
       seq(
-        field("id", $["Identifier"]!),
-        "=",
-        field("kind", $["Identifier"]!),
+        field("id", semanticToken("variable", $["Identifier"]!, ["declaration"])),
+        semanticToken("operator", "="),
+        field("kind", semanticToken("type", $["Identifier"]!)),
         optional(seq("(", repeat(choice($["AttributeAssignment"]!, ",")), ")")),
       ),
 
     AttributeAssignment: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        "=",
+        field("key", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", "="),
         field("value", choice($["NumberLiteral"]!, $["StringLiteral"]!, $["Identifier"]!)),
       ),
 
-    ConnectionsSection: ($) => seq(choice("CONNECTIONS:", "CONNECTIONS"), repeat($["ConnectionStatement"]!)),
+    ConnectionsSection: ($) =>
+      seq(semanticToken("keyword", choice("CONNECTIONS:", "CONNECTIONS")), repeat($["ConnectionStatement"]!)),
 
     ConnectionStatement: ($) =>
       seq(
         field("fromComponent", $["Identifier"]!),
         ".",
-        field("fromPort", $["Identifier"]!),
-        choice("->", "=>", "TO"),
+        field("fromPort", semanticToken("property", $["Identifier"]!)),
+        semanticToken("operator", choice("->", "=>", "TO")),
         field("toComponent", $["Identifier"]!),
         ".",
-        field("toPort", $["Identifier"]!),
+        field("toPort", semanticToken("property", $["Identifier"]!)),
       ),
 
     MapSection: ($) =>
       seq(
-        choice("MAP:", "TABLE:"),
-        field("mapId", $["Identifier"]!),
+        semanticToken("keyword", choice("MAP:", "TABLE:")),
+        field("mapId", semanticToken("function", $["Identifier"]!, ["declaration"])),
         repeat(choice($["NumberLiteral"]!, $["Identifier"]!)),
-        choice("ENDMAP", "END"),
+        semanticToken("keyword", choice("ENDMAP", "END")),
       ),
 
-    SimulationSection: ($) => seq(choice("SIMULATION:", "SETTINGS:"), repeat($["AttributeAssignment"]!)),
+    SimulationSection: ($) =>
+      seq(semanticToken("keyword", choice("SIMULATION:", "SETTINGS:")), repeat($["AttributeAssignment"]!)),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:\/\/.*|\/\*([^*]|\*+[^*/])*\*+\/|#.*)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:\/\/.*|\/\*([^*]|\*+[^*/])*\*+\/|#.*)/),
   },
 });
 

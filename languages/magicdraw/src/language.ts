@@ -8,7 +8,7 @@
  * DAE parametric lowering, and SysML v2 / ReqIF / Modelica projections.
  */
 
-import { language, xmlRules } from "@modelscript/dsl";
+import { language, semanticToken, xmlRules } from "@modelscript/dsl";
 import { registerBuiltInMagicDrawLibrarySync } from "./catalog/library-package-adapter.js";
 import { magicDrawDiagramConfig } from "./diagram.js";
 import { magicDrawIndexing } from "./indexing.js";
@@ -30,7 +30,11 @@ export const magicDrawLanguage = language({
     const pi = $["PROCESSING_INSTRUCTION"];
     return comment && pi ? [/[ \t\r\n]+/, comment, pi] : [/[ \t\r\n]+/];
   },
-  rules: xmlRules,
+  rules: {
+    ...xmlRules,
+    COMMENT: () => semanticToken("comment", /<!--[^-]*(-[^-]+)*-->/),
+    PROCESSING_INSTRUCTION: () => semanticToken("macro", /<\?([^?]|\?[^>])*\?>/),
+  },
   ui: {
     panels: [
       {

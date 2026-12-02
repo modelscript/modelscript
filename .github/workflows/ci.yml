@@ -620,6 +620,13 @@ jobs:
               npx nx run @modelscript/web:build
             fi
           fi
+      - name: Check Web Entry Bundle Budget
+        run: |
+          if [ -f apps/web/dist/index.html ]; then
+            node scripts/ci/check-web-bundle-budget.mjs
+          else
+            echo "Skipping web bundle budget check (apps/web/dist/index.html not built for unaffected PR)."
+          fi
       - name: Verify Dist & Exports Integrity
         run: npm run verify:dist
       - name: Verify Package Tarballs & Overrides
@@ -715,7 +722,7 @@ jobs:
             if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
               BASE_REF="HEAD~1"
             fi
-            E2E_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(apps/cli/|apps/api/|apps/web/|packages/canvas/|packages/dsl/|packages/runtime/|packages/exchange/|package\.json$|pnpm-lock\.yaml$)' || true)
+            E2E_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(apps/cli/|apps/api/|apps/web/|packages/canvas/|packages/dsl/|packages/editor/|packages/embed/|packages/runtime/|packages/exchange/|package\.json$|pnpm-lock\.yaml$)' || true)
             if [ -n "$E2E_CHANGED" ]; then
               echo "E2E-relevant files changed: $E2E_CHANGED"
               echo "run_e2e=true" >> "$GITHUB_OUTPUT"
@@ -738,9 +745,9 @@ jobs:
       - name: Extract Pre-built Dist & WASM
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: tar -xf prereqs-build.tar && rm prereqs-build.tar
-      - name: Build CLI & API Prerequisites
+      - name: Build CLI, API, Editor & Embed Prerequisites
         if: steps.check-e2e.outputs.run_e2e == 'true'
-        run: npx nx run-many -t build --projects=@modelscript/cli,@modelscript/api --parallel=4
+        run: npx nx run-many -t build --projects=@modelscript/cli,@modelscript/api,@modelscript/editor,@modelscript/embed --parallel=4
       - name: Run CLI Polyglot Publish/Install Roundtrip Smoke Test
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test apps/cli/tests/polyglot-publish-install-roundtrip.test.ts
@@ -762,6 +769,9 @@ jobs:
       - name: Run Chromium Unified Canvas E2E Smoke Test
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test packages/canvas/tests/chromium-canvas-e2e.test.ts
+      - name: Run Chromium Editor Launch E2E Smoke Test
+        if: steps.check-e2e.outputs.run_e2e == 'true'
+        run: npx tsx --test apps/web/tests/editor-launch-smoke.e2e.test.ts
 
   docker_build:
     name: Build Docker Images

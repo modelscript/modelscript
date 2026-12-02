@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { lintDynamo, parseDynamo } from "../src/index.js";
+import type { DynamoModel } from "../src/types.js";
 
 describe("@modelscript/dynamo Static Analysis & Linter Suite (DYN1001–DYN5006)", () => {
   it("passes cleanly with zero diagnostics on a valid DYNAMO model", () => {
@@ -73,6 +74,47 @@ SPEC DT=0/LENGTH=-10
     const diags = lintDynamo(parseDynamo(src));
     const specErrors = diags.filter((d) => d.id === "DYN4002");
     assert.strictEqual(specErrors.length, 2);
+    for (const d of specErrors) {
+      assert.strictEqual(d.line, 3);
+      assert.ok(d.endOffset > d.startOffset);
+      assert.strictEqual(src.slice(d.startOffset, d.endOffset), "SPEC DT=0/LENGTH=-10");
+    }
+  });
+
+  it("anchors DYN4002 to the model header when spec.span is missing", () => {
+    const headerSpan = { line: 1, column: 1, startOffset: 0, endOffset: 17 };
+    const syntheticModel: DynamoModel = {
+      name: "NoSpecSpan",
+      equations: [],
+      notes: [{ text: "HEADER MODEL NOTE", span: headerSpan }],
+      spec: { dt: 0, length: -5, extra: {} },
+      prints: [],
+      plots: [],
+      runs: [],
+      errors: [],
+    };
+    const diags = lintDynamo(syntheticModel);
+    const specErrors = diags.filter((d) => d.id === "DYN4002");
+    assert.strictEqual(specErrors.length, 2);
+    for (const d of specErrors) {
+      assert.strictEqual(d.line, 1);
+      assert.strictEqual(d.startOffset, 0);
+      assert.strictEqual(d.endOffset, 17);
+    }
+
+    const bareModel: DynamoModel = {
+      name: "Bare",
+      equations: [],
+      notes: [],
+      spec: { dt: -1, extra: {} },
+      prints: [],
+      plots: [],
+      runs: [],
+      errors: [],
+    };
+    const bareDiags = lintDynamo(bareModel);
+    assert.strictEqual(bareDiags.length, 1);
+    assert.ok(bareDiags[0]!.endOffset > bareDiags[0]!.startOffset);
   });
 
   it("reports DYN5006 on simultaneous auxiliary algebraic cycles", () => {

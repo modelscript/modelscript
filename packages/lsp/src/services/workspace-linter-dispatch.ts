@@ -513,6 +513,161 @@ function emsFinite(v: number): boolean {
   return typeof v === "number" && Number.isFinite(v) && v > 0;
 }
 
+interface IndexedDocLines {
+  text: string;
+  lines: string[];
+  lineStarts: number[];
+}
+
+function indexDocumentLines(text: string): IndexedDocLines {
+  const lines: string[] = [];
+  const lineStarts: number[] = [0];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      const end = i > start && text.charCodeAt(i - 1) === 13 ? i - 1 : i;
+      lines.push(text.slice(start, end));
+      start = i + 1;
+      lineStarts.push(start);
+    }
+  }
+  lines.push(text.slice(start));
+  return { text, lines, lineStarts };
+}
+
+function positionAtOffset(lineStarts: number[], offset: number): { line: number; character: number } {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, offset - lineStarts[line]!) };
+}
+
+function isSpanTokenChar(ch: string): boolean {
+  if (!ch) return false;
+  const c = ch.charCodeAt(0);
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || ch === "_";
+}
+
+function findWorkspaceDocText(workspaceDocs: Record<string, string>, targetUri: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(workspaceDocs, targetUri)) {
+    return workspaceDocs[targetUri];
+  }
+  const normTarget = normalizeUri(targetUri);
+  for (const [k, v] of Object.entries(workspaceDocs)) {
+    if (normalizeUri(k) === normTarget) return v;
+  }
+  return undefined;
+}
+
+function findFirstNonEmptyLineRange(indexed: IndexedDocLines | null): {
+  start: { line: number; character: number };
+  end: { line: number; character: number };
+} {
+  if (indexed) {
+    for (let i = 0; i < indexed.lines.length; i++) {
+      const line = indexed.lines[i]!;
+      const trimmedEnd = line.trimEnd().length;
+      if (trimmedEnd > 0) {
+        let firstNonWs = 0;
+        while (firstNonWs < trimmedEnd && (line[firstNonWs] === " " || line[firstNonWs] === "\t")) {
+          firstNonWs++;
+        }
+        if (trimmedEnd > firstNonWs) {
+          return {
+            start: { line: i, character: firstNonWs },
+            end: { line: i, character: trimmedEnd },
+          };
+        }
+      }
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function findQuotedIdentifierRange(
+  indexed: IndexedDocLines,
+  message: string,
+): { start: { line: number; character: number }; end: { line: number; character: number } } | null {
+  const quoteRe = /'([^'\r\n]+)'/g;
+  for (const match of message.matchAll(quoteRe)) {
+    const token = match[1];
+    if (!token) continue;
+    const checkStart = isSpanTokenChar(token[0]!);
+    const checkEnd = isSpanTokenChar(token[token.length - 1]!);
+    let idx = indexed.text.indexOf(token);
+    while (idx !== -1) {
+      const beforeOk = !checkStart || idx === 0 || !isSpanTokenChar(indexed.text[idx - 1]!);
+      const afterPos = idx + token.length;
+      const afterOk = !checkEnd || afterPos === indexed.text.length || !isSpanTokenChar(indexed.text[afterPos]!);
+      if (beforeOk && afterOk) {
+        const start = positionAtOffset(indexed.lineStarts, idx);
+        const end = positionAtOffset(indexed.lineStarts, idx + token.length);
+        if (end.line > start.line || end.character > start.character) {
+          return { start, end };
+        }
+      }
+      idx = indexed.text.indexOf(token, idx + 1);
+    }
+  }
+  return null;
+}
+
+function resolveWorkspaceDiagnosticRangeIndexed(
+  d: WorkspaceLintDiagnostic,
+  indexedDoc: IndexedDocLines | null,
+): { start: { line: number; character: number }; end: { line: number; character: number } } {
+  if (d.line === undefined) {
+    if (indexedDoc) {
+      const quotedRange = findQuotedIdentifierRange(indexedDoc, d.message);
+      if (quotedRange) return quotedRange;
+    }
+    return findFirstNonEmptyLineRange(indexedDoc);
+  }
+
+  const startLine = Math.max(0, d.line - 1);
+  const startChar = Math.max(0, (d.column ?? 1) - 1);
+  const endLine = d.endLine !== undefined ? Math.max(startLine, d.endLine - 1) : startLine;
+  let endChar =
+    d.endColumn !== undefined ? Math.max(endLine === startLine ? startChar : 0, d.endColumn - 1) : startChar;
+
+  if (d.endColumn === undefined || (endLine === startLine && endChar <= startChar)) {
+    const lineText = indexedDoc?.lines[startLine];
+    if (lineText !== undefined) {
+      if (startChar < lineText.length && isSpanTokenChar(lineText[startChar]!)) {
+        let tokEnd = startChar;
+        while (tokEnd < lineText.length && isSpanTokenChar(lineText[tokEnd]!)) tokEnd++;
+        endChar = tokEnd;
+      } else {
+        const trimmedEnd = lineText.trimEnd().length;
+        endChar = trimmedEnd > startChar ? trimmedEnd : startChar + 1;
+      }
+    }
+    if (endLine === startLine && endChar <= startChar) {
+      endChar = startChar + 1;
+    }
+  }
+
+  return {
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
+  };
+}
+
+/**
+ * Resolves a non-empty LSP range for a `WorkspaceLintDiagnostic` against optional `sourceText`.
+ */
+export function resolveWorkspaceDiagnosticRange(
+  d: WorkspaceLintDiagnostic,
+  sourceText?: string,
+): { start: { line: number; character: number }; end: { line: number; character: number } } {
+  return resolveWorkspaceDiagnosticRangeIndexed(d, sourceText !== undefined ? indexDocumentLines(sourceText) : null);
+}
+
 /**
  * Runs the registered multi-file workspace linter for `langId` (if any) across
  * `workspaceDocs` and appends non-duplicate diagnostics targeting `rootUri`.
@@ -537,6 +692,8 @@ export async function runWorkspaceLinterForDocument(
     wsDiags.push(...(await lintPssePscadCrossDomain(workspaceDocs)));
   }
   const normRoot = normalizeUri(rootUri);
+  const rootText = findWorkspaceDocText(workspaceDocs, rootUri);
+  const indexedRoot = rootText !== undefined ? indexDocumentLines(rootText) : null;
 
   for (const d of wsDiags) {
     const diagUri = d.uri ? normalizeUri(d.uri) : normRoot;
@@ -551,20 +708,15 @@ export async function runWorkspaceLinterForDocument(
     );
     if (alreadyPresent) continue;
 
-    const startLine = Math.max(0, (d.line ?? 1) - 1);
-    const startChar = Math.max(0, (d.column ?? 1) - 1);
-    const endLine = d.endLine !== undefined ? Math.max(startLine, d.endLine - 1) : startLine;
-    const endChar =
-      d.endColumn !== undefined ? Math.max(endLine === startLine ? startChar : 0, d.endColumn - 1) : startChar;
+    const range = resolveWorkspaceDiagnosticRangeIndexed(d, indexedRoot);
 
     const relUri = (d as { relatedUri?: string; relatedMessage?: string }).relatedUri;
     const relMsg = (d as { relatedUri?: string; relatedMessage?: string }).relatedMessage;
+    const relText = relUri ? findWorkspaceDocText(workspaceDocs, relUri) : undefined;
+    const relRange = findFirstNonEmptyLineRange(relText !== undefined ? indexDocumentLines(relText) : null);
     existingDiagnostics.push({
       severity: toDiagnosticSeverity(d.severity),
-      range: {
-        start: { line: startLine, character: startChar },
-        end: { line: endLine, character: endChar },
-      },
+      range,
       code: d.code,
       message: d.message,
       source: langId,
@@ -574,7 +726,7 @@ export async function runWorkspaceLinterForDocument(
               {
                 location: {
                   uri: relUri,
-                  range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+                  range: relRange,
                 },
                 message: relMsg || `Counterpart artifact '${relUri.split(/[\\/]/).pop() || relUri}'`,
               },

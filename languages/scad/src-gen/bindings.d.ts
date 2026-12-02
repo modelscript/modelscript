@@ -254,6 +254,8 @@ export declare class LspFacade {
   private _nextFileId;
   private _idleTimer;
   private _maxMemoryQuotaBytes;
+  private _maxDocChunks;
+  private _docBaselineChunks;
   private _lastInputBufferUri;
   private _lastInputBufferLength;
   /**
@@ -314,6 +316,7 @@ export declare class LspFacade {
    * generations cleanly once all open document roots have been closed.
    */
   gcCompact(): void;
+  private _readInputBufferString;
   /** Resets the internal parser state and clears all cached data. */
   resetParser(): void;
   getInputEncoding(): number;
@@ -391,12 +394,25 @@ export declare class LspFacade {
     rangeEnd?: number,
     sourceCode?: string,
   ): Diagnostic[];
+  private _loadSourceForAst;
+  private _readSemanticTokensFromBuffer;
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot: number, sourceCode?: string): Uint32Array;
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(
+    astRoot: number,
+    rangeStart: number,
+    rangeEnd: number,
+    sourceCode?: string,
+  ): Uint32Array;
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
    */
@@ -503,6 +519,13 @@ export declare class LspFacade {
   clearDocuments(): void;
   /** Evicts a document's full AST from the Tier 2 arena while preserving Tier 1 stubs. */
   evictDocumentAst(fileId: number): void;
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks: number): void;
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId: string | number): number;
+  private _shouldCompactDocument;
+  private _recordDocBaselineChunks;
+  private _compactDocumentBeforeReparse;
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str: string): number;
   allocMem(bytes: number): number;
@@ -1437,63 +1460,63 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  SourceFile = 67,
-  Statement = 68,
-  IncludeStatement = 69,
-  UseStatement = 70,
-  BlockStatement = 71,
-  VariableDeclaration = 72,
-  ModuleDeclaration = 73,
-  FunctionDeclaration = 74,
-  IfStatement = 75,
-  ForStatement = 76,
-  ParameterList = 77,
-  Parameter = 78,
-  ArgumentList = 79,
-  Argument = 80,
-  PrefixSolid = 81,
-  OperatorChildStatement = 82,
-  TransformOp = 83,
-  LinearExtrudeOp = 84,
-  BooleanOp = 85,
-  TagPortOp = 86,
-  ChainedSolidStatement = 87,
-  ChainedSolid = 88,
-  MethodCall = 89,
-  MethodName = 90,
-  PrimarySolid = 91,
-  CubePrimitive = 92,
-  CylinderPrimitive = 93,
-  SpherePrimitive = 94,
-  PolyhedronPrimitive = 95,
-  PolygonPrimitive = 96,
-  CirclePrimitive = 97,
-  SquarePrimitive = 98,
-  ModuleInstantiation = 99,
-  Expression = 100,
-  LetExpression = 101,
-  ListComprehension = 102,
-  ConditionalExpression = 103,
-  BinaryExpression = 104,
-  UnaryExpression = 105,
-  PostfixExpression = 106,
-  PrimaryExpression = 107,
-  ParenthesizedExpression = 108,
-  VectorLiteral = 109,
-  RangeLiteral = 110,
-  BOOLEAN = 111,
-  START = 112,
-  _START = 112,
-  EmptyStatement = 115,
-  _EmptyStatement = 115,
-  INCLUDEDIRECTIVE = 148,
-  INCLUDE_DIRECTIVE = 148,
-  USEDIRECTIVE = 149,
-  USE_DIRECTIVE = 149,
-  IDENTIFIER = 150,
-  NUMBER = 151,
-  STRING = 152,
-  UNDEF = 154,
+  SourceFile = 69,
+  Statement = 70,
+  IncludeStatement = 71,
+  UseStatement = 72,
+  BlockStatement = 73,
+  VariableDeclaration = 74,
+  ModuleDeclaration = 75,
+  FunctionDeclaration = 76,
+  IfStatement = 77,
+  ForStatement = 78,
+  ParameterList = 79,
+  Parameter = 80,
+  ArgumentList = 81,
+  Argument = 82,
+  PrefixSolid = 83,
+  OperatorChildStatement = 84,
+  TransformOp = 85,
+  LinearExtrudeOp = 86,
+  BooleanOp = 87,
+  TagPortOp = 88,
+  ChainedSolidStatement = 89,
+  ChainedSolid = 90,
+  MethodCall = 91,
+  MethodName = 92,
+  PrimarySolid = 93,
+  CubePrimitive = 94,
+  CylinderPrimitive = 95,
+  SpherePrimitive = 96,
+  PolyhedronPrimitive = 97,
+  PolygonPrimitive = 98,
+  CirclePrimitive = 99,
+  SquarePrimitive = 100,
+  ModuleInstantiation = 101,
+  Expression = 102,
+  LetExpression = 103,
+  ListComprehension = 104,
+  ConditionalExpression = 105,
+  BinaryExpression = 106,
+  UnaryExpression = 107,
+  PostfixExpression = 108,
+  PrimaryExpression = 109,
+  ParenthesizedExpression = 110,
+  VectorLiteral = 111,
+  RangeLiteral = 112,
+  BOOLEAN = 113,
+  START = 114,
+  _START = 114,
+  EmptyStatement = 117,
+  _EmptyStatement = 117,
+  INCLUDEDIRECTIVE = 150,
+  INCLUDE_DIRECTIVE = 150,
+  USEDIRECTIVE = 151,
+  USE_DIRECTIVE = 151,
+  IDENTIFIER = 152,
+  NUMBER = 153,
+  STRING = 154,
+  UNDEF = 156,
   EOF = 1023,
 }
 

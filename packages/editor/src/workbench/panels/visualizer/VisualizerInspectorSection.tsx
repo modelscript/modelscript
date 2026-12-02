@@ -11,6 +11,7 @@ import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import { SegmentedControl } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
+import { useEditorFeatureFlag } from "../../../host";
 import Spinner from "../../../internal/Spinner";
 import { CosimPanel, type HistorianSession } from "../../CosimPanel";
 import type { SimulationResultsProps } from "../../simulation-results/types";
@@ -127,6 +128,13 @@ export interface VisualizerInspectorSectionProps {
   setInspectorSubtab: (tab: InspectorSubtabId) => void;
   hasMultiFileProject: boolean;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
+  diagnostics?:
+    | readonly {
+        readonly severity: "error" | "warning" | "info";
+        readonly line: number;
+        readonly message: string;
+      }[]
+    | undefined;
   showHypergraphOverlay?: boolean | undefined;
   onToggleHypergraphOverlay?: ((enabled: boolean) => void) | undefined;
   computeDial?: ComputeDialPreset | undefined;
@@ -203,6 +211,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   setInspectorSubtab,
   hasMultiFileProject,
   onRevealLine,
+  diagnostics,
   showHypergraphOverlay,
   onToggleHypergraphOverlay,
   computeDial,
@@ -225,6 +234,11 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   onChangePcbTargetNets,
   pcbAvailableNets = [],
 }) => {
+  const hasMlArena = useEditorFeatureFlag(["ml_arena", "editor_labs"]);
+  const hasVrRotunda = useEditorFeatureFlag(["vr_rotunda", "editor_labs"]);
+  const hasDigitalThread = useEditorFeatureFlag(["digital_thread_explorer", "editor_labs"]);
+  const hasInspectorRtm = useEditorFeatureFlag(["inspector_rtm_contracts", "editor_labs"]);
+  const effectiveShowVrRotunda = hasVrRotunda && showVrRotunda;
   return (
     <>
       {/* Simulation Results and Cosimulation Pane */}
@@ -247,11 +261,11 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                 ? Math.max(12, diagnosticsBottomOffset)
                 : 0,
           boxSizing: "border-box",
-          display: showResultsView && !showAnalysisView && !showVrRotunda ? "flex" : "none",
+          display: showResultsView && !showAnalysisView && !effectiveShowVrRotunda ? "flex" : "none",
           flexDirection: "column",
           overflow: "hidden",
           minHeight: 0,
-          zIndex: showResultsView && !showAnalysisView && !showVrRotunda ? 2 : 0,
+          zIndex: showResultsView && !showAnalysisView && !effectiveShowVrRotunda ? 2 : 0,
           backgroundColor: "var(--color-canvas-default)",
         }}
       >
@@ -508,11 +522,11 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                   ? Math.max(44, diagnosticsBottomOffset)
                   : 0,
           boxSizing: "border-box",
-          display: showAnalysisView && !showVrRotunda ? "flex" : "none",
+          display: showAnalysisView && !effectiveShowVrRotunda ? "flex" : "none",
           flexDirection: "column",
           overflow: "hidden",
           minHeight: 0,
-          zIndex: showAnalysisView && !showVrRotunda ? 2 : 0,
+          zIndex: showAnalysisView && !effectiveShowVrRotunda ? 2 : 0,
           backgroundColor: "var(--color-canvas-default)",
         }}
       >
@@ -547,12 +561,12 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
           </div>
         )}
         <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-          {showAnalysisView && !showVrRotunda ? (
+          {showAnalysisView && !effectiveShowVrRotunda ? (
             <InspectorErrorBoundary
               panelName={availableInspectorSubtabs.find((t) => t.id === inspectorSubtab)?.label ?? "Inspector"}
               resetKey={`${dialect}:${documentUri ?? ""}:${inspectorSubtab}`}
             >
-              {hasMultiFileProject && inspectorSubtab === "thread" ? (
+              {hasMultiFileProject && hasDigitalThread && inspectorSubtab === "thread" ? (
                 <EditorDigitalThreadPanel
                   projectFiles={projectFiles}
                   activeFileName={activeFileName}
@@ -582,7 +596,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     }
                   }}
                 />
-              ) : inspectorSubtab === "rtm" ? (
+              ) : hasInspectorRtm && inspectorSubtab === "rtm" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RTM & Contracts…" />}>
                   <EditorRtmContractsPanel
                     documentUri={documentUri ?? "file:///document.mo"}
@@ -607,7 +621,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     colorMode={colorMode}
                   />
                 </Suspense>
-              ) : inspectorSubtab === "studio" ? (
+              ) : hasMlArena && inspectorSubtab === "studio" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RLVR & Zonotope Studio…" />}>
                   <ModelScriptTrainingStudioPanel
                     documentUri={documentUri ?? "file:///document.mo"}
@@ -630,12 +644,19 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     trainingStudioContext={trainingStudioContext}
                   />
                 </Suspense>
-              ) : inspectorSubtab === "rlvr-sandbox" ? (
+              ) : hasMlArena && inspectorSubtab === "rlvr-sandbox" ? (
                 <Suspense fallback={<InspectorLoadingSkeleton label="Loading RLVR Sandbox…" />}>
                   <ModelScriptRlvrSandboxPanel
                     documentUri={documentUri ?? "file:///document.mo"}
                     dialect={dialect}
                     sourceCode={editorValue}
+                    activeFileName={activeFileName}
+                    diagnostics={diagnostics}
+                    localSimulationData={localSimulationData}
+                    simulationVariables={simulationVariables}
+                    simulationStatus={simulationStatus}
+                    onSimulate={onSimulate}
+                    onRevealLine={onRevealLine}
                     colorMode={colorMode}
                     {...(onLoadExampleSource ? { onLoadSource: onLoadExampleSource } : {})}
                   />
@@ -661,7 +682,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     solderMaskColor={pcbSolderMaskColor}
                     onChangeSolderMaskColor={onChangePcbSolderMaskColor}
                     onUpdateProjectFile={onUpdateProjectFile}
-                    onOpenInVr={embed ? undefined : () => setShowVrRotunda(true)}
+                    onOpenInVr={embed || !hasVrRotunda ? undefined : () => setShowVrRotunda(true)}
                     onSourceChange={(nextCode) => {
                       const targetEditor = editorRef.current ?? editor;
                       const model = targetEditor?.getModel?.();
@@ -683,7 +704,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     dialect={dialect}
                     code={editorValue}
                     colorMode={colorMode}
-                    isVisible={showAnalysisView && !showVrRotunda && inspectorSubtab === "domain"}
+                    isVisible={showAnalysisView && !effectiveShowVrRotunda && inspectorSubtab === "domain"}
                     documentUri={documentUri}
                     activeClassName={selectedTreeClassName ?? nestedModels[selectedModelIndex]?.name ?? undefined}
                     projectFiles={projectFiles}

@@ -23,6 +23,8 @@ const Kbd = styled.kbd`
 
 interface ShortcutItem {
   keys: string[];
+  orKeys?: string[];
+  rangeEndKeys?: string[];
   description: string;
 }
 
@@ -68,6 +70,21 @@ const SHORTCUTS: ShortcutCategory[] = [
       { keys: ["Ctrl", "F5"], description: "Execute numerical simulation" },
       { keys: ["F1"], description: "Open Monaco command palette" },
       { keys: ["Alt", "Shift", "F"], description: "Format Modelica code" },
+    ],
+  },
+  {
+    title: "Editor Workbench",
+    items: [
+      { keys: ["F5"], orKeys: ["Shift", "Enter"], description: "Run Simulation" },
+      { keys: ["Ctrl/Cmd", "B"], description: "Toggle Libraries Sidebar" },
+      { keys: ["Ctrl/Cmd", "O"], description: "Open Template Gallery / New Model" },
+      { keys: ["Ctrl/Cmd", "Shift", "O"], description: "Go to Symbol in Workspace" },
+      {
+        keys: ["Alt", "1"],
+        rangeEndKeys: ["Alt", "6"],
+        description: "Switch Workbench Views (Diagram, 3D, Simulation, Inspector, Code, Split)",
+      },
+      { keys: ["Cmd/Ctrl", "K"], description: "Open Command Palette" },
     ],
   },
 ];
@@ -149,6 +166,64 @@ const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen,
                           )}
                         </React.Fragment>
                       ))}
+                      {item.orKeys && (
+                        <>
+                          <Text
+                            style={{
+                              fontSize: "11px",
+                              color: "var(--ms-text-3, var(--color-text-muted))",
+                              padding: "0 3px",
+                            }}
+                          >
+                            /
+                          </Text>
+                          {item.orKeys.map((k, kIdx) => (
+                            <React.Fragment key={`or-${kIdx}`}>
+                              <Kbd>{k}</Kbd>
+                              {kIdx < item.orKeys!.length - 1 && (
+                                <Text
+                                  style={{
+                                    fontSize: "11px",
+                                    color: "var(--ms-text-3, var(--color-text-muted))",
+                                    padding: "0 2px",
+                                  }}
+                                >
+                                  +
+                                </Text>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </>
+                      )}
+                      {item.rangeEndKeys && (
+                        <>
+                          <Text
+                            style={{
+                              fontSize: "11px",
+                              color: "var(--ms-text-3, var(--color-text-muted))",
+                              padding: "0 3px",
+                            }}
+                          >
+                            –
+                          </Text>
+                          {item.rangeEndKeys.map((k, kIdx) => (
+                            <React.Fragment key={`end-${kIdx}`}>
+                              <Kbd>{k}</Kbd>
+                              {kIdx < item.rangeEndKeys!.length - 1 && (
+                                <Text
+                                  style={{
+                                    fontSize: "11px",
+                                    color: "var(--ms-text-3, var(--color-text-muted))",
+                                    padding: "0 2px",
+                                  }}
+                                >
+                                  +
+                                </Text>
+                              )}
+                            </React.Fragment>
+                          ))}
+                        </>
+                      )}
                     </Box>
                   </Box>
                 );

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, optional, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInNetcdfLibrarySync } from "./catalog/library-package-adapter.js";
 import { NetcdfErrorCode } from "./errors.js";
 import { netcdfIndexing } from "./indexing.js";
@@ -41,45 +41,74 @@ export const netcdfLanguage = language({
   rules: {
     NetcdfDocument: ($) =>
       seq(
-        "netcdf",
-        field("name", $["Identifier"]!),
+        semanticToken("keyword", "netcdf"),
+        semanticToken("namespace", field("name", $["Identifier"]!), ["declaration"]),
         "{",
         repeat(choice($["DimensionsSection"]!, $["VariablesSection"]!, $["DataSection"]!, $["GlobalAttribute"]!)),
         "}",
       ),
 
-    DimensionsSection: ($) => seq("dimensions:", repeat($["DimensionDecl"]!)),
+    DimensionsSection: ($) => seq(semanticToken("keyword", "dimensions:"), repeat($["DimensionDecl"]!)),
 
     DimensionDecl: ($) =>
-      seq(field("name", $["Identifier"]!), "=", field("size", choice("UNLIMITED", $["NumberLiteral"]!)), ";"),
+      seq(
+        semanticToken("property", field("name", $["Identifier"]!), ["declaration"]),
+        semanticToken("operator", "="),
+        field("size", choice(semanticToken("keyword", "UNLIMITED"), $["NumberLiteral"]!)),
+        ";",
+      ),
 
     VariablesSection: ($) =>
-      seq("variables:", repeat(choice($["VariableDecl"]!, $["VariableAttribute"]!, $["GlobalAttribute"]!))),
+      seq(
+        semanticToken("keyword", "variables:"),
+        repeat(choice($["VariableDecl"]!, $["VariableAttribute"]!, $["GlobalAttribute"]!)),
+      ),
 
     VariableDecl: ($) =>
-      seq(field("type", $["DataType"]!), field("name", $["Identifier"]!), optional($["DimensionList"]!), ";"),
+      seq(
+        field("type", $["DataType"]!),
+        semanticToken("variable", field("name", $["Identifier"]!), ["declaration"]),
+        optional($["DimensionList"]!),
+        ";",
+      ),
 
     DimensionList: ($) => seq("(", $["Identifier"]!, repeat(seq(",", $["Identifier"]!)), ")"),
 
     VariableAttribute: ($) =>
-      seq(field("variable", $["Identifier"]!), ":", field("attribute", $["Identifier"]!), "=", $["ValueList"]!, ";"),
+      seq(
+        field("variable", $["Identifier"]!),
+        ":",
+        semanticToken("property", field("attribute", $["Identifier"]!)),
+        semanticToken("operator", "="),
+        $["ValueList"]!,
+        ";",
+      ),
 
-    GlobalAttribute: ($) => seq(":", field("attribute", $["Identifier"]!), "=", $["ValueList"]!, ";"),
+    GlobalAttribute: ($) =>
+      seq(
+        ":",
+        semanticToken("property", field("attribute", $["Identifier"]!)),
+        semanticToken("operator", "="),
+        $["ValueList"]!,
+        ";",
+      ),
 
-    DataSection: ($) => seq("data:", repeat($["DataAssignment"]!)),
+    DataSection: ($) => seq(semanticToken("keyword", "data:"), repeat($["DataAssignment"]!)),
 
-    DataAssignment: ($) => seq(field("variable", $["Identifier"]!), "=", $["ValueList"]!, ";"),
+    DataAssignment: ($) =>
+      seq(field("variable", $["Identifier"]!), semanticToken("operator", "="), $["ValueList"]!, ";"),
 
     ValueList: ($) => seq($["ValueAtom"]!, repeat(seq(",", $["ValueAtom"]!))),
 
-    ValueAtom: ($) => choice($["NumberLiteral"]!, $["StringLiteral"]!, "_", "NaN", "Inf"),
+    ValueAtom: ($) =>
+      choice($["NumberLiteral"]!, $["StringLiteral"]!, semanticToken("keyword", choice("_", "NaN", "Inf"))),
 
-    DataType: () => choice("byte", "char", "short", "int", "long", "float", "double"),
+    DataType: () => semanticToken("type", choice("byte", "char", "short", "int", "long", "float", "double")),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_.-]*/,
-    NumberLiteral: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[bBsSlLfFdD]?/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/,
-    Comment: () => /(?:\/\/[^\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/,
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_.-]*/),
+    NumberLiteral: () => semanticToken("number", /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[bBsSlLfFdD]?/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/),
+    Comment: () => semanticToken("comment", /(?:\/\/[^\n]*|\/\*([^*]|\*+[^*/])*\*+\/)/),
   },
 });
 

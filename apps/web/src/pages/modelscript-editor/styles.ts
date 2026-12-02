@@ -8,6 +8,7 @@ export const ModelScriptEditorContainer = styled.div`
   width: 100%;
   height: 100vh;
   height: 100dvh;
+  max-height: 100dvh;
   background-color: var(--color-canvas-default);
   overflow: hidden;
   position: relative;
@@ -45,23 +46,86 @@ export const ModelScriptEditorNavbar = styled.header`
     0 4px 12px -4px rgba(15, 23, 42, 0.18),
     0 1px 2px rgba(15, 23, 42, 0.08);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto max-content;
+  grid-template-columns: minmax(140px, 1fr) auto max-content;
   align-items: center;
   padding: 0 10px;
-  column-gap: 12px;
+  column-gap: 10px;
   z-index: 40;
   container-type: inline-size;
   overflow: hidden;
 
   @media (max-width: 768px) {
-    top: 8px;
-    left: 8px;
-    right: 8px;
-    padding: 0 8px;
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    margin: 8px 8px 0;
+    width: calc(100% - 16px);
+    height: auto;
+    min-height: 44px;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    padding: 6px 8px;
+    row-gap: 6px;
     column-gap: 6px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "left right"
+      "center center";
+
+    .nav-hide-mobile-run {
+      display: none !important;
+    }
   }
 
-  @container (max-width: 1400px) {
+  .nav-sidebar-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: ${CONTROL_H};
+    width: ${CONTROL_H};
+    padding: 0;
+    border-radius: ${RADIUS_INNER};
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ms-text-2, var(--fgColor-muted));
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .nav-sidebar-toggle:hover {
+    background: var(--ms-surface-hover, rgba(125, 125, 125, 0.08));
+    color: var(--ms-text-1, var(--fgColor-default));
+  }
+
+  .nav-sidebar-toggle-label {
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    .nav-sidebar-toggle {
+      width: auto;
+      padding: 0 9px;
+      gap: 5px;
+      border-radius: ${RADIUS_OUTER};
+      border: 1px solid color-mix(in srgb, var(--ms-brand, #0891b2) 35%, var(--ms-border, rgba(15, 23, 42, 0.14)));
+      background: var(--ms-brand-soft, rgba(8, 145, 178, 0.12));
+      color: var(--ms-text-1, var(--fgColor-default));
+    }
+    .nav-sidebar-toggle-label {
+      display: inline;
+    }
+  }
+
+  @container (max-width: 1420px) {
     .nav-hide-xl {
       display: none !important;
     }
@@ -88,6 +152,27 @@ export const ModelScriptEditorNavbar = styled.header`
     .nav-hide-sm {
       display: none !important;
     }
+    .nav-icon-only-sm [data-component="text"] {
+      display: none !important;
+    }
+  }
+
+  @container (max-width: 520px) {
+    .nav-hide-xs {
+      display: none !important;
+    }
+    .nav-show-xs {
+      display: inline !important;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .nav-hide-xs {
+      display: none !important;
+    }
+    .nav-show-xs {
+      display: inline !important;
+    }
   }
 `;
 
@@ -102,6 +187,7 @@ export const NavLeft = styled.div`
   width: 100%;
 
   @media (max-width: 768px) {
+    grid-area: left;
     gap: 4px;
   }
 `;
@@ -113,7 +199,21 @@ export const NavCenter = styled.div`
   justify-content: flex-end;
   justify-self: end;
   min-width: 0;
-  gap: 6px;
+  gap: 4px;
+
+  @media (max-width: 768px) {
+    grid-area: center;
+    width: 100%;
+    justify-self: stretch;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
 
   ul[data-size="small"] {
     background: var(--ms-bg, var(--color-canvas-default, var(--bgColor-default)));
@@ -123,6 +223,7 @@ export const NavCenter = styled.div`
     gap: 2px;
     height: ${CONTROL_H};
     box-sizing: border-box;
+    flex-shrink: 0;
   }
 
   /* Hide Primer v38's anchor-positioned ::before knob so it doesn't draw an inner border */
@@ -151,8 +252,15 @@ export const NavCenter = styled.div`
       color 0.15s ease !important;
     height: 100% !important;
     min-width: 26px !important;
-    padding: 0 10px !important;
+    padding: 0 7px !important;
+    white-space: nowrap !important;
     box-sizing: border-box !important;
+  }
+
+  @container (max-width: 1360px) {
+    ul[data-size="small"] button {
+      padding: 0 6px !important;
+    }
   }
 
   ul[data-size="small"] button:focus-visible {
@@ -201,12 +309,6 @@ export const NavCenter = styled.div`
   ul[data-size="small"] button[aria-pressed="true"] svg {
     color: var(--ms-brand, #0891b2) !important;
     fill: var(--ms-brand, #0891b2) !important;
-  }
-
-  @container (max-width: 640px) {
-    ul[data-size="small"] {
-      display: none;
-    }
   }
 `;
 
@@ -297,11 +399,15 @@ export const VrToggleButton = styled.button<{ $active?: boolean }>`
     outline-offset: 1px;
   }
 
-  @container (max-width: 1180px) {
+  @container (max-width: 1360px) {
     padding: 0 7px;
     .vr-label {
       display: none;
     }
+  }
+
+  @container (max-width: 640px) {
+    display: none;
   }
 `;
 
@@ -320,6 +426,7 @@ export const NavRight = styled.div`
   }
 
   @media (max-width: 768px) {
+    grid-area: right;
     gap: 2px;
   }
 `;
@@ -329,6 +436,7 @@ export const BrandLink = styled.a`
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  min-width: 22px;
   text-decoration: none;
   color: var(--color-fg-default);
   border-radius: ${RADIUS_INNER};
@@ -396,7 +504,7 @@ export const DocIdentity = styled.div`
 `;
 
 export const DocTitleInput = styled.input`
-  min-width: 3ch;
+  min-width: 140px;
   max-width: 100%;
   flex: 0 1 auto;
   height: ${CONTROL_H};
@@ -415,6 +523,14 @@ export const DocTitleInput = styled.input`
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease;
+
+  @media (max-width: 1520px) {
+    min-width: 80px;
+  }
+
+  @media (max-width: 640px) {
+    min-width: 3ch;
+  }
 
   &:hover {
     background: var(--ms-surface-hover);
@@ -445,9 +561,10 @@ export const DocMeta = styled.span`
 `;
 
 export const EditorArea = styled.main`
-  flex: 1;
+  flex: 1 1 0%;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  height: 100%;
   min-height: 0;
   position: relative;
   overflow: hidden;

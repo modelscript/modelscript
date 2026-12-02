@@ -38,7 +38,42 @@ import {
 import type { NercComplianceAuditReport } from "../compliance/nerc-auditor.js";
 import { PsseErrorCode } from "../errors.js";
 import type { PowerFlowSolution } from "../solver/ac-powerflow.js";
-import type { PsseCase, PsseDiagnostic } from "../types.js";
+import type { PsseCase, PsseDiagnostic, SourceSpan } from "../types.js";
+
+const DEFAULT_PSSE_SPAN: SourceSpan = { startOffset: 0, endOffset: 1, line: 1, column: 1 };
+
+function resolveSpan(span?: SourceSpan, fallback?: SourceSpan): SourceSpan {
+  const s = span ?? fallback ?? DEFAULT_PSSE_SPAN;
+  const startOffset = Math.max(0, s.startOffset);
+  const endOffset = s.endOffset > startOffset ? s.endOffset : startOffset + 1;
+  return {
+    startOffset,
+    endOffset,
+    line: Math.max(1, s.line),
+    column: Math.max(1, s.column),
+  };
+}
+
+function makeDiag(
+  code: string,
+  severity: PsseDiagnostic["severity"],
+  message: string,
+  rigor: NonNullable<PsseDiagnostic["rigor"]>,
+  span?: SourceSpan,
+  fallback?: SourceSpan,
+): PsseDiagnostic {
+  const s = resolveSpan(span, fallback);
+  return {
+    code,
+    severity,
+    message,
+    startOffset: s.startOffset,
+    endOffset: s.endOffset,
+    line: s.line,
+    column: s.column,
+    rigor,
+  };
+}
 
 /**
  * `P8006`: Checks discrete grid controls (OLTC tap voltage deadbands, switched shunt VSWLO/VSWHI,
@@ -52,30 +87,35 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
     const vLo = sh.vswlo ?? 0;
     const vHi = sh.vswhi ?? 0;
     if (vLo > 0 && vHi > 0) {
+      const shFallback = psseCase.buses.get(sh.i)?.span ?? psseCase.header.span;
       if (vLo >= vHi) {
-        diagnostics.push({
-          code: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
-          severity: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.severity,
-          message: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
-            `SwitchedShunt@${sh.i}`,
-            `inverted/overlapping voltage deadband VSWLO=${vLo} pu >= VSWHI=${vHi} pu causes immediate switching chatter`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.severity,
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
+              `SwitchedShunt@${sh.i}`,
+              `inverted/overlapping voltage deadband VSWLO=${vLo} pu >= VSWHI=${vHi} pu causes immediate switching chatter`,
+            ),
+            "rigorous",
+            sh.span,
+            shFallback,
           ),
-          startOffset: sh.span?.startOffset ?? 0,
-          endOffset: sh.span?.endOffset ?? 0,
-          rigor: "rigorous",
-        });
+        );
       } else if (vHi - vLo < 0.005) {
-        diagnostics.push({
-          code: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
-          severity: "warning",
-          message: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
-            `SwitchedShunt@${sh.i}`,
-            `narrow deadband (${(vHi - vLo).toFixed(4)} pu < 0.005 pu) risks Zeno hunting between capacitor/reactor steps`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
+            "warning",
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
+              `SwitchedShunt@${sh.i}`,
+              `narrow deadband (${(vHi - vLo).toFixed(4)} pu < 0.005 pu) risks Zeno hunting between capacitor/reactor steps`,
+            ),
+            "float-sound",
+            sh.span,
+            shFallback,
           ),
-          startOffset: sh.span?.startOffset ?? 0,
-          endOffset: sh.span?.endOffset ?? 0,
-          rigor: "float-sound",
-        });
+        );
       }
     }
   }
@@ -84,17 +124,19 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
     if (tx.stat === 0) continue;
     if (tx.cod1 === 1 && tx.vmi1 !== undefined && tx.vma1 !== undefined && tx.vmi1 > 0 && tx.vma1 > 0) {
       if (tx.vmi1 >= tx.vma1) {
-        diagnostics.push({
-          code: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
-          severity: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.severity,
-          message: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
-            `Transformer ${tx.i}-${tx.j}(${tx.ckt.trim() || "1"})`,
-            `OLTC deadband inverted (VMI=${tx.vmi1} >= VMA=${tx.vma1})`,
+        diagnostics.push(
+          makeDiag(
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.severity,
+            PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(
+              `Transformer ${tx.i}-${tx.j}(${tx.ckt.trim() || "1"})`,
+              `OLTC deadband inverted (VMI=${tx.vmi1} >= VMA=${tx.vma1})`,
+            ),
+            "rigorous",
+            tx.span,
+            psseCase.buses.get(tx.i)?.span ?? psseCase.header.span,
           ),
-          startOffset: tx.span?.startOffset ?? 0,
-          endOffset: tx.span?.endOffset ?? 0,
-          rigor: "rigorous",
-        });
+        );
       }
     }
   }
@@ -102,14 +144,17 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
   const arena = new DAEBuilder(undefined, "DiscreteControlChattering");
   const busVoltageVarIdx = new Map<number, number>();
   const busDeadbands = new Map<number, Array<{ lo: number; hi: number }>>();
+  const varSpanMap = new Map<string, SourceSpan>();
 
   const ensureBusVoltageVar = (busNum: number): number => {
     const existing = busVoltageVarIdx.get(busNum);
     if (existing !== undefined) return existing;
     const bus = psseCase.buses.get(busNum);
     const v0 = bus && bus.vm > 0 ? bus.vm : 1.0;
-    const idx = arena.addVariable(`v_bus_${busNum}`, VarType.Real, Variability.Continuous, Causality.Local, v0);
+    const varName = `v_bus_${busNum}`;
+    const idx = arena.addVariable(varName, VarType.Real, Variability.Continuous, Causality.Local, v0);
     busVoltageVarIdx.set(busNum, idx);
+    if (bus?.span) varSpanMap.set(varName, bus.span);
     return idx;
   };
 
@@ -132,6 +177,8 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
       const bVarName = arena.lookupVariable(baseName) >= 0 ? `${baseName}_${shIdx}` : baseName;
       shIdx++;
       arena.addVariable(bVarName, VarType.Real, Variability.Discrete, Causality.Local, sh.binit);
+      const shSpan = sh.span ?? psseCase.buses.get(sh.i)?.span;
+      if (shSpan) varSpanMap.set(bVarName, shSpan);
 
       const vExpr = arena.addNameExpr(`v_bus_${sh.i}`);
       const bExpr = arena.addNameExpr(bVarName);
@@ -173,6 +220,8 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
       txIdx++;
       const tap0 = tx.windv1 > 0 ? tx.windv1 : 1.0;
       arena.addVariable(tapVarName, VarType.Real, Variability.Discrete, Causality.Local, tap0);
+      const txSpan = tx.span ?? psseCase.buses.get(tx.i)?.span;
+      if (txSpan) varSpanMap.set(tapVarName, txSpan);
 
       const vExpr = arena.addNameExpr(`v_bus_${tx.i}`);
       const tapExpr = arena.addNameExpr(tapVarName);
@@ -230,14 +279,16 @@ export function verifyDiscreteControlChattering(psseCase: PsseCase): PsseDiagnos
   const verifier = new HybridModeConsistencyVerifier(arena, { variableBounds });
   const hybridRes = verifier.verify();
   for (const issue of hybridRes.issues) {
-    diagnostics.push({
-      code: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
-      severity: issue.severity === "definite" ? "error" : "warning",
-      message: PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(issue.varName ?? "DAE", issue.message),
-      startOffset: 0,
-      endOffset: 0,
-      rigor: "rigorous",
-    });
+    diagnostics.push(
+      makeDiag(
+        PsseErrorCode.DISCRETE_CONTROL_CHATTERING.code,
+        issue.severity === "definite" ? "error" : "warning",
+        PsseErrorCode.DISCRETE_CONTROL_CHATTERING.message(issue.varName ?? "DAE", issue.message),
+        "rigorous",
+        issue.varName ? varSpanMap.get(issue.varName) : undefined,
+        psseCase.header.span,
+      ),
+    );
   }
 
   return diagnostics;
@@ -247,6 +298,7 @@ export interface RasStateMachineSpec {
   name: string;
   allowSimultaneousTripAndClose: boolean;
   hasMutualExclusionInterlock: boolean;
+  span?: SourceSpan | undefined;
 }
 
 /**
@@ -282,14 +334,15 @@ export function verifyRasUnboundedSafetyIc3(spec: RasStateMachineSpec): {
   const diagnostics: PsseDiagnostic[] = [];
 
   if (!res.isProvenInvariant) {
-    diagnostics.push({
-      code: PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.code,
-      severity: PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.severity,
-      message: PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.message(spec.name, res.depthReached),
-      startOffset: 0,
-      endOffset: 0,
-      rigor: "rigorous",
-    });
+    diagnostics.push(
+      makeDiag(
+        PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.code,
+        PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.severity,
+        PsseErrorCode.RAS_UNBOUNDED_SAFETY_VIOLATION.message(spec.name, res.depthReached),
+        "rigorous",
+        spec.span,
+      ),
+    );
   }
 
   return {
@@ -330,6 +383,7 @@ export function verifyRasSchemesUnboundedIc3(
             name: `${a.id} vs ${b.id} on ${actA.target}`,
             allowSimultaneousTripAndClose: !hasInterlock,
             hasMutualExclusionInterlock: Boolean(hasInterlock),
+            span: actA.span ?? a.span ?? actB.span ?? b.span,
           });
           diagnostics.push(...res.diagnostics);
         }
@@ -351,6 +405,7 @@ export function verifyPowerFlowSolvabilityNlsat(params: {
   xPu: number;
   pLoadPu: number;
   qLoadPu: number;
+  span?: SourceSpan | undefined;
 }): {
   solvable: boolean;
   status: "SAT" | "UNSAT" | "UNKNOWN";
@@ -389,17 +444,18 @@ export function verifyPowerFlowSolvabilityNlsat(params: {
   const diagnostics: PsseDiagnostic[] = [];
 
   if (res.status === "UNSAT") {
-    diagnostics.push({
-      code: PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.code,
-      severity: PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.severity,
-      message: PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.message(
-        params.busNumber,
-        `radial transfer polynomial u^2 + (${b.toFixed(4)})u + (${c.toFixed(4)}) = 0 has no real positive root (past saddle-node bifurcation)`,
+    diagnostics.push(
+      makeDiag(
+        PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.code,
+        PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.severity,
+        PsseErrorCode.POWERFLOW_NLSAT_INSOLVABLE.message(
+          params.busNumber,
+          `radial transfer polynomial u^2 + (${b.toFixed(4)})u + (${c.toFixed(4)}) = 0 has no real positive root (past saddle-node bifurcation)`,
+        ),
+        "rigorous",
+        params.span,
       ),
-      startOffset: 0,
-      endOffset: 0,
-      rigor: "rigorous",
-    });
+    );
   }
 
   return {
@@ -422,6 +478,7 @@ export function verifyStochasticRenewableBarrier(
     unsafeFreqDevHz?: number | undefined;
     riskTolerance?: number | undefined;
     governorSaturationPu?: number | undefined;
+    span?: SourceSpan | undefined;
   } = {},
 ): {
   maxFailureProbability: number;
@@ -457,17 +514,15 @@ export function verifyStochasticRenewableBarrier(
 
   const diagnostics: PsseDiagnostic[] = [];
   if (!barrierRes.estimateWithinTolerance) {
-    diagnostics.push({
-      code: PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.code,
-      severity: PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.severity,
-      message: PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.message(
-        barrierRes.maxFailureProbability * 100,
-        riskTolerance * 100,
+    diagnostics.push(
+      makeDiag(
+        PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.code,
+        PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.severity,
+        PsseErrorCode.STOCHASTIC_RENEWABLE_RISK.message(barrierRes.maxFailureProbability * 100, riskTolerance * 100),
+        "heuristic",
+        options.span,
       ),
-      startOffset: 0,
-      endOffset: 0,
-      rigor: "heuristic",
-    });
+    );
   }
 
   return {
@@ -489,8 +544,11 @@ export function verifyPssePolyglotDrift(
   tolerance = 0.01,
 ): PsseDiagnostic[] {
   const psseSources: PolyglotModelSource[] = [];
+  const compSpanMap = new Map<string, SourceSpan>();
   for (const br of psseCase.branches) {
     const comp = `branch_${br.i}_${br.j}_${br.ckt.trim() || "1"}`;
+    const span = br.span ?? psseCase.buses.get(br.i)?.span;
+    if (span) compSpanMap.set(comp, span);
     psseSources.push(
       { lang: "psse", uri: "case.raw", component: comp, param: "r", value: br.r },
       { lang: "psse", uri: "case.raw", component: comp, param: "x", value: br.x },
@@ -498,6 +556,8 @@ export function verifyPssePolyglotDrift(
   }
   for (const g of psseCase.generators) {
     const comp = `gen_${g.i}_${g.id.trim() || "1"}`;
+    const span = g.span ?? psseCase.buses.get(g.i)?.span;
+    if (span) compSpanMap.set(comp, span);
     psseSources.push(
       { lang: "psse", uri: "case.raw", component: comp, param: "mbase", value: g.mbase },
       { lang: "psse", uri: "case.raw", component: comp, param: "pg", value: g.pg },
@@ -505,18 +565,16 @@ export function verifyPssePolyglotDrift(
   }
 
   const violations = PolyglotDriftChecker.checkDrift([...psseSources, ...externalSources], { tolerance });
-  return violations.map((v) => ({
-    code: PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.code,
-    severity: PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.severity,
-    message: PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.message(
-      v.componentName,
-      v.canonicalParam,
-      v.relativeDiscrepancy * 100,
+  return violations.map((v) =>
+    makeDiag(
+      PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.code,
+      PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.severity,
+      PsseErrorCode.POLYGLOT_PARAMETER_DRIFT.message(v.componentName, v.canonicalParam, v.relativeDiscrepancy * 100),
+      "float-sound",
+      compSpanMap.get(v.componentName),
+      psseCase.header.span,
     ),
-    startOffset: 0,
-    endOffset: 0,
-    rigor: "float-sound",
-  }));
+  );
 }
 
 /**

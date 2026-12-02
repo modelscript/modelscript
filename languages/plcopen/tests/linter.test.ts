@@ -196,4 +196,76 @@ describe("PLCopen Pre-Flight Linter Rules", () => {
     assert(diags.some((d) => d.code === "M7712"));
     assert(diags.some((d) => d.code === "M7713"));
   });
+
+  it("emits non-empty spans for configuration/task/instance diagnostics even when task/instance ranges are omitted", () => {
+    const configRange = {
+      startLine: 5,
+      startColumn: 3,
+      endLine: 12,
+      endColumn: 20,
+      startOffset: 40,
+      endOffset: 180,
+    };
+    const resRange = {
+      startLine: 6,
+      startColumn: 5,
+      endLine: 11,
+      endColumn: 16,
+      startOffset: 60,
+      endOffset: 160,
+    };
+    const withResRange = lintPlcProject({
+      dataTypes: [],
+      pous: [],
+      configurations: [
+        {
+          name: "Cfg1",
+          globalVars: [],
+          range: configRange,
+          resources: [
+            {
+              name: "Res1",
+              globalVars: [],
+              range: resRange,
+              tasks: [{ name: "BadTask", priority: 1, interval: "T#0ms", intervalMs: 0 }],
+              instances: [{ name: "BadInst", typeName: "MissingPou", taskName: "BadTask" }],
+            },
+          ],
+        },
+      ],
+    });
+    const m7710 = withResRange.find((d) => d.code === "M7710");
+    const m7708 = withResRange.find((d) => d.code === "M7708");
+    assert(m7710 && m7708);
+    assert.strictEqual(m7710.range.startLine, 6);
+    assert.strictEqual(m7708.range.startLine, 6);
+    for (const d of withResRange) {
+      assert(d.range.endLine > d.range.startLine || d.range.endColumn > d.range.startColumn);
+      assert(d.range.endOffset > d.range.startOffset);
+    }
+
+    const withoutAnyRanges = lintPlcProject({
+      dataTypes: [],
+      pous: [],
+      configurations: [
+        {
+          name: "Cfg2",
+          globalVars: [],
+          resources: [
+            {
+              name: "Res2",
+              globalVars: [],
+              tasks: [{ name: "ZeroTask", priority: 1, interval: "T#0ms", intervalMs: 0 }],
+              instances: [{ name: "OrphanInst", typeName: "MissingPou" }],
+            },
+          ],
+        },
+      ],
+    });
+    assert(withoutAnyRanges.length >= 2);
+    for (const d of withoutAnyRanges) {
+      assert(d.range.endLine > d.range.startLine || d.range.endColumn > d.range.startColumn);
+      assert(d.range.endOffset > d.range.startOffset);
+    }
+  });
 });

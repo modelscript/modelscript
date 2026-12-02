@@ -73,60 +73,7 @@
     ]
   },
   "apt": {
-    "keywords": [
-      "ARC",
-      "ATANGL",
-      "CCLW",
-      "CENTER",
-      "CIRCLE",
-      "CLW",
-      "COOLNT",
-      "CUTTER",
-      "FEDRAT",
-      "FINI",
-      "FLOOD",
-      "FROM",
-      "GO",
-      "GOBACK",
-      "GODLTA",
-      "GODOWN",
-      "GOFWD",
-      "GOLFT",
-      "GORGT",
-      "GOTO",
-      "GOUP",
-      "INCHES",
-      "INTOF",
-      "INTOL",
-      "LARGE",
-      "LEFT",
-      "LINE",
-      "LINEAR",
-      "MACHIN",
-      "MIST",
-      "MM",
-      "OFF",
-      "ON",
-      "OUTTOL",
-      "PARLEL",
-      "PAST",
-      "PATERN",
-      "PERPTO",
-      "PLANE",
-      "POINT",
-      "RADIUS",
-      "RAPID",
-      "RIGHT",
-      "SMALL",
-      "SPINDL",
-      "TANTO",
-      "TO",
-      "UNITS",
-      "XLARGE",
-      "XSMALL",
-      "YLARGE",
-      "YSMALL"
-    ],
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -155,6 +102,17 @@
       "UNITS",
       "WORD"
     ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "asam-osi": {
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -347,6 +305,9 @@
       "DT",
       "FIRST_STEP",
       "TIME",
+      "_Atomic",
+      "_Noreturn",
+      "__attribute__",
       "auto",
       "break",
       "case",
@@ -408,6 +369,17 @@
     ]
   },
   "c37118": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "can-dbc": {
     "keywords": [],
     "types": [],
     "lineComments": [
@@ -1144,99 +1116,207 @@
   },
   "fortran": {
     "keywords": [
+      "ABSTRACT",
       "ALLOCATABLE",
       "ALLOCATE",
+      "ASSIGNMENT",
+      "ASSOCIATE",
+      "BIND",
+      "BLOCK",
       "CALL",
       "CASE",
+      "CLASS",
+      "CLOSE",
+      "CODIMENSION",
       "COMMON",
+      "CONCURRENT",
       "CONTAINS",
+      "CONTIGUOUS",
       "CONTINUE",
       "CYCLE",
+      "DATA",
       "DEALLOCATE",
       "DEFAULT",
+      "DEFERRED",
       "DELT",
       "DIMENSION",
       "DO",
       "ELEMENTAL",
       "ELSE",
       "ELSEIF",
+      "ELSEWHERE",
       "END",
+      "ENDASSOCIATE",
+      "ENDBLOCK",
       "ENDDO",
+      "ENDFORALL",
       "ENDIF",
+      "ENDINTERFACE",
+      "ENDPROCEDURE",
+      "ENDSELECT",
+      "ENDSUBMODULE",
+      "ENDTYPE",
+      "ENDWHERE",
+      "EQUIVALENCE",
       "EXIT",
+      "EXTENDS",
+      "EXTERNAL",
+      "FINAL",
       "FIRSTSTEP",
+      "FORALL",
+      "FORMAT",
       "FUNCTION",
+      "GENERIC",
+      "GOTO",
       "IF",
       "IMPLICIT",
+      "IMPORT",
       "IN",
       "INOUT",
       "INTENT",
       "INTERFACE",
+      "INTRINSIC",
       "MODULE",
       "NONE",
+      "NON_INTRINSIC",
+      "NON_OVERRIDABLE",
+      "NOPASS",
+      "NULLIFY",
       "ONLY",
+      "OPEN",
+      "OPERATOR",
       "OPTIONAL",
       "OUT",
       "PARAMETER",
+      "PASS",
+      "PAUSE",
+      "POINTER",
+      "PRINT",
+      "PRIVATE",
+      "PROCEDURE",
       "PROGRAM",
+      "PROTECTED",
+      "PUBLIC",
       "PURE",
+      "READ",
       "RECURSIVE",
       "RESULT",
       "RETURN",
       "SAVE",
       "SELECT",
       "STOP",
+      "SUBMODULE",
       "SUBROUTINE",
+      "SYNC",
+      "TARGET",
       "THEN",
       "TIME",
+      "TYPE",
       "USE",
       "VALUE",
+      "VOLATILE",
+      "WHERE",
       "WHILE",
+      "WRITE",
+      "abstract",
       "allocatable",
       "allocate",
+      "assignment",
+      "associate",
+      "bind",
+      "block",
       "call",
       "case",
+      "class",
+      "close",
+      "codimension",
       "common",
+      "concurrent",
       "contains",
+      "contiguous",
       "continue",
       "cycle",
+      "data",
       "deallocate",
       "default",
+      "deferred",
       "dimension",
       "do",
       "elemental",
       "else",
       "elseif",
+      "elsewhere",
       "end",
+      "endassociate",
+      "endblock",
       "enddo",
+      "endforall",
       "endif",
+      "endinterface",
+      "endprocedure",
+      "endselect",
+      "endsubmodule",
+      "endtype",
+      "endwhere",
+      "equivalence",
       "exit",
+      "extends",
+      "external",
+      "final",
+      "forall",
+      "format",
       "function",
+      "generic",
+      "goto",
       "if",
       "implicit",
+      "import",
       "in",
       "inout",
       "intent",
       "interface",
+      "intrinsic",
       "module",
+      "non_intrinsic",
+      "non_overridable",
       "none",
+      "nopass",
+      "nullify",
       "only",
+      "open",
+      "operator",
       "optional",
       "out",
       "parameter",
+      "pass",
+      "pause",
+      "pointer",
+      "print",
+      "private",
+      "procedure",
       "program",
+      "protected",
+      "public",
       "pure",
+      "read",
       "recursive",
       "result",
       "return",
       "save",
       "select",
       "stop",
+      "submodule",
       "subroutine",
+      "sync",
+      "target",
       "then",
+      "type",
       "use",
       "value",
-      "while"
+      "volatile",
+      "where",
+      "while",
+      "write"
     ],
     "types": [
       "CHARACTER",
@@ -1989,6 +2069,17 @@
       "%.*$"
     ]
   },
+  "mcap": {
+    "keywords": [],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
   "mcnp": {
     "keywords": [
       "CEL",
@@ -2035,6 +2126,17 @@
       "trcl",
       "vol"
     ],
+    "types": [],
+    "lineComments": [
+      "//.*$"
+    ],
+    "blockComment": [
+      "/\\*",
+      "\\*/"
+    ]
+  },
+  "mdf4": {
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -4165,50 +4267,6 @@
     "blockComment": [
       "<!--",
       "-->"
-    ]
-  },
-  "asam-osi": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "can-dbc": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "mcap": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
-  },
-  "mdf4": {
-    "keywords": [],
-    "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
     ]
   }
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, field, language, repeat, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
 import { registerBuiltInSimulinkLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerSimulinkToDae } from "./dae/simulink-to-dae.js";
 import { indexSimulinkFile } from "./indexing.js";
@@ -95,12 +95,23 @@ export const simulinkLanguage = language({
     ],
   },
 
+  extras: ($) => [/[ \t\r\n]+/, semanticToken("comment", $["Comment"]!)],
+
   rules: {
-    Model: ($) => repeat(choice($["BlockStatement"]!, $["LineStatement"]!, $["SystemStatement"]!, $["Comment"]!)),
+    Model: ($) =>
+      repeat(choice($["ModelStatement"]!, $["BlockStatement"]!, $["LineStatement"]!, $["SystemStatement"]!)),
+
+    ModelStatement: ($) =>
+      seq(
+        semanticToken("keyword", choice("Model", "model")),
+        "{",
+        repeat(choice($["SystemStatement"]!, $["BlockStatement"]!, $["LineStatement"]!, $["PropertyAssign"]!)),
+        "}",
+      ),
 
     SystemStatement: ($) =>
       seq(
-        choice("System", "system"),
+        semanticToken("keyword", choice("System", "system")),
         "{",
         repeat(choice($["BlockStatement"]!, $["LineStatement"]!, $["PropertyAssign"]!)),
         "}",
@@ -108,27 +119,36 @@ export const simulinkLanguage = language({
 
     BlockStatement: ($) =>
       seq(
-        choice("Block", "block"),
+        semanticToken("keyword", choice("Block", "block")),
         "{",
         repeat(choice($["PropertyAssign"]!, $["BlockStatement"]!, $["LineStatement"]!)),
         "}",
       ),
 
     LineStatement: ($) =>
-      seq(choice("Line", "line"), "{", repeat(choice($["PropertyAssign"]!, $["BranchStatement"]!)), "}"),
+      seq(
+        semanticToken("keyword", choice("Line", "line")),
+        "{",
+        repeat(choice($["PropertyAssign"]!, $["BranchStatement"]!)),
+        "}",
+      ),
 
-    BranchStatement: ($) => seq(choice("Branch", "branch"), "{", repeat($["PropertyAssign"]!), "}"),
+    BranchStatement: ($) =>
+      seq(semanticToken("keyword", choice("Branch", "branch")), "{", repeat($["PropertyAssign"]!), "}"),
 
     PropertyAssign: ($) =>
       seq(
-        field("key", $["Identifier"]!),
-        field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["Identifier"]!)),
+        field("key", semanticToken("property", $["Identifier"]!)),
+        field("value", choice($["StringLiteral"]!, $["NumberLiteral"]!, $["ArrayLiteral"]!, $["Identifier"]!)),
       ),
 
-    Identifier: () => /[A-Za-z_][A-Za-z0-9_]*/,
-    StringLiteral: () => /"[^"\\]*(?:\\.[^"\\]*)*"/,
-    NumberLiteral: () => /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/,
-    Comment: () => choice(/\/\/[^\n]*/, /#[^\n]*/),
+    ArrayLiteral: ($) =>
+      seq("[", optional(seq($["NumberLiteral"]!, repeat(seq(optional(","), $["NumberLiteral"]!)))), "]"),
+
+    Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
+    StringLiteral: () => semanticToken("string", /"[^"\\]*(?:\\.[^"\\]*)*"/),
+    NumberLiteral: () => semanticToken("number", /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/),
+    Comment: () => semanticToken("comment", choice(/\/\/[^\n]*/, /#[^\n]*/)),
   },
 
   actions: [

@@ -9,6 +9,47 @@ export var InputEncoding;
   InputEncoding[(InputEncoding["UTF32LE"] = 3)] = "UTF32LE";
   InputEncoding[(InputEncoding["UTF32BE"] = 4)] = "UTF32BE";
 })(InputEncoding || (InputEncoding = {}));
+const AST_FLAG_IS_LEAF_WORD0 = 8192 << 16;
+function _readNodeByteLength(mem32, ptr) {
+  const w1 = mem32[(ptr + 4) >>> 2];
+  return (mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0 ? w1 & 0xfff : w1;
+}
+function _readNodePadding(mem32, ptr) {
+  return (mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0
+    ? (mem32[(ptr + 4) >>> 2] >>> 12) & 0xfff
+    : mem32[(ptr + 8) >>> 2];
+}
+function _readNodeFirstChild(mem32, ptr) {
+  return (mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0
+    ? 0
+    : mem32[(ptr + 12) >>> 2];
+}
+function _readNodeNextSibling(mem32, ptr) {
+  return (mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0
+    ? mem32[(ptr + 8) >>> 2]
+    : mem32[(ptr + 16) >>> 2];
+}
+function _writeNodeNextSibling(mem32, ptr, next) {
+  if ((mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0) {
+    mem32[(ptr + 8) >>> 2] = next;
+  } else {
+    mem32[(ptr + 16) >>> 2] = next;
+  }
+}
+function _readNodeMerkleLow(mem32, ptr) {
+  return (
+    ((mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0
+      ? mem32[(ptr + 12) >>> 2]
+      : mem32[(ptr + 24) >>> 2]) >>> 0
+  );
+}
+function _readNodeMerkleHigh(mem32, ptr) {
+  if ((mem32[ptr >>> 2] & AST_FLAG_IS_LEAF_WORD0) !== 0) {
+    const low = mem32[(ptr + 12) >>> 2] >>> 0;
+    return low === 0 ? 0 : (Math.imul(low, 0x85ebca6b) ^ (low >>> 16)) >>> 0;
+  }
+  return mem32[(ptr + 28) >>> 2] >>> 0;
+}
 const _regexTokenNameCache = new Map();
 /**
  * Produces a human-readable category for a regex token (as spelled "/pattern/") by testing what
@@ -453,11 +494,11 @@ export class WasmRuntime {
   }
   getNodeFirstChild(ptr) {
     this.ensureMemory();
-    return this.mem32[(ptr + 12) / 4];
+    return _readNodeFirstChild(this.mem32, ptr);
   }
   getNodeNextSibling(ptr) {
     this.ensureMemory();
-    return this.mem32[(ptr + 16) / 4];
+    return _readNodeNextSibling(this.mem32, ptr);
   }
   getNodeType(ptr) {
     this.ensureMemory();
@@ -537,8 +578,8 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","/[ \\t\\r\\n]+/","\"aml\"","\"version\"","\";\"","\"roleClassLib\"","\"{\"","\"}\"","\"roleClass\"","\"extends\"","\":\"","\"interfaceClassLib\"","\"interfaceClass\"","\"systemUnitClassLib\"","\"systemUnitClass\"","\"attributeTypeLib\"","\"instanceHierarchy\"","\"internalElement\"","\"element\"","\"[\"","\",\"","\"]\"","\"=\"","\"roleRequirement\"","\"roleRequirements\"","\"supportedRole\"","\"requiresInterfaces\"","\"requiresAttributes\"","\"frame\"","\"(\"","\")\"","\"attribute\"","\"/\"","\"*\"","\"^\"","\"-\"","\"%\"","\".\"","\"externalInterface\"","\"interface\"","\"port\"","\"In\"","\"Out\"","\"InOut\"","\"in\"","\"out\"","\"inout\"","\"category\"","\"direction\"","\"internalLink\"","\"link\"","\"->\"","\"<->\"","\"--\"","/\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'/","/[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/","/[A-Za-z_][A-Za-z0-9_.-]*/","/(?:\\/\\/|#)[^\\r\\n]*/","Document","AmlHeader","RoleClassLibDecl","RoleClassDecl","InterfaceClassLibDecl","InterfaceClassDecl","SystemUnitClassLibDecl","SystemUnitClassDecl","AttributeTypeLibDecl","ClassBody","InstanceHierarchyDecl","ElementDecl","ElementMeta","MetaEntry","RoleReqStmt","SupportedRoleStmt","RequiresInterfacesClause","RequiresAttributesClause","IdentList","FrameStmt","FrameField","AttributeStmt","UnitSpec","InterfaceStmt","ExtendsClause","InterfaceAttrClause","CategoryStmt","DirectionStmt","LinkStmt","EndpointRef","EndpointAtom","_START","_AmlHeader?","_(RoleClassLibDecl | InterfaceClassLibDec_34de3b78","_(RoleClassLibDecl | InterfaceClassLibDec_8bd76216","_(StringLiteral | Identifier)","_(StringLiteral | NumberLiteral | Identifier)","_(\"version\" (StringLiteral | NumberLitera_bd274511","_\";\"?","_(StringLiteral | Identifier)_1","_RoleClassDecl*","_(\"extends\" | \":\")","_(StringLiteral | Identifier)_2","_((\"extends\" | \":\") (StringLiteral | Iden_dc5ebf64","_ClassBody?","_InterfaceClassDecl*","_SystemUnitClassDecl*","_AttributeStmt*","_(RoleClassDecl | InterfaceClassDecl | Sy_6e294ea8","_(RoleClassDecl | InterfaceClassDecl | Sy_ed0696a6","_(ElementDecl | LinkStmt)","_(ElementDecl | LinkStmt)*","_(\"internalElement\" | \"element\")","_(\":\" | \"extends\")","_(StringLiteral | Identifier)_3","_((\":\" | \"extends\") (StringLiteral | Iden_3d5bb47e","_ElementMeta?","_(ElementDecl | RoleReqStmt | SupportedRo_d798e3aa","_(ElementDecl | RoleReqStmt | SupportedRo_e5ae2280","_(\"{\" (ElementDecl | RoleReqStmt | Suppor_f5550948","_(\",\" MetaEntry)*","_\",\"?","_(MetaEntry (\",\" MetaEntry)* \",\"?)?","_(\"=\" | \":\")","_(StringLiteral | NumberLiteral | Identifier)_1","_(\"roleRequirement\" | \"roleRequirements\")","_(StringLiteral | Identifier)_4","_(RequiresInterfacesClause | RequiresAttr_c58077e5","_(RequiresInterfacesClause | RequiresAttr_b83c9add","_(StringLiteral | Identifier | \",\")","_(StringLiteral | Identifier | \",\")*","_(FrameField \",\"?)*","_(StringLiteral | Identifier)_5","_(\":\" (StringLiteral | Identifier))?","_(\"=\" (StringLiteral | NumberLiteral | Id_68b635a8","_UnitSpec?","_(Identifier | NumberLiteral | \"/\" | \"*\" _34028328","_(Identifier | NumberLiteral | \"/\" | \"*\" _e2f43db9","_(\"externalInterface\" | \"interface\" | \"port\")","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _46c2aae3","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _2c72d8d8","_(\":\" (StringLiteral | \"In\" | \"Out\" | \"In_48b49e64","_(ExtendsClause | InterfaceAttrClause)","_(ExtendsClause | InterfaceAttrClause)*","_(\":\" | \"=\")","_(\":\" | \"=\")?","_(StringLiteral | Identifier)_6","_(\"internalLink\" | \"link\")","_(StringLiteral)","_(StringLiteral)?","_(\"->\" | \"<->\" | \"--\")","_(\":\" EndpointAtom)?","_(StringLiteral | Identifier | NumberLiteral)","StringLiteral","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","/[ \\t\\r\\n]+/","\"aml\"","\"version\"","\";\"","\"roleClassLib\"","\"{\"","\"}\"","\"roleClass\"","\"extends\"","\":\"","\"interfaceClassLib\"","\"interfaceClass\"","\"systemUnitClassLib\"","\"systemUnitClass\"","\"attributeTypeLib\"","\"instanceHierarchy\"","\"internalElement\"","\"element\"","\"[\"","\",\"","\"]\"","\"=\"","\"roleRequirement\"","\"roleRequirements\"","\"supportedRole\"","\"requiresInterfaces\"","\"requiresAttributes\"","\"frame\"","\"(\"","\")\"","\"attribute\"","\"/\"","\"*\"","\"^\"","\"-\"","\"%\"","\".\"","\"externalInterface\"","\"interface\"","\"port\"","\"In\"","\"Out\"","\"InOut\"","\"in\"","\"out\"","\"inout\"","\"category\"","\"direction\"","\"internalLink\"","\"link\"","\"->\"","\"<->\"","\"--\"","/\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'/","/[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/","/[A-Za-z_][A-Za-z0-9_.-]*/","/(?:\\/\\/|#)[^\\r\\n]*/","Document","AmlHeader","RoleClassLibDecl","RoleClassDecl","InterfaceClassLibDecl","InterfaceClassDecl","SystemUnitClassLibDecl","SystemUnitClassDecl","AttributeTypeLibDecl","ClassBody","InstanceHierarchyDecl","ElementDecl","ElementMeta","MetaEntry","RoleReqStmt","SupportedRoleStmt","RequiresInterfacesClause","RequiresAttributesClause","IdentList","FrameStmt","FrameField","AttributeStmt","UnitSpec","InterfaceStmt","ExtendsClause","InterfaceAttrClause","CategoryStmt","DirectionStmt","LinkStmt","EndpointRef","EndpointAtom","_START","_AmlHeader?","_(RoleClassLibDecl | InterfaceClassLibDec_34de3b78","_(RoleClassLibDecl | InterfaceClassLibDec_8bd76216","_(StringLiteral | Identifier)","_(StringLiteral | NumberLiteral | Identifier)","_(\"version\" (StringLiteral | NumberLitera_bd274511","_\";\"?","_(StringLiteral | Identifier)_1","_RoleClassDecl*","_(\"extends\" | \":\")","_(StringLiteral | Identifier)_2","_((\"extends\" | \":\") (StringLiteral | Iden_dc5ebf64","_ClassBody?","_InterfaceClassDecl*","_SystemUnitClassDecl*","_AttributeStmt*","_(RoleClassDecl | InterfaceClassDecl | Sy_6e294ea8","_(RoleClassDecl | InterfaceClassDecl | Sy_ed0696a6","_(ElementDecl | LinkStmt)","_(ElementDecl | LinkStmt)*","_(\"internalElement\" | \"element\")","_(\":\" | \"extends\")","_(StringLiteral | Identifier)_3","_((\":\" | \"extends\") (StringLiteral | Iden_3d5bb47e","_ElementMeta?","_(ElementDecl | RoleReqStmt | SupportedRo_d798e3aa","_(ElementDecl | RoleReqStmt | SupportedRo_e5ae2280","_(\"{\" (ElementDecl | RoleReqStmt | Suppor_f5550948","_(\",\" MetaEntry)*","_\",\"?","_(MetaEntry (\",\" MetaEntry)* \",\"?)?","_(\"=\" | \":\")","_(StringLiteral | NumberLiteral | Identifier)_1","_(\"roleRequirement\" | \"roleRequirements\")","_(StringLiteral | Identifier)_4","_(RequiresInterfacesClause | RequiresAttr_c58077e5","_(RequiresInterfacesClause | RequiresAttr_b83c9add","_(StringLiteral | Identifier | \",\")","_(StringLiteral | Identifier | \",\")*","_(FrameField \",\"?)*","_(StringLiteral | Identifier)_5","_(\":\" (StringLiteral | Identifier))?","_(\"=\" (StringLiteral | NumberLiteral | Id_68b635a8","_UnitSpec?","_(Identifier | NumberLiteral | \"/\" | \"*\" _34028328","_(Identifier | NumberLiteral | \"/\" | \"*\" _e2f43db9","_(\"externalInterface\" | \"interface\" | \"port\")","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _46c2aae3","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _2c72d8d8","_(\":\" (StringLiteral | \"In\" | \"Out\" | \"In_48b49e64","_(ExtendsClause | InterfaceAttrClause)","_(ExtendsClause | InterfaceAttrClause)*","_(\":\" | \"=\")","_(\":\" | \"=\")?","_(StringLiteral | Identifier)_6","_(\"internalLink\" | \"link\")","_(StringLiteral)","_(StringLiteral)?","_(\"->\" | \"<->\" | \"--\")","_(\":\" EndpointAtom)?","_(StringLiteral | Identifier | NumberLiteral)","StringLiteral","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/[ \\t\\r\\n]+/","\"aml\"","\"version\"","\";\"","\"roleClassLib\"","\"{\"","\"}\"","\"roleClass\"","\"extends\"","\":\"","\"interfaceClassLib\"","\"interfaceClass\"","\"systemUnitClassLib\"","\"systemUnitClass\"","\"attributeTypeLib\"","\"instanceHierarchy\"","\"internalElement\"","\"element\"","\"[\"","\",\"","\"]\"","\"=\"","\"roleRequirement\"","\"roleRequirements\"","\"supportedRole\"","\"requiresInterfaces\"","\"requiresAttributes\"","\"frame\"","\"(\"","\")\"","\"attribute\"","\"/\"","\"*\"","\"^\"","\"-\"","\"%\"","\".\"","\"externalInterface\"","\"interface\"","\"port\"","\"In\"","\"Out\"","\"InOut\"","\"in\"","\"out\"","\"inout\"","\"category\"","\"direction\"","\"internalLink\"","\"link\"","\"->\"","\"<->\"","\"--\"","/\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'/","/[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/","/[A-Za-z_][A-Za-z0-9_.-]*/","/(?:\\/\\/|#)[^\\r\\n]*/","Document","AmlHeader","RoleClassLibDecl","RoleClassDecl","InterfaceClassLibDecl","InterfaceClassDecl","SystemUnitClassLibDecl","SystemUnitClassDecl","AttributeTypeLibDecl","ClassBody","InstanceHierarchyDecl","ElementDecl","ElementMeta","MetaEntry","RoleReqStmt","SupportedRoleStmt","RequiresInterfacesClause","RequiresAttributesClause","IdentList","FrameStmt","FrameField","AttributeStmt","UnitSpec","InterfaceStmt","ExtendsClause","InterfaceAttrClause","CategoryStmt","DirectionStmt","LinkStmt","EndpointRef","EndpointAtom","_START","_AmlHeader?","_(RoleClassLibDecl | InterfaceClassLibDec_34de3b78","_(RoleClassLibDecl | InterfaceClassLibDec_8bd76216","_(StringLiteral | Identifier)","_(StringLiteral | NumberLiteral | Identifier)","_(\"version\" (StringLiteral | NumberLitera_bd274511","_\";\"?","_(StringLiteral | Identifier)_1","_RoleClassDecl*","_(\"extends\" | \":\")","_(StringLiteral | Identifier)_2","_((\"extends\" | \":\") (StringLiteral | Iden_a1ceba2e","_ClassBody?","_InterfaceClassDecl*","_SystemUnitClassDecl*","_AttributeStmt*","_(RoleClassDecl | InterfaceClassDecl | Sy_6e294ea8","_(RoleClassDecl | InterfaceClassDecl | Sy_ed0696a6","_(ElementDecl | LinkStmt)","_(ElementDecl | LinkStmt)*","_(\"internalElement\" | \"element\")","_(\":\" | \"extends\")","_(StringLiteral | Identifier)_3","_((\":\" | \"extends\") (StringLiteral | Iden_bd41b07e","_ElementMeta?","_(ElementDecl | RoleReqStmt | SupportedRo_d798e3aa","_(ElementDecl | RoleReqStmt | SupportedRo_e5ae2280","_(\"{\" (ElementDecl | RoleReqStmt | Suppor_f5550948","_(\",\" MetaEntry)*","_\",\"?","_(MetaEntry (\",\" MetaEntry)* \",\"?)?","_(\"=\" | \":\")","_(StringLiteral | NumberLiteral | Identifier)_1","_(\"roleRequirement\" | \"roleRequirements\")","_(StringLiteral | Identifier)_4","_(RequiresInterfacesClause | RequiresAttr_c58077e5","_(RequiresInterfacesClause | RequiresAttr_b83c9add","_(StringLiteral | Identifier | \",\")","_(StringLiteral | Identifier | \",\")*","_(FrameField \",\"?)*","_(StringLiteral | Identifier)_5","_(\":\" (StringLiteral | Identifier))?","_(\"=\" (StringLiteral | NumberLiteral | Id_10b2a73e","_UnitSpec?","_(Identifier | NumberLiteral | (\"/\" | \"*\"_589998f3","_(\"/\" | \"*\" | \"^\" | \"-\" | \"%\")","_(Identifier | NumberLiteral | (\"/\" | \"*\"_51cb9c08","_(\"externalInterface\" | \"interface\" | \"port\")","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _a6b977d3","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _6df7db68","_(\":\" (StringLiteral | \"In\" | \"Out\" | \"In_655bcf54","_(ExtendsClause | InterfaceAttrClause)","_(ExtendsClause | InterfaceAttrClause)*","_(\":\" | \"=\")","_(\":\" | \"=\")?","_(StringLiteral | Identifier)_6","_(\"internalLink\" | \"link\")","_(StringLiteral)","_(StringLiteral)?","_(\"->\" | \"<->\" | \"--\")","_(\":\" EndpointAtom)?","_(StringLiteral | Identifier | NumberLiteral)","StringLiteral","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/[ \\t\\r\\n]+/","\"aml\"","\"version\"","\";\"","\"roleClassLib\"","\"{\"","\"}\"","\"roleClass\"","\"extends\"","\":\"","\"interfaceClassLib\"","\"interfaceClass\"","\"systemUnitClassLib\"","\"systemUnitClass\"","\"attributeTypeLib\"","\"instanceHierarchy\"","\"internalElement\"","\"element\"","\"[\"","\",\"","\"]\"","\"=\"","\"roleRequirement\"","\"roleRequirements\"","\"supportedRole\"","\"requiresInterfaces\"","\"requiresAttributes\"","\"frame\"","\"(\"","\")\"","\"attribute\"","\"/\"","\"*\"","\"^\"","\"-\"","\"%\"","\".\"","\"externalInterface\"","\"interface\"","\"port\"","\"In\"","\"Out\"","\"InOut\"","\"in\"","\"out\"","\"inout\"","\"category\"","\"direction\"","\"internalLink\"","\"link\"","\"->\"","\"<->\"","\"--\"","/\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'/","/[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?/","/[A-Za-z_][A-Za-z0-9_.-]*/","/(?:\\/\\/|#)[^\\r\\n]*/","Document","AmlHeader","RoleClassLibDecl","RoleClassDecl","InterfaceClassLibDecl","InterfaceClassDecl","SystemUnitClassLibDecl","SystemUnitClassDecl","AttributeTypeLibDecl","ClassBody","InstanceHierarchyDecl","ElementDecl","ElementMeta","MetaEntry","RoleReqStmt","SupportedRoleStmt","RequiresInterfacesClause","RequiresAttributesClause","IdentList","FrameStmt","FrameField","AttributeStmt","UnitSpec","InterfaceStmt","ExtendsClause","InterfaceAttrClause","CategoryStmt","DirectionStmt","LinkStmt","EndpointRef","EndpointAtom","_START","_AmlHeader?","_(RoleClassLibDecl | InterfaceClassLibDec_34de3b78","_(RoleClassLibDecl | InterfaceClassLibDec_8bd76216","_(StringLiteral | Identifier)","_(StringLiteral | NumberLiteral | Identifier)","_(\"version\" (StringLiteral | NumberLitera_bd274511","_\";\"?","_(StringLiteral | Identifier)_1","_RoleClassDecl*","_(\"extends\" | \":\")","_(StringLiteral | Identifier)_2","_((\"extends\" | \":\") (StringLiteral | Iden_a1ceba2e","_ClassBody?","_InterfaceClassDecl*","_SystemUnitClassDecl*","_AttributeStmt*","_(RoleClassDecl | InterfaceClassDecl | Sy_6e294ea8","_(RoleClassDecl | InterfaceClassDecl | Sy_ed0696a6","_(ElementDecl | LinkStmt)","_(ElementDecl | LinkStmt)*","_(\"internalElement\" | \"element\")","_(\":\" | \"extends\")","_(StringLiteral | Identifier)_3","_((\":\" | \"extends\") (StringLiteral | Iden_bd41b07e","_ElementMeta?","_(ElementDecl | RoleReqStmt | SupportedRo_d798e3aa","_(ElementDecl | RoleReqStmt | SupportedRo_e5ae2280","_(\"{\" (ElementDecl | RoleReqStmt | Suppor_f5550948","_(\",\" MetaEntry)*","_\",\"?","_(MetaEntry (\",\" MetaEntry)* \",\"?)?","_(\"=\" | \":\")","_(StringLiteral | NumberLiteral | Identifier)_1","_(\"roleRequirement\" | \"roleRequirements\")","_(StringLiteral | Identifier)_4","_(RequiresInterfacesClause | RequiresAttr_c58077e5","_(RequiresInterfacesClause | RequiresAttr_b83c9add","_(StringLiteral | Identifier | \",\")","_(StringLiteral | Identifier | \",\")*","_(FrameField \",\"?)*","_(StringLiteral | Identifier)_5","_(\":\" (StringLiteral | Identifier))?","_(\"=\" (StringLiteral | NumberLiteral | Id_10b2a73e","_UnitSpec?","_(Identifier | NumberLiteral | (\"/\" | \"*\"_589998f3","_(\"/\" | \"*\" | \"^\" | \"-\" | \"%\")","_(Identifier | NumberLiteral | (\"/\" | \"*\"_51cb9c08","_(\"externalInterface\" | \"interface\" | \"port\")","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _a6b977d3","_(StringLiteral | \"In\" | \"Out\" | \"InOut\" _6df7db68","_(\":\" (StringLiteral | \"In\" | \"Out\" | \"In_655bcf54","_(ExtendsClause | InterfaceAttrClause)","_(ExtendsClause | InterfaceAttrClause)*","_(\":\" | \"=\")","_(\":\" | \"=\")?","_(StringLiteral | Identifier)_6","_(\"internalLink\" | \"link\")","_(StringLiteral)","_(StringLiteral)?","_(\"->\" | \"<->\" | \"--\")","_(\":\" EndpointAtom)?","_(StringLiteral | Identifier | NumberLiteral)","StringLiteral","NumberLiteral","Identifier","Comment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
   typeof {} !== "undefined"
@@ -628,6 +669,10 @@ export class LspFacade {
   _nextFileId = 1;
   _idleTimer = null;
   _maxMemoryQuotaBytes = 32 * 1024 * 1024; // 32MB threshold
+  _maxDocChunks = 16;
+  _docBaselineChunks = new Map();
+  _lastInputBufferUri = undefined;
+  _lastInputBufferLength = 0;
   /**
    * Retrieves or assigns a stable numeric fileId for a given URI.
    */
@@ -729,8 +774,11 @@ export class LspFacade {
    */
   setDocumentRoot(uri, rootPtr, version = 0) {
     const oldRoot = this.documentRoots.get(uri);
-    if (oldRoot && oldRoot !== rootPtr && this.exports.dropRoot) {
-      this.exports.dropRoot(oldRoot);
+    if (oldRoot && oldRoot !== rootPtr) {
+      this.rootSourceCode.delete(oldRoot);
+      if (this.exports.dropRoot) {
+        this.exports.dropRoot(oldRoot);
+      }
     }
     this.documentRoots.set(uri, rootPtr);
     this.documentVersions.set(uri, version);
@@ -746,18 +794,27 @@ export class LspFacade {
     const fileId = this._uriToFileId.get(uri);
     if (fileId !== undefined) {
       this.evictDocumentAst(fileId);
+      this._docBaselineChunks.delete(fileId);
       this._uriToFileId.delete(uri);
       this._fileIdToUri.delete(fileId);
     }
     const root = this.documentRoots.get(uri);
-    if (root && this.exports.dropRoot) {
-      this.exports.dropRoot(root);
+    if (root) {
+      this.rootSourceCode.delete(root);
+      if (this.exports.dropRoot) {
+        this.exports.dropRoot(root);
+      }
     }
     this.documentRoots.delete(uri);
     this.documentVersions.delete(uri);
     if (this.lastAstRoot === root) {
       this.lastAstRoot = 0;
     }
+    if (this._lastInputBufferUri === uri) {
+      this._lastInputBufferUri = undefined;
+      this._lastInputBufferLength = 0;
+    }
+    this._childTailCache.clear();
     // Trigger 3: Document lifecycle event (cleanup on close)
     this.scheduleCompaction(true);
     this.uriSourceCode.delete(uri);
@@ -798,6 +855,8 @@ export class LspFacade {
     else if (this.exports.setInputLength) this.exports.setInputLength(inputLen);
     this.currentInputLength = text.length;
     this._cachedLineStarts = null;
+    this._lastInputBufferUri = undefined;
+    this._lastInputBufferLength = 0;
   }
   /**
    * Returns all active document roots across open files in the workspace.
@@ -812,34 +871,98 @@ export class LspFacade {
    * Schedules a generational sweep/compaction pass.
    * Trigger 1: Quiescence / Idle Timer (1500ms debounce).
    */
-  scheduleCompaction(_immediate = false) {
+  scheduleCompaction(immediate = false) {
     if (this._idleTimer) {
       clearTimeout(this._idleTimer);
       this._idleTimer = null;
     }
+    if (immediate) {
+      this.gcCompact();
+      return;
+    }
+    if (typeof setTimeout === "function") {
+      const handle = setTimeout(() => {
+        this._idleTimer = null;
+        this.gcCompact();
+      }, 1500);
+      handle.unref?.();
+      this._idleTimer = handle;
+    }
   }
   /**
-   * Trigger 2: Checks if allocated memory exceeds high-water mark quota.
+   * Trigger 2: Checks if live allocated arena memory exceeds high-water mark quota.
    */
   checkMemoryQuota() {
-    // In immutable append-only arena, memory is reset on generation boundaries (didOpen/didClose/config)
+    const allocatedBytes =
+      typeof this.exports?.arena_getMemoryUsage === "function"
+        ? this.exports.arena_getMemoryUsage()
+        : (this.wasmMemory?.buffer?.byteLength ?? 0);
+    if (allocatedBytes >= this._maxMemoryQuotaBytes) {
+      this.gcCompact();
+    }
   }
   /**
-   * Performs compaction protecting all live document roots if requested.
+   * Reclaims WASM slab arenas for closed/stale documents and resets parser
+   * generations cleanly once all open document roots have been closed.
    */
   gcCompact() {
-    // No-op during active editing sessions to preserve append-only immutability
+    for (const [uri, fileId] of Array.from(this._uriToFileId.entries())) {
+      const root = this.documentRoots.get(uri) ?? 0;
+      if (root === 0) {
+        this.evictDocumentAst(fileId);
+        this._docBaselineChunks.delete(fileId);
+        this._uriToFileId.delete(uri);
+        this._fileIdToUri.delete(fileId);
+        this.uriSourceCode.delete(uri);
+      }
+    }
+    if (this.documentRoots.size === 0 && this.lastAstRoot === 0) {
+      if (this.exports.resetParser) {
+        this.exports.resetParser();
+      }
+      this._cachedLineStarts = null;
+      this._childTailCache.clear();
+      this._lastInputBufferUri = undefined;
+      this._lastInputBufferLength = 0;
+    }
+  }
+  _readInputBufferString(memArray16, length) {
+    if (length <= 0) return "";
+    const parts = [];
+    const CHUNK = 8192;
+    for (let i = 0; i < length; i += CHUNK) {
+      const end = Math.min(length, i + CHUNK);
+      parts.push(String.fromCharCode(...memArray16.subarray(i, end)));
+    }
+    return parts.join("");
   }
   /** Resets the internal parser state and clears all cached data. */
   resetParser() {
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+    for (const fileId of this._uriToFileId.values()) {
+      this.evictDocumentAst(fileId);
+    }
+    if (this.exports.lsp_clearDocuments) {
+      this.exports.lsp_clearDocuments();
+    }
     if (this.exports.resetParser) {
       this.exports.resetParser();
     }
     this.lastAstRoot = 0;
     this.documentRoots.clear();
     this.documentVersions.clear();
+    this.rootSourceCode.clear();
+    this.uriSourceCode.clear();
+    this._docBaselineChunks.clear();
+    this._uriToFileId.clear();
+    this._fileIdToUri.clear();
     this._cachedLineStarts = null;
     this._childTailCache.clear();
+    this._lastInputBufferUri = undefined;
+    this._lastInputBufferLength = 0;
   }
   getInputEncoding() {
     return this._inputEncoding !== undefined
@@ -883,11 +1006,21 @@ export class LspFacade {
     const getInputBuf =
       this.exports.getInputBuffer || this.exports.lsp_getInputBuffer;
     if (!this.exports.parse || !getInputBuf) return 0;
+    // Multi-file safety: if the shared WASM input buffer currently holds another document's
+    // text, reload this document's previous text before applying an in-place edit.
+    if (uri && this._lastInputBufferUri !== uri) {
+      const cachedSrc = this.uriSourceCode.get(uri);
+      if (cachedSrc !== undefined) {
+        this.loadSource(cachedSrc);
+      }
+    }
     // Invalidate cached line starts on every edit.
     // The full rescan in getLineStarts() is O(N) but runs lazily once per edit.
     this._cachedLineStarts = null;
     this._childTailCache.clear(); // Invalidate tail pointers on edit
     this.currentInputLength = newTotalLength;
+    this._lastInputBufferUri = uri;
+    this._lastInputBufferLength = Math.max(0, newTotalLength);
     if (this.exports.abortSuspend) this.exports.abortSuspend();
     const lenBytes = newTotalLength * 2;
     const prevAstRoot = this.getDocumentRoot(uri);
@@ -899,7 +1032,10 @@ export class LspFacade {
       if (this.exports.lsp_setInputLength) this.exports.lsp_setInputLength(0);
       const newAstRoot = this.exports.parse(0, 0, 0, 0);
       this.lastAstRoot = newAstRoot;
-      if (uri) this.setDocumentRoot(uri, newAstRoot);
+      if (uri) {
+        this.setDocumentRoot(uri, newAstRoot);
+        this.uriSourceCode.set(uri, "");
+      }
       if (this.astListeners && this.astListeners.length > 0) {
         for (const listener of this.astListeners) {
           this.walkAstDiff(prevAstRoot, newAstRoot, listener);
@@ -916,16 +1052,7 @@ export class LspFacade {
     const textPtr = this.exports.ensureInputBuffer
       ? this.exports.ensureInputBuffer(lenBytesAlloc)
       : oldTextPtr;
-    // If the buffer was reallocated, move the old text into it. `ensureInputBuffer` never
-    // frees the previous buffer, so its contents are still valid in linear memory; this
-    // avoids snapshotting the whole document on every keystroke.
-    if (oldTextPtr !== textPtr && oldTotalLength > 0) {
-      new Uint8Array(this.wasmMemory.buffer).copyWithin(
-        textPtr,
-        oldTextPtr,
-        oldTextPtr + oldTotalLength * 2,
-      );
-    }
+    // `ensureInputBuffer` preserves existing input bytes across buffer reallocation before freeing the old buffer.
     const memArray16 = new Uint16Array(this.wasmMemory.buffer, textPtr, maxLen);
     if (changeText.length !== rangeLength) {
       const sourceIndex = rangeOffset + rangeLength;
@@ -940,6 +1067,22 @@ export class LspFacade {
     }
     if (newTotalLength < maxLen) {
       memArray16.fill(0, newTotalLength, maxLen);
+    }
+    if (uri) {
+      const prevSrc = this.uriSourceCode.get(uri);
+      if (prevSrc !== undefined && prevSrc.length === oldTotalLength) {
+        this.uriSourceCode.set(
+          uri,
+          prevSrc.slice(0, rangeOffset) +
+            changeText +
+            prevSrc.slice(rangeOffset + rangeLength),
+        );
+      } else {
+        this.uriSourceCode.set(
+          uri,
+          this._readInputBufferString(memArray16, newTotalLength),
+        );
+      }
     }
     this._inputEncoding = 1;
     const div = this.getEncodingDiv();
@@ -963,6 +1106,14 @@ export class LspFacade {
       editNewEnd = 0;
     }
     const fileId = uri ? this.getFileId(uri) : 0;
+    let effectivePrevRoot = prevAstRoot;
+    if (fileId !== 0 && this._compactDocumentBeforeReparse(fileId, uri)) {
+      baseRoot = 0;
+      effectivePrevRoot = 0;
+      editStart = 0;
+      editOldEnd = 0;
+      editNewEnd = 0;
+    }
     if (fileId !== 0 && this.exports.setAllocDocument) {
       this.exports.setAllocDocument(fileId);
     }
@@ -981,7 +1132,7 @@ export class LspFacade {
     }
     if (this.astListeners && this.astListeners.length > 0) {
       for (const listener of this.astListeners) {
-        this.walkAstDiff(prevAstRoot, newAstRoot, listener);
+        this.walkAstDiff(effectivePrevRoot, newAstRoot, listener);
       }
     }
     const isCatastrophic = this.exports.lsp_isCatastrophicError
@@ -994,6 +1145,9 @@ export class LspFacade {
       this.lastAstRoot = newAstRoot;
       if (uri) this.setDocumentRoot(uri, newAstRoot);
       this.rootSourceCode.delete(newAstRoot);
+      if (baseRoot === 0 && newAstRoot > 0 && fileId !== 0) {
+        this._recordDocBaselineChunks(fileId);
+      }
     }
     // Trigger 2: Check memory quota after parse
     this.checkMemoryQuota();
@@ -1007,11 +1161,11 @@ export class LspFacade {
     const rootW0 = mem32[astRoot >>> 2];
     const rootFlags = rootW0 >>> 16;
     if ((rootFlags & (128 | 256)) !== 0) return true;
-    let childPtr = mem32[(astRoot + 12) >>> 2];
+    let childPtr = _readNodeFirstChild(mem32, astRoot);
     while (childPtr !== 0) {
       const cFlags = mem32[childPtr >>> 2] >>> 16;
       if ((cFlags & (128 | 256)) !== 0) return true;
-      childPtr = mem32[(childPtr + 16) >>> 2];
+      childPtr = _readNodeNextSibling(mem32, childPtr);
     }
     return false;
   }
@@ -1024,6 +1178,12 @@ export class LspFacade {
       this.exports.getInputBuffer || this.exports.lsp_getInputBuffer;
     if (!this.exports.parse || !getInputBuf) return 0;
     if (!edits || edits.length === 0) return this.getDocumentRoot(uri);
+    if (uri && this._lastInputBufferUri !== uri) {
+      const cachedSrc = this.uriSourceCode.get(uri);
+      if (cachedSrc !== undefined) {
+        this.loadSource(cachedSrc);
+      }
+    }
     this._cachedLineStarts = null;
     this._childTailCache.clear();
     // First, compute the bounding box of all edits in original coordinates
@@ -1050,7 +1210,10 @@ export class LspFacade {
       if (this.exports.lsp_setInputLength) this.exports.lsp_setInputLength(0);
       const newAstRoot = this.exports.parse(0, 0, 0, 0);
       this.lastAstRoot = newAstRoot;
-      if (uri) this.setDocumentRoot(uri, newAstRoot);
+      if (uri) {
+        this.setDocumentRoot(uri, newAstRoot);
+        this.uriSourceCode.set(uri, "");
+      }
       if (this.astListeners && this.astListeners.length > 0) {
         for (const listener of this.astListeners) {
           this.walkAstDiff(prevAstRoot, newAstRoot, listener);
@@ -1069,14 +1232,7 @@ export class LspFacade {
     const textPtr = this.exports.ensureInputBuffer
       ? this.exports.ensureInputBuffer(lenBytesAlloc)
       : oldTextPtr;
-    // Old input buffers are never freed, so relocated text can be copied in place.
-    if (oldTextPtr !== textPtr && oldTotalLength > 0) {
-      new Uint8Array(this.wasmMemory.buffer).copyWithin(
-        textPtr,
-        oldTextPtr,
-        oldTextPtr + oldTotalLength * 2,
-      );
-    }
+    // `ensureInputBuffer` preserves existing input bytes across reallocation before freeing the old buffer.
     const memArray16 = new Uint16Array(this.wasmMemory.buffer, textPtr, maxLen);
     // Sort edits in descending order so mutations at higher offsets do not shift lower offsets
     const sortedEdits = edits
@@ -1100,8 +1256,28 @@ export class LspFacade {
     if (newTotalLength < maxLen) {
       memArray16.fill(0, newTotalLength, maxLen);
     }
+    if (uri) {
+      const prevSrc = this.uriSourceCode.get(uri);
+      if (prevSrc !== undefined && prevSrc.length === oldTotalLength) {
+        let updatedSrc = prevSrc;
+        for (const edit of sortedEdits) {
+          updatedSrc =
+            updatedSrc.slice(0, edit.rangeOffset) +
+            edit.text +
+            updatedSrc.slice(edit.rangeOffset + edit.rangeLength);
+        }
+        this.uriSourceCode.set(uri, updatedSrc);
+      } else {
+        this.uriSourceCode.set(
+          uri,
+          this._readInputBufferString(memArray16, newTotalLength),
+        );
+      }
+    }
     this._cachedLineStarts = null;
     this.currentInputLength = newTotalLength;
+    this._lastInputBufferUri = uri;
+    this._lastInputBufferLength = Math.max(0, newTotalLength);
     this._inputEncoding = 1;
     const div = this.getEncodingDiv();
     const inputLen = this.isCharOffsetKernel() ? newTotalLength : lenBytes;
@@ -1125,6 +1301,14 @@ export class LspFacade {
       editNewEndByte = 0;
     }
     const fileId = uri ? this.getFileId(uri) : 0;
+    let effectivePrevRoot = prevAstRoot;
+    if (fileId !== 0 && this._compactDocumentBeforeReparse(fileId, uri)) {
+      baseRoot = 0;
+      effectivePrevRoot = 0;
+      editStartByte = 0;
+      editOldEndByte = 0;
+      editNewEndByte = 0;
+    }
     if (fileId !== 0 && this.exports.setAllocDocument) {
       this.exports.setAllocDocument(fileId);
     }
@@ -1143,7 +1327,7 @@ export class LspFacade {
     }
     if (this.astListeners && this.astListeners.length > 0) {
       for (const listener of this.astListeners) {
-        this.walkAstDiff(prevAstRoot, newAstRoot, listener);
+        this.walkAstDiff(effectivePrevRoot, newAstRoot, listener);
       }
     }
     const isCatastrophic = this.exports.lsp_isCatastrophicError
@@ -1156,6 +1340,9 @@ export class LspFacade {
       this.lastAstRoot = newAstRoot;
       if (uri) this.setDocumentRoot(uri, newAstRoot);
       this.rootSourceCode.delete(newAstRoot);
+      if (baseRoot === 0 && newAstRoot > 0 && fileId !== 0) {
+        this._recordDocBaselineChunks(fileId);
+      }
     }
     this.checkMemoryQuota();
     this.scheduleCompaction(false);
@@ -1536,10 +1723,10 @@ export class LspFacade {
         if (this.exports.getNodeLeadingPad) {
           return this.exports.getNodeLeadingPad(ptr);
         }
-        return memory[(ptr + 8) / 4];
+        return _readNodePadding(memory, ptr);
       };
       const getNodeLen = (ptr) => {
-        return memory[(ptr + 4) / 4];
+        return _readNodeByteLength(memory, ptr);
       };
       stackPtrs[0] = astRoot;
       stackOffsets[0] = getNodePad(astRoot);
@@ -1554,13 +1741,13 @@ export class LspFacade {
           requiredNodePtrs.delete(current);
           if (requiredNodePtrs.size === 0) break;
         }
-        const child = memory[(current + 12) / 4];
+        const child = _readNodeFirstChild(memory, current);
         if (child !== 0) {
           let childCount = 0;
           let c = child;
           while (c !== 0 && childCount < 200000) {
             childCount++;
-            c = memory[(c + 16) / 4];
+            c = _readNodeNextSibling(memory, c);
           }
           if (stackTop + childCount >= stackPtrs.length) {
             let newCap = stackPtrs.length * 2;
@@ -1590,7 +1777,7 @@ export class LspFacade {
               currOffset = childStart + cLen;
               _consumedInParent += cLen;
               idx++;
-              c = memory[(c + 16) / 4];
+              c = _readNodeNextSibling(memory, c);
             }
             stackTop += childCount;
           }
@@ -1622,7 +1809,7 @@ export class LspFacade {
         if (nodeStart !== undefined) {
           startByte = nodeStart;
           const mem32 = this._u32();
-          const nodeLen = mem32[(arg0 + 4) >>> 2];
+          const nodeLen = _readNodeByteLength(mem32, arg0);
           endByte = startByte + (nodeLen > 0 ? nodeLen : encStep);
         }
       }
@@ -1667,6 +1854,33 @@ export class LspFacade {
           let symName = formatSyntaxTokenName(rawArg1);
           msg = `Syntax Error: Missing '${symName}'`;
           expectedTokensList = [symName];
+        } else if (arg0 === 3 && rawArg1 > 0) {
+          const extracted = extractTokenText(startByte, tokEndByte);
+          let kwName = formatSyntaxTokenName(rawArg1);
+          msg = extracted
+            ? `Syntax Error: Missing space after '${kwName}' in '${extracted}'`
+            : `Syntax Error: Missing space after '${kwName}'`;
+          expectedTokensList = [kwName];
+        } else if (arg0 === 4 && rawArg1 > 0) {
+          const extracted = extractTokenText(startByte, tokEndByte);
+          let kwName = formatSyntaxTokenName(rawArg1);
+          msg = extracted
+            ? `Syntax Error: Unexpected '${extracted}', did you mean '${kwName}'?`
+            : `Syntax Error: Expected '${kwName}'`;
+          expectedTokensList = [kwName];
+        } else if (arg0 === 5 && rawArg1 > 0) {
+          const extracted = extractTokenText(startByte, tokEndByte);
+          let expName = formatSyntaxTokenName(rawArg1);
+          msg = extracted
+            ? `Syntax Error: Mismatched closing delimiter '${extracted}', expected '${expName}'`
+            : `Syntax Error: Expected '${expName}'`;
+          expectedTokensList = [expName];
+        } else if (arg0 === 6) {
+          const extracted = extractTokenText(startByte, tokEndByte);
+          let symName = extracted || formatSyntaxTokenName(rawArg1);
+          msg = symName
+            ? `Syntax Error: Unmatched closing delimiter '${symName}'`
+            : "Syntax Error: Unmatched closing delimiter";
         } else if (arg0 === 2) {
           const extracted = extractTokenText(startByte, tokEndByte);
           let symName = extracted;
@@ -1918,7 +2132,7 @@ export class LspFacade {
               if (actualStart < 0) return null;
               const typeFlags = memory[ptr / 4];
               const typeId = typeFlags & 0xffff;
-              const len = memory[(ptr + 4) / 4];
+              const len = _readNodeByteLength(memory, ptr);
               return new SyntaxNode(
                 dummyTree,
                 ptr,
@@ -2094,11 +2308,15 @@ export class LspFacade {
           const prevIsSpecific =
             prev.message.startsWith("Expected ") ||
             prev.message.startsWith("Syntax Error: Missing ") ||
-            prev.message.startsWith("Syntax Error: Unexpected ");
+            prev.message.startsWith("Syntax Error: Unexpected ") ||
+            prev.message.startsWith("Syntax Error: Mismatched ") ||
+            prev.message.startsWith("Syntax Error: Unmatched ");
           const dIsSpecific =
             d.message.startsWith("Expected ") ||
             d.message.startsWith("Syntax Error: Missing ") ||
-            d.message.startsWith("Syntax Error: Unexpected ");
+            d.message.startsWith("Syntax Error: Unexpected ") ||
+            d.message.startsWith("Syntax Error: Mismatched ") ||
+            d.message.startsWith("Syntax Error: Unmatched ");
           const prevIsGeneric = prev.message === "Syntax Error";
           const dIsGeneric = d.message === "Syntax Error";
           if (prevIsGeneric && dIsSpecific) {
@@ -2120,6 +2338,26 @@ export class LspFacade {
               prev.endOffset = Math.max(prev.endOffset, d.endOffset);
             }
             continue;
+          } else if (
+            prevIsSpecific &&
+            dIsSpecific &&
+            prev.range.start.character === d.range.start.character &&
+            ((prev.message.startsWith("Syntax Error: Unexpected ") &&
+              d.message.startsWith("Syntax Error: Unexpected ")) ||
+              prev.message.startsWith(d.message) ||
+              d.message.startsWith(prev.message))
+          ) {
+            // Keep the more specific message when two syntax errors start at the exact same token
+            if (d.message.length > prev.message.length) {
+              prev.message = d.message;
+            }
+            if (d.range.end.character > prev.range.end.character) {
+              prev.range.end = d.range.end;
+            }
+            if (prev.endOffset !== undefined && d.endOffset !== undefined) {
+              prev.endOffset = Math.max(prev.endOffset, d.endOffset);
+            }
+            continue;
           }
         }
       }
@@ -2127,29 +2365,57 @@ export class LspFacade {
     }
     return mergedDiags;
   }
+  _loadSourceForAst(astRoot, sourceCode) {
+    if (sourceCode !== undefined && typeof sourceCode === "string") {
+      this.loadSource(sourceCode);
+    } else if (this.rootSourceCode.has(astRoot)) {
+      this.loadSource(this.rootSourceCode.get(astRoot));
+    }
+  }
+  _readSemanticTokensFromBuffer(numElements) {
+    if (numElements === 0 || !this.exports.lsp_getBinaryBuffer)
+      return new Uint32Array();
+    const mem32 = this._u32();
+    const dirPtr = this.exports.lsp_getBinaryBuffer();
+    const result = new Uint32Array(numElements * 4);
+    result.set(mem32.subarray(dirPtr >>> 2, (dirPtr >>> 2) + numElements * 4));
+    return result;
+  }
   /**
    * Retrieves semantic tokens for syntax highlighting.
    * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
    * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
    */
   getSemanticTokens(astRoot, sourceCode) {
-    if (sourceCode !== undefined && typeof sourceCode === "string") {
-      this.loadSource(sourceCode);
-    } else if (this.rootSourceCode.has(astRoot)) {
-      this.loadSource(this.rootSourceCode.get(astRoot));
-    }
+    this._loadSourceForAst(astRoot, sourceCode);
     if (
       !this.exports.lsp_semanticTokens_full ||
       !this.exports.lsp_getBinaryBuffer
     )
       return new Uint32Array();
-    const numElements = this.exports.lsp_semanticTokens_full(astRoot);
-    if (numElements === 0) return new Uint32Array();
-    const mem32 = this._u32();
-    const dirPtr = this.exports.lsp_getBinaryBuffer();
-    const result = new Uint32Array(numElements * 4);
-    result.set(mem32.subarray(dirPtr >>> 2, (dirPtr >>> 2) + numElements * 4));
-    return result;
+    return this._readSemanticTokensFromBuffer(
+      this.exports.lsp_semanticTokens_full(astRoot),
+    );
+  }
+  /**
+   * Retrieves semantic tokens restricted to the character range `[rangeStart, rangeEnd)`.
+   * Returns a raw `Uint32Array` mapped directly from WASM memory for speed.
+   * Array layout is: [byteStart, byteLen, tokenTypeId, bitmask] repeating.
+   */
+  getSemanticTokensRange(astRoot, rangeStart, rangeEnd, sourceCode) {
+    this._loadSourceForAst(astRoot, sourceCode);
+    if (
+      !this.exports.lsp_semanticTokens_range ||
+      !this.exports.lsp_getBinaryBuffer
+    )
+      return new Uint32Array();
+    const encStep = this.getEncodingDiv();
+    const rStart = Math.max(0, Math.floor(rangeStart)) * encStep;
+    const rEnd = Math.max(rStart, Math.floor(rangeEnd)) * encStep;
+    if (rEnd <= rStart) return new Uint32Array();
+    return this._readSemanticTokensFromBuffer(
+      this.exports.lsp_semanticTokens_range(astRoot, rStart, rEnd),
+    );
   }
   /**
    * Retrieves semantic tokens delta edits (LSP 3.16+ textDocument/semanticTokens/full/delta).
@@ -2227,15 +2493,39 @@ export class LspFacade {
     const numElements = this.exports.lsp_getFoldingRanges(astRoot);
     const ranges = [];
     if (numElements === 0) return ranges;
+    const totalU32s = this.exports.lsp_getBinaryLength
+      ? this.exports.lsp_getBinaryLength()
+      : numElements * 2;
+    const stride = totalU32s >= numElements * 3 ? 3 : 2;
     const mem32 = this._u32();
     const dirPtr = this.exports.lsp_getBinaryBuffer();
-    for (let i = 0; i < numElements * 2; i += 2) {
-      ranges.push({
-        start: this.offsetToPos(mem32[(dirPtr >> 2) + i], lineStarts),
-        end: this.offsetToPos(mem32[(dirPtr >> 2) + i + 1], lineStarts),
-      });
+    const base = dirPtr >> 2;
+    for (let i = 0; i < numElements * stride; i += stride) {
+      const entry = {
+        start: this.offsetToPos(mem32[base + i], lineStarts),
+        end: this.offsetToPos(mem32[base + i + 1], lineStarts),
+      };
+      if (stride === 3) {
+        const flags = mem32[base + i + 2] ?? 0;
+        const kindBits = (flags >> 1) & 3;
+        if (kindBits === 1) entry.kind = "comment";
+        else if (kindBits === 2) entry.kind = "imports";
+        else if (kindBits === 3) entry.kind = "region";
+        if ((flags & (1 << 3)) !== 0) entry.defaultCollapsed = true;
+      }
+      ranges.push(entry);
     }
     return ranges;
+  }
+  /** Retrieves 1-based Monaco FoldingRange entries from the parsed syntax tree. */
+  getMonacoFoldingRanges(astRoot) {
+    return this.getFoldingRanges(astRoot)
+      .filter((r) => r.end.line > r.start.line)
+      .map((r) => ({
+        start: r.start.line + 1,
+        end: r.end.line + 1,
+        ...(r.kind ? { kind: r.kind } : {}),
+      }));
   }
   /** Extracts document symbols (e.g. classes, functions) for the document outline view. */
   getDocumentSymbols(astRoot) {
@@ -2570,10 +2860,66 @@ export class LspFacade {
       this.exports.lsp_evictDocumentAst(fileId);
     }
   }
+  /** Sets the maximum per-document AST chunk count before compacting on reparse. */
+  setMaxDocChunks(maxChunks) {
+    this._maxDocChunks = Math.max(2, Math.floor(maxChunks));
+  }
+  /** Returns the number of AST arena chunks currently allocated to a document. */
+  getDocumentChunkCount(uriOrFileId) {
+    const fileId =
+      typeof uriOrFileId === "number"
+        ? uriOrFileId
+        : (this._uriToFileId.get(uriOrFileId) ?? 0);
+    if (
+      fileId === 0 ||
+      typeof this.exports?.lsp_getDocumentChunkCount !== "function"
+    )
+      return 0;
+    return this.exports.lsp_getDocumentChunkCount(fileId);
+  }
+  _shouldCompactDocument(fileId) {
+    if (
+      fileId === 0 ||
+      typeof this.exports?.lsp_getDocumentChunkCount !== "function" ||
+      typeof this.exports?.lsp_evictDocumentAst !== "function"
+    ) {
+      return false;
+    }
+    const chunks = this.exports.lsp_getDocumentChunkCount(fileId);
+    const baseline = this._docBaselineChunks.get(fileId) ?? 1;
+    const threshold = Math.max(this._maxDocChunks, baseline * 3);
+    return chunks >= threshold;
+  }
+  _recordDocBaselineChunks(fileId) {
+    if (
+      fileId === 0 ||
+      typeof this.exports?.lsp_getDocumentChunkCount !== "function"
+    )
+      return;
+    const chunks = this.exports.lsp_getDocumentChunkCount(fileId);
+    if (chunks > 0) {
+      this._docBaselineChunks.set(fileId, Math.max(1, chunks));
+    }
+  }
+  _compactDocumentBeforeReparse(fileId, uri) {
+    if (!this._shouldCompactDocument(fileId)) return false;
+    if (uri) {
+      const oldRoot = this.documentRoots.get(uri);
+      if (oldRoot) {
+        this.rootSourceCode.delete(oldRoot);
+        this.documentRoots.set(uri, 0);
+      }
+      if (this.lastAstRoot === oldRoot) {
+        this.lastAstRoot = 0;
+      }
+    }
+    this.evictDocumentAst(fileId);
+    return true;
+  }
   /** Hashes a string using FNV-1a algorithm matching WASM string hash. */
   hashString(str) {
     let h = 2166136261;
-    for (let i = 0; i < str.length; ) {
+    for (let i = 0; i < str.length;) {
       const cp = str.codePointAt(i);
       h = Math.imul(h ^ cp, 16777619) >>> 0;
       i += cp > 0xffff ? 2 : 1;
@@ -4041,8 +4387,8 @@ export class LspFacade {
       let typeName =
         (this.syntaxNames && this.syntaxNames[typeId]) || `node_${typeId}`;
       if (typeName.startsWith("T_")) typeName = typeName.substring(2);
-      const pad = mem32[(ptr + 8) / 4];
-      const len = mem32[(ptr + 4) / 4];
+      const pad = _readNodePadding(mem32, ptr);
+      const len = _readNodeByteLength(mem32, ptr);
       const startOffset = currentOffset + pad;
       const endOffset = startOffset + len;
       const startPos = this.offsetToPos(startOffset, lineStarts);
@@ -4059,7 +4405,7 @@ export class LspFacade {
           !isInvisible);
       let childStrs = [];
       let childOffset = startOffset;
-      let childPtr = mem32[(ptr + 12) / 4];
+      let childPtr = _readNodeFirstChild(mem32, ptr);
       let slowPtr = childPtr;
       let step = 0;
       while (childPtr) {
@@ -4076,8 +4422,8 @@ export class LspFacade {
           if (s) childStrs.push(s);
         }
         childOffset = childResult.nextOffset;
-        childPtr = mem32[(childPtr + 16) / 4];
-        if (step % 2 === 1) slowPtr = mem32[(slowPtr + 16) / 4];
+        childPtr = _readNodeNextSibling(mem32, childPtr);
+        if (step % 2 === 1) slowPtr = _readNodeNextSibling(mem32, slowPtr);
         step++;
       }
       if (!shouldPrint) {
@@ -4136,8 +4482,8 @@ export class LspFacade {
       let typeName =
         (this.syntaxNames && this.syntaxNames[typeId]) || `node_${typeId}`;
       if (typeName.startsWith("T_")) typeName = typeName.substring(2);
-      const pad = mem32[(ptr + 8) / 4];
-      const len = mem32[(ptr + 4) / 4];
+      const pad = _readNodePadding(mem32, ptr);
+      const len = _readNodeByteLength(mem32, ptr);
       const startOffset = currentOffset + pad;
       const endOffset = startOffset + len;
       const startPos = this.offsetToPos(startOffset, lineStarts);
@@ -4148,7 +4494,7 @@ export class LspFacade {
       const shouldPrint = true; // Debug: print all nodes
       let renderedChildren = 0;
       let childOffset = startOffset;
-      let childPtr = mem32[(ptr + 12) / 4];
+      let childPtr = _readNodeFirstChild(mem32, ptr);
       let slowPtr = childPtr;
       let step = 0;
       let nodeIndex = -1;
@@ -4175,8 +4521,8 @@ export class LspFacade {
           shouldPrint ? depth + 1 : depth,
         );
         renderedChildren++;
-        childPtr = mem32[(childPtr + 16) / 4];
-        if (step % 2 === 1) slowPtr = mem32[(slowPtr + 16) / 4];
+        childPtr = _readNodeNextSibling(mem32, childPtr);
+        if (step % 2 === 1) slowPtr = _readNodeNextSibling(mem32, slowPtr);
         step++;
       }
       if (
@@ -4211,10 +4557,10 @@ export class LspFacade {
     const lastChild = this._childTailCache.get(parentPtr);
     if (lastChild !== undefined) {
       // Wire nextSibling of the cached tail → new child
-      mem32[(lastChild + 16) / 4] = childPtr;
+      _writeNodeNextSibling(mem32, lastChild, childPtr);
     } else {
       // Check if parent already has a firstChild
-      const firstChild = mem32[(parentPtr + 12) / 4];
+      const firstChild = _readNodeFirstChild(mem32, parentPtr);
       if (firstChild === 0) {
         mem32[(parentPtr + 12) / 4] = childPtr;
       } else if (this.exports.ast_appendChild) {
@@ -4244,6 +4590,33 @@ export class LspFacade {
     this._cachedLineStarts = null; // Invalidate cached line starts on edit
     this._childTailCache.clear(); // Invalidate tail pointers on edit
     if (this.exports.abortSuspend) this.exports.abortSuspend();
+    const prevAstRoot = uri ? this.getDocumentRoot(uri) : 0;
+    if (
+      typeof editStartOrEdits === "number" &&
+      uri !== undefined &&
+      uri === this._lastInputBufferUri &&
+      prevAstRoot > 0 &&
+      (oldRoot === undefined || oldRoot === prevAstRoot) &&
+      editOldEnd >= editStartOrEdits &&
+      editNewEnd >= editStartOrEdits &&
+      (editOldEnd > 0 || editNewEnd > 0) &&
+      text.length ===
+        this._lastInputBufferLength -
+          (editOldEnd - editStartOrEdits) +
+          (editNewEnd - editStartOrEdits)
+    ) {
+      const incRoot = this.parseIncremental(
+        text.slice(editStartOrEdits, editNewEnd),
+        editStartOrEdits,
+        editOldEnd - editStartOrEdits,
+        text.length,
+        uri,
+      );
+      if (incRoot > 0) {
+        this.uriSourceCode.set(uri, text);
+      }
+      return incRoot;
+    }
     const lenBytes = text.length * 2;
     const textPtr = this.exports.ensureInputBuffer
       ? this.exports.ensureInputBuffer(lenBytes)
@@ -4265,7 +4638,8 @@ export class LspFacade {
       this.exports.lsp_setInputLength(inputLen);
     else if (this.exports.setInputLength) this.exports.setInputLength(inputLen);
     this.currentInputLength = text.length;
-    const prevAstRoot = uri ? this.getDocumentRoot(uri) : 0;
+    this._lastInputBufferUri = uri;
+    this._lastInputBufferLength = uri ? text.length : 0;
     let baseRoot =
       oldRoot !== undefined
         ? oldRoot
@@ -4277,6 +4651,11 @@ export class LspFacade {
             ? prevAstRoot
             : 0;
     const fileId = uri ? this.getFileId(uri) : 0;
+    let effectivePrevRoot = prevAstRoot;
+    if (fileId !== 0 && this._compactDocumentBeforeReparse(fileId, uri)) {
+      baseRoot = 0;
+      effectivePrevRoot = 0;
+    }
     if (fileId !== 0 && this.exports.setAllocDocument) {
       this.exports.setAllocDocument(fileId);
     }
@@ -4312,6 +4691,7 @@ export class LspFacade {
             edits.length,
           );
         } else {
+          baseRoot = 0;
           newAstRoot = this.exports.parse(0, 0, 0, inputLen);
         }
       } else {
@@ -4342,9 +4722,9 @@ export class LspFacade {
       }
     }
     if (this.astListeners.length > 0) {
-      if (prevAstRoot !== 0) {
+      if (effectivePrevRoot !== 0) {
         for (const listener of this.astListeners) {
-          this.walkAstDiff(prevAstRoot, newAstRoot, listener);
+          this.walkAstDiff(effectivePrevRoot, newAstRoot, listener);
         }
       } else if (newAstRoot !== 0) {
         for (const listener of this.astListeners) {
@@ -4352,16 +4732,27 @@ export class LspFacade {
         }
       }
     }
-    this.lastAstRoot = newAstRoot;
-    if (uri) {
-      this.setDocumentRoot(uri, newAstRoot);
-      this.uriSourceCode.set(uri, text);
-    }
-    if (newAstRoot > 0) {
-      this.rootSourceCode.set(newAstRoot, text);
-      if (this.rootSourceCode.size > 100) {
-        const firstKey = this.rootSourceCode.keys().next().value;
-        if (firstKey !== undefined) this.rootSourceCode.delete(firstKey);
+    const isCatastrophic = this.exports.lsp_isCatastrophicError
+      ? this.exports.lsp_isCatastrophicError()
+      : false;
+    if (isCatastrophic) {
+      this.lastAstRoot = 0;
+      if (uri) this.setDocumentRoot(uri, 0);
+    } else {
+      this.lastAstRoot = newAstRoot;
+      if (uri) {
+        this.setDocumentRoot(uri, newAstRoot);
+        this.uriSourceCode.set(uri, text);
+      }
+      if (newAstRoot > 0) {
+        this.rootSourceCode.set(newAstRoot, text);
+        if (this.rootSourceCode.size > 2048) {
+          const firstKey = this.rootSourceCode.keys().next().value;
+          if (firstKey !== undefined) this.rootSourceCode.delete(firstKey);
+        }
+        if (baseRoot === 0 && fileId !== 0) {
+          this._recordDocBaselineChunks(fileId);
+        }
       }
     }
     this.checkMemoryQuota();
@@ -4393,7 +4784,7 @@ export class LspFacade {
     const getChildren = (ptr) => {
       const mem32 = getMem32();
       const children = [];
-      const firstChild = mem32[(ptr + 12) / 4];
+      const firstChild = _readNodeFirstChild(mem32, ptr);
       let curr = firstChild;
       const typeFlags = mem32[ptr / 4];
       const parentTypeId = typeFlags & 0xffff;
@@ -4419,8 +4810,8 @@ export class LspFacade {
         }
         const field = fieldId >= 0 ? fieldIdToName[fieldId] : null;
         children.push({ ptr: curr, field });
-        curr = getMem32()[(curr + 16) / 4];
-        if (step % 2 === 1) slow = getMem32()[(slow + 16) / 4];
+        curr = _readNodeNextSibling(getMem32(), curr);
+        if (step % 2 === 1) slow = _readNodeNextSibling(getMem32(), slow);
         if (step > 0 && slow === curr) break;
         step++;
         childIndex++;
@@ -4434,7 +4825,7 @@ export class LspFacade {
       const stack = [];
       let nodePtr = startPtr;
       let parentField = null;
-      let childPtr = getMem32()[(nodePtr + 12) / 4];
+      let childPtr = _readNodeFirstChild(getMem32(), nodePtr);
       let childIndex = 0;
       let step = 0;
       let slowPtr = childPtr;
@@ -4471,23 +4862,26 @@ export class LspFacade {
               : isInvisible
                 ? parentField
                 : null;
-          const childPad = mem32[(childPtr + 8) / 4];
-          const childLen = mem32[(childPtr + 4) / 4];
-          const hasChildren = mem32[(childPtr + 12) / 4] !== 0;
+          const childPad = _readNodePadding(mem32, childPtr);
+          const childLen = _readNodeByteLength(mem32, childPtr);
+          const hasChildren = _readNodeFirstChild(mem32, childPtr) !== 0;
           if (isInvisible) {
             if (hasChildren) {
               currentAccumulatedPad += childPad;
               stack.push({
                 nodePtr,
                 parentField,
-                childPtr: mem32[(childPtr + 16) / 4],
+                childPtr: _readNodeNextSibling(mem32, childPtr),
                 childIndex: childIndex + 1,
                 step: step + 1,
-                slowPtr: step % 2 === 1 ? mem32[(slowPtr + 16) / 4] : slowPtr,
+                slowPtr:
+                  step % 2 === 1
+                    ? _readNodeNextSibling(mem32, slowPtr)
+                    : slowPtr,
               });
               nodePtr = childPtr;
               parentField = field;
-              childPtr = mem32[(nodePtr + 12) / 4];
+              childPtr = _readNodeFirstChild(mem32, nodePtr);
               childIndex = 0;
               step = 0;
               slowPtr = childPtr;
@@ -4504,8 +4898,8 @@ export class LspFacade {
             });
             currentAccumulatedPad = 0;
           }
-          childPtr = mem32[(childPtr + 16) / 4];
-          if (step % 2 === 1) slowPtr = mem32[(slowPtr + 16) / 4];
+          childPtr = _readNodeNextSibling(mem32, childPtr);
+          if (step % 2 === 1) slowPtr = _readNodeNextSibling(mem32, slowPtr);
           step++;
           childIndex++;
         } else {
@@ -4536,8 +4930,8 @@ export class LspFacade {
         let typeName =
           (this.syntaxNames && this.syntaxNames[typeId]) || `node_${typeId}`;
         if (typeName.startsWith("T_")) typeName = typeName.substring(2);
-        let pad = mem32[(ptr + 8) / 4];
-        const len = mem32[(ptr + 4) / 4];
+        let pad = _readNodePadding(mem32, ptr);
+        const len = _readNodeByteLength(mem32, ptr);
         const children = getFlattenedChildren(ptr);
         pad += item.invisiblePad;
         const flags = typeFlags >>> 16;
@@ -4597,8 +4991,8 @@ export class LspFacade {
           (this.syntaxNames && this.syntaxNames[newTypeId]) ||
           `node_${newTypeId}`;
         if (typeName.startsWith("T_")) typeName = typeName.substring(2);
-        let pad = mem32[(newPtr + 8) / 4];
-        const len = mem32[(newPtr + 4) / 4];
+        let pad = _readNodePadding(mem32, newPtr);
+        const len = _readNodeByteLength(mem32, newPtr);
         const flags = newTypeFlags >>> 16;
         const newCh = getFlattenedChildren(newPtr);
         pad += newInvisiblePad;
@@ -4636,8 +5030,8 @@ export class LspFacade {
         (this.syntaxNames && this.syntaxNames[newTypeId]) ||
         `node_${newTypeId}`;
       if (typeName.startsWith("T_")) typeName = typeName.substring(2);
-      let pad = mem32[(newPtr + 8) / 4];
-      const len = mem32[(newPtr + 4) / 4];
+      let pad = _readNodePadding(mem32, newPtr);
+      const len = _readNodeByteLength(mem32, newPtr);
       const oldCh = getFlattenedChildren(oldPtr);
       const newCh = getFlattenedChildren(newPtr);
       pad += newInvisiblePad;
@@ -4799,11 +5193,30 @@ export class SyntaxNode {
     return this.type;
   }
   /** Extracts the substring from the original source code corresponding to this node. */
+  get merkleLow() {
+    if (!this.ptr) return 0;
+    return _readNodeMerkleLow(this.tree.mem32, this.ptr);
+  }
+  get merkleHigh() {
+    if (!this.ptr) return 0;
+    return _readNodeMerkleHigh(this.tree.mem32, this.ptr);
+  }
   get text() {
     if (this._cachedText !== null) return this._cachedText;
     const enc = this.tree.facade?.getInputEncoding
       ? this.tree.facade.getInputEncoding()
       : (this.tree._encoding ?? 1);
+    if (this.tree.sourceCode) {
+      if (enc === 3 || enc === 4) {
+        return (this._cachedText = Array.from(this.tree.sourceCode)
+          .slice(this.startIndex, this.endIndex)
+          .join(""));
+      }
+      return (this._cachedText = this.tree.sourceCode.substring(
+        this.startIndex,
+        this.endIndex,
+      ));
+    }
     if ((enc === 0 || enc === 3 || enc === 4) && this.tree.facade?.wasmMemory) {
       const getInputBuf =
         this.tree.facade.exports.getInputBuffer ||
@@ -4833,16 +5246,7 @@ export class SyntaxNode {
             : String.fromCharCode(...rawBytes));
       }
     }
-    if (!this.tree.sourceCode) return "";
-    if (enc === 3 || enc === 4) {
-      return (this._cachedText = Array.from(this.tree.sourceCode)
-        .slice(this.startIndex, this.endIndex)
-        .join(""));
-    }
-    return (this._cachedText = this.tree.sourceCode.substring(
-      this.startIndex,
-      this.endIndex,
-    ));
+    return "";
   }
   /**
    * The encoding divisor to convert raw WASM byte offsets to character offsets.
@@ -4935,11 +5339,11 @@ export class SyntaxNode {
     if (this._cachedChildren !== null) {
       return this._cachedChildren;
     }
-    const mem32 = this.tree.mem32;
+    let mem32 = this.tree.mem32;
     const exports = this.tree.facade?.exports;
     const kids = [];
     const stack = [];
-    let currentChildPtr = mem32[(this.ptr + 12) / 4];
+    let currentChildPtr = _readNodeFirstChild(mem32, this.ptr);
     let currentOffset = this._startOffset + this._cachedPad;
     let parentTypeId = this._cachedTypeId;
     let childIndex = 0;
@@ -4954,8 +5358,8 @@ export class SyntaxNode {
             this.tree.facade.syntaxNames[typeId]) ||
           (SYNTAX_NAMES && SYNTAX_NAMES[typeId]) ||
           `node_${typeId}`;
-        const pad = mem32[(currentChildPtr + 8) / 4];
-        const len = mem32[(currentChildPtr + 4) / 4];
+        const pad = _readNodePadding(mem32, currentChildPtr);
+        const len = _readNodeByteLength(mem32, currentChildPtr);
         const isInvisible = (flags & 4) !== 0;
         let directFieldId = -1;
         if (exports?.getFieldIdForChild && parentTypeId > 0) {
@@ -4966,6 +5370,7 @@ export class SyntaxNode {
               typeId,
               0,
             );
+            mem32 = this.tree.mem32;
           } catch {}
         }
         let fieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
@@ -4976,7 +5381,7 @@ export class SyntaxNode {
         ) {
           fieldId = -1;
         }
-        const nextChildPtr = mem32[(currentChildPtr + 16) / 4];
+        const nextChildPtr = _readNodeNextSibling(mem32, currentChildPtr);
         const nextOffset = currentOffset + pad + len;
         if (name.startsWith("_") || isInvisible) {
           stack.push({
@@ -4986,7 +5391,7 @@ export class SyntaxNode {
             childIndex: childIndex + 1,
             inheritedFieldId,
           });
-          currentChildPtr = mem32[(currentChildPtr + 12) / 4];
+          currentChildPtr = _readNodeFirstChild(mem32, currentChildPtr);
           currentOffset = currentOffset + pad;
           parentTypeId = typeId;
           childIndex = 0;
@@ -5137,14 +5542,14 @@ export class SyntaxNode {
     if (this.ptr === targetPtr) return true;
     if (this.ptr === 0 || targetPtr === 0) return false;
     const mem32 = this.tree.mem32;
-    const stack = [mem32[(this.ptr + 12) / 4]];
+    const stack = [_readNodeFirstChild(mem32, this.ptr)];
     while (stack.length > 0) {
       const p = stack.pop();
       if (p === 0) continue;
       if (p === targetPtr) return true;
-      const sib = mem32[(p + 16) / 4];
+      const sib = _readNodeNextSibling(mem32, p);
       if (sib !== 0) stack.push(sib);
-      const ch = mem32[(p + 12) / 4];
+      const ch = _readNodeFirstChild(mem32, p);
       if (ch !== 0) stack.push(ch);
     }
     return false;
@@ -5354,17 +5759,17 @@ export class SyntaxNode {
     const encDiv = this._encodingDiv;
     const rawStart = start * encDiv;
     const rawEnd = end * encDiv;
-    let currentChildPtr = mem32[(this.ptr + 12) >>> 2];
+    let currentChildPtr = _readNodeFirstChild(mem32, this.ptr);
     let currentOffset = this._startOffset + this._cachedPad;
     const stack = [];
     while (true) {
       if (currentChildPtr !== 0) {
         const typeFlags = mem32[currentChildPtr >>> 2];
-        const pad = mem32[(currentChildPtr + 8) >>> 2];
-        const len = mem32[(currentChildPtr + 4) >>> 2];
+        const pad = _readNodePadding(mem32, currentChildPtr);
+        const len = _readNodeByteLength(mem32, currentChildPtr);
         const childRawStart = currentOffset + pad;
         const childRawEnd = childRawStart + len;
-        const nextChildPtr = mem32[(currentChildPtr + 16) >>> 2];
+        const nextChildPtr = _readNodeNextSibling(mem32, currentChildPtr);
         const nextOffset = childRawEnd;
         if (rawStart >= childRawStart && rawEnd <= childRawEnd) {
           const typeId = typeFlags & 0xffff;
@@ -5373,7 +5778,7 @@ export class SyntaxNode {
           const name = (syntaxNames && syntaxNames[typeId]) || `node_${typeId}`;
           if (isInvisible || name.startsWith("_")) {
             stack.push({ nextChildPtr, nextOffset });
-            currentChildPtr = mem32[(currentChildPtr + 12) >>> 2];
+            currentChildPtr = _readNodeFirstChild(mem32, currentChildPtr);
             currentOffset = childRawStart;
             continue;
           } else if (currentChildPtr !== this.ptr) {
@@ -5585,7 +5990,7 @@ export class TreeCursor {
     return parentFrame.node.fieldNameForChild(parentFrame.childIndex);
   }
   get currentFieldId() {
-    const fieldNames = this.tree?.facade?.fieldNames ?? FIELD_NAMES;
+    const fieldNames = this.current.tree?.facade?.fieldNames ?? FIELD_NAMES;
     const name = this.currentFieldName;
     return name && fieldNames[name] !== undefined ? fieldNames[name] : 0;
   }
@@ -5815,8 +6220,8 @@ export class Tree {
     const mem32 = this.mem32;
     const typeFlags = mem32[this.rootPtr / 4];
     const typeId = typeFlags & 0xffff;
-    const pad = mem32[(this.rootPtr + 8) / 4];
-    const len = mem32[(this.rootPtr + 4) / 4];
+    const pad = _readNodePadding(mem32, this.rootPtr);
+    const len = _readNodeByteLength(mem32, this.rootPtr);
     this._rootNode = new SyntaxNode(
       this,
       this.rootPtr,
@@ -6058,6 +6463,11 @@ export class Tree {
     ) {
       registry.delete(this.rootPtr);
     }
+    if (this.rootPtr && typeof this.facade?.exports?.dropRoot === "function") {
+      try {
+        this.facade.exports.dropRoot(this.rootPtr);
+      } catch {}
+    }
     this._mem32 = null;
     this._rootNode = null;
     this._lsTyped = null;
@@ -6163,6 +6573,16 @@ export class TreeSitterParser {
     );
     if (!astRoot) return null;
     return new Tree(facade, astRoot, code);
+  }
+  /**
+   * Parses `source` using a specific multi-format entry point (e.g. `"raw"`, `"dyr"`, `"seq"`, `"con"`, `"idv"`).
+   * Prepends the Private-Use-Area format sentinel (`\uE000<format>\uE001`) for zero-conflict GLR dispatch.
+   */
+  parseFormat(source, format, uri) {
+    const text =
+      typeof source === "string" ? source : new TextDecoder().decode(source);
+    const tagged = `\uE000${format}\uE001${text}`;
+    return this.parse(tagged, null, 0, 0, 0, uri);
   }
   reset() {
     if (this.languageBinding) {
@@ -6281,7 +6701,7 @@ export class LspWorkspaceManager {
   indexFile(uri, content, keepAst = false) {
     const fileId = this.getFileId(uri);
     this.facade.clearFileStubs(fileId);
-    const astRoot = this.facade.parse(content);
+    const astRoot = this.facade.parse(content, 0, 0, 0, uri);
     const symbols = this.facade.getDocumentSymbols(astRoot);
     for (let i = 0; i < symbols.length; i++) {
       const s = symbols[i];
@@ -6342,11 +6762,12 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
     const isNode =
       typeof process !== "undefined" && Boolean(process.versions?.node);
     const isUrl =
+      !isNode ||
       wasmUrlOrBytes.startsWith("http://") ||
       wasmUrlOrBytes.startsWith("https://") ||
       wasmUrlOrBytes.startsWith("blob:") ||
-      wasmUrlOrBytes.startsWith("vscode-") ||
-      (!isNode && wasmUrlOrBytes.startsWith("/"));
+      wasmUrlOrBytes.startsWith("data:") ||
+      wasmUrlOrBytes.startsWith("vscode-");
     if (typeof fetch !== "undefined" && isUrl) {
       try {
         const res = await fetch(wasmUrlOrBytes);
@@ -6369,11 +6790,15 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
           throw fetchErr;
         }
       }
-    } else {
+    } else if (isNode) {
       const modName = "node" + ":fs";
       const fs = await import(/* @vite-ignore */ modName);
       const buf = fs.readFileSync(wasmUrlOrBytes);
       bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    } else {
+      throw new Error(
+        `Cannot load WASM binary from '${wasmUrlOrBytes}': fetch is unavailable in this environment.`,
+      );
     }
     if (!syntaxNames || !fieldNames) {
       const candidates = [
@@ -6387,7 +6812,7 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
       for (const bPath of bindingsPaths) {
         try {
           const fileUrl =
-            typeof bPath === "string" && bPath.startsWith("/")
+            isNode && typeof bPath === "string" && bPath.startsWith("/")
               ? `file://${bPath}`
               : bPath;
           const mod = await import(/* @vite-ignore */ fileUrl);
@@ -6438,7 +6863,9 @@ export async function createWasmParser(wasmUrlOrBytes, options) {
   const imports = {
     env: {
       abort: (msg, file, line, col) => {
-        console.error(`WASM abort: ${msg}:${file}:${line}:${col}`);
+        throw new Error(
+          `WASM abort: ${String(msg)}:${String(file)}:${String(line)}:${String(col)}`,
+        );
       },
     },
     parser: {
@@ -6526,7 +6953,9 @@ export function createWasmParserSync(wasmUrlOrBytes, options) {
   const imports = {
     env: {
       abort: (msg, file, line, col) => {
-        console.error(`WASM abort: ${msg}:${file}:${line}:${col}`);
+        throw new Error(
+          `WASM abort: ${String(msg)}:${String(file)}:${String(line)}:${String(col)}`,
+        );
       },
     },
     parser: {
@@ -6569,8 +6998,199 @@ export function createWasmParserSync(wasmUrlOrBytes, options) {
   parser.setLanguage(facade);
   return { facade, parser };
 }
+const nodeLoadedWasmParsers = new Map();
+function getGlobalParserMap() {
+  const g = globalThis;
+  let map = g["__msWasmParsers"];
+  if (!(map instanceof Map)) {
+    map = new Map();
+    g["__msWasmParsers"] = map;
+  }
+  return map;
+}
+/**
+ * Registers a pre-instantiated WebAssembly GLR parser in `globalThis.__msWasmParsers`
+ * so synchronous language parsers and workspace linters can use it inside browser WebWorkers
+ * without Node.js `fs` or `node:module`.
+ */
+export function registerPreloadedWasmParser(langId, parser, facade) {
+  const norm = langId.trim().toLowerCase();
+  if (!norm) return;
+  const map = getGlobalParserMap();
+  if (parser) {
+    map.set(norm, parser);
+  } else {
+    map.delete(norm);
+  }
+  if (facade !== undefined) {
+    const g = globalThis;
+    let fMap = g["__msWasmFacades"];
+    if (!(fMap instanceof Map)) {
+      fMap = new Map();
+      g["__msWasmFacades"] = fMap;
+    }
+    if (facade) {
+      fMap.set(norm, facade);
+    } else {
+      fMap.delete(norm);
+    }
+  }
+}
+/**
+ * Retrieves a pre-instantiated WebAssembly GLR parser from `globalThis` if registered
+ * by `ParserService` (browser WebWorker or Node LSP server).
+ */
+export function getPreloadedWasmParser(langId) {
+  const norm = langId.trim().toLowerCase();
+  if (!norm) return undefined;
+  return getGlobalParserMap().get(norm);
+}
+/**
+ * Resolves the filesystem path or URL to a language package's `parser.wasm` without `node:module`.
+ */
+export function resolveLanguageWasmPath(importMetaUrl, langId) {
+  const relCandidates = importMetaUrl.includes("/dist/src/")
+    ? ["../../parser.wasm", "../../../parser.wasm", "../parser.wasm"]
+    : importMetaUrl.includes("/dist/")
+      ? ["../parser.wasm", "../../parser.wasm", "./parser.wasm"]
+      : [
+          "../../dist/parser.wasm",
+          "../../../dist/parser.wasm",
+          "../dist/parser.wasm",
+        ];
+  let fsModule;
+  try {
+    if (
+      typeof process !== "undefined" &&
+      typeof process.getBuiltinModule === "function"
+    ) {
+      fsModule = process.getBuiltinModule("node:fs");
+    }
+  } catch {}
+  const toLocalPath = (u) => {
+    const pathname = decodeURIComponent(u.pathname);
+    return typeof process !== "undefined" &&
+      process?.platform === "win32" &&
+      pathname.startsWith("/")
+      ? pathname.slice(1)
+      : pathname;
+  };
+  for (const rel of relCandidates) {
+    try {
+      const url = new URL(rel, importMetaUrl);
+      if (url.protocol === "file:") {
+        const p = toLocalPath(url);
+        if (!fsModule?.existsSync || fsModule.existsSync(p)) {
+          return p;
+        }
+      } else {
+        return url.href;
+      }
+    } catch {}
+  }
+  if (
+    langId &&
+    fsModule?.existsSync &&
+    typeof process !== "undefined" &&
+    typeof process.cwd === "function"
+  ) {
+    const cwdCandidate = `${process.cwd()}/languages/${langId}/dist/parser.wasm`;
+    if (fsModule.existsSync(cwdCandidate)) {
+      return cwdCandidate;
+    }
+  }
+  const fallbackUrl = new URL(relCandidates[0], importMetaUrl);
+  return fallbackUrl.protocol === "file:"
+    ? toLocalPath(fallbackUrl)
+    : fallbackUrl.href;
+}
+/**
+ * Isomorphic helper that returns the pre-loaded WASM GLR parser in browser WebWorkers
+ * (`globalThis.__msWasmParsers`) and lazily loads `parser.wasm` synchronously in Node.js CLI/tests.
+ */
+export function getOrLoadLanguageWasmParser(
+  langId,
+  importMetaUrl,
+  syncFactory,
+) {
+  const norm = langId.trim().toLowerCase();
+  const preloaded = getPreloadedWasmParser(norm);
+  if (preloaded) return preloaded;
+  const cached = nodeLoadedWasmParsers.get(norm);
+  if (cached) return cached;
+  const wasmPath = resolveLanguageWasmPath(importMetaUrl, norm);
+  const created = syncFactory
+    ? syncFactory(wasmPath)
+    : createWasmParserSync(wasmPath);
+  const parser = created.parser;
+  nodeLoadedWasmParsers.set(norm, parser);
+  registerPreloadedWasmParser(norm, parser);
+  return created.parser;
+}
+/**
+ * Walks a WASM GLR `SyntaxNode` root and extracts bounded `ERROR` / `isMissing` syntax error spans
+ * (1-indexed lines and columns).
+ */
+export function collectWasmSyntaxErrors(rootNode, maxErrors = 25) {
+  const out = [];
+  if (!rootNode || typeof rootNode !== "object") return out;
+  const visit = (node) => {
+    if (out.length >= maxErrors) return;
+    const type = String(node["type"] ?? "");
+    const rawIsMissing = node["isMissing"];
+    const isMissing =
+      typeof rawIsMissing === "function"
+        ? Boolean(rawIsMissing.call(node))
+        : Boolean(rawIsMissing);
+    if (type === "ERROR" || isMissing) {
+      const sp = node["startPosition"] ?? {};
+      const ep = node["endPosition"] ?? {};
+      const startOffset = Number(
+        node["startIndex"] ?? node["startOffset"] ?? 0,
+      );
+      const endOffset = Math.max(
+        startOffset,
+        Number(node["endIndex"] ?? node["endOffset"] ?? startOffset),
+      );
+      const rawText = String(node["text"] ?? "")
+        .trim()
+        .replace(/\s+/g, " ");
+      const snippet =
+        rawText.length > 32 ? `${rawText.slice(0, 32)}...` : rawText;
+      out.push({
+        message: isMissing
+          ? `Missing expected syntax element${type && type !== "ERROR" ? ` '${type}'` : ""}.`
+          : snippet
+            ? `Unexpected syntax near '${snippet}'.`
+            : "Syntax error in input.",
+        startLine: (sp.row ?? 0) + 1,
+        startColumn: (sp.column ?? 0) + 1,
+        endLine: (ep.row ?? sp.row ?? 0) + 1,
+        endColumn: Math.max((sp.column ?? 0) + 2, (ep.column ?? 0) + 1),
+        startOffset,
+        endOffset,
+      });
+      return;
+    }
+    const rawHasError = node["hasError"];
+    const hasError =
+      typeof rawHasError === "function"
+        ? Boolean(rawHasError.call(node))
+        : Boolean(rawHasError);
+    if (!hasError) return;
+    const children = node["children"];
+    if (Array.isArray(children)) {
+      for (const ch of children) {
+        if (ch && typeof ch === "object") visit(ch);
+        if (out.length >= maxErrors) break;
+      }
+    }
+  };
+  visit(rootNode);
+  return out;
+}
 
-export const semanticLegend = { tokenTypes: ["keyword","string","number","variable","comment"], tokenModifiers: [] };
+export const semanticLegend = { tokenTypes: ["keyword","type","class","variable","parameter","function","string","number","operator","comment","namespace","enumMember","property","macro"], tokenModifiers: ["declaration","readonly"] };
 
 export const SyntaxKind = {
   ERROR: 0,
@@ -6607,10 +7227,10 @@ export const SyntaxKind = {
   EndpointAtom: 88,
   START: 89,
   _START: 89,
-  StringLiteral: 151,
-  NumberLiteral: 152,
-  Identifier: 153,
-  Comment: 154,
+  StringLiteral: 152,
+  NumberLiteral: 153,
+  Identifier: 154,
+  Comment: 155,
   EOF: 1023,
 };
 
@@ -6753,16 +7373,16 @@ export function isEndpointAtom(node) {
   return node != null && node.typeId === 88;
 }
 export function isStringLiteral(node) {
-  return node != null && node.typeId === 151;
-}
-export function isNumberLiteral(node) {
   return node != null && node.typeId === 152;
 }
-export function isIdentifier(node) {
+export function isNumberLiteral(node) {
   return node != null && node.typeId === 153;
 }
-export function isComment(node) {
+export function isIdentifier(node) {
   return node != null && node.typeId === 154;
+}
+export function isComment(node) {
+  return node != null && node.typeId === 155;
 }
 export const Cst = {
   kind: cstKind,
@@ -7169,23 +7789,23 @@ export const Cst = {
     is(node) { return node != null && node.typeId === 88; },
   },
   StringLiteral: {
-    typeId: 151,
-    type: "StringLiteral",
-    is(node) { return node != null && node.typeId === 151; },
-  },
-  NumberLiteral: {
     typeId: 152,
-    type: "NumberLiteral",
+    type: "StringLiteral",
     is(node) { return node != null && node.typeId === 152; },
   },
-  Identifier: {
+  NumberLiteral: {
     typeId: 153,
-    type: "Identifier",
+    type: "NumberLiteral",
     is(node) { return node != null && node.typeId === 153; },
   },
-  Comment: {
+  Identifier: {
     typeId: 154,
-    type: "Comment",
+    type: "Identifier",
     is(node) { return node != null && node.typeId === 154; },
+  },
+  Comment: {
+    typeId: 155,
+    type: "Comment",
+    is(node) { return node != null && node.typeId === 155; },
   },
 };
