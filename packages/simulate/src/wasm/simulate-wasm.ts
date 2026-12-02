@@ -639,6 +639,199 @@ export interface SimulateWasmExports {
     actKind: number,
     shuffleOrderPtr: number,
   ): number;
+
+  // FEA Sparse CSR & SA-AMG Kernels
+  amg_spmvCsrF64(n: number, rowPtr: number, colPtr: number, valPtr: number, xPtr: number, yPtr: number): void;
+  amg_spmvCsrF32(n: number, rowPtr: number, colPtr: number, valPtr: number, xPtr: number, yPtr: number): void;
+  amg_jacobiSmoothF64(
+    n: number,
+    rowPtr: number,
+    colPtr: number,
+    valPtr: number,
+    diagInvPtr: number,
+    bPtr: number,
+    xPtr: number,
+    resPtr: number,
+    omega: number,
+    sweeps: number,
+  ): void;
+  amg_jacobiSmoothF32(
+    n: number,
+    rowPtr: number,
+    colPtr: number,
+    valPtr: number,
+    diagInvPtr: number,
+    bPtr: number,
+    xPtr: number,
+    resPtr: number,
+    omega: number,
+    sweeps: number,
+  ): void;
+  amg_pcgJacobiSolve(
+    n: number,
+    rowPtr: number,
+    colPtr: number,
+    valPtr: number,
+    diagInvPtr: number,
+    bPtr: number,
+    xPtr: number,
+    tol: number,
+    maxIter: number,
+    outMetaPtr: number,
+  ): number;
+
+  // CFD Compressible FVM Kernels
+  cfd_computeMaxWaveSpeed(
+    totalCells: number,
+    invDx: number,
+    invDy: number,
+    invDz: number,
+    statePtr: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    viscous: number,
+    gasConstantR: number,
+    muRef: number,
+    tRef: number,
+    suthS: number,
+    prandtl: number,
+    invD2Sum: number,
+  ): number;
+  cfd_enforcePositivity(
+    totalCells: number,
+    nVars: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    statePtr: number,
+  ): void;
+  cfd_sspRk3Update(
+    totalLen: number,
+    stage: number,
+    dt: number,
+    u0Ptr: number,
+    u1Ptr: number,
+    statePtr: number,
+    rhsPtr: number,
+  ): void;
+  cfd_hllcFluxSweep1D(
+    nFaces: number,
+    uLPtr: number,
+    uRPtr: number,
+    stride: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    hasSa: number,
+    outFluxPtr: number,
+  ): void;
+  cfd_unstructuredFaceFluxSweep(
+    numCells: number,
+    numFaces: number,
+    fluxKind: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    entropyFixDelta: number,
+    statePtr: number,
+    uLPtr: number,
+    uRPtr: number,
+    ownerPtr: number,
+    neighborPtr: number,
+    nxPtr: number,
+    nyPtr: number,
+    nzPtr: number,
+    areaPtr: number,
+    volumesPtr: number,
+    rhsPtr: number,
+  ): void;
+  cfd_unstructuredBoundaryFluxSweep(
+    numCells: number,
+    numFaces: number,
+    fluxKind: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    entropyFixDelta: number,
+    statePtr: number,
+    cellPtr: number,
+    nxPtr: number,
+    nyPtr: number,
+    nzPtr: number,
+    areaPtr: number,
+    bcTypePtr: number,
+    hasFarfield: number,
+    farfieldPtr: number,
+    hasInlet: number,
+    inletPtr: number,
+    hasOutletP: number,
+    outletPressure: number,
+    volumesPtr: number,
+    rhsPtr: number,
+  ): void;
+  cfd_dgRusanovFluxBatch(
+    nFaces: number,
+    uLPtr: number,
+    uRPtr: number,
+    stride: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    outFluxPtr: number,
+  ): void;
+  cfd_dgLagrangeDerivContract(
+    nLines: number,
+    n1: number,
+    nVars: number,
+    dPtr: number,
+    lineFluxPtr: number,
+    numFluxLPtr: number,
+    numFluxRPtr: number,
+    invW0: number,
+    invWn: number,
+    scale: number,
+    outRhsPtr: number,
+  ): void;
+  cfd_dgVolumeFluxDeriv3D(
+    nx: number,
+    ny: number,
+    nz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    n1: number,
+    is3D: number,
+    fluxKind: number,
+    bcX: number,
+    bcY: number,
+    bcZ: number,
+    gamma: number,
+    minRho: number,
+    minP: number,
+    dPtr: number,
+    weightsPtr: number,
+    statePtr: number,
+    rhsPtr: number,
+  ): void;
+
+  // NILSS Chaotic Adjoint Kernels
+  nilss_modifiedGramSchmidtQR(qPtr: number, rPtr: number, n: number, m: number): number;
+  nilss_solveBlockTridiagonal(
+    aPtr: number,
+    bPtr: number,
+    cPtr: number,
+    dPtr: number,
+    xPtr: number,
+    numBlocks: number,
+    m: number,
+  ): number;
 }
 
 let _cachedExports: SimulateWasmExports | null = null;
@@ -1366,6 +1559,892 @@ export function wasmSqpBfgsUpdate(n: number, H: Float64Array, s: Float64Array, y
     w.free(hPtr);
     w.free(sPtr);
     w.free(yPtr);
+  }
+}
+
+export function wasmSpmvCsrF64(
+  n: number,
+  rowOffsets: Int32Array,
+  colIndices: Int32Array,
+  values: Float64Array,
+  x: Float64Array,
+  y: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.amg_spmvCsrF64 !== "function" || n <= 0) return false;
+  const nnz = rowOffsets[n] ?? colIndices.length;
+  const rowPtr = w.alloc((n + 1) * 4);
+  const colPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const valPtr = w.alloc(Math.max(nnz, 1) * 8);
+  const xPtr = w.alloc(n * 8);
+  const yPtr = w.alloc(n * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Int32Array(buf, rowPtr, n + 1).set(rowOffsets.subarray(0, n + 1));
+    if (nnz > 0) {
+      new Int32Array(buf, colPtr, nnz).set(colIndices.subarray(0, nnz));
+      new Float64Array(buf, valPtr, nnz).set(values.subarray(0, nnz));
+    }
+    new Float64Array(buf, xPtr, n).set(x.subarray(0, n));
+    w.amg_spmvCsrF64(n, rowPtr, colPtr, valPtr, xPtr, yPtr);
+    y.set(new Float64Array(w.memory.buffer, yPtr, n));
+    return true;
+  } finally {
+    w.free(rowPtr);
+    w.free(colPtr);
+    w.free(valPtr);
+    w.free(xPtr);
+    w.free(yPtr);
+  }
+}
+
+export function wasmSpmvCsrF32(
+  n: number,
+  rowOffsets: Int32Array,
+  colIndices: Int32Array,
+  values: Float32Array,
+  x: Float32Array,
+  y: Float32Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.amg_spmvCsrF32 !== "function" || n <= 0) return false;
+  const nnz = rowOffsets[n] ?? colIndices.length;
+  const rowPtr = w.alloc((n + 1) * 4);
+  const colPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const valPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const xPtr = w.alloc(n * 4);
+  const yPtr = w.alloc(n * 4);
+  try {
+    const buf = w.memory.buffer;
+    new Int32Array(buf, rowPtr, n + 1).set(rowOffsets.subarray(0, n + 1));
+    if (nnz > 0) {
+      new Int32Array(buf, colPtr, nnz).set(colIndices.subarray(0, nnz));
+      new Float32Array(buf, valPtr, nnz).set(values.subarray(0, nnz));
+    }
+    new Float32Array(buf, xPtr, n).set(x.subarray(0, n));
+    w.amg_spmvCsrF32(n, rowPtr, colPtr, valPtr, xPtr, yPtr);
+    y.set(new Float32Array(w.memory.buffer, yPtr, n));
+    return true;
+  } finally {
+    w.free(rowPtr);
+    w.free(colPtr);
+    w.free(valPtr);
+    w.free(xPtr);
+    w.free(yPtr);
+  }
+}
+
+export function wasmJacobiSmoothF64(
+  n: number,
+  rowOffsets: Int32Array,
+  colIndices: Int32Array,
+  values: Float64Array,
+  invDiag: Float64Array,
+  b: Float64Array,
+  x: Float64Array,
+  omega: number,
+  sweeps: number,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.amg_jacobiSmoothF64 !== "function" || n <= 0) return false;
+  const nnz = rowOffsets[n] ?? colIndices.length;
+  const rowPtr = w.alloc((n + 1) * 4);
+  const colPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const valPtr = w.alloc(Math.max(nnz, 1) * 8);
+  const dPtr = w.alloc(n * 8);
+  const bPtr = w.alloc(n * 8);
+  const xPtr = w.alloc(n * 8);
+  const resPtr = w.alloc(n * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Int32Array(buf, rowPtr, n + 1).set(rowOffsets.subarray(0, n + 1));
+    if (nnz > 0) {
+      new Int32Array(buf, colPtr, nnz).set(colIndices.subarray(0, nnz));
+      new Float64Array(buf, valPtr, nnz).set(values.subarray(0, nnz));
+    }
+    new Float64Array(buf, dPtr, n).set(invDiag.subarray(0, n));
+    new Float64Array(buf, bPtr, n).set(b.subarray(0, n));
+    new Float64Array(buf, xPtr, n).set(x.subarray(0, n));
+    w.amg_jacobiSmoothF64(n, rowPtr, colPtr, valPtr, dPtr, bPtr, xPtr, resPtr, omega, sweeps);
+    x.set(new Float64Array(w.memory.buffer, xPtr, n));
+    return true;
+  } finally {
+    w.free(rowPtr);
+    w.free(colPtr);
+    w.free(valPtr);
+    w.free(dPtr);
+    w.free(bPtr);
+    w.free(xPtr);
+    w.free(resPtr);
+  }
+}
+
+export function wasmJacobiSmoothF32(
+  n: number,
+  rowOffsets: Int32Array,
+  colIndices: Int32Array,
+  values: Float32Array,
+  diagInv: Float32Array,
+  b: Float32Array,
+  x: Float32Array,
+  omega: number,
+  sweeps: number,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.amg_jacobiSmoothF32 !== "function" || n <= 0) return false;
+  const nnz = rowOffsets[n] ?? colIndices.length;
+  const rowPtr = w.alloc((n + 1) * 4);
+  const colPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const valPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const dPtr = w.alloc(n * 4);
+  const bPtr = w.alloc(n * 4);
+  const xPtr = w.alloc(n * 4);
+  const resPtr = w.alloc(n * 4);
+  try {
+    const buf = w.memory.buffer;
+    new Int32Array(buf, rowPtr, n + 1).set(rowOffsets.subarray(0, n + 1));
+    if (nnz > 0) {
+      new Int32Array(buf, colPtr, nnz).set(colIndices.subarray(0, nnz));
+      new Float32Array(buf, valPtr, nnz).set(values.subarray(0, nnz));
+    }
+    new Float32Array(buf, dPtr, n).set(diagInv.subarray(0, n));
+    new Float32Array(buf, bPtr, n).set(b.subarray(0, n));
+    new Float32Array(buf, xPtr, n).set(x.subarray(0, n));
+    w.amg_jacobiSmoothF32(n, rowPtr, colPtr, valPtr, dPtr, bPtr, xPtr, resPtr, omega, sweeps);
+    x.set(new Float32Array(w.memory.buffer, xPtr, n));
+    return true;
+  } finally {
+    w.free(rowPtr);
+    w.free(colPtr);
+    w.free(valPtr);
+    w.free(dPtr);
+    w.free(bPtr);
+    w.free(xPtr);
+    w.free(resPtr);
+  }
+}
+
+export function wasmPcgJacobiSolve(
+  n: number,
+  rowOffsets: Int32Array,
+  colIndices: Int32Array,
+  values: Float64Array,
+  invDiag: Float64Array,
+  b: Float64Array,
+  x: Float64Array,
+  tol: number,
+  maxIter: number,
+): { x: Float64Array; iterations: number; residualNorm: number; converged: boolean } | null {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.amg_pcgJacobiSolve !== "function" || n <= 0) return null;
+  const nnz = rowOffsets[n] ?? colIndices.length;
+  const rowPtr = w.alloc((n + 1) * 4);
+  const colPtr = w.alloc(Math.max(nnz, 1) * 4);
+  const valPtr = w.alloc(Math.max(nnz, 1) * 8);
+  const dPtr = w.alloc(n * 8);
+  const bPtr = w.alloc(n * 8);
+  const xPtr = w.alloc(n * 8);
+  const metaPtr = w.alloc(16);
+  try {
+    const buf = w.memory.buffer;
+    new Int32Array(buf, rowPtr, n + 1).set(rowOffsets.subarray(0, n + 1));
+    if (nnz > 0) {
+      new Int32Array(buf, colPtr, nnz).set(colIndices.subarray(0, nnz));
+      new Float64Array(buf, valPtr, nnz).set(values.subarray(0, nnz));
+    }
+    new Float64Array(buf, dPtr, n).set(invDiag.subarray(0, n));
+    new Float64Array(buf, bPtr, n).set(b.subarray(0, n));
+    new Float64Array(buf, xPtr, n).set(x.subarray(0, n));
+    const iterations = w.amg_pcgJacobiSolve(n, rowPtr, colPtr, valPtr, dPtr, bPtr, xPtr, tol, maxIter, metaPtr);
+    const outBuf = w.memory.buffer;
+    x.set(new Float64Array(outBuf, xPtr, n));
+    const meta = new Float64Array(outBuf, metaPtr, 2);
+    return {
+      x,
+      iterations,
+      residualNorm: meta[0] ?? 0.0,
+      converged: (meta[1] ?? 0.0) >= 0.5,
+    };
+  } finally {
+    w.free(rowPtr);
+    w.free(colPtr);
+    w.free(valPtr);
+    w.free(dPtr);
+    w.free(bPtr);
+    w.free(xPtr);
+    w.free(metaPtr);
+  }
+}
+
+export function wasmCfdComputeMaxWaveSpeed(
+  totalCells: number,
+  invDx: number,
+  invDy: number,
+  invDz: number,
+  state: Float64Array,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  viscous: boolean,
+  gasConstantR: number,
+  muRef: number,
+  tRef: number,
+  suthS: number,
+  prandtl: number,
+  invD2Sum: number,
+): number | null {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_computeMaxWaveSpeed !== "function" || totalCells <= 0) return null;
+  const n = state.length;
+  const sPtr = w.alloc(n * 8);
+  try {
+    new Float64Array(w.memory.buffer, sPtr, n).set(state);
+    return w.cfd_computeMaxWaveSpeed(
+      totalCells,
+      invDx,
+      invDy,
+      invDz,
+      sPtr,
+      gamma,
+      minRho,
+      minP,
+      viscous ? 1 : 0,
+      gasConstantR,
+      muRef,
+      tRef,
+      suthS,
+      prandtl,
+      invD2Sum,
+    );
+  } finally {
+    w.free(sPtr);
+  }
+}
+
+export function wasmCfdEnforcePositivity(
+  totalCells: number,
+  nVars: number,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  state: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_enforcePositivity !== "function" || totalCells <= 0) return false;
+  const n = state.length;
+  const sPtr = w.alloc(n * 8);
+  try {
+    new Float64Array(w.memory.buffer, sPtr, n).set(state);
+    w.cfd_enforcePositivity(totalCells, nVars, gamma, minRho, minP, sPtr);
+    state.set(new Float64Array(w.memory.buffer, sPtr, n));
+    return true;
+  } finally {
+    w.free(sPtr);
+  }
+}
+
+export function wasmCfdSspRk3Update(
+  stage: 1 | 2 | 3,
+  dt: number,
+  u0: Float64Array,
+  u1: Float64Array,
+  state: Float64Array,
+  rhs: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_sspRk3Update !== "function") return false;
+  const n = u0.length;
+  if (n <= 0) return false;
+  const u0Ptr = w.alloc(n * 8);
+  const u1Ptr = w.alloc(n * 8);
+  const stPtr = stage === 3 ? w.alloc(n * 8) : 0;
+  const outPtr = stage === 1 ? u1Ptr : stPtr || w.alloc(n * 8);
+  const rhsPtr = w.alloc(n * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, u0Ptr, n).set(u0);
+    if (stage === 2) new Float64Array(buf, u1Ptr, n).set(u1);
+    if (stage === 3) new Float64Array(buf, outPtr, n).set(state);
+    new Float64Array(buf, rhsPtr, n).set(rhs);
+    w.cfd_sspRk3Update(n, stage, dt, u0Ptr, u1Ptr, outPtr, rhsPtr);
+    const target = stage === 1 ? u1 : state;
+    target.set(new Float64Array(w.memory.buffer, stage === 1 ? u1Ptr : outPtr, n));
+    return true;
+  } finally {
+    w.free(u0Ptr);
+    w.free(u1Ptr);
+    if (outPtr !== u1Ptr) w.free(outPtr);
+    w.free(rhsPtr);
+  }
+}
+
+export function wasmCfdHllcFluxSweep1D(
+  nFaces: number,
+  uL: Float64Array,
+  uR: Float64Array,
+  stride: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  hasSa: boolean,
+  outFlux: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_hllcFluxSweep1D !== "function" || nFaces <= 0) return false;
+  const len = nFaces * stride;
+  const lPtr = w.alloc(len * 8);
+  const rPtr = w.alloc(len * 8);
+  const oPtr = w.alloc(len * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, lPtr, len).set(uL.subarray(0, len));
+    new Float64Array(buf, rPtr, len).set(uR.subarray(0, len));
+    w.cfd_hllcFluxSweep1D(nFaces, lPtr, rPtr, stride, nx, ny, nz, gamma, minRho, minP, hasSa ? 1 : 0, oPtr);
+    outFlux.set(new Float64Array(w.memory.buffer, oPtr, len));
+    return true;
+  } finally {
+    w.free(lPtr);
+    w.free(rPtr);
+    w.free(oPtr);
+  }
+}
+
+export function wasmCfdUnstructuredFaceFluxSweep(
+  numCells: number,
+  numFaces: number,
+  fluxKind: 0 | 1 | 2,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  entropyFixDelta: number,
+  state: Float64Array | null,
+  uL: Float64Array | null,
+  uR: Float64Array | null,
+  owner: Int32Array | Uint32Array,
+  neighbor: Int32Array,
+  nx: Float64Array,
+  ny: Float64Array,
+  nz: Float64Array,
+  area: Float64Array,
+  volumes: Float64Array | null,
+  rhsOut: Float64Array,
+  accumulate = false,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_unstructuredFaceFluxSweep !== "function" || numCells <= 0 || numFaces <= 0) return false;
+  const usePairs = uL !== null && uR !== null;
+  if (!usePairs && state === null) return false;
+
+  const stateLen = numCells * 5;
+  const pairLen = numFaces * 5;
+  const statePtr = !usePairs ? w.alloc(stateLen * 8) : 0;
+  const uLPtr = usePairs ? w.alloc(pairLen * 8) : 0;
+  const uRPtr = usePairs ? w.alloc(pairLen * 8) : 0;
+  const ownerPtr = w.alloc(numFaces * 4);
+  const neighborPtr = w.alloc(numFaces * 4);
+  const nxPtr = w.alloc(numFaces * 8);
+  const nyPtr = w.alloc(numFaces * 8);
+  const nzPtr = w.alloc(numFaces * 8);
+  const areaPtr = w.alloc(numFaces * 8);
+  const volPtr = volumes ? w.alloc(numCells * 8) : 0;
+  const rhsPtr = w.alloc(stateLen * 8);
+
+  try {
+    const buf = w.memory.buffer;
+    if (usePairs && uL && uR) {
+      new Float64Array(buf, uLPtr, pairLen).set(uL.subarray(0, pairLen));
+      new Float64Array(buf, uRPtr, pairLen).set(uR.subarray(0, pairLen));
+    } else if (state) {
+      new Float64Array(buf, statePtr, stateLen).set(state.subarray(0, stateLen));
+    }
+    new Int32Array(buf, ownerPtr, numFaces).set(owner.subarray(0, numFaces));
+    new Int32Array(buf, neighborPtr, numFaces).set(neighbor.subarray(0, numFaces));
+    new Float64Array(buf, nxPtr, numFaces).set(nx.subarray(0, numFaces));
+    new Float64Array(buf, nyPtr, numFaces).set(ny.subarray(0, numFaces));
+    new Float64Array(buf, nzPtr, numFaces).set(nz.subarray(0, numFaces));
+    new Float64Array(buf, areaPtr, numFaces).set(area.subarray(0, numFaces));
+    if (volumes && volPtr !== 0) {
+      new Float64Array(buf, volPtr, numCells).set(volumes.subarray(0, numCells));
+    }
+    const rhsView = new Float64Array(buf, rhsPtr, stateLen);
+    if (accumulate) {
+      rhsView.set(rhsOut.subarray(0, stateLen));
+    } else {
+      rhsView.fill(0.0);
+    }
+
+    w.cfd_unstructuredFaceFluxSweep(
+      numCells,
+      numFaces,
+      fluxKind,
+      gamma,
+      minRho,
+      minP,
+      entropyFixDelta,
+      statePtr,
+      uLPtr,
+      uRPtr,
+      ownerPtr,
+      neighborPtr,
+      nxPtr,
+      nyPtr,
+      nzPtr,
+      areaPtr,
+      volPtr,
+      rhsPtr,
+    );
+
+    rhsOut.set(new Float64Array(w.memory.buffer, rhsPtr, stateLen));
+    return true;
+  } finally {
+    if (statePtr !== 0) w.free(statePtr);
+    if (uLPtr !== 0) w.free(uLPtr);
+    if (uRPtr !== 0) w.free(uRPtr);
+    w.free(ownerPtr);
+    w.free(neighborPtr);
+    w.free(nxPtr);
+    w.free(nyPtr);
+    w.free(nzPtr);
+    w.free(areaPtr);
+    if (volPtr !== 0) w.free(volPtr);
+    w.free(rhsPtr);
+  }
+}
+
+export function wasmCfdUnstructuredComputeResidual(
+  numCells: number,
+  numInternalFaces: number,
+  numBoundaryFaces: number,
+  fluxKind: 0 | 1 | 2,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  entropyFixDelta: number,
+  state: Float64Array,
+  musclUL: Float64Array | null,
+  musclUR: Float64Array | null,
+  intLeft: Int32Array | Uint32Array,
+  intRight: Int32Array | Uint32Array,
+  intNx: Float64Array,
+  intNy: Float64Array,
+  intNz: Float64Array,
+  intArea: Float64Array,
+  bndCell: Int32Array | Uint32Array,
+  bndNx: Float64Array,
+  bndNy: Float64Array,
+  bndNz: Float64Array,
+  bndArea: Float64Array,
+  bndTypeCode: Uint8Array,
+  farfieldConserved: Float64Array | null,
+  inletConserved: Float64Array | null,
+  outletPressure: number | null,
+  volumes: Float64Array,
+  rhsOut: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (
+    !w ||
+    typeof w.cfd_unstructuredFaceFluxSweep !== "function" ||
+    typeof w.cfd_unstructuredBoundaryFluxSweep !== "function" ||
+    numCells <= 0
+  ) {
+    return false;
+  }
+
+  const stateLen = numCells * 5;
+  const hasInt = numInternalFaces > 0;
+  const hasBnd = numBoundaryFaces > 0;
+  const useMusclPairs = hasInt && musclUL !== null && musclUR !== null;
+
+  const statePtr = w.alloc(stateLen * 8);
+  const volPtr = w.alloc(numCells * 8);
+  const rhsPtr = w.alloc(stateLen * 8);
+
+  const uLPtr = useMusclPairs ? w.alloc(numInternalFaces * 5 * 8) : 0;
+  const uRPtr = useMusclPairs ? w.alloc(numInternalFaces * 5 * 8) : 0;
+  const intLeftPtr = hasInt ? w.alloc(numInternalFaces * 4) : 0;
+  const intRightPtr = hasInt ? w.alloc(numInternalFaces * 4) : 0;
+  const intNxPtr = hasInt ? w.alloc(numInternalFaces * 8) : 0;
+  const intNyPtr = hasInt ? w.alloc(numInternalFaces * 8) : 0;
+  const intNzPtr = hasInt ? w.alloc(numInternalFaces * 8) : 0;
+  const intAreaPtr = hasInt ? w.alloc(numInternalFaces * 8) : 0;
+
+  const bndCellPtr = hasBnd ? w.alloc(numBoundaryFaces * 4) : 0;
+  const bndNxPtr = hasBnd ? w.alloc(numBoundaryFaces * 8) : 0;
+  const bndNyPtr = hasBnd ? w.alloc(numBoundaryFaces * 8) : 0;
+  const bndNzPtr = hasBnd ? w.alloc(numBoundaryFaces * 8) : 0;
+  const bndAreaPtr = hasBnd ? w.alloc(numBoundaryFaces * 8) : 0;
+  const bndTypePtr = hasBnd ? w.alloc(numBoundaryFaces) : 0;
+  const farfieldPtr = farfieldConserved ? w.alloc(5 * 8) : 0;
+  const inletPtr = inletConserved ? w.alloc(5 * 8) : 0;
+
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, statePtr, stateLen).set(state.subarray(0, stateLen));
+    new Float64Array(buf, volPtr, numCells).set(volumes.subarray(0, numCells));
+    new Float64Array(buf, rhsPtr, stateLen).fill(0.0);
+
+    if (hasInt) {
+      if (useMusclPairs && musclUL && musclUR) {
+        const pairLen = numInternalFaces * 5;
+        new Float64Array(buf, uLPtr, pairLen).set(musclUL.subarray(0, pairLen));
+        new Float64Array(buf, uRPtr, pairLen).set(musclUR.subarray(0, pairLen));
+      }
+      new Int32Array(buf, intLeftPtr, numInternalFaces).set(intLeft.subarray(0, numInternalFaces));
+      new Int32Array(buf, intRightPtr, numInternalFaces).set(intRight.subarray(0, numInternalFaces));
+      new Float64Array(buf, intNxPtr, numInternalFaces).set(intNx.subarray(0, numInternalFaces));
+      new Float64Array(buf, intNyPtr, numInternalFaces).set(intNy.subarray(0, numInternalFaces));
+      new Float64Array(buf, intNzPtr, numInternalFaces).set(intNz.subarray(0, numInternalFaces));
+      new Float64Array(buf, intAreaPtr, numInternalFaces).set(intArea.subarray(0, numInternalFaces));
+    }
+
+    if (hasBnd) {
+      new Int32Array(buf, bndCellPtr, numBoundaryFaces).set(bndCell.subarray(0, numBoundaryFaces));
+      new Float64Array(buf, bndNxPtr, numBoundaryFaces).set(bndNx.subarray(0, numBoundaryFaces));
+      new Float64Array(buf, bndNyPtr, numBoundaryFaces).set(bndNy.subarray(0, numBoundaryFaces));
+      new Float64Array(buf, bndNzPtr, numBoundaryFaces).set(bndNz.subarray(0, numBoundaryFaces));
+      new Float64Array(buf, bndAreaPtr, numBoundaryFaces).set(bndArea.subarray(0, numBoundaryFaces));
+      new Uint8Array(buf, bndTypePtr, numBoundaryFaces).set(bndTypeCode.subarray(0, numBoundaryFaces));
+    }
+    if (farfieldConserved && farfieldPtr !== 0) {
+      new Float64Array(buf, farfieldPtr, 5).set(farfieldConserved.subarray(0, 5));
+    }
+    if (inletConserved && inletPtr !== 0) {
+      new Float64Array(buf, inletPtr, 5).set(inletConserved.subarray(0, 5));
+    }
+
+    if (hasInt) {
+      w.cfd_unstructuredFaceFluxSweep(
+        numCells,
+        numInternalFaces,
+        fluxKind,
+        gamma,
+        minRho,
+        minP,
+        entropyFixDelta,
+        statePtr,
+        uLPtr,
+        uRPtr,
+        intLeftPtr,
+        intRightPtr,
+        intNxPtr,
+        intNyPtr,
+        intNzPtr,
+        intAreaPtr,
+        hasBnd ? 0 : volPtr,
+        rhsPtr,
+      );
+    }
+
+    if (hasBnd) {
+      w.cfd_unstructuredBoundaryFluxSweep(
+        numCells,
+        numBoundaryFaces,
+        fluxKind,
+        gamma,
+        minRho,
+        minP,
+        entropyFixDelta,
+        statePtr,
+        bndCellPtr,
+        bndNxPtr,
+        bndNyPtr,
+        bndNzPtr,
+        bndAreaPtr,
+        bndTypePtr,
+        farfieldConserved ? 1 : 0,
+        farfieldPtr,
+        inletConserved ? 1 : 0,
+        inletPtr,
+        outletPressure !== null ? 1 : 0,
+        outletPressure ?? 0.0,
+        volPtr,
+        rhsPtr,
+      );
+    }
+
+    rhsOut.set(new Float64Array(w.memory.buffer, rhsPtr, stateLen));
+    return true;
+  } finally {
+    w.free(statePtr);
+    w.free(volPtr);
+    w.free(rhsPtr);
+    if (uLPtr !== 0) w.free(uLPtr);
+    if (uRPtr !== 0) w.free(uRPtr);
+    if (intLeftPtr !== 0) w.free(intLeftPtr);
+    if (intRightPtr !== 0) w.free(intRightPtr);
+    if (intNxPtr !== 0) w.free(intNxPtr);
+    if (intNyPtr !== 0) w.free(intNyPtr);
+    if (intNzPtr !== 0) w.free(intNzPtr);
+    if (intAreaPtr !== 0) w.free(intAreaPtr);
+    if (bndCellPtr !== 0) w.free(bndCellPtr);
+    if (bndNxPtr !== 0) w.free(bndNxPtr);
+    if (bndNyPtr !== 0) w.free(bndNyPtr);
+    if (bndNzPtr !== 0) w.free(bndNzPtr);
+    if (bndAreaPtr !== 0) w.free(bndAreaPtr);
+    if (bndTypePtr !== 0) w.free(bndTypePtr);
+    if (farfieldPtr !== 0) w.free(farfieldPtr);
+    if (inletPtr !== 0) w.free(inletPtr);
+  }
+}
+
+export function wasmCfdDgRusanovFluxBatch(
+  nFaces: number,
+  uL: Float64Array,
+  uR: Float64Array,
+  stride: number,
+  nx: number,
+  ny: number,
+  nz: number,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  outFlux: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_dgRusanovFluxBatch !== "function" || nFaces <= 0) return false;
+  const len = nFaces * stride;
+  const lPtr = w.alloc(len * 8);
+  const rPtr = w.alloc(len * 8);
+  const oPtr = w.alloc(len * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, lPtr, len).set(uL.subarray(0, len));
+    new Float64Array(buf, rPtr, len).set(uR.subarray(0, len));
+    w.cfd_dgRusanovFluxBatch(nFaces, lPtr, rPtr, stride, nx, ny, nz, gamma, minRho, minP, oPtr);
+    outFlux.set(new Float64Array(w.memory.buffer, oPtr, len));
+    return true;
+  } finally {
+    w.free(lPtr);
+    w.free(rPtr);
+    w.free(oPtr);
+  }
+}
+
+export function wasmCfdDgLagrangeDerivContract(
+  nLines: number,
+  n1: number,
+  nVars: number,
+  diffMatrix: Float64Array,
+  lineFlux: Float64Array,
+  numFluxL: Float64Array,
+  numFluxR: Float64Array,
+  invW0: number,
+  invWn: number,
+  scale: number,
+  outRhs: Float64Array,
+  accumulate = true,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_dgLagrangeDerivContract !== "function" || nLines <= 0 || n1 <= 0 || nVars <= 0) {
+    return false;
+  }
+  const fluxLen = nLines * nVars * n1;
+  const ifaceLen = nLines * nVars;
+  const dPtr = w.alloc(n1 * n1 * 8);
+  const lfPtr = w.alloc(fluxLen * 8);
+  const nflPtr = w.alloc(ifaceLen * 8);
+  const nfrPtr = w.alloc(ifaceLen * 8);
+  const outPtr = w.alloc(fluxLen * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, dPtr, n1 * n1).set(diffMatrix.subarray(0, n1 * n1));
+    new Float64Array(buf, lfPtr, fluxLen).set(lineFlux.subarray(0, fluxLen));
+    new Float64Array(buf, nflPtr, ifaceLen).set(numFluxL.subarray(0, ifaceLen));
+    new Float64Array(buf, nfrPtr, ifaceLen).set(numFluxR.subarray(0, ifaceLen));
+    const outView = new Float64Array(buf, outPtr, fluxLen);
+    if (accumulate) {
+      outView.set(outRhs.subarray(0, fluxLen));
+    } else {
+      outView.fill(0.0);
+    }
+    w.cfd_dgLagrangeDerivContract(nLines, n1, nVars, dPtr, lfPtr, nflPtr, nfrPtr, invW0, invWn, scale, outPtr);
+    outRhs.set(new Float64Array(w.memory.buffer, outPtr, fluxLen));
+    return true;
+  } finally {
+    w.free(dPtr);
+    w.free(lfPtr);
+    w.free(nflPtr);
+    w.free(nfrPtr);
+    w.free(outPtr);
+  }
+}
+
+export function wasmCfdDgVolumeFluxDeriv3D(
+  nx: number,
+  ny: number,
+  nz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  n1: number,
+  is3D: boolean,
+  fluxKind: 0 | 1,
+  bcX: 0 | 1,
+  bcY: 0 | 1,
+  bcZ: 0 | 1,
+  gamma: number,
+  minRho: number,
+  minP: number,
+  diffMatrix: Float64Array,
+  gllWeights: Float64Array,
+  state: Float64Array,
+  rhsOut: Float64Array,
+): boolean {
+  const w = getSimulateWasmSync();
+  if (!w || typeof w.cfd_dgVolumeFluxDeriv3D !== "function" || nx <= 0 || ny <= 0 || nz <= 0 || n1 <= 0) {
+    return false;
+  }
+  const len = state.length;
+  if (len <= 0 || rhsOut.length < len) return false;
+
+  const dPtr = w.alloc(n1 * n1 * 8);
+  const wPtr = w.alloc(n1 * 8);
+  const sPtr = w.alloc(len * 8);
+  const rPtr = w.alloc(len * 8);
+  try {
+    const buf = w.memory.buffer;
+    new Float64Array(buf, dPtr, n1 * n1).set(diffMatrix.subarray(0, n1 * n1));
+    new Float64Array(buf, wPtr, n1).set(gllWeights.subarray(0, n1));
+    new Float64Array(buf, sPtr, len).set(state.subarray(0, len));
+    w.cfd_dgVolumeFluxDeriv3D(
+      nx,
+      ny,
+      nz,
+      dx,
+      dy,
+      dz,
+      n1,
+      is3D ? 1 : 0,
+      fluxKind,
+      bcX,
+      bcY,
+      bcZ,
+      gamma,
+      minRho,
+      minP,
+      dPtr,
+      wPtr,
+      sPtr,
+      rPtr,
+    );
+    rhsOut.set(new Float64Array(w.memory.buffer, rPtr, len));
+    return true;
+  } finally {
+    w.free(dPtr);
+    w.free(wPtr);
+    w.free(sPtr);
+    w.free(rPtr);
+  }
+}
+
+export function wasmNilssModifiedGramSchmidtQR(
+  columns: Float64Array[],
+): { Q: Float64Array[]; R: Float64Array } | null {
+  const w = getSimulateWasmSync();
+  const m = columns.length;
+  const n = m > 0 ? columns[0]!.length : 0;
+  if (!w || typeof w.nilss_modifiedGramSchmidtQR !== "function") return null;
+  if (m === 0) return { Q: [], R: new Float64Array(0) };
+
+  const qPtr = w.alloc(Math.max(n * m, 1) * 8);
+  const rPtr = w.alloc(m * m * 8);
+  try {
+    const buf = w.memory.buffer;
+    if (n > 0) {
+      const qView = new Float64Array(buf, qPtr, n * m);
+      for (let j = 0; j < m; j++) {
+        qView.set(columns[j]!, j * n);
+      }
+    }
+    const ok = w.nilss_modifiedGramSchmidtQR(qPtr, rPtr, n, m);
+    if (ok === 0) return null;
+
+    const outBuf = w.memory.buffer;
+    const Q: Float64Array[] = new Array(m);
+    if (n > 0) {
+      const qOut = new Float64Array(outBuf, qPtr, n * m);
+      for (let j = 0; j < m; j++) {
+        const col = new Float64Array(n);
+        col.set(qOut.subarray(j * n, (j + 1) * n));
+        Q[j] = col;
+      }
+    } else {
+      for (let j = 0; j < m; j++) {
+        Q[j] = new Float64Array(0);
+      }
+    }
+    const R = new Float64Array(m * m);
+    R.set(new Float64Array(outBuf, rPtr, m * m));
+    return { Q, R };
+  } finally {
+    w.free(qPtr);
+    w.free(rPtr);
+  }
+}
+
+export function wasmNilssSolveBlockTridiagonal(
+  L: (Float64Array | null)[],
+  D: Float64Array[],
+  U: (Float64Array | null)[],
+  rhs: Float64Array[],
+  m: number,
+): Float64Array[] | null {
+  const w = getSimulateWasmSync();
+  const numBlocks = D.length;
+  if (!w || typeof w.nilss_solveBlockTridiagonal !== "function" || m <= 0) return null;
+  if (numBlocks === 0) return [];
+
+  const mm = m * m;
+  const totalMatLen = numBlocks * mm;
+  const totalVecLen = numBlocks * m;
+  const aPtr = w.alloc(totalMatLen * 8);
+  const bPtr = w.alloc(totalMatLen * 8);
+  const cPtr = w.alloc(totalMatLen * 8);
+  const dPtr = w.alloc(totalVecLen * 8);
+  const xPtr = w.alloc(totalVecLen * 8);
+
+  try {
+    const buf = w.memory.buffer;
+    const aView = new Float64Array(buf, aPtr, totalMatLen);
+    const bView = new Float64Array(buf, bPtr, totalMatLen);
+    const cView = new Float64Array(buf, cPtr, totalMatLen);
+    const dView = new Float64Array(buf, dPtr, totalVecLen);
+    aView.fill(0.0);
+    cView.fill(0.0);
+
+    for (let i = 0; i < numBlocks; i++) {
+      if (i > 0 && L[i]) {
+        aView.set(L[i]!.subarray(0, mm), i * mm);
+      }
+      bView.set(D[i]!.subarray(0, mm), i * mm);
+      if (i < numBlocks - 1 && U[i]) {
+        cView.set(U[i]!.subarray(0, mm), i * mm);
+      }
+      dView.set(rhs[i]!.subarray(0, m), i * m);
+    }
+
+    const ok = w.nilss_solveBlockTridiagonal(aPtr, bPtr, cPtr, dPtr, xPtr, numBlocks, m);
+    if (ok === 0) return null;
+
+    const outBuf = w.memory.buffer;
+    const xView = new Float64Array(outBuf, xPtr, totalVecLen);
+    const x: Float64Array[] = new Array(numBlocks);
+    for (let i = 0; i < numBlocks; i++) {
+      const xi = new Float64Array(m);
+      xi.set(xView.subarray(i * m, (i + 1) * m));
+      x[i] = xi;
+    }
+    return x;
+  } finally {
+    w.free(aPtr);
+    w.free(bPtr);
+    w.free(cPtr);
+    w.free(dPtr);
+    w.free(xPtr);
   }
 }
 

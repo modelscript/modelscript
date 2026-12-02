@@ -22,6 +22,36 @@ Start free with the open-source **Community Edition** (`AGPL-3.0-or-later`), or 
 
 ---
 
+## 30-Day Enterprise Pilot Blueprints
+
+Evaluate the Enterprise Edition against your own engineering repositories and regulatory workflows with two structured 30-day pilot tracks:
+
+### Track 1: Air-Gapped CI/CD & Compliance Gatekeeper Pilot (Enterprise Appliance)
+
+Designed for regulated utilities, defense primes, automotive OEMs, and medical device teams operating inside isolated enclaves (`AIRGAP_ENFORCED=true`):
+
+- **Week 1 — Zero-Egress Appliance Deployment:** Deploy the self-contained `ghcr.io/modelscript/appliance` bundle via Docker Compose or Kubernetes (`ee/deploy/`) with your offline Ed25519 evaluation license key and internal OIDC/SAML identity provider.
+- **Week 2 — Scoped CI Workload Tokens:** Mint repository-restricted HMAC-SHA256 CI service tokens (`POST /api/v1/ee/ci-tokens/mint`) with `ci:gate`, `airgap:verify`, and `dossier:read` scopes for your internal GitLab CI or GitHub Enterprise runners.
+- **Week 3 — Turnkey PR & MR Gating:** Wire `msx ci gate --preset power-grid` (or `--preset mbse` / `--preset pcb`) into active pull and merge requests to enforce zero-error static checks, safety bounds, and cross-domain digital thread parity.
+- **Week 4 — Signed Compliance Dossiers:** Export `results.sarif`, `junit.xml`, SHA-256 `dossier.json` artifacts, and Ed25519-signed regulatory dossiers (NERC RSAWs, NIST OSCAL 1.1, or FDA 21 CFR Part 11 Design History Files) for internal audit sign-off.
+
+See the [Air-Gapped Enterprise Appliance](/guide/air-gapped-appliance) and [CI/CD & GitHub Actions](/guide/ci-cd) guides for deployment manifests and pipeline templates.
+
+### Track 2: 10,000-Case Polyglot HPC Sweep Pilot (Hosted HPC or On-Prem Slurm/K8s)
+
+Designed for power systems planners, semiconductor/PCB verification teams, and control engineers running large-scale Monte Carlo, Sobol, or Latin Hypercube sweeps:
+
+- **Week 1 — Workspace Staging & Bundle Hashing:** Package your multi-file Modelica, PSS/E, PSCAD, SPICE, or KiCad workspace into a deduplicated, SHA-256-indexed compressed workspace bundle via `msx sweep run`.
+- **Week 2 — Template Selection & Sharding Calibration:** Benchmark small pilot shards against built-in sweep templates (`psse-n1`, `pscad-scr-lvrt`, `modelica-uq`, `spice-pvt`, `kicad-tolerance`) and configure `--shard-size` and `--max-parallel` for your Hosted HPC allocation or on-premise Slurm/Kubernetes cluster.
+- **Week 3 — 10,000-Sample Sharded Execution:** Dispatch the full 10,000-case sharded campaign via `msx sweep run --target hpc` (or `--target appliance`) or interactively from the `/hpc/sweeps` web workbench using `hpc:sweep:submit` tokens.
+- **Week 4 — Sensitivity & Envelope Review:** Inspect interactive SVG parameter-range charts, worst-case corner rankings, and the consolidated `report.html` artifact with engineering leads to lock in design margins.
+
+See the [HPC Batch Sweeps](/guide/hpc-batch-sweeps) guide for sweep templates, sharding configuration, and Slurm/Kubernetes runner setup.
+
+<HpcRoiCalculator />
+
+---
+
 ## Frequently Asked Questions
 
 ### How is ModelScript licensed?

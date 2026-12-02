@@ -1,0 +1,40 @@
+{
+  "name": "@modelscript/example-simulator-bridges",
+  "version": "1.0.0",
+  "title": "Turnkey 3D Simulator Bridge Recipes (CARLA, esmini, NVIDIA Isaac Sim)",
+  "description": "End-to-end closed-loop co-simulation bridges coupling ModelScript with CARLA, esmini, and NVIDIA Isaac Sim via ASAM OSI 3.x / OSMP, ROS 2 rosbridge with Ros2CommandGuard safety policies, deterministic MCAP binary log capture, ASAM OpenSCENARIO STL verification, and Sim-to-Real trajectory diffing.",
+  "license": "AGPL-3.0-or-later",
+  "workspace": {
+    "carla": {
+      "config": "carla/carla-cosim-config.json",
+      "bridge": "carla/carla-bridge.ts"
+    },
+    "esmini": {
+      "config": "esmini/esmini-osmp-config.json",
+      "bridge": "esmini/esmini-bridge.ts"
+    },
+    "isaacSim": {
+      "config": "isaac-sim/isaac-ros2-config.json",
+      "bridge": "isaac-sim/isaac-bridge.ts"
+    },
+    "tests": ["tests/simulator-bridges.test.ts"]
+  },
+  "bridges": {
+    "carla": {
+      "protocols": ["ASAM OSI 3.x", "OSMP FMI", "ROS 2 rosbridge v2", "MCAP CDR"],
+      "participants": ["OsmpOsiParticipant", "Ros2CosimParticipant"],
+      "safetyGuard": "Ros2CommandGuard"
+    },
+    "esmini": {
+      "protocols": ["ASAM OpenSCENARIO v1.2", "ASAM OSI 3.x", "OSMP FMI"],
+      "participants": ["OsmpOsiParticipant"],
+      "oracles": ["evaluateScenarioStl", "StlMonitor"]
+    },
+    "isaacSim": {
+      "protocols": ["ROS 2 rosbridge v2", "MCAP CDR"],
+      "participants": ["Ros2CosimParticipant"],
+      "safetyGuard": "Ros2CommandGuard",
+      "oracles": ["computeSimToRealDiff"]
+    }
+  }
+}

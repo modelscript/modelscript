@@ -11,7 +11,7 @@
 import type { DesignRules } from "@modelscript/cad/ecad";
 import { DEFAULT_DESIGN_RULES } from "@modelscript/cad/ecad";
 import { parseKiCadSExpr } from "./parser/kicad-parser.js";
-import type { KiCadDiagnostic, SExprList } from "./types.js";
+import type { KiCadDiagnostic, SExprAtom, SExprList } from "./types.js";
 
 export interface KiCadNetClass {
   name: string;
@@ -158,17 +158,33 @@ export function kicadProjectToDesignRules(
 
 // ── Custom Design Rules (.kicad_dru) Parser ──
 
+export type KiCadDruConstraintKind =
+  | "clearance"
+  | "track_width"
+  | "hole_size"
+  | "via_diameter"
+  | "hole_clearance"
+  | "hole_to_hole"
+  | "annular_width"
+  | "edge_clearance"
+  | "silk_clearance"
+  | "disallow"
+  | (string & {});
+
 export interface KiCadDruConstraint {
-  kind: string;
+  kind: KiCadDruConstraintKind;
   minMm?: number;
   optMm?: number;
   maxMm?: number;
+  disallow?: string[];
 }
 
 export interface KiCadDruRule {
   name: string;
   condition?: string;
   severity?: "error" | "warning" | "ignore";
+  priority?: number;
+  disallow?: string[];
   constraints: KiCadDruConstraint[];
 }
 
@@ -217,24 +233,45 @@ export function parseKiCadDru(source: string): KiCadDruRuleset {
     const sevNode = druChildLists(rNode, "severity")[0];
     const rawSev = druAtomAt(sevNode, 0)?.toLowerCase();
     const severity = rawSev === "error" || rawSev === "warning" || rawSev === "ignore" ? rawSev : undefined;
+    const prioNode = druChildLists(rNode, "priority")[0];
+    const rawPrio = druAtomAt(prioNode, 0);
+    const parsedPrio = rawPrio !== undefined ? Number.parseFloat(rawPrio) : Number.NaN;
+    const priority = Number.isFinite(parsedPrio) ? parsedPrio : undefined;
 
+    const ruleDisallow: string[] = [];
     const constraints: KiCadDruConstraint[] = [];
     for (const cNode of druChildLists(rNode, "constraint")) {
       const kind = (druAtomAt(cNode, 0) ?? "").toLowerCase();
       if (!kind) continue;
       const c: KiCadDruConstraint = { kind };
-      const minVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "min")[0], 0));
-      const optVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "opt")[0], 0));
-      const maxVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "max")[0], 0));
-      if (minVal !== undefined) c.minMm = minVal;
-      if (optVal !== undefined) c.optMm = optVal;
-      if (maxVal !== undefined) c.maxMm = maxVal;
+      if (kind === "disallow") {
+        const items = cNode.items
+          .slice(1)
+          .filter((it): it is SExprAtom => it.kind === "atom")
+          .map((it) => it.value.trim().toLowerCase())
+          .filter((v) => v.length > 0);
+        if (items.length > 0) {
+          c.disallow = items;
+          for (const item of items) {
+            if (!ruleDisallow.includes(item)) ruleDisallow.push(item);
+          }
+        }
+      } else {
+        const minVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "min")[0], 0));
+        const optVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "opt")[0], 0));
+        const maxVal = parseDruDimensionMm(druAtomAt(druChildLists(cNode, "max")[0], 0));
+        if (minVal !== undefined) c.minMm = minVal;
+        if (optVal !== undefined) c.optMm = optVal;
+        if (maxVal !== undefined) c.maxMm = maxVal;
+      }
       constraints.push(c);
     }
 
     const entry: KiCadDruRule = { name, constraints };
     if (condition !== undefined) entry.condition = condition;
     if (severity !== undefined) entry.severity = severity;
+    if (priority !== undefined) entry.priority = priority;
+    if (ruleDisallow.length > 0) entry.disallow = ruleDisallow;
     rules.push(entry);
   }
 
@@ -248,43 +285,8 @@ export function applyKiCadDruToDesignRules(
   dru: KiCadDruRuleset,
   base: DesignRules = DEFAULT_DESIGN_RULES,
 ): DesignRules {
-  let minClearance = base.minClearance;
-  let minTraceWidth = base.minTraceWidth;
-  let minViaDrill = base.minViaDrill;
-  let minAnnularRing = base.minAnnularRing;
-  let boardEdgeClearance = base.boardEdgeClearance;
-  let explicitAnnular = false;
-  let viaDiam: number | undefined;
-
-  for (const rule of dru.rules) {
-    if (rule.severity === "ignore" || rule.condition) continue;
-    for (const c of rule.constraints) {
-      const v = c.minMm ?? c.optMm;
-      if (v === undefined || v <= 0) continue;
-      if (c.kind === "clearance") minClearance = v;
-      else if (c.kind === "track_width") minTraceWidth = v;
-      else if (c.kind === "hole_size") minViaDrill = v;
-      else if (c.kind === "annular_width") {
-        minAnnularRing = v;
-        explicitAnnular = true;
-      } else if (c.kind === "edge_clearance") boardEdgeClearance = v;
-      else if (c.kind === "via_diameter") viaDiam = v;
-    }
-  }
-
-  if (!explicitAnnular && viaDiam !== undefined) {
-    const derived = (viaDiam - minViaDrill) * 0.5;
-    if (Number.isFinite(derived) && derived > 0) minAnnularRing = derived;
-  }
-
-  return {
-    ...base,
-    minClearance,
-    minTraceWidth,
-    minViaDrill,
-    minAnnularRing,
-    boardEdgeClearance,
-  };
+  const unconditionalRules = dru.rules.filter((r) => !r.condition);
+  return resolveRulesFromMatchedList(unconditionalRules, base).designRules;
 }
 
 export interface KiCadDruEvalContext {
@@ -294,10 +296,18 @@ export interface KiCadDruEvalContext {
   type?: string;
   diffPair?: boolean;
   areas?: string[];
+  pinCount?: number;
+  thicknessMm?: number;
+  widthMm?: number;
+  orientationDeg?: number;
+  courtyardBbox?: [number, number, number, number];
+  intersectsAreas?: string[];
+  disallow?: string[];
 }
 
 type DruToken =
-  { kind: "lparen" | "rparen" | "not" | "and" | "or" | "eq" | "neq" } | { kind: "str" | "ident"; value: string };
+  | { kind: "lparen" | "rparen" | "not" | "and" | "or" | "eq" | "neq" | "lt" | "lte" | "gt" | "gte" }
+  | { kind: "str" | "ident"; value: string };
 
 function tokenizeDruCondition(input: string): DruToken[] {
   const tokens: DruToken[] = [];
@@ -339,6 +349,26 @@ function tokenizeDruCondition(input: string): DruToken[] {
       i += 2;
       continue;
     }
+    if (ch === "<" && input[i + 1] === "=") {
+      tokens.push({ kind: "lte" });
+      i += 2;
+      continue;
+    }
+    if (ch === "<") {
+      tokens.push({ kind: "lt" });
+      i++;
+      continue;
+    }
+    if (ch === ">" && input[i + 1] === "=") {
+      tokens.push({ kind: "gte" });
+      i += 2;
+      continue;
+    }
+    if (ch === ">") {
+      tokens.push({ kind: "gt" });
+      i++;
+      continue;
+    }
     if (ch === "!") {
       tokens.push({ kind: "not" });
       i++;
@@ -362,7 +392,7 @@ function tokenizeDruCondition(input: string): DruToken[] {
       continue;
     }
     const start = i;
-    while (i < len && !/[\s()&|=!'"]/.test(input[i]!)) i++;
+    while (i < len && !/[\s()&|=!<>'"]/.test(input[i]!)) i++;
     tokens.push({ kind: "ident", value: input.slice(start, i) });
   }
   return tokens;
@@ -382,7 +412,55 @@ function resolveDruField(ident: string, ctx: KiCadDruEvalContext, ctxB?: KiCadDr
   if (norm === "layer") return target.layer ?? "";
   if (norm === "netname" || norm === "net") return target.netName ?? "";
   if (norm === "type") return target.type ?? "";
+  if (norm === "disallow") return (target.disallow ?? []).join(",");
   return "";
+}
+
+function isDruNumericField(ident: string): boolean {
+  const norm = ident.replace(/^[AB]\./i, "").toLowerCase();
+  return (
+    norm === "pin_count" || norm === "pincount" || norm === "thickness" || norm === "width" || norm === "orientation"
+  );
+}
+
+function resolveDruNumericField(
+  ident: string,
+  ctx: KiCadDruEvalContext,
+  ctxB?: KiCadDruEvalContext,
+): number | undefined {
+  const target = pickDruContext(ident, ctx, ctxB);
+  const norm = ident.replace(/^[AB]\./i, "").toLowerCase();
+  if (norm === "pin_count" || norm === "pincount") return target.pinCount;
+  if (norm === "thickness") return target.thicknessMm;
+  if (norm === "width") return target.widthMm;
+  if (norm === "orientation") return target.orientationDeg;
+  return undefined;
+}
+
+function parseDruNumericLiteral(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  const degMatch = /^(-?(?:\d+(?:\.\d*)?|\.\d+))\s*deg$/i.exec(trimmed);
+  if (degMatch) {
+    const val = Number.parseFloat(degMatch[1]!);
+    return Number.isFinite(val) ? val : undefined;
+  }
+  return parseDruDimensionMm(trimmed);
+}
+
+function boxesOverlapNonNegativeArea(
+  a: [number, number, number, number] | undefined,
+  b: [number, number, number, number] | undefined,
+): boolean {
+  if (!a || !b) return false;
+  const axMin = Math.min(a[0], a[2]);
+  const axMax = Math.max(a[0], a[2]);
+  const ayMin = Math.min(a[1], a[3]);
+  const ayMax = Math.max(a[1], a[3]);
+  const bxMin = Math.min(b[0], b[2]);
+  const bxMax = Math.max(b[0], b[2]);
+  const byMin = Math.min(b[1], b[3]);
+  const byMax = Math.max(b[1], b[3]);
+  return axMin <= bxMax && axMax >= bxMin && ayMin <= byMax && ayMax >= byMin;
 }
 
 function matchDruPattern(actual: string, pattern: string): boolean {
@@ -393,7 +471,8 @@ function matchDruPattern(actual: string, pattern: string): boolean {
 
 /**
  * Evaluates a KiCad `.kicad_dru` rule `(condition "...")` boolean expression
- * against a target board context (netClass, layer, netName, type, diffPair, areas).
+ * against a target board context (netClass, layer, netName, type, diffPair, areas,
+ * numeric properties, courtyard overlap, and area intersection).
  * When `ctxB` is provided, `A.*` resolves against `ctx` and `B.*` resolves against `ctxB`.
  */
 export function evaluateKiCadDruCondition(
@@ -414,6 +493,13 @@ export function evaluateKiCadDruCondition(
     if (tok.kind === "str") return { isLiteral: true, value: tok.value };
     if (tok.kind === "ident") return { isLiteral: false, value: tok.value };
     return { isLiteral: true, value: "" };
+  };
+
+  const resolveNumericOperand = (op: { isLiteral: boolean; value: string }): number | undefined => {
+    if (!op.isLiteral && isDruNumericField(op.value)) {
+      return resolveDruNumericField(op.value, ctx, ctxB);
+    }
+    return parseDruNumericLiteral(op.value);
   };
 
   const consumeParenArg = (): string => {
@@ -472,9 +558,33 @@ export function evaluateKiCadDruCondition(
     }
     const lhs = parseOperand();
     const next = peek();
-    if (next && (next.kind === "eq" || next.kind === "neq")) {
+    if (
+      next &&
+      (next.kind === "eq" ||
+        next.kind === "neq" ||
+        next.kind === "lt" ||
+        next.kind === "lte" ||
+        next.kind === "gt" ||
+        next.kind === "gte")
+    ) {
       consume();
       const rhs = parseOperand();
+      if (next.kind === "lt" || next.kind === "lte" || next.kind === "gt" || next.kind === "gte") {
+        const lNum = resolveNumericOperand(lhs);
+        const rNum = resolveNumericOperand(rhs);
+        if (lNum === undefined || rNum === undefined) return false;
+        if (next.kind === "lt") return lNum < rNum;
+        if (next.kind === "lte") return lNum <= rNum;
+        if (next.kind === "gt") return lNum > rNum;
+        return lNum >= rNum;
+      }
+      if ((!lhs.isLiteral && isDruNumericField(lhs.value)) || (!rhs.isLiteral && isDruNumericField(rhs.value))) {
+        const lNum = resolveNumericOperand(lhs);
+        const rNum = resolveNumericOperand(rhs);
+        if (lNum === undefined || rNum === undefined) return false;
+        const equal = Math.abs(lNum - rNum) <= 1e-9;
+        return next.kind === "eq" ? equal : !equal;
+      }
       const actual = lhs.isLiteral ? lhs.value : resolveDruField(lhs.value, ctx, ctxB);
       const pattern = rhs.isLiteral ? rhs.value : resolveDruField(rhs.value, ctx, ctxB);
       const matched = matchDruPattern(actual, pattern);
@@ -484,15 +594,28 @@ export function evaluateKiCadDruCondition(
       const low = lhs.value.toLowerCase();
       if (low === "true") return true;
       if (low === "false") return false;
+      if (low === "ab.intersectscourtyard" || low === "intersectscourtyard") {
+        consumeParenArg();
+        return boxesOverlapNonNegativeArea(ctx.courtyardBbox, ctxB?.courtyardBbox);
+      }
       const target = pickDruContext(lhs.value, ctx, ctxB);
       if (low.includes("indiffpair")) {
         consumeParenArg();
         return Boolean(target.diffPair);
       }
+      if (low.includes("intersectsarea")) {
+        const areaName = consumeParenArg();
+        const candidateAreas = [...(target.intersectsAreas ?? []), ...(target.areas ?? [])];
+        if (!areaName) return candidateAreas.length > 0;
+        return candidateAreas.some((a) => matchDruPattern(a, areaName));
+      }
       if (low.includes("insidearea") || low.includes("inarea")) {
         const areaName = consumeParenArg();
         if (!areaName) return Boolean(target.areas && target.areas.length > 0);
         return Boolean(target.areas?.some((a) => matchDruPattern(a, areaName)));
+      }
+      if (isDruNumericField(lhs.value)) {
+        return Boolean(resolveDruNumericField(lhs.value, ctx, ctxB));
       }
       return Boolean(resolveDruField(lhs.value, ctx, ctxB));
     }
@@ -509,9 +632,11 @@ export interface KiCadDruPairwiseRuleResult {
 }
 
 /**
- * Resolves the strictest applicable pairwise `.kicad_dru` clearance constraint
+ * Resolves the applicable pairwise `.kicad_dru` clearance constraint
  * for two board objects `(ctxA, ctxB)`, evaluating conditions symmetrically in
  * both `(ctxA, ctxB)` and `(ctxB, ctxA)` orientations and skipping `"ignore"` rules.
+ * Higher `(priority <n>)` overrides lower-priority rules (default `0`); within the
+ * same priority, the strictest clearance wins.
  */
 export function resolveKiCadDruPairwiseClearance(
   dru: KiCadDruRuleset,
@@ -522,6 +647,8 @@ export function resolveKiCadDruPairwiseClearance(
   let bestClearance = baseClearanceMm;
   let bestSeverity: "error" | "warning" | "ignore" = "error";
   let bestRuleName: string | undefined;
+  let bestPriority = Number.NEGATIVE_INFINITY;
+  let bestHadCondition = false;
 
   for (const rule of dru.rules) {
     if (rule.severity === "ignore") continue;
@@ -542,13 +669,19 @@ export function resolveKiCadDruPairwiseClearance(
       evaluateKiCadDruCondition(rule.condition, ctxB, ctxA);
     if (!matches) continue;
 
+    const rulePriority = rule.priority ?? 0;
+    const hasCondition = rule.condition !== undefined;
     if (
-      ruleMaxClearance > bestClearance ||
-      (ruleMaxClearance === bestClearance && bestRuleName === undefined && rule.condition !== undefined)
+      rulePriority > bestPriority ||
+      (rulePriority === bestPriority &&
+        (ruleMaxClearance > bestClearance ||
+          (ruleMaxClearance === bestClearance && (bestRuleName === undefined || (hasCondition && !bestHadCondition)))))
     ) {
+      bestPriority = rulePriority;
       bestClearance = ruleMaxClearance;
       bestSeverity = rule.severity ?? "error";
       bestRuleName = rule.name;
+      bestHadCondition = hasCondition;
     }
   }
 
@@ -559,56 +692,185 @@ export function resolveKiCadDruPairwiseClearance(
   };
 }
 
+export interface KiCadDruResolvedConstraints {
+  clearance?: number;
+  trackWidth?: number;
+  holeSize?: number;
+  viaDiameter?: number;
+  holeClearance?: number;
+  holeToHole?: number;
+  annularWidth?: number;
+  edgeClearance?: number;
+  silkClearance?: number;
+  disallow: string[];
+  appliedRules: string[];
+}
+
+interface ScalarSlot {
+  priority: number;
+  value: number;
+}
+
+function applyPriorityScalar(slot: ScalarSlot | undefined, priority: number, value: number): ScalarSlot {
+  if (!slot || priority > slot.priority) {
+    return { priority, value };
+  }
+  if (priority === slot.priority && value > slot.value) {
+    return { priority, value };
+  }
+  return slot;
+}
+
+function resolveRulesFromMatchedList(
+  rules: KiCadDruRule[],
+  base?: DesignRules,
+): { resolved: KiCadDruResolvedConstraints; designRules: DesignRules } {
+  const effectiveBase = base ?? DEFAULT_DESIGN_RULES;
+  let clearanceSlot: ScalarSlot | undefined;
+  let trackWidthSlot: ScalarSlot | undefined;
+  let holeSizeSlot: ScalarSlot | undefined;
+  let viaDiamSlot: ScalarSlot | undefined;
+  let holeClearanceSlot: ScalarSlot | undefined;
+  let holeToHoleSlot: ScalarSlot | undefined;
+  let annularSlot: ScalarSlot | undefined;
+  let edgeSlot: ScalarSlot | undefined;
+  let silkSlot: ScalarSlot | undefined;
+  let disallowPriority = Number.NEGATIVE_INFINITY;
+  let disallowSet = new Set<string>();
+  const appliedRules: string[] = [];
+
+  for (const rule of rules) {
+    if (rule.severity === "ignore") continue;
+    const priority = rule.priority ?? 0;
+    let contributed = false;
+
+    for (const c of rule.constraints) {
+      if (c.kind === "disallow") {
+        const items = c.disallow ?? [];
+        if (items.length > 0) {
+          if (priority > disallowPriority) {
+            disallowPriority = priority;
+            disallowSet = new Set(items);
+          } else if (priority === disallowPriority) {
+            for (const item of items) disallowSet.add(item);
+          }
+          contributed = true;
+        }
+        continue;
+      }
+
+      const v = c.minMm ?? c.optMm;
+      if (v === undefined || !Number.isFinite(v) || v <= 0) continue;
+      if (c.kind === "clearance") {
+        clearanceSlot = applyPriorityScalar(clearanceSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "track_width") {
+        trackWidthSlot = applyPriorityScalar(trackWidthSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "hole_size") {
+        holeSizeSlot = applyPriorityScalar(holeSizeSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "via_diameter") {
+        viaDiamSlot = applyPriorityScalar(viaDiamSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "hole_clearance") {
+        holeClearanceSlot = applyPriorityScalar(holeClearanceSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "hole_to_hole") {
+        holeToHoleSlot = applyPriorityScalar(holeToHoleSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "annular_width") {
+        annularSlot = applyPriorityScalar(annularSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "edge_clearance") {
+        edgeSlot = applyPriorityScalar(edgeSlot, priority, v);
+        contributed = true;
+      } else if (c.kind === "silk_clearance") {
+        silkSlot = applyPriorityScalar(silkSlot, priority, v);
+        contributed = true;
+      }
+    }
+
+    if (rule.disallow && rule.disallow.length > 0 && !rule.constraints.some((c) => c.kind === "disallow")) {
+      if (priority > disallowPriority) {
+        disallowPriority = priority;
+        disallowSet = new Set(rule.disallow);
+      } else if (priority === disallowPriority) {
+        for (const item of rule.disallow) disallowSet.add(item);
+      }
+      contributed = true;
+    }
+
+    if (contributed) {
+      appliedRules.push(rule.name);
+    }
+  }
+
+  const effectiveHoleSize = holeSizeSlot?.value ?? effectiveBase.minViaDrill;
+  let derivedAnnular: number | undefined;
+  if (viaDiamSlot !== undefined && (annularSlot === undefined || viaDiamSlot.priority > annularSlot.priority)) {
+    const derived = (viaDiamSlot.value - effectiveHoleSize) * 0.5;
+    if (Number.isFinite(derived) && derived > 0) {
+      derivedAnnular = derived;
+    }
+  }
+
+  const resolvedClearance = clearanceSlot?.value ?? (base ? base.minClearance : undefined);
+  const resolvedTrackWidth = trackWidthSlot?.value ?? (base ? base.minTraceWidth : undefined);
+  const resolvedHoleSize = holeSizeSlot?.value ?? (base ? base.minViaDrill : undefined);
+  const resolvedAnnular = derivedAnnular ?? annularSlot?.value ?? (base ? base.minAnnularRing : undefined);
+  const resolvedEdge = edgeSlot?.value ?? (base ? base.boardEdgeClearance : undefined);
+
+  const resolved: KiCadDruResolvedConstraints = {
+    ...(resolvedClearance !== undefined ? { clearance: resolvedClearance } : {}),
+    ...(resolvedTrackWidth !== undefined ? { trackWidth: resolvedTrackWidth } : {}),
+    ...(resolvedHoleSize !== undefined ? { holeSize: resolvedHoleSize } : {}),
+    ...(viaDiamSlot !== undefined ? { viaDiameter: viaDiamSlot.value } : {}),
+    ...(holeClearanceSlot !== undefined ? { holeClearance: holeClearanceSlot.value } : {}),
+    ...(holeToHoleSlot !== undefined ? { holeToHole: holeToHoleSlot.value } : {}),
+    ...(resolvedAnnular !== undefined ? { annularWidth: resolvedAnnular } : {}),
+    ...(resolvedEdge !== undefined ? { edgeClearance: resolvedEdge } : {}),
+    ...(silkSlot !== undefined ? { silkClearance: silkSlot.value } : {}),
+    disallow: [...disallowSet],
+    appliedRules,
+  };
+
+  const designRules: DesignRules = {
+    ...effectiveBase,
+    minClearance: clearanceSlot?.value ?? effectiveBase.minClearance,
+    minTraceWidth: trackWidthSlot?.value ?? effectiveBase.minTraceWidth,
+    minViaDrill: holeSizeSlot?.value ?? effectiveBase.minViaDrill,
+    minAnnularRing: derivedAnnular ?? annularSlot?.value ?? effectiveBase.minAnnularRing,
+    boardEdgeClearance: edgeSlot?.value ?? effectiveBase.boardEdgeClearance,
+  };
+
+  return { resolved, designRules };
+}
+
 /**
- * Resolves effective `DesignRules` for a specific `.kicad_dru` context by
- * applying unconditional rules first and matching conditional overrides second.
+ * Resolves all applicable `.kicad_dru` constraints (including `hole_clearance`,
+ * `hole_to_hole`, `annular_width`, `edge_clearance`, `silk_clearance`, and `disallow`)
+ * for a given board context, honoring `(priority <n>)` overrides and strictest-wins
+ * semantics within the same priority level.
+ */
+export function resolveKiCadDruConstraintsForContext(
+  dru: KiCadDruRuleset,
+  ctx: KiCadDruEvalContext,
+  base?: DesignRules,
+): KiCadDruResolvedConstraints {
+  const matched = dru.rules.filter((r) => !r.condition || evaluateKiCadDruCondition(r.condition, ctx));
+  return resolveRulesFromMatchedList(matched, base).resolved;
+}
+
+/**
+ * Resolves effective `DesignRules` for a specific `.kicad_dru` context, honoring
+ * `(priority <n>)` overrides and keeping the strictest constraint within the same priority.
  */
 export function resolveKiCadDruRulesForContext(
   dru: KiCadDruRuleset,
   ctx: KiCadDruEvalContext,
   base: DesignRules = DEFAULT_DESIGN_RULES,
 ): DesignRules {
-  const applyList = (rules: KiCadDruRule[], current: DesignRules): DesignRules => {
-    let minClearance = current.minClearance;
-    let minTraceWidth = current.minTraceWidth;
-    let minViaDrill = current.minViaDrill;
-    let minAnnularRing = current.minAnnularRing;
-    let boardEdgeClearance = current.boardEdgeClearance;
-    let explicitAnnular = false;
-    let viaDiam: number | undefined;
-
-    for (const rule of rules) {
-      if (rule.severity === "ignore") continue;
-      for (const c of rule.constraints) {
-        const v = c.minMm ?? c.optMm;
-        if (v === undefined || v <= 0) continue;
-        if (c.kind === "clearance") minClearance = v;
-        else if (c.kind === "track_width") minTraceWidth = v;
-        else if (c.kind === "hole_size") minViaDrill = v;
-        else if (c.kind === "annular_width") {
-          minAnnularRing = v;
-          explicitAnnular = true;
-        } else if (c.kind === "edge_clearance") boardEdgeClearance = v;
-        else if (c.kind === "via_diameter") viaDiam = v;
-      }
-    }
-
-    if (!explicitAnnular && viaDiam !== undefined) {
-      const derived = (viaDiam - minViaDrill) * 0.5;
-      if (Number.isFinite(derived) && derived > 0) minAnnularRing = derived;
-    }
-
-    return {
-      ...current,
-      minClearance,
-      minTraceWidth,
-      minViaDrill,
-      minAnnularRing,
-      boardEdgeClearance,
-    };
-  };
-
-  const unconditional = dru.rules.filter((r) => !r.condition);
-  const matchingConditional = dru.rules.filter((r) => r.condition && evaluateKiCadDruCondition(r.condition, ctx));
-  return applyList(matchingConditional, applyList(unconditional, base));
+  const matched = dru.rules.filter((r) => !r.condition || evaluateKiCadDruCondition(r.condition, ctx));
+  return resolveRulesFromMatchedList(matched, base).designRules;
 }

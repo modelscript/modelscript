@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DEFAULT_GAMMA, MIN_DENSITY, MIN_PRESSURE } from "./compressible-arena.js";
+import { wasmCfdComputeMaxWaveSpeed, wasmCfdDgVolumeFluxDeriv3D, wasmCfdSspRk3Update } from "../wasm/simulate-wasm.js";
+import { DEFAULT_GAMMA, DEFAULT_GAS_CONSTANT_R, MIN_DENSITY, MIN_PRESSURE } from "./compressible-arena.js";
 import { computeHllcFlux } from "./compressible-fvm.js";
+
+const WASM_DG_DOF_THRESHOLD = 64;
 
 export type DgPolynomialOrder = 1 | 2 | 3;
 export type DgFluxType = "rusanov" | "hllc";
@@ -306,10 +309,34 @@ export class CompressibleDgSolver {
   /** Compute stable DG CFL timestep scaled by 1 / (2p + 1). */
   public computeCflTimestep(state: Float64Array = this.state): number {
     const td = this.totalDofs;
-    const gm1 = this.gamma - 1.0;
     const invDx = 1.0 / this.dx;
     const invDy = this.is3D && this.ny > 1 ? 1.0 / this.dy : 0.0;
     const invDz = this.is3D && this.nz > 1 ? 1.0 / this.dz : 0.0;
+
+    if (td >= WASM_DG_DOF_THRESHOLD) {
+      const wasmRate = wasmCfdComputeMaxWaveSpeed(
+        td,
+        invDx,
+        invDy,
+        invDz,
+        state,
+        this.gamma,
+        MIN_DENSITY,
+        MIN_PRESSURE,
+        false,
+        DEFAULT_GAS_CONSTANT_R,
+        0.0,
+        273.15,
+        110.4,
+        0.72,
+        0.0,
+      );
+      if (wasmRate !== null) {
+        return this.cfl / ((2 * this.order + 1) * wasmRate);
+      }
+    }
+
+    const gm1 = this.gamma - 1.0;
 
     let maxRate = 1e-12;
     for (let dof = 0; dof < td; dof++) {
@@ -351,8 +378,35 @@ export class CompressibleDgSolver {
 
   /** Compute strong-form Nodal DG semi-discrete residual `dU/dt = R(U)`. */
   public computeResidual(state: Float64Array, rhs: Float64Array): void {
-    rhs.fill(0.0);
     const td = this.totalDofs;
+    if (
+      td >= WASM_DG_DOF_THRESHOLD &&
+      wasmCfdDgVolumeFluxDeriv3D(
+        this.nx,
+        this.ny,
+        this.nz,
+        this.dx,
+        this.dy,
+        this.dz,
+        this.n1,
+        this.is3D,
+        this.fluxType === "hllc" ? 1 : 0,
+        this.bcX === "periodic" ? 0 : 1,
+        this.bcY === "periodic" ? 0 : 1,
+        this.bcZ === "periodic" ? 0 : 1,
+        this.gamma,
+        MIN_DENSITY,
+        MIN_PRESSURE,
+        this.diffMatrix,
+        this.gllWeights,
+        state,
+        rhs,
+      )
+    ) {
+      return;
+    }
+
+    rhs.fill(0.0);
     const n1 = this.n1;
     const last = n1 - 1;
     const invW0 = 1.0 / (this.gllWeights[0] ?? 1.0);
@@ -558,23 +612,30 @@ export class CompressibleDgSolver {
     const state = this.state;
     const n = state.length;
     const dt = dtOverride ?? this.computeCflTimestep(state);
+    const useWasm = this.totalDofs >= WASM_DG_DOF_THRESHOLD;
 
     this.u0.set(state);
 
     this.computeResidual(this.u0, this.rhs);
-    for (let i = 0; i < n; i++) {
-      this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(1, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+      }
     }
 
     this.computeResidual(this.u1, this.rhs);
-    for (let i = 0; i < n; i++) {
-      state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(2, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+      }
     }
 
     this.computeResidual(state, this.rhs);
-    for (let i = 0; i < n; i++) {
-      state[i] =
-        (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+    if (!useWasm || !wasmCfdSspRk3Update(3, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        state[i] =
+          (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+      }
     }
 
     return dt;

@@ -268,6 +268,9 @@ importers:
       '@modelscript/sbml':
         specifier: workspace:*
         version: link:../../languages/sbml
+      '@modelscript/scada':
+        specifier: workspace:*
+        version: link:../../packages/scada
       '@modelscript/sima':
         specifier: workspace:*
         version: link:../../languages/sima
@@ -482,6 +485,9 @@ importers:
       '@modelscript/arinc429':
         specifier: workspace:*
         version: link:../../languages/arinc429
+      '@modelscript/asam-osi':
+        specifier: workspace:*
+        version: link:../../languages/asam-osi
       '@modelscript/asm':
         specifier: workspace:*
         version: link:../../languages/asm
@@ -512,6 +518,9 @@ importers:
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../../packages/cad
+      '@modelscript/can-dbc':
+        specifier: workspace:*
+        version: link:../../languages/can-dbc
       '@modelscript/ccsds':
         specifier: workspace:*
         version: link:../../languages/ccsds
@@ -719,9 +728,15 @@ importers:
       '@modelscript/matpower':
         specifier: workspace:*
         version: link:../../languages/matpower
+      '@modelscript/mcap':
+        specifier: workspace:*
+        version: link:../../languages/mcap
       '@modelscript/mcnp':
         specifier: workspace:*
         version: link:../../languages/mcnp
+      '@modelscript/mdf4':
+        specifier: workspace:*
+        version: link:../../languages/mdf4
       '@modelscript/melcor':
         specifier: workspace:*
         version: link:../../languages/melcor
@@ -836,6 +851,9 @@ importers:
       '@modelscript/scad':
         specifier: workspace:*
         version: link:../../languages/scad
+      '@modelscript/scada':
+        specifier: workspace:*
+        version: link:../../packages/scada
       '@modelscript/scale':
         specifier: workspace:*
         version: link:../../languages/scale
@@ -1684,6 +1702,25 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/asam-osi:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/openscenario':
+        specifier: workspace:*
+        version: link:../openscenario
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/asm:
     dependencies:
       '@modelscript/dsl':
@@ -1887,6 +1924,22 @@ importers:
         version: 5.9.3
 
   languages/c37118:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/can-dbc:
     dependencies:
       '@modelscript/dsl':
         specifier: workspace:*
@@ -3234,11 +3287,49 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  languages/mcap:
+    dependencies:
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/openscenario':
+        specifier: workspace:*
+        version: link:../openscenario
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   languages/mcnp:
     dependencies:
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../../packages/cad
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  languages/mdf4:
+    dependencies:
+      '@modelscript/can-dbc':
+        specifier: workspace:*
+        version: link:../can-dbc
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
@@ -3711,6 +3802,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/opendrive':
+        specifier: workspace:*
+        version: link:../opendrive
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -5421,6 +5515,9 @@ importers:
 
   packages/exchange:
     dependencies:
+      '@modelscript/asam-osi':
+        specifier: workspace:*
+        version: link:../../languages/asam-osi
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
@@ -5667,6 +5764,9 @@ importers:
       '@modelscript/arinc429':
         specifier: workspace:*
         version: link:../../languages/arinc429
+      '@modelscript/asam-osi':
+        specifier: workspace:*
+        version: link:../../languages/asam-osi
       '@modelscript/asm':
         specifier: workspace:*
         version: link:../../languages/asm
@@ -5703,6 +5803,9 @@ importers:
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../cad
+      '@modelscript/can-dbc':
+        specifier: workspace:*
+        version: link:../../languages/can-dbc
       '@modelscript/cantera':
         specifier: workspace:*
         version: link:../../languages/cantera
@@ -5925,9 +6028,15 @@ importers:
       '@modelscript/matpower':
         specifier: workspace:*
         version: link:../../languages/matpower
+      '@modelscript/mcap':
+        specifier: workspace:*
+        version: link:../../languages/mcap
       '@modelscript/mcnp':
         specifier: workspace:*
         version: link:../../languages/mcnp
+      '@modelscript/mdf4':
+        specifier: workspace:*
+        version: link:../../languages/mdf4
       '@modelscript/melcor':
         specifier: workspace:*
         version: link:../../languages/melcor
@@ -6262,9 +6371,15 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../eda
       '@modelscript/epanet':
         specifier: workspace:*
         version: link:../../languages/epanet
+      '@modelscript/exchange':
+        specifier: workspace:*
+        version: link:../exchange
       '@modelscript/fea':
         specifier: workspace:*
         version: link:../../languages/fea
@@ -6325,6 +6440,12 @@ importers:
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@modelscript/scad':
+        specifier: workspace:*
+        version: link:../../languages/scad
+      '@modelscript/scada':
+        specifier: workspace:*
+        version: link:../scada
       '@modelscript/scl':
         specifier: workspace:*
         version: link:../../languages/scl
@@ -6346,6 +6467,9 @@ importers:
       '@modelscript/three-mf':
         specifier: workspace:*
         version: link:../../languages/three-mf
+      '@modelscript/urdf':
+        specifier: workspace:*
+        version: link:../../languages/urdf
       '@modelscript/waterml':
         specifier: workspace:*
         version: link:../../languages/waterml
@@ -6565,6 +6689,46 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/scada:
+    dependencies:
+      '@modelscript/cgmes':
+        specifier: workspace:*
+        version: link:../../languages/cgmes
+      '@modelscript/diagram':
+        specifier: workspace:*
+        version: link:../diagram
+      '@modelscript/dnp3':
+        specifier: workspace:*
+        version: link:../../languages/dnp3
+      '@modelscript/exchange':
+        specifier: workspace:*
+        version: link:../exchange
+      '@modelscript/psse':
+        specifier: workspace:*
+        version: link:../../languages/psse
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@modelscript/scl':
+        specifier: workspace:*
+        version: link:../../languages/scl
+      '@modelscript/simulate':
+        specifier: workspace:*
+        version: link:../simulate
+      mqtt:
+        specifier: ^5.10.0
+        version: 5.16.1
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/sdk:
     dependencies:
       assemblyscript:
@@ -6619,6 +6783,8 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
+
+  packages/wasm-core: {}
 
   packages/webgpu-slm:
     dependencies:

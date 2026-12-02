@@ -512,22 +512,29 @@ export function extractShortClassAndExtendsEquations(
         specializedPkgInstPrefix: parentMods?.specializedPkgInstPrefix,
       };
       const baseClass = db.query<SymbolEntry | null>("resolvedBaseClass", child.id);
+      const ownerSym = db.symbol(classId);
+      const childExtCst = db.cstNode(child.id) as EquationCstNode | null | undefined;
+      const isClassExtends = Boolean(
+        ownerSym && ownerSym.kind === "Class" && ownerSym.name === child.name && childExtCst?.type !== "extends_clause",
+      );
       const baseTargets = baseClass
         ? [baseClass]
-        : (() => {
-            try {
-              const res =
-                db.query<NameOrIdResolverFn | null>("resolveName", classId)?.(child.name) ??
-                db.query<NameOrIdResolverFn | null>("resolveSimpleName", classId)?.(child.name);
-              if (res) {
-                const s = typeof res === "number" ? db.symbol(res) : res;
-                if (s && s.kind === "Class") return [s];
+        : isClassExtends
+          ? []
+          : (() => {
+              try {
+                const res =
+                  db.query<NameOrIdResolverFn | null>("resolveName", classId)?.(child.name) ??
+                  db.query<NameOrIdResolverFn | null>("resolveSimpleName", classId)?.(child.name);
+                if (res) {
+                  const s = typeof res === "number" ? db.symbol(res) : res;
+                  if (s && s.kind === "Class") return [s];
+                }
+              } catch {
+                /* ignore unresolved lookup */
               }
-            } catch {
-              /* ignore unresolved lookup */
-            }
-            return [];
-          })();
+              return [];
+            })();
       for (const target of baseTargets) {
         if (target.kind === "Class") {
           if (curVisited.has(target.id) || target.id === classId) {

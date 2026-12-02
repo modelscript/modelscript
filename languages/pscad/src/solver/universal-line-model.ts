@@ -29,6 +29,7 @@
  *     by vector fitting." IEEE Transactions on Power Delivery, 14(3), 1052–1061.
  */
 
+import { ulmStepRecursiveConvWasm } from "@modelscript/runtime";
 import { gustavsenComplexVectorFit } from "./vector-fitting.js";
 
 export interface UlmPoleGroup {
@@ -489,6 +490,171 @@ const scratchGEqVm = new Float64Array(3);
 const scratchNextIHistK = new Float64Array(3);
 const scratchNextIHistM = new Float64Array(3);
 
+interface UlmWasmScratch {
+  nCond: number;
+  bufLen: number;
+  nYPoles: number;
+  nGroups: number;
+  totalHPoles: number;
+  vk: Float64Array;
+  vm: Float64Array;
+  ringK: Float64Array;
+  ringM: Float64Array;
+  yAlpha: Float64Array;
+  yBeta: Float64Array;
+  yRes: Float64Array;
+  statesYk: Float64Array;
+  statesYm: Float64Array;
+  grpDelaySteps: Int32Array;
+  grpFracDelay: Float64Array;
+  grpNumPoles: Int32Array;
+  grpD0?: Float64Array;
+  hAlpha: Float64Array;
+  hBeta: Float64Array;
+  hRes: Float64Array;
+  statesHk: Float64Array;
+  statesHm: Float64Array;
+}
+
+const ulmWasmScratchCache = new WeakMap<UniversalLineModelData, UlmWasmScratch>();
+const nUlmWasmScratchCache = new WeakMap<NConductorUlmData, UlmWasmScratch>();
+
+function getUlmWasmScratch(model: UniversalLineModelData, totalHPoles: number): UlmWasmScratch {
+  const nCond = model.nPhases;
+  const bufLen = model.bufLen;
+  const nYPoles = model.yPoles.length;
+  const nGroups = model.delayGroups.length;
+  const nn = nCond * nCond;
+
+  let sc = ulmWasmScratchCache.get(model);
+  if (
+    !sc ||
+    sc.nCond !== nCond ||
+    sc.bufLen !== bufLen ||
+    sc.nYPoles !== nYPoles ||
+    sc.nGroups !== nGroups ||
+    sc.totalHPoles !== totalHPoles
+  ) {
+    sc = {
+      nCond,
+      bufLen,
+      nYPoles,
+      nGroups,
+      totalHPoles,
+      vk: new Float64Array(nCond),
+      vm: new Float64Array(nCond),
+      ringK: new Float64Array(nCond * bufLen),
+      ringM: new Float64Array(nCond * bufLen),
+      yAlpha: model.yExpDecays,
+      yBeta: model.yConvGains,
+      yRes: new Float64Array(nYPoles * nn),
+      statesYk: new Float64Array(nYPoles * nCond),
+      statesYm: new Float64Array(nYPoles * nCond),
+      grpDelaySteps: new Int32Array(nGroups),
+      grpFracDelay: new Float64Array(nGroups),
+      grpNumPoles: new Int32Array(nGroups),
+      hAlpha: new Float64Array(totalHPoles),
+      hBeta: new Float64Array(totalHPoles),
+      hRes: new Float64Array(totalHPoles * nn),
+      statesHk: new Float64Array(totalHPoles * nCond),
+      statesHm: new Float64Array(totalHPoles * nCond),
+    };
+    ulmWasmScratchCache.set(model, sc);
+  }
+
+  for (let m = 0; m < nYPoles; m++) {
+    sc.yRes.set(model.yResidues[m]!, m * nn);
+  }
+  let hCur = 0;
+  for (let g = 0; g < nGroups; g++) {
+    const grp = model.delayGroups[g]!;
+    sc.grpDelaySteps[g] = grp.delaySteps;
+    sc.grpFracDelay[g] = grp.fracDelay;
+    const np = grp.poles.length;
+    sc.grpNumPoles[g] = np;
+    sc.hAlpha.set(grp.expDecays, hCur);
+    sc.hBeta.set(grp.convGains, hCur);
+    for (let m = 0; m < np; m++) {
+      sc.hRes.set(grp.residues[m]!, (hCur + m) * nn);
+    }
+    hCur += np;
+  }
+  return sc;
+}
+
+function getNUlmWasmScratch(model: NConductorUlmData, totalHPoles: number): UlmWasmScratch {
+  const nCond = model.nCond;
+  const bufLen = model.bufLen;
+  const nYPoles = model.yPoles.length;
+  const nGroups = model.hGroups.length;
+  const nn = nCond * nCond;
+
+  let sc = nUlmWasmScratchCache.get(model);
+  if (
+    !sc ||
+    sc.nCond !== nCond ||
+    sc.bufLen !== bufLen ||
+    sc.nYPoles !== nYPoles ||
+    sc.nGroups !== nGroups ||
+    sc.totalHPoles !== totalHPoles
+  ) {
+    sc = {
+      nCond,
+      bufLen,
+      nYPoles,
+      nGroups,
+      totalHPoles,
+      vk: new Float64Array(nCond),
+      vm: new Float64Array(nCond),
+      ringK: new Float64Array(nCond * bufLen),
+      ringM: new Float64Array(nCond * bufLen),
+      yAlpha: new Float64Array(nYPoles),
+      yBeta: new Float64Array(nYPoles),
+      yRes: new Float64Array(nYPoles * nn),
+      statesYk: new Float64Array(nYPoles * nCond),
+      statesYm: new Float64Array(nYPoles * nCond),
+      grpDelaySteps: new Int32Array(nGroups),
+      grpFracDelay: new Float64Array(nGroups),
+      grpNumPoles: new Int32Array(nGroups),
+      grpD0: new Float64Array(nGroups * nn),
+      hAlpha: new Float64Array(totalHPoles),
+      hBeta: new Float64Array(totalHPoles),
+      hRes: new Float64Array(totalHPoles * nn),
+      statesHk: new Float64Array(totalHPoles * nCond),
+      statesHm: new Float64Array(totalHPoles * nCond),
+    };
+    nUlmWasmScratchCache.set(model, sc);
+  }
+
+  const dt = model.dtSec;
+  for (let p = 0; p < nYPoles; p++) {
+    const pole = model.yPoles[p]!;
+    const a = Math.exp(pole * dt);
+    sc.yAlpha[p] = a;
+    sc.yBeta[p] = (1.0 - a) / Math.max(1e-9, -pole);
+    sc.yRes.set(model.yResidues[p]!, p * nn);
+  }
+
+  let hCur = 0;
+  for (let g = 0; g < nGroups; g++) {
+    const grp = model.hGroups[g]!;
+    sc.grpDelaySteps[g] = grp.delaySteps;
+    sc.grpFracDelay[g] = grp.delayFrac;
+    const np = grp.poles.length;
+    sc.grpNumPoles[g] = np;
+    sc.grpD0!.set(grp.d0, g * nn);
+    for (let m = 0; m < np; m++) {
+      const pole = grp.poles[m]!;
+      const a = Math.exp(pole * dt);
+      sc.hAlpha[hCur + m] = a;
+      sc.hBeta[hCur + m] = (1.0 - a) / Math.max(1e-9, -pole);
+      sc.hRes.set(grp.residues[m]!, (hCur + m) * nn);
+    }
+    hCur += np;
+  }
+  return sc;
+}
+
 /**
  * Executes a time step of the Universal Line Model:
  * 1. If advanceStates is false (during RHS assembly): returns current iHistK and iHistM.
@@ -523,6 +689,104 @@ export function stepUlmLine(
     };
   }
 
+  const { ptr, bufLen, gEq } = model;
+  const nCond = model.nPhases;
+  const nYPoles = model.yPoles.length;
+  const nGroups = model.delayGroups.length;
+  let totalHPoles = 0;
+  for (let g = 0; g < nGroups; g++) {
+    totalHPoles += model.delayGroups[g]!.poles.length;
+  }
+
+  if (nCond === 3 && bufLen > 0 && ptr >= 0 && ptr < bufLen && nCond * (nYPoles + totalHPoles) >= 16) {
+    const sc = getUlmWasmScratch(model, totalHPoles);
+    sc.vk[0] = vkA;
+    sc.vk[1] = vkB;
+    sc.vk[2] = vkC;
+    sc.vm[0] = vmA;
+    sc.vm[1] = vmB;
+    sc.vm[2] = vmC;
+
+    for (let r = 0; r < 3; r++) {
+      sc.ringK.set(model.bKBuf[r]!, r * bufLen);
+      sc.ringM.set(model.bMBuf[r]!, r * bufLen);
+    }
+    for (let m = 0; m < nYPoles; m++) {
+      sc.statesYk.set(model.xYk[m]!, m * 3);
+      sc.statesYm.set(model.xYm[m]!, m * 3);
+    }
+    let hCur = 0;
+    for (let g = 0; g < nGroups; g++) {
+      const sHk = model.xHk[g]!;
+      const sHm = model.xHm[g]!;
+      const np = model.delayGroups[g]!.poles.length;
+      for (let m = 0; m < np; m++) {
+        sc.statesHk.set(sHk[m]!, (hCur + m) * 3);
+        sc.statesHm.set(sHm[m]!, (hCur + m) * 3);
+      }
+      hCur += np;
+    }
+
+    const nextPtr = ulmStepRecursiveConvWasm({
+      nCond: 3,
+      vk: sc.vk,
+      vm: sc.vm,
+      gEq,
+      iHistK: model.iHistK,
+      iHistM: model.iHistM,
+      ringK: sc.ringK,
+      ringM: sc.ringM,
+      bufLen,
+      ptr,
+      nYPoles,
+      yAlpha: sc.yAlpha,
+      yBeta: sc.yBeta,
+      yRes: sc.yRes,
+      statesYk: sc.statesYk,
+      statesYm: sc.statesYm,
+      nGroups,
+      grpDelaySteps: sc.grpDelaySteps,
+      grpFracDelay: sc.grpFracDelay,
+      grpNumPoles: sc.grpNumPoles,
+      hAlpha: sc.hAlpha,
+      hBeta: sc.hBeta,
+      hRes: sc.hRes,
+      statesHk: sc.statesHk,
+      statesHm: sc.statesHm,
+    });
+
+    for (let r = 0; r < 3; r++) {
+      model.bKBuf[r]![ptr] = sc.ringK[r * bufLen + ptr]!;
+      model.bMBuf[r]![ptr] = sc.ringM[r * bufLen + ptr]!;
+    }
+    for (let m = 0; m < nYPoles; m++) {
+      model.xYk[m]!.set(sc.statesYk.subarray(m * 3, m * 3 + 3));
+      model.xYm[m]!.set(sc.statesYm.subarray(m * 3, m * 3 + 3));
+    }
+    hCur = 0;
+    for (let g = 0; g < nGroups; g++) {
+      const sHk = model.xHk[g]!;
+      const sHm = model.xHm[g]!;
+      const np = model.delayGroups[g]!.poles.length;
+      for (let m = 0; m < np; m++) {
+        const off = (hCur + m) * 3;
+        sHk[m]!.set(sc.statesHk.subarray(off, off + 3));
+        sHm[m]!.set(sc.statesHm.subarray(off, off + 3));
+      }
+      hCur += np;
+    }
+    model.ptr = nextPtr;
+
+    return {
+      iHistKmA: model.iHistK[0]!,
+      iHistKmB: model.iHistK[1]!,
+      iHistKmC: model.iHistK[2]!,
+      iHistMkA: model.iHistM[0]!,
+      iHistMkB: model.iHistM[1]!,
+      iHistMkC: model.iHistM[2]!,
+    };
+  }
+
   scratchVk[0] = vkA;
   scratchVk[1] = vkB;
   scratchVk[2] = vkC;
@@ -530,8 +794,6 @@ export function stepUlmLine(
   scratchVm[0] = vmA;
   scratchVm[1] = vmB;
   scratchVm[2] = vmC;
-
-  const { ptr, bufLen, gEq } = model;
 
   // 1. Calculate instantaneous forward waves:
   //    B_k(t) = 2 * G_eq * V_k(t) - I_hist_k(t)
@@ -779,6 +1041,105 @@ export function stepNConductorUlm(
   if (!advanceStates) {
     return { iHistK: model.iHistK, iHistM: model.iHistM };
   }
+
+  const nYPoles = model.yPoles.length;
+  const nGroups = model.hGroups.length;
+  let totalHPoles = 0;
+  let minDelaySteps = Infinity;
+  for (let g = 0; g < nGroups; g++) {
+    const grp = model.hGroups[g]!;
+    totalHPoles += grp.poles.length;
+    if (grp.delaySteps < minDelaySteps) minDelaySteps = grp.delaySteps;
+  }
+
+  // Only delegate when delaySteps >= 2 so write-before-read and read-before-write ring-buffer order match exactly
+  if (
+    n >= 3 &&
+    bufLen > 0 &&
+    ptr >= 0 &&
+    ptr < bufLen &&
+    nGroups > 0 &&
+    minDelaySteps >= 2 &&
+    bufLen > minDelaySteps + 1 &&
+    n * (nYPoles + totalHPoles) >= 12
+  ) {
+    const sc = getNUlmWasmScratch(model, totalHPoles);
+    sc.vk.set(vk.subarray(0, n));
+    sc.vm.set(vm.subarray(0, n));
+
+    const grp0 = model.hGroups[0]!;
+    for (let r = 0; r < n; r++) {
+      sc.ringK.set(grp0.ringK[r]!, r * bufLen);
+      sc.ringM.set(grp0.ringM[r]!, r * bufLen);
+    }
+    for (let p = 0; p < nYPoles; p++) {
+      sc.statesYk.set(model.statesYk[p]!, p * n);
+      sc.statesYm.set(model.statesYm[p]!, p * n);
+    }
+    let hCur = 0;
+    for (let g = 0; g < nGroups; g++) {
+      const grp = model.hGroups[g]!;
+      for (let p = 0; p < grp.poles.length; p++) {
+        sc.statesHk.set(grp.statesHk[p]!, (hCur + p) * n);
+        sc.statesHm.set(grp.statesHm[p]!, (hCur + p) * n);
+      }
+      hCur += grp.poles.length;
+    }
+
+    const nextPtr = ulmStepRecursiveConvWasm({
+      nCond: n,
+      vk: sc.vk,
+      vm: sc.vm,
+      gEq,
+      iHistK: model.iHistK,
+      iHistM: model.iHistM,
+      ringK: sc.ringK,
+      ringM: sc.ringM,
+      bufLen,
+      ptr,
+      nYPoles,
+      yAlpha: sc.yAlpha,
+      yBeta: sc.yBeta,
+      yRes: sc.yRes,
+      statesYk: sc.statesYk,
+      statesYm: sc.statesYm,
+      nGroups,
+      grpDelaySteps: sc.grpDelaySteps,
+      grpFracDelay: sc.grpFracDelay,
+      grpNumPoles: sc.grpNumPoles,
+      ...(sc.grpD0 ? { grpD0: sc.grpD0 } : {}),
+      hAlpha: sc.hAlpha,
+      hBeta: sc.hBeta,
+      hRes: sc.hRes,
+      statesHk: sc.statesHk,
+      statesHm: sc.statesHm,
+    });
+
+    for (let g = 0; g < nGroups; g++) {
+      const grp = model.hGroups[g]!;
+      for (let r = 0; r < n; r++) {
+        grp.ringK[r]![ptr] = sc.ringK[r * bufLen + ptr]!;
+        grp.ringM[r]![ptr] = sc.ringM[r * bufLen + ptr]!;
+      }
+    }
+    for (let p = 0; p < nYPoles; p++) {
+      model.statesYk[p]!.set(sc.statesYk.subarray(p * n, p * n + n));
+      model.statesYm[p]!.set(sc.statesYm.subarray(p * n, p * n + n));
+    }
+    hCur = 0;
+    for (let g = 0; g < nGroups; g++) {
+      const grp = model.hGroups[g]!;
+      for (let p = 0; p < grp.poles.length; p++) {
+        const off = (hCur + p) * n;
+        grp.statesHk[p]!.set(sc.statesHk.subarray(off, off + n));
+        grp.statesHm[p]!.set(sc.statesHm.subarray(off, off + n));
+      }
+      hCur += grp.poles.length;
+    }
+    model.ptr = nextPtr;
+    return { iHistK: model.iHistK, iHistM: model.iHistM };
+  }
+
   const nextK = new Float64Array(n);
   const nextM = new Float64Array(n);
 

@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
+# Default values for modelscript-appliance (Hardened Air-Gapped Enterprise Edition)
+
+nameOverride: ""
+fullnameOverride: "modelscript-appliance"
+
+namespace:
+  name: modelscript-system
+  ceiiTier: "high"
+  podSecurityEnforce: "restricted"
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/modelscript/appliance
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: modelscript-appliance
+  automountServiceAccountToken: false
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8080
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+airgap:
+  nodeEnv: "production"
+  port: "8080"
+  msxEdition: "ee"
+  msxLicenseEnforce: "true"
+  enterpriseAppliance: "true"
+  airgapEnforced: "true"
+  deploymentPreset: "enterprise"
+  modelscriptTier: "enterprise"
+  federationMode: "disabled"
+  registrationMode: "domain_allowlist"
+  requireAdmin2fa: "true"
+  embedFrameAncestors: "'self'"
+  trustProxy: "true"
+  publicUrl: "https://modelscript.internal.utility.com"
+  enterpriseHeaderAuth: "true"
+  trustedProxyIps: "127.0.0.1/32,::1/128"
+  enterpriseAdminGroups: "AD-Transmission-Planning-Admins,Engineering-Admins,Admins"
+  nodeOptions: "--max-old-space-size=4096"
+  offlineBundleDir: "/var/lib/modelscript/offline-bundle"
+  hpcDispatchMode: "k8s-indexed-job"
+  ciOidcEnforced: "true"
+  ollamaBaseUrl: "http://ollama.modelscript-system.svc.cluster.local:11434"
+  ollamaModel: "qwen3:8b"
+
+secrets:
+  existingSecret: "modelscript-enterprise-secrets"
+
+persistence:
+  ceiiVault:
+    enabled: true
+    claimName: "modelscript-ceii-vault-pvc"
+    accessMode: ReadWriteOnce
+    size: 50Gi
+    storageClassName: ""
+
+offlineBundle:
+  enabled: true
+  claimName: "modelscript-offline-bundle-pvc"
+  accessMode: ReadOnlyMany
+  size: 20Gi
+  storageClassName: ""
+  mountPath: "/var/lib/modelscript/offline-bundle"
+
+resources:
+  requests:
+    cpu: "1000m"
+    memory: "2Gi"
+  limits:
+    cpu: "4000m"
+    memory: "6Gi"
+
+hpcWorker:
+  enabled: true
+  name: "modelscript-hpc-worker"
+  replicaCount: 1
+  image:
+    repository: ghcr.io/modelscript/hpc-worker
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  serviceAccount:
+    create: true
+    name: "modelscript-hpc-worker"
+    automountServiceAccountToken: false
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+  tmpSizeLimit: 1Gi
+  resources:
+    requests:
+      cpu: "1000m"
+      memory: "2Gi"
+    limits:
+      cpu: "4000m"
+      memory: "8Gi"
+
+networkPolicy:
+  enabled: true
+  ingressNamespaces:
+    - namespaceName: ingress-nginx
+      podName: ingress-nginx
+    - namespaceName: auth-proxy
+      podName: oauth2-proxy
+  dnsNamespace: kube-system
+  dnsPodLabel: kube-dns
+  ollamaPort: 11434
+  artifactStorePorts:
+    - 8080
+    - 9000

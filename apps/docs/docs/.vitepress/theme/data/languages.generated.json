@@ -29,7 +29,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 316
+    "ruleCount": 330
   },
   {
     "slug": "ampl",
@@ -595,7 +595,7 @@
       "inspector": false,
       "defaultView": "diagram"
     },
-    "ruleCount": 10
+    "ruleCount": 33
   },
   {
     "slug": "fortran",
@@ -623,7 +623,7 @@
       "inspector": false,
       "defaultView": "diagram"
     },
-    "ruleCount": 15
+    "ruleCount": 34
   },
   {
     "slug": "jsbsim",
@@ -994,6 +994,8 @@
       "summary",
       "lint",
       "simulate",
+      "falsify",
+      "prove",
       "to-dae",
       "to-modelica"
     ],
@@ -1014,6 +1016,132 @@
       "defaultView": "diagram"
     },
     "ruleCount": 13
+  },
+  {
+    "slug": "asam-osi",
+    "name": "ASAM OSI",
+    "sidebar": "ASAM OSI Sensor Interface",
+    "ext": ".osi, .json",
+    "role": "Open Simulation Interface sensor & ground-truth streams",
+    "group": "automotive",
+    "pkgName": "@modelscript/asam-osi",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "can-dbc",
+    "name": "CAN DBC",
+    "sidebar": "CAN DBC Signal Database",
+    "ext": ".dbc",
+    "role": "CAN & CAN-FD bus frames, signals & DAE lowering",
+    "group": "automotive",
+    "pkgName": "@modelscript/can-dbc",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": null,
+    "actions": [],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "mcap",
+    "name": "MCAP",
+    "sidebar": "MCAP Robotics & ROS 2 Logs",
+    "ext": ".mcap",
+    "role": "ROS 2 bag binary logs, CDR decoding & STL monitoring",
+    "group": "automotive",
+    "pkgName": "@modelscript/mcap",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx mcap",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "to-dae",
+      "to-xosc",
+      "stl"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
+  },
+  {
+    "slug": "mdf4",
+    "name": "ASAM MDF4",
+    "sidebar": "ASAM MDF4 Measurement Logs",
+    "ext": ".mf4, .mdf",
+    "role": "Automotive measurement logs, CAN decoding & STL/DAE",
+    "group": "automotive",
+    "pkgName": "@modelscript/mdf4",
+    "version": "0.1.0",
+    "tier": "alpha",
+    "cliCommand": "msx mdf4",
+    "actions": [
+      "inspect",
+      "summary",
+      "lint",
+      "to-dae",
+      "decode-can",
+      "stl"
+    ],
+    "capabilities": {
+      "parse": true,
+      "lint": true,
+      "dae": true,
+      "simulate": false,
+      "projections": []
+    },
+    "workbenchViews": {
+      "diagram": false,
+      "simulation": false,
+      "threeD": false,
+      "inspector": false,
+      "defaultView": "code"
+    },
+    "ruleCount": 10
   },
   {
     "slug": "gtfs",
@@ -2326,6 +2454,26 @@
       "parasitics",
       "consistency",
       "drc",
+      "verify",
+      "repair",
+      "autoroute",
+      "supply-chain",
+      "via-em",
+      "constraints",
+      "ibis",
+      "pkg-index",
+      "panelize",
+      "fab-drawing",
+      "eco",
+      "touchstone",
+      "thermal",
+      "stl",
+      "dataset",
+      "fill-zones",
+      "plot",
+      "bom",
+      "pos",
+      "gerber",
       "to-ipc2581",
       "from-ipc2581",
       "to-idx",
@@ -2348,7 +2496,7 @@
       "inspector": true,
       "defaultView": "3d"
     },
-    "ruleCount": 12
+    "ruleCount": 21
   },
   {
     "slug": "verilog-a",

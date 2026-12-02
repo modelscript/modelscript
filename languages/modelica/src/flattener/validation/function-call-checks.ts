@@ -933,7 +933,8 @@ export function validateFunctionCallNode(
               pushErrorOnce(4000, "partial-function-call", `Called function '${fnName}' is partial.`, callSite);
             }
           }
-          const fnComps = collectClassComponents(db, fnSym.id);
+          const isOverloadAlias = Boolean(fnCst?.text?.includes("$overload"));
+          const fnComps = isOverloadAlias ? new Map() : collectClassComponents(db, fnSym.id);
           if (fnComps.size > 0) {
             for (const rawArg of rawArgs) {
               if (rawArg.type === "named_argument") {

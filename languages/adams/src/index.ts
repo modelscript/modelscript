@@ -14,6 +14,7 @@ export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-actions.js";
 export * from "./lsp.js";
+export * from "./ml/adams-rlvr-benchmark.js";
 export * from "./parser/index.js";
 export * from "./projections/index.js";
 export * from "./tgg/index.js";

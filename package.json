@@ -135,6 +135,7 @@
     "test:msl:icon": "npx tsx languages/modelica/tests/msl-comparison-runner.ts --stage=icon",
     "test:msl:sim": "npx tsx languages/modelica/tests/msl-comparison-runner.ts --stage=simulate",
     "test:platform": "node scripts/ci/test-coordinator.js run-many --projects=@modelscript/api,@modelscript/web,@modelscript/embed,@modelscript/react",
+    "test:rlvr:antihack": "npx tsx scripts/rlvr/run-language-antihack-suites.ts",
     "test:single": "npx tsx languages/modelica/tests/testsuite-runner.ts",
     "typecheck": "node scripts/ci/nx-coordinator.js affected --target=typecheck",
     "typecheck:all": "node scripts/ci/nx-coordinator.js run-many --target=typecheck",

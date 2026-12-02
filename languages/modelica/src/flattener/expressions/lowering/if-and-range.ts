@@ -134,6 +134,53 @@ export function lowerRangeCSTExpression(
     } else {
       const startId = lowerExpr(node.child(0), dae, prefix, substitutions, imports, db, flattener);
       const stopId = lowerExpr(node.child(2), dae, prefix, substitutions, imports, db, flattener);
+      const startType = startId >= 0 ? inferArenaExprVarType(dae, startId) : null;
+      const stopType = stopId >= 0 ? inferArenaExprVarType(dae, stopId) : null;
+      if (startType === VarType.String && stopType === VarType.String) {
+        let cur: SyntaxNode | null | undefined = node;
+        while (
+          cur &&
+          cur.type !== "component_clause" &&
+          cur.type !== "simple_equation" &&
+          cur.type !== "statement" &&
+          cur.type !== "assignment_statement"
+        ) {
+          cur = cur.parent;
+        }
+        dae.diagnostics.push({
+          severity: "error",
+          code: ModelicaErrorCode.TYPE_MISMATCH_BINDING.code,
+          message: "Range has invalid type String.",
+          range: getElementDiagRange(cur ?? node),
+        });
+        return -1;
+      }
+      if (
+        startType !== null &&
+        stopType !== null &&
+        (startType === VarType.String || stopType === VarType.String) &&
+        startType !== stopType
+      ) {
+        let cur: SyntaxNode | null | undefined = node;
+        while (
+          cur &&
+          cur.type !== "component_clause" &&
+          cur.type !== "simple_equation" &&
+          cur.type !== "statement" &&
+          cur.type !== "assignment_statement"
+        ) {
+          cur = cur.parent;
+        }
+        const startText = node.child(0)?.text?.trim() ?? "";
+        const stopText = node.child(2)?.text?.trim() ?? "";
+        dae.diagnostics.push({
+          severity: "error",
+          code: ModelicaErrorCode.FUNCTION_ARG_TYPE_MISMATCH.code,
+          message: `Type mismatch in range: '${startText}' of type\n  ${varTypeName(startType)}\nis not type compatible with '${stopText}' of type\n  ${varTypeName(stopType)}`,
+          range: getElementDiagRange(cur ?? node),
+        });
+        return -1;
+      }
       if (
         !isForIndex &&
         dae.getExprKind(startId) === ExprKind.EnumLiteral &&

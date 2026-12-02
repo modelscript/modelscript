@@ -11,6 +11,56 @@
  *   - Phase 5: CBF-CLF-QP / Game Theory
  */
 
+import { getDefaultWasmExports, type WasmRuntimeExports } from "../dae/wasm_loader.js";
+
+interface DenseLinalgWasmExports extends WasmRuntimeExports {
+  dense_fftRadix2InPlace?: (rePtr: number, imPtr: number, n: number, inverse: number) => void;
+  dense_fft2dInPlace?: (rePtr: number, imPtr: number, width: number, height: number, inverse: number) => void;
+  dense_matMul?: (aPtr: number, bPtr: number, outPtr: number, m: number, k: number, n: number) => void;
+  dense_solveLinear?: (aPtr: number, bPtr: number, n: number, outXPtr: number) => number;
+  dense_solveLeastSquares?: (
+    aPtr: number,
+    bPtr: number,
+    rows: number,
+    cols: number,
+    xPtr: number,
+    reg: number,
+  ) => number;
+  dense_hessenbergQrEigenvalues?: (
+    aPtr: number,
+    n: number,
+    outRePtr: number,
+    outImPtr: number,
+    maxIter: number,
+  ) => number;
+  dense_matInv?: (aPtr: number, n: number, outInvPtr: number) => number;
+  dense_svdJacobi?: (
+    aPtr: number,
+    m: number,
+    n: number,
+    uPtr: number,
+    sPtr: number,
+    vPtr: number,
+    maxSweeps: number,
+    tol: number,
+  ) => number;
+  dense_qrPivoted?: (
+    aPtr: number,
+    m: number,
+    n: number,
+    rankTol: number,
+    qPtr: number,
+    rPtr: number,
+    permPtr: number,
+  ) => number;
+}
+
+function getDenseWasm(): DenseLinalgWasmExports | null {
+  const w = getDefaultWasmExports() as DenseLinalgWasmExports | null;
+  if (!w || typeof w.alloc !== "function" || typeof w.free !== "function") return null;
+  return w;
+}
+
 /** Next power of two >= n. */
 export function nextPow2(n: number): number {
   let p = 1;
@@ -25,6 +75,25 @@ export function nextPow2(n: number): number {
 export function fftRadix2InPlace(re: Float64Array, im: Float64Array, inverse = false): void {
   const n = re.length;
   if (n <= 1) return;
+
+  if (n >= 64) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_fftRadix2InPlace === "function") {
+      const rePtr = w.alloc!(n * 8);
+      const imPtr = w.alloc!(n * 8);
+      try {
+        new Float64Array(w.memory.buffer, rePtr, n).set(re);
+        new Float64Array(w.memory.buffer, imPtr, n).set(im);
+        w.dense_fftRadix2InPlace(rePtr, imPtr, n, inverse ? 1 : 0);
+        re.set(new Float64Array(w.memory.buffer, rePtr, n));
+        im.set(new Float64Array(w.memory.buffer, imPtr, n));
+        return;
+      } finally {
+        w.free!(rePtr);
+        w.free!(imPtr);
+      }
+    }
+  }
 
   // Bit-reversal permutation
   for (let i = 1, j = 0; i < n; i++) {
@@ -167,6 +236,26 @@ export function ifft(
 /** Matrix multiplication C = A (m x k) * B (k x n), row-major flat Float64Array. */
 export function matMul(A: Float64Array, B: Float64Array, m: number, k: number, n: number): Float64Array {
   const C = new Float64Array(m * n);
+  if (m * k * n >= 512 && m > 0 && k > 0 && n > 0) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_matMul === "function") {
+      const aPtr = w.alloc!(m * k * 8);
+      const bPtr = w.alloc!(k * n * 8);
+      const cPtr = w.alloc!(m * n * 8);
+      try {
+        const buf = w.memory.buffer;
+        new Float64Array(buf, aPtr, m * k).set(A.subarray(0, m * k));
+        new Float64Array(buf, bPtr, k * n).set(B.subarray(0, k * n));
+        w.dense_matMul(aPtr, bPtr, cPtr, m, k, n);
+        C.set(new Float64Array(w.memory.buffer, cPtr, m * n));
+        return C;
+      } finally {
+        w.free!(aPtr);
+        w.free!(bPtr);
+        w.free!(cPtr);
+      }
+    }
+  }
   for (let i = 0; i < m; i++) {
     const iRow = i * k;
     const cRow = i * n;
@@ -225,6 +314,29 @@ export function unflattenMatrix(data: Float64Array, rows: number, cols: number):
  * Does not mutate inputs.
  */
 export function solveDenseLinear(A: Float64Array, b: Float64Array, n: number): Float64Array {
+  if (n >= 8) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_solveLinear === "function") {
+      const aPtr = w.alloc!(n * n * 8);
+      const bPtr = w.alloc!(n * 8);
+      const xPtr = w.alloc!(n * 8);
+      try {
+        const buf = w.memory.buffer;
+        new Float64Array(buf, aPtr, n * n).set(A.subarray(0, n * n));
+        new Float64Array(buf, bPtr, n).set(b.subarray(0, n));
+        if (w.dense_solveLinear(aPtr, bPtr, n, xPtr) === 1) {
+          const out = new Float64Array(n);
+          out.set(new Float64Array(w.memory.buffer, xPtr, n));
+          return out;
+        }
+      } finally {
+        w.free!(aPtr);
+        w.free!(bPtr);
+        w.free!(xPtr);
+      }
+    }
+  }
+
   const M = new Float64Array(A);
   const rhs = new Float64Array(b);
 
@@ -277,6 +389,25 @@ export function solveDenseLinear(A: Float64Array, b: Float64Array, n: number): F
 
 /** Dense matrix inversion via Gauss-Jordan with partial pivoting. */
 export function matInv(A: Float64Array, n: number): Float64Array {
+  if (n >= 8) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_matInv === "function") {
+      const aPtr = w.alloc!(n * n * 8);
+      const invPtr = w.alloc!(n * n * 8);
+      try {
+        new Float64Array(w.memory.buffer, aPtr, n * n).set(A.subarray(0, n * n));
+        if (w.dense_matInv(aPtr, n, invPtr) === 1) {
+          const out = new Float64Array(n * n);
+          out.set(new Float64Array(w.memory.buffer, invPtr, n * n));
+          return out;
+        }
+      } finally {
+        w.free!(aPtr);
+        w.free!(invPtr);
+      }
+    }
+  }
+
   const M = new Float64Array(A);
   const inv = new Float64Array(n * n);
   for (let i = 0; i < n; i++) inv[i * n + i] = 1.0;
@@ -346,6 +477,33 @@ export function svdJacobi(A: Float64Array, m: number, n: number, maxSweeps = 60,
 
   // Now m >= n, k = n
   const k = n;
+  if (m * n >= 32 && k > 0) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_svdJacobi === "function") {
+      const aPtr = w.alloc!(m * n * 8);
+      const uPtr = w.alloc!(m * k * 8);
+      const sPtr = w.alloc!(k * 8);
+      const vPtr = w.alloc!(n * k * 8);
+      try {
+        new Float64Array(w.memory.buffer, aPtr, m * n).set(A.subarray(0, m * n));
+        w.dense_svdJacobi(aPtr, m, n, uPtr, sPtr, vPtr, maxSweeps, tol);
+        const outBuf = w.memory.buffer;
+        const U = new Float64Array(m * k);
+        const S = new Float64Array(k);
+        const V = new Float64Array(n * k);
+        U.set(new Float64Array(outBuf, uPtr, m * k));
+        S.set(new Float64Array(outBuf, sPtr, k));
+        V.set(new Float64Array(outBuf, vPtr, n * k));
+        return { U, S, V, m, n, k };
+      } finally {
+        w.free!(aPtr);
+        w.free!(uPtr);
+        w.free!(sPtr);
+        w.free!(vPtr);
+      }
+    }
+  }
+
   const W = new Float64Array(A); // m x n
   const V = new Float64Array(n * n);
   for (let i = 0; i < n; i++) V[i * n + i] = 1.0;
@@ -438,6 +596,33 @@ export interface QrPivotedResult {
  */
 export function qrPivoted(A: Float64Array, m: number, n: number, rankTol = 1e-10): QrPivotedResult {
   const k = Math.min(m, n);
+  if (m * n >= 32 && k > 0) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_qrPivoted === "function") {
+      const aPtr = w.alloc!(m * n * 8);
+      const qPtr = w.alloc!(m * k * 8);
+      const rPtr = w.alloc!(k * n * 8);
+      const permPtr = w.alloc!(n * 4);
+      try {
+        new Float64Array(w.memory.buffer, aPtr, m * n).set(A.subarray(0, m * n));
+        const rank = w.dense_qrPivoted(aPtr, m, n, rankTol, qPtr, rPtr, permPtr);
+        const outBuf = w.memory.buffer;
+        const Q = new Float64Array(m * k);
+        const R = new Float64Array(k * n);
+        const perm = new Int32Array(n);
+        Q.set(new Float64Array(outBuf, qPtr, m * k));
+        R.set(new Float64Array(outBuf, rPtr, k * n));
+        perm.set(new Int32Array(outBuf, permPtr, n));
+        return { Q, R, perm, rank };
+      } finally {
+        w.free!(aPtr);
+        w.free!(qPtr);
+        w.free!(rPtr);
+        w.free!(permPtr);
+      }
+    }
+  }
+
   const W = new Float64Array(A);
   const perm = new Int32Array(n);
   const colNorm2 = new Float64Array(n);
@@ -644,4 +829,368 @@ export function solveCare(
   void BRinvBT;
   const K = matMul(RinvBT, P, m, n, n);
   return { P, K, converged };
+}
+
+/**
+ * In-place 2D radix-2 Cooley-Tukey complex FFT (`inverse = false`) or IFFT (`inverse = true`)
+ * over row-major `width x height` buffers (`width` and `height` must be powers of 2).
+ */
+export function fft2dInPlace(re: Float64Array, im: Float64Array, width: number, height: number, inverse = false): void {
+  if (width <= 0 || height <= 0) return;
+  if ((width & (width - 1)) !== 0 || (height & (height - 1)) !== 0) {
+    throw new RangeError(`fft2dInPlace requires power-of-2 dimensions, got ${width}x${height}`);
+  }
+  const total = width * height;
+  if (re.length !== total || im.length !== total) {
+    throw new RangeError(
+      `fft2dInPlace buffer length mismatch: expected ${total}, got re=${re.length}, im=${im.length}`,
+    );
+  }
+  if (total <= 1) return;
+
+  if (total >= 64) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_fft2dInPlace === "function") {
+      const rePtr = w.alloc!(total * 8);
+      const imPtr = w.alloc!(total * 8);
+      try {
+        const buf = w.memory.buffer;
+        new Float64Array(buf, rePtr, total).set(re);
+        new Float64Array(buf, imPtr, total).set(im);
+        w.dense_fft2dInPlace(rePtr, imPtr, width, height, inverse ? 1 : 0);
+        const outBuf = w.memory.buffer;
+        re.set(new Float64Array(outBuf, rePtr, total));
+        im.set(new Float64Array(outBuf, imPtr, total));
+        return;
+      } finally {
+        w.free!(rePtr);
+        w.free!(imPtr);
+      }
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    const off = y * width;
+    fftRadix2InPlace(re.subarray(off, off + width), im.subarray(off, off + width), inverse);
+  }
+
+  const colRe = new Float64Array(height);
+  const colIm = new Float64Array(height);
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      const idx = y * width + x;
+      colRe[y] = re[idx]!;
+      colIm[y] = im[idx]!;
+    }
+    fftRadix2InPlace(colRe, colIm, inverse);
+    for (let y = 0; y < height; y++) {
+      const idx = y * width + x;
+      re[idx] = colRe[y]!;
+      im[idx] = colIm[y]!;
+    }
+  }
+}
+
+/**
+ * Solves overdetermined least-squares `min ||A * x - b||_2` (`A` is `rows x cols`, row-major)
+ * via Tikhonov-regularized normal equations `(A^T A + reg * I) x = A^T b`.
+ * When `reg < 0` (default `-1`), uses `max(1.0, max_i |AtA_ii|) * 1e-12` (matching `fdne-fitter.ts`).
+ */
+export function solveLeastSquares(
+  A: Float64Array,
+  b: Float64Array,
+  rows: number,
+  cols: number,
+  reg = -1,
+): Float64Array {
+  if (rows <= 0 || cols <= 0) return new Float64Array(Math.max(0, cols));
+
+  if (rows * cols >= 32) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_solveLeastSquares === "function") {
+      const aPtr = w.alloc!(rows * cols * 8);
+      const bPtr = w.alloc!(rows * 8);
+      const xPtr = w.alloc!(cols * 8);
+      try {
+        const buf = w.memory.buffer;
+        new Float64Array(buf, aPtr, rows * cols).set(A.subarray(0, rows * cols));
+        new Float64Array(buf, bPtr, rows).set(b.subarray(0, rows));
+        if (w.dense_solveLeastSquares(aPtr, bPtr, rows, cols, xPtr, reg) === 1) {
+          const out = new Float64Array(cols);
+          out.set(new Float64Array(w.memory.buffer, xPtr, cols));
+          return out;
+        }
+      } finally {
+        w.free!(aPtr);
+        w.free!(bPtr);
+        w.free!(xPtr);
+      }
+    }
+  }
+
+  const AtA = new Float64Array(cols * cols);
+  const Atb = new Float64Array(cols);
+  for (let r = 0; r < rows; r++) {
+    const rOff = r * cols;
+    const br = b[r]!;
+    for (let i = 0; i < cols; i++) {
+      const aRi = A[rOff + i]!;
+      Atb[i] = Atb[i]! + aRi * br;
+      for (let j = i; j < cols; j++) {
+        AtA[i * cols + j] = AtA[i * cols + j]! + aRi * A[rOff + j]!;
+      }
+    }
+  }
+
+  let maxDiag = 1.0;
+  for (let i = 0; i < cols; i++) {
+    maxDiag = Math.max(maxDiag, Math.abs(AtA[i * cols + i]!));
+    for (let j = 0; j < i; j++) {
+      AtA[i * cols + j] = AtA[j * cols + i]!;
+    }
+  }
+
+  const effReg = reg < 0 ? maxDiag * 1e-12 : reg;
+  if (effReg !== 0) {
+    for (let i = 0; i < cols; i++) {
+      AtA[i * cols + i] = AtA[i * cols + i]! + effReg;
+    }
+  }
+
+  return solveDenseLinear(AtA, Atb, cols);
+}
+
+export interface HessenbergEigenvaluesResult {
+  re: Float64Array;
+  im: Float64Array;
+  count: number;
+}
+
+/**
+ * Computes all eigenvalues of an `n x n` real nonsymmetric row-major matrix `A`
+ * via Householder reduction to upper Hessenberg form and Francis implicit double-shift QR.
+ * Returned eigenvalues are sorted by real part descending, then `|imag|` ascending.
+ */
+export function hessenbergQrEigenvalues(A: Float64Array, n: number, maxIter = 0): HessenbergEigenvaluesResult {
+  if (n <= 0) {
+    return { re: new Float64Array(0), im: new Float64Array(0), count: 0 };
+  }
+  if (n === 1) {
+    const re = new Float64Array(1);
+    const im = new Float64Array(1);
+    re[0] = A[0]!;
+    return { re, im, count: 1 };
+  }
+
+  if (n >= 4) {
+    const w = getDenseWasm();
+    if (w && typeof w.dense_hessenbergQrEigenvalues === "function") {
+      const aPtr = w.alloc!(n * n * 8);
+      const outRePtr = w.alloc!(n * 8);
+      const outImPtr = w.alloc!(n * 8);
+      try {
+        new Float64Array(w.memory.buffer, aPtr, n * n).set(A.subarray(0, n * n));
+        const count = w.dense_hessenbergQrEigenvalues(aPtr, n, outRePtr, outImPtr, maxIter);
+        const outBuf = w.memory.buffer;
+        const re = new Float64Array(count);
+        const im = new Float64Array(count);
+        if (count > 0) {
+          re.set(new Float64Array(outBuf, outRePtr, count));
+          im.set(new Float64Array(outBuf, outImPtr, count));
+        }
+        return { re, im, count };
+      } finally {
+        w.free!(aPtr);
+        w.free!(outRePtr);
+        w.free!(outImPtr);
+      }
+    }
+  }
+
+  // TypeScript fallback: Householder Hessenberg + Francis double-shift QR
+  const H = new Float64Array(A.subarray(0, n * n));
+  const v = new Float64Array(n);
+  for (let k = 0; k < n - 2; k++) {
+    let scale = 0;
+    for (let i = k + 1; i < n; i++) scale += Math.abs(H[i * n + k]!);
+    if (scale === 0) continue;
+    let normSq = 0;
+    for (let i = k + 1; i < n; i++) {
+      v[i] = H[i * n + k]! / scale;
+      normSq += v[i]! * v[i]!;
+    }
+    let g = Math.sqrt(normSq);
+    if (v[k + 1]! >= 0) g = -g;
+    const beta = normSq - v[k + 1]! * g;
+    if (beta <= 0) continue;
+    v[k + 1] = v[k + 1]! - g;
+
+    for (let j = k; j < n; j++) {
+      let dot = 0;
+      for (let i = k + 1; i < n; i++) dot += v[i]! * H[i * n + j]!;
+      dot /= beta;
+      for (let i = k + 1; i < n; i++) H[i * n + j] = H[i * n + j]! - dot * v[i]!;
+    }
+    for (let i = 0; i < n; i++) {
+      let dot = 0;
+      for (let j = k + 1; j < n; j++) dot += H[i * n + j]! * v[j]!;
+      dot /= beta;
+      for (let j = k + 1; j < n; j++) H[i * n + j] = H[i * n + j]! - dot * v[j]!;
+    }
+  }
+
+  const poles: Array<{ re: number; im: number }> = [];
+  let m = n - 1;
+  let iter = 0;
+  let stallIter = 0;
+  const effMaxIter = maxIter > 0 ? maxIter : 120 * n;
+
+  while (m >= 0 && iter < effMaxIter) {
+    if (m === 0) {
+      poles.push({ re: H[0]!, im: 0 });
+      break;
+    }
+
+    let l = m;
+    while (l > 0) {
+      const hDiag = Math.abs(H[(l - 1) * n + (l - 1)]!) + Math.abs(H[l * n + l]!);
+      if (Math.abs(H[l * n + (l - 1)]!) <= 1e-12 * (hDiag === 0 ? 1 : hDiag)) {
+        H[l * n + (l - 1)] = 0;
+        break;
+      }
+      l--;
+    }
+
+    if (l === m) {
+      poles.push({ re: H[m * n + m]!, im: 0 });
+      m--;
+      stallIter = 0;
+      continue;
+    }
+
+    if (l === m - 1) {
+      const a = H[(m - 1) * n + (m - 1)]!;
+      const b = H[(m - 1) * n + m]!;
+      const c = H[m * n + (m - 1)]!;
+      const d = H[m * n + m]!;
+      const tr = a + d;
+      const det = a * d - b * c;
+      const disc = tr * tr - 4 * det;
+      if (disc < 0) {
+        const imPart = 0.5 * Math.sqrt(-disc);
+        poles.push({ re: 0.5 * tr, im: imPart });
+        poles.push({ re: 0.5 * tr, im: -imPart });
+      } else {
+        const sqrtDisc = Math.sqrt(disc);
+        poles.push({ re: 0.5 * (tr + sqrtDisc), im: 0 });
+        poles.push({ re: 0.5 * (tr - sqrtDisc), im: 0 });
+      }
+      m -= 2;
+      stallIter = 0;
+      continue;
+    }
+
+    iter++;
+    stallIter++;
+
+    const a = H[(m - 1) * n + (m - 1)]!;
+    const b = H[(m - 1) * n + m]!;
+    const c = H[m * n + (m - 1)]!;
+    const d = H[m * n + m]!;
+    let s = a + d;
+    let t = a * d - b * c;
+
+    if (stallIter % 10 === 0) {
+      const wScale = Math.abs(c) + (m >= 2 ? Math.abs(H[(m - 1) * n + (m - 2)]!) : 0.0);
+      const sd = d + 0.75 * wScale;
+      s = 2.0 * sd;
+      t = sd * sd + 0.4375 * wScale * wScale;
+    }
+
+    let k0 = m - 2;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    while (k0 >= l) {
+      const hkk = H[k0 * n + k0]!;
+      const hk1k1 = H[(k0 + 1) * n + (k0 + 1)]!;
+      const hk1k = H[(k0 + 1) * n + k0]!;
+      const hkk1 = H[k0 * n + (k0 + 1)]!;
+      const hk2k1 = H[(k0 + 2) * n + (k0 + 1)]!;
+      x = hkk * (hkk - s) + t + hkk1 * hk1k;
+      y = hk1k * (hkk + hk1k1 - s);
+      z = hk1k * hk2k1;
+      if (k0 === l) break;
+      const hk_1 = H[k0 * n + (k0 - 1)]!;
+      const rhsSmall = Math.abs(x) * (Math.abs(H[(k0 - 1) * n + (k0 - 1)]!) + Math.abs(hkk) + Math.abs(hk1k1));
+      const lhsSmall = Math.abs(hk_1) * (Math.abs(y) + Math.abs(z));
+      if (rhsSmall > 0.0 && lhsSmall <= Number.EPSILON * rhsSmall) break;
+      k0--;
+    }
+
+    for (let k = k0; k < m; k++) {
+      const len3 = k < m - 1;
+      const scale = Math.abs(x) + Math.abs(y) + (len3 ? Math.abs(z) : 0.0);
+      if (scale > 0.0) {
+        const xs = x / scale;
+        const ys = y / scale;
+        const zs = len3 ? z / scale : 0.0;
+        let norm = Math.sqrt(xs * xs + ys * ys + zs * zs);
+        if (xs < 0) norm = -norm;
+        const v0 = xs + norm;
+        const u1 = ys / v0;
+        const u2 = len3 ? zs / v0 : 0.0;
+        const tau = v0 / norm;
+
+        if (k > k0) {
+          H[k * n + (k - 1)] = -scale * norm;
+          H[(k + 1) * n + (k - 1)] = 0.0;
+          if (len3) H[(k + 2) * n + (k - 1)] = 0.0;
+        } else if (k0 > l) {
+          H[k * n + (k - 1)] = H[k * n + (k - 1)]! * (1.0 - tau);
+        }
+
+        for (let j = k; j < n; j++) {
+          const r0 = H[k * n + j]!;
+          const r1 = H[(k + 1) * n + j]!;
+          const dot = len3 ? r0 + u1 * r1 + u2 * H[(k + 2) * n + j]! : r0 + u1 * r1;
+          const td = tau * dot;
+          H[k * n + j] = r0 - td;
+          H[(k + 1) * n + j] = r1 - td * u1;
+          if (len3) H[(k + 2) * n + j] = H[(k + 2) * n + j]! - td * u2;
+        }
+
+        const rowEnd = Math.min(m, k + 3);
+        for (let i = 0; i <= rowEnd; i++) {
+          const c0 = H[i * n + k]!;
+          const c1 = H[i * n + (k + 1)]!;
+          const dot = len3 ? c0 + u1 * c1 + u2 * H[i * n + (k + 2)]! : c0 + u1 * c1;
+          const td = tau * dot;
+          H[i * n + k] = c0 - td;
+          H[i * n + (k + 1)] = c1 - td * u1;
+          if (len3) H[i * n + (k + 2)] = H[i * n + (k + 2)]! - td * u2;
+        }
+      } else if (k > k0) {
+        H[k * n + (k - 1)] = 0.0;
+        H[(k + 1) * n + (k - 1)] = 0.0;
+        if (len3) H[(k + 2) * n + (k - 1)] = 0.0;
+      }
+
+      if (k + 1 < m) {
+        x = H[(k + 1) * n + k]!;
+        y = H[(k + 2) * n + k]!;
+        z = k + 3 <= m ? H[(k + 3) * n + k]! : 0.0;
+      }
+    }
+  }
+
+  poles.sort((p1, p2) => p2.re - p1.re || Math.abs(p1.im) - Math.abs(p2.im));
+  const count = poles.length;
+  const re = new Float64Array(count);
+  const im = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    re[i] = poles[i]!.re;
+    im[i] = poles[i]!.im;
+  }
+  return { re, im, count };
 }

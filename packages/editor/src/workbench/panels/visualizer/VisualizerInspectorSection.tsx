@@ -660,6 +660,21 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                     colorMode={colorMode}
                     solderMaskColor={pcbSolderMaskColor}
                     onChangeSolderMaskColor={onChangePcbSolderMaskColor}
+                    onUpdateProjectFile={onUpdateProjectFile}
+                    onOpenInVr={embed ? undefined : () => setShowVrRotunda(true)}
+                    onSourceChange={(nextCode) => {
+                      const targetEditor = editorRef.current ?? editor;
+                      const model = targetEditor?.getModel?.();
+                      if (targetEditor && model && targetEditor.getValue() !== nextCode) {
+                        targetEditor.pushUndoStop();
+                        targetEditor.executeEdits("kicad-interactive-editor", [
+                          { range: model.getFullModelRange(), text: nextCode, forceMoveMarkers: true },
+                        ]);
+                        targetEditor.pushUndoStop();
+                      } else if (activeFileName && onUpdateProjectFile) {
+                        onUpdateProjectFile(activeFileName, nextCode);
+                      }
+                    }}
                   />
                 </Suspense>
               ) : (

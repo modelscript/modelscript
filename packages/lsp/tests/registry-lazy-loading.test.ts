@@ -97,7 +97,7 @@ describe("LSP registry cluster lazy-loading", () => {
     assert.equal(HERITAGE_LANGUAGE_IDS.size, 63, "Expected all 63 heritage language IDs in routing table");
 
     const totalDomainLanguages = Object.values(DOMAIN_CLUSTER_LANGUAGE_IDS).reduce((sum, set) => sum + set.size, 0);
-    assert.equal(totalDomainLanguages, 99, "Expected all 99 non-core domain language IDs across the 7 clusters");
+    assert.equal(totalDomainLanguages, 103, "Expected all 103 non-core domain language IDs across the 7 clusters");
 
     // Ensure no language ID is duplicated across clusters
     const seenIds = new Set<string>(CORE_LANGUAGE_IDS);

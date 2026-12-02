@@ -130,6 +130,17 @@ export { CSGWorker, type CSGExecutionGraph, type CSGNode } from "./worker.js";
 // Manifold CSG Worker
 export { ManifoldWorker, type ManifoldSurfaceMesh } from "./manifold-worker.js";
 
+// Headless Multi-View Orthographic SVG Renderer & Mesh Quality Analyzer
+export {
+  analyzeMeshQuality,
+  exportMeshToAsciiStl,
+  renderMeshOrthographicSvg,
+  type MeshQualityMetrics,
+  type OrthographicRenderOptions,
+  type OrthographicRenderResult,
+  type OrthographicViewName,
+} from "./orthographic-render.js";
+
 // Parameter Inversion & ROM Load Pipeline
 export {
   ParameterInversionEngine,
@@ -359,3 +370,9 @@ export {
   type LoadedMeshBuffers,
   type RobotSceneInput,
 } from "./urdf-scene-builder.js";
+
+// SimReady OpenUSD, Pure-TS PNG Rasterizer & EasyEDA Pro Importer
+export type { PCBLayout } from "./ecad/gerber.js";
+export * from "./ecad/importers/easyeda-pro.js";
+export * from "./png-rasterizer.js";
+export * from "./usd-simready.js";

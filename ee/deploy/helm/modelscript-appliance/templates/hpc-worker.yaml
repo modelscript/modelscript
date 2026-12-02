@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
+{{- if .Values.offlineBundle.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.offlineBundle.claimName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: modelscript-offline-bundle
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  accessModes:
+    - {{ .Values.offlineBundle.accessMode }}
+  {{- if .Values.offlineBundle.storageClassName }}
+  storageClassName: {{ .Values.offlineBundle.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.offlineBundle.size }}
+---
+{{- end }}
+{{- if .Values.hpcWorker.enabled }}
+{{- if .Values.hpcWorker.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.hpcWorker.serviceAccount.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.hpcWorker.name }}
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+automountServiceAccountToken: {{ .Values.hpcWorker.serviceAccount.automountServiceAccountToken }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.hpcWorker.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.hpcWorker.name }}
+    app.kubernetes.io/component: compute-worker
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+spec:
+  replicas: {{ .Values.hpcWorker.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Values.hpcWorker.name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Values.hpcWorker.name }}
+        app.kubernetes.io/component: compute-worker
+        app.kubernetes.io/part-of: modelscript-enterprise
+    spec:
+      serviceAccountName: {{ .Values.hpcWorker.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: {{ .Values.hpcWorker.podSecurityContext.runAsNonRoot | default true }}
+        runAsUser: {{ .Values.hpcWorker.podSecurityContext.runAsUser | default 10001 }}
+        runAsGroup: {{ .Values.hpcWorker.podSecurityContext.runAsGroup | default 10001 }}
+        fsGroup: {{ .Values.hpcWorker.podSecurityContext.fsGroup | default 10001 }}
+        seccompProfile:
+          type: {{ .Values.hpcWorker.podSecurityContext.seccompProfile.type | default "RuntimeDefault" }}
+      containers:
+        - name: hpc-worker
+          image: "{{ .Values.hpcWorker.image.repository }}:{{ .Values.hpcWorker.image.tag }}"
+          imagePullPolicy: {{ .Values.hpcWorker.image.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.fullnameOverride }}-config
+          env:
+            - name: AIRGAP_ENFORCED
+              value: "true"
+            - name: ENTERPRISE_APPLIANCE
+              value: "true"
+            - name: MSX_AIRGAP_OFFLINE_BUNDLE_DIR
+              value: {{ .Values.offlineBundle.mountPath | quote }}
+            - name: MSX_CONTROL_PLANE_URL
+              value: "http://{{ .Values.fullnameOverride }}-service.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}"
+          resources:
+            requests:
+              cpu: {{ .Values.hpcWorker.resources.requests.cpu | quote }}
+              memory: {{ .Values.hpcWorker.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.hpcWorker.resources.limits.cpu | quote }}
+              memory: {{ .Values.hpcWorker.resources.limits.memory | quote }}
+          securityContext:
+            runAsNonRoot: {{ .Values.hpcWorker.containerSecurityContext.runAsNonRoot | default true }}
+            runAsUser: {{ .Values.hpcWorker.containerSecurityContext.runAsUser | default 10001 }}
+            allowPrivilegeEscalation: {{ .Values.hpcWorker.containerSecurityContext.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ .Values.hpcWorker.containerSecurityContext.readOnlyRootFilesystem | default true }}
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            {{- if .Values.offlineBundle.enabled }}
+            - name: offline-bundle
+              mountPath: {{ .Values.offlineBundle.mountPath }}
+              readOnly: true
+            {{- end }}
+            - name: worker-tmp
+              mountPath: /tmp
+      volumes:
+        {{- if .Values.offlineBundle.enabled }}
+        - name: offline-bundle
+          persistentVolumeClaim:
+            claimName: {{ .Values.offlineBundle.claimName }}
+            readOnly: true
+        {{- end }}
+        - name: worker-tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.hpcWorker.tmpSizeLimit }}
+{{- end }}

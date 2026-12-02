@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { createHash } from "node:crypto";
+import { createHash, verify as cryptoVerify } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ArgumentsCamelCase, Argv, CommandModule } from "yargs";
+import { loadCliEnterpriseModule, type CliEnterpriseModule } from "../ee-loader.js";
 import { LanguageResolver } from "../util/language-registry.js";
 import { buildSarifLog, type DiagItemForSarif, type SarifLog } from "../util/sarif.js";
 
@@ -248,6 +249,25 @@ export interface CiArgs {
   json?: boolean | undefined;
   source?: string | undefined;
   out?: string | undefined;
+  publicKey?: string | undefined;
+  "public-key"?: string | undefined;
+  printHtml?: string | undefined;
+  "print-html"?: string | undefined;
+}
+
+export interface VerifyDossierOptions {
+  publicKey?: string | undefined;
+  printHtml?: string | undefined;
+}
+
+export interface VerifyDossierResult {
+  kind: "ci-dossier" | "regulatory-dossier" | "unknown";
+  valid: boolean;
+  exitCode: 0 | 2 | 3;
+  digestValid: boolean;
+  signatureValid?: boolean | undefined;
+  printedHtmlPath?: string | undefined;
+  reason?: string | undefined;
 }
 
 function sha256Hex(data: Buffer | string): string {
@@ -1814,6 +1834,368 @@ function writeArtifactFile(outPath: string, content: string): string {
   return resolved;
 }
 
+interface RegulatoryDossierShape {
+  dossierId: string;
+  issuedAt: string;
+  plantName: string;
+  organizationName: string;
+  overallStatus: string;
+  rsawMarkdown: string;
+  oscalAssessmentResultsJson: string;
+  ceiiWatermarkNotice?: string;
+  manifestDigestSha256: string;
+  signedAttestation: {
+    bundleToken: string;
+    payload?: {
+      artifactSha256?: string;
+    };
+  };
+}
+
+interface EnterpriseDossierModule extends CliEnterpriseModule {
+  verifyRegulatoryDossierOffline?(
+    dossier: unknown,
+    publicKeyPem?: string,
+  ): { valid: boolean; digestValid: boolean; signatureValid: boolean; reason?: string | undefined };
+  renderPrintableRegulatoryDossierHtml?(dossier: unknown): string;
+}
+
+function isCiDossierShape(raw: unknown): raw is CiDossier {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    obj["schemaVersion"] === "1.0" &&
+    Array.isArray(obj["inputs"]) &&
+    Array.isArray(obj["results"]) &&
+    typeof obj["integrity"] === "object" &&
+    obj["integrity"] !== null &&
+    typeof obj["sha256"] === "string"
+  );
+}
+
+function isRegulatoryDossierShape(raw: unknown): raw is RegulatoryDossierShape {
+  if (!raw || typeof raw !== "object") return false;
+  const obj = raw as Record<string, unknown>;
+  const att = obj["signedAttestation"];
+  return (
+    typeof obj["dossierId"] === "string" &&
+    typeof obj["rsawMarkdown"] === "string" &&
+    typeof obj["oscalAssessmentResultsJson"] === "string" &&
+    typeof obj["manifestDigestSha256"] === "string" &&
+    typeof att === "object" &&
+    att !== null &&
+    typeof (att as Record<string, unknown>)["bundleToken"] === "string"
+  );
+}
+
+function extractRegulatoryManifestHashes(rsawMarkdown: string): string[] {
+  const lines = rsawMarkdown.split(/\r?\n/);
+  const headerIdx = lines.findIndex((line) =>
+    line.trim().startsWith("## Cryptographic Chain of Custody & Verification Manifest"),
+  );
+  if (headerIdx < 0) return [];
+  const hashes: string[] = [];
+  const rowPattern = /^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|$/;
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const trimmed = (lines[i] ?? "").trim();
+    if (trimmed === "---" || trimmed.startsWith("## ")) break;
+    const match = rowPattern.exec(trimmed);
+    if (match && match[2]) hashes.push(match[2]);
+  }
+  return hashes;
+}
+
+function verifyRegulatoryDossierStandalone(
+  dossier: RegulatoryDossierShape,
+  publicKeyPem?: string,
+): { valid: boolean; digestValid: boolean; signatureValid: boolean; reason?: string | undefined } {
+  const hasher = createHash("sha256");
+  hasher.update(dossier.rsawMarkdown);
+  hasher.update(dossier.oscalAssessmentResultsJson);
+  for (const hash of extractRegulatoryManifestHashes(dossier.rsawMarkdown)) {
+    hasher.update(hash);
+  }
+  const computedDigest = hasher.digest("hex");
+  const expectedDigest = dossier.manifestDigestSha256.toLowerCase().trim();
+  const manifestMatches = computedDigest === expectedDigest;
+
+  const trimmedToken = dossier.signedAttestation.bundleToken.trim();
+  if (!trimmedToken.startsWith("msx_att_")) {
+    return {
+      valid: false,
+      digestValid: manifestMatches,
+      signatureValid: false,
+      reason: "Attestation token must start with 'msx_att_'.",
+    };
+  }
+  const body = trimmedToken.slice("msx_att_".length);
+  const dotIdx = body.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === body.length - 1) {
+    return {
+      valid: false,
+      digestValid: manifestMatches,
+      signatureValid: false,
+      reason: "Malformed attestation token.",
+    };
+  }
+
+  const resolvedKey =
+    publicKeyPem || process.env["MSX_ATTESTATION_PUBLIC_KEY"] || process.env["MSX_LICENSE_PUBLIC_KEY"];
+  if (!resolvedKey) {
+    return {
+      valid: false,
+      digestValid: manifestMatches,
+      signatureValid: false,
+      reason: "Public key PEM (--public-key) is required when @modelscript/ee is unavailable.",
+    };
+  }
+
+  const payloadB64 = body.slice(0, dotIdx);
+  const sigB64 = body.slice(dotIdx + 1);
+  let signatureValid = false;
+  let tokenPayloadDigest: string | undefined;
+  let sigReason: string | undefined;
+
+  try {
+    signatureValid = cryptoVerify(
+      null,
+      Buffer.from(payloadB64, "utf-8"),
+      resolvedKey,
+      Buffer.from(sigB64, "base64url"),
+    );
+    if (signatureValid) {
+      const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8")) as {
+        artifactSha256?: string;
+      };
+      tokenPayloadDigest = payload.artifactSha256?.toLowerCase().trim();
+    } else {
+      sigReason = "Ed25519 attestation signature verification failed.";
+    }
+  } catch (err) {
+    sigReason = err instanceof Error ? err.message : "Failed to verify attestation signature.";
+  }
+
+  const fieldPayloadDigest = dossier.signedAttestation.payload?.artifactSha256?.toLowerCase().trim();
+  const attestationDigestMatches =
+    (tokenPayloadDigest === undefined || tokenPayloadDigest === computedDigest) &&
+    (fieldPayloadDigest === undefined || fieldPayloadDigest === computedDigest);
+  const digestValid = manifestMatches && attestationDigestMatches;
+  const valid = digestValid && signatureValid;
+
+  const reasons: string[] = [];
+  if (!manifestMatches) {
+    reasons.push(`Manifest SHA-256 mismatch: expected '${expectedDigest}', computed '${computedDigest}'.`);
+  } else if (!attestationDigestMatches) {
+    reasons.push(`Attestation payload artifactSha256 does not match computed dossier digest '${computedDigest}'.`);
+  }
+  if (!signatureValid && sigReason) {
+    reasons.push(sigReason);
+  }
+
+  return {
+    valid,
+    digestValid,
+    signatureValid,
+    ...(reasons.length > 0 ? { reason: reasons.join(" ") } : {}),
+  };
+}
+
+function renderPrintableCiDossierHtml(dossier: CiDossier): string {
+  const esc = (v: string) =>
+    v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const rows = dossier.results
+    .map(
+      (r) =>
+        `<tr><td><code>${esc(r.file)}</code></td><td>${esc(r.language)}</td><td>${esc(r.status.toUpperCase())}</td><td><code>${esc(r.sha256)}</code></td><td>${r.diagnostics.length}</td></tr>`,
+    )
+    .join("\n");
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>ModelScript CI Verification Dossier</title>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, sans-serif; margin: 24px; color: #0f172a; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #f8fafc; }
+    code { font-family: ui-monospace, monospace; font-size: 11px; word-break: break-all; }
+    @media print { body { margin: 0.5in; } }
+  </style>
+</head>
+<body>
+  <h1>ModelScript CI Verification Dossier</h1>
+  <p>Status: <strong>${esc(dossier.status.toUpperCase())}</strong> | Generated: ${esc(dossier.generatedAt)}</p>
+  <p>Digest SHA-256: <code>${esc(dossier.integrity.digest)}</code></p>
+  <table>
+    <thead><tr><th>File</th><th>Language</th><th>Status</th><th>SHA-256</th><th>Diagnostics</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+</body>
+</html>
+`;
+}
+
+/**
+ * Verifies a serialized `CiDossier` or `CompiledRegulatoryDossier` JSON file offline,
+ * checking canonical SHA-256 digests and (for regulatory dossiers) the embedded Ed25519
+ * attestation signature. Optionally renders printable HTML when `--print-html` is passed.
+ */
+export async function verifyDossierFile(
+  dossierPath: string,
+  options: VerifyDossierOptions = {},
+): Promise<VerifyDossierResult> {
+  const absPath = path.resolve(process.cwd(), dossierPath);
+  if (!fs.existsSync(absPath)) {
+    return {
+      kind: "unknown",
+      valid: false,
+      exitCode: 3,
+      digestValid: false,
+      reason: `Dossier file not found: ${dossierPath}`,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(absPath, "utf-8"));
+  } catch (err) {
+    return {
+      kind: "unknown",
+      valid: false,
+      exitCode: 2,
+      digestValid: false,
+      reason: `Failed to parse dossier JSON: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  if (isCiDossierShape(parsed)) {
+    const inputsSha256 = sha256Hex(JSON.stringify(parsed.inputs));
+    const normalizedResults = parsed.results.map((r) => ({
+      file: r.file,
+      language: r.language,
+      status: r.status,
+      diagnostics: (r.diagnostics ?? []).map((d) => ({
+        line: d.line,
+        column: d.column,
+        severity: d.severity,
+        code: d.code,
+        rule: d.rule,
+        message: d.message,
+      })),
+    }));
+    const resultsSha256 = sha256Hex(JSON.stringify(normalizedResults));
+    const digest = sha256Hex(
+      JSON.stringify({ inputsSha256, resultsSha256, inputs: parsed.inputs, results: normalizedResults }),
+    );
+
+    const inputsMatchResults =
+      parsed.inputs.length === parsed.results.length &&
+      parsed.inputs.every((inp, idx) => {
+        const res = parsed.results[idx];
+        return (
+          res !== undefined &&
+          inp.file === res.file &&
+          inp.language === res.language &&
+          inp.sha256 === res.sha256 &&
+          inp.bytes === res.bytes
+        );
+      });
+
+    const reasons: string[] = [];
+    if (inputsSha256 !== parsed.integrity.inputsSha256) {
+      reasons.push(`inputsSha256 mismatch: expected '${parsed.integrity.inputsSha256}', computed '${inputsSha256}'.`);
+    }
+    if (resultsSha256 !== parsed.integrity.resultsSha256) {
+      reasons.push(
+        `resultsSha256 mismatch: expected '${parsed.integrity.resultsSha256}', computed '${resultsSha256}'.`,
+      );
+    }
+    if (digest !== parsed.integrity.digest || digest !== parsed.sha256) {
+      reasons.push(`digest mismatch: expected '${parsed.integrity.digest}', computed '${digest}'.`);
+    }
+    if (!inputsMatchResults) {
+      reasons.push("inputs manifest does not match results entries.");
+    }
+
+    const valid = reasons.length === 0;
+    let printedHtmlPath: string | undefined;
+    if (valid && options.printHtml) {
+      printedHtmlPath = writeArtifactFile(options.printHtml, renderPrintableCiDossierHtml(parsed));
+    }
+
+    return {
+      kind: "ci-dossier",
+      valid,
+      exitCode: valid ? 0 : 2,
+      digestValid: valid,
+      ...(printedHtmlPath !== undefined ? { printedHtmlPath } : {}),
+      ...(reasons.length > 0 ? { reason: reasons.join(" ") } : {}),
+    };
+  }
+
+  if (isRegulatoryDossierShape(parsed)) {
+    let resolvedPublicKeyPem: string | undefined;
+    if (options.publicKey) {
+      if (options.publicKey.includes("-----BEGIN")) {
+        resolvedPublicKeyPem = options.publicKey;
+      } else {
+        const keyPath = path.resolve(process.cwd(), options.publicKey);
+        if (!fs.existsSync(keyPath)) {
+          return {
+            kind: "regulatory-dossier",
+            valid: false,
+            exitCode: 3,
+            digestValid: false,
+            signatureValid: false,
+            reason: `Public key file not found: ${options.publicKey}`,
+          };
+        }
+        resolvedPublicKeyPem = fs.readFileSync(keyPath, "utf-8");
+      }
+    }
+
+    const eeMod = (await loadCliEnterpriseModule()) as EnterpriseDossierModule | null;
+    const verification =
+      typeof eeMod?.verifyRegulatoryDossierOffline === "function"
+        ? eeMod.verifyRegulatoryDossierOffline(parsed, resolvedPublicKeyPem)
+        : verifyRegulatoryDossierStandalone(parsed, resolvedPublicKeyPem);
+
+    let printedHtmlPath: string | undefined;
+    if (verification.valid && options.printHtml) {
+      if (typeof eeMod?.renderPrintableRegulatoryDossierHtml !== "function") {
+        return {
+          kind: "regulatory-dossier",
+          valid: false,
+          exitCode: 2,
+          digestValid: verification.digestValid,
+          signatureValid: verification.signatureValid,
+          reason: "Rendering printable regulatory HTML requires @modelscript/ee.",
+        };
+      }
+      printedHtmlPath = writeArtifactFile(options.printHtml, eeMod.renderPrintableRegulatoryDossierHtml(parsed));
+    }
+
+    return {
+      kind: "regulatory-dossier",
+      valid: verification.valid,
+      exitCode: verification.valid ? 0 : 2,
+      digestValid: verification.digestValid,
+      signatureValid: verification.signatureValid,
+      ...(printedHtmlPath !== undefined ? { printedHtmlPath } : {}),
+      ...(verification.reason !== undefined ? { reason: verification.reason } : {}),
+    };
+  }
+
+  return {
+    kind: "unknown",
+    valid: false,
+    exitCode: 2,
+    digestValid: false,
+    reason: "Unrecognized dossier format (expected CiDossier or CompiledRegulatoryDossier).",
+  };
+}
+
 export const Ci: CommandModule<{}, CiArgs> = {
   command: "ci <action> [paths..]",
   describe: "Headless polyglot CI/CD verification gates, SARIF/JUnit/dossier reporting, and air-gap bundling",
@@ -1821,15 +2203,15 @@ export const Ci: CommandModule<{}, CiArgs> = {
     return yargs
       .positional("action", {
         type: "string",
-        choices: ["gate", "airgap-bundle"] as const,
+        choices: ["gate", "airgap-bundle", "verify-dossier"] as const,
         demandOption: true,
-        description: "CI action to execute: gate | airgap-bundle",
+        description: "CI action to execute: gate | airgap-bundle | verify-dossier",
       })
       .positional("paths", {
         type: "string",
         array: true,
         default: [] as string[],
-        description: "Model files or directories to verify in CI gate",
+        description: "Model files, directories, or dossier JSON file (for verify-dossier)",
       })
       .option("config", {
         type: "string",
@@ -1850,7 +2232,7 @@ export const Ci: CommandModule<{}, CiArgs> = {
       })
       .option("dossier", {
         type: "string",
-        description: "Write SHA-256 hashed verification dossier JSON to path",
+        description: "Path to verification dossier JSON (output for gate, input for verify-dossier)",
       })
       .option("strict", {
         type: "boolean",
@@ -1872,6 +2254,14 @@ export const Ci: CommandModule<{}, CiArgs> = {
       .option("out", {
         type: "string",
         description: "Output directory for airgap-bundle",
+      })
+      .option("public-key", {
+        type: "string",
+        description: "Ed25519 public key PEM path (or inline PEM) for verify-dossier",
+      })
+      .option("print-html", {
+        type: "string",
+        description: "Write zero-CDN printable HTML dossier to path during verify-dossier",
       }) as unknown as Argv<CiArgs>;
   },
   handler: async (args: ArgumentsCamelCase<CiArgs>) => {
@@ -2008,7 +2398,39 @@ export const Ci: CommandModule<{}, CiArgs> = {
       return;
     }
 
-    console.error(`Error: Unknown ci action '${args.action}'. Expected 'gate' or 'airgap-bundle'.`);
+    if (action === "verify-dossier") {
+      try {
+        const targetDossierPath = args.dossier ?? args.paths?.[0];
+        if (!targetDossierPath) {
+          console.error("Error: 'msx ci verify-dossier' requires <dossier.json> (or --dossier <file>).");
+          process.exitCode = 3;
+          return;
+        }
+        const publicKey = args.publicKey ?? args["public-key"];
+        const printHtml = args.printHtml ?? args["print-html"];
+        const result = await verifyDossierFile(targetDossierPath, {
+          ...(publicKey !== undefined ? { publicKey } : {}),
+          ...(printHtml !== undefined ? { printHtml } : {}),
+        });
+        if (asJson) {
+          console.log(JSON.stringify(result, null, 2));
+        } else if (result.valid) {
+          console.log(`✔ Dossier verified (${result.kind}, digestValid=${result.digestValid})`);
+          if (result.printedHtmlPath) {
+            console.log(`  Printable HTML: ${result.printedHtmlPath}`);
+          }
+        } else {
+          console.error(`✘ Dossier verification failed (${result.kind}): ${result.reason ?? "Invalid dossier"}`);
+        }
+        process.exitCode = result.exitCode;
+      } catch (err: unknown) {
+        console.error(`Error [verify-dossier]: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 3;
+      }
+      return;
+    }
+
+    console.error(`Error: Unknown ci action '${args.action}'. Expected 'gate', 'airgap-bundle', or 'verify-dossier'.`);
     process.exitCode = 3;
   },
 };

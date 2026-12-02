@@ -1,0 +1,22 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "incremental": false,
+    "composite": false,
+    "baseUrl": "../../..",
+    "paths": {
+      "@modelscript/asam-osi": ["./languages/asam-osi/dist/src/index.d.ts"],
+      "@modelscript/exchange": ["./packages/exchange/dist/index.d.ts"],
+      "@modelscript/exchange/cosim": ["./packages/exchange/dist/cosim/index.d.ts"],
+      "@modelscript/mcap": ["./languages/mcap/dist/src/index.d.ts"],
+      "@modelscript/opendrive": ["./languages/opendrive/dist/src/index.d.ts"],
+      "@modelscript/openscenario": ["./languages/openscenario/dist/src/index.d.ts"],
+      "@modelscript/runtime": ["./packages/runtime/dist/index.d.ts"]
+    }
+  },
+  "include": ["carla/**/*.ts", "esmini/**/*.ts", "isaac-sim/**/*.ts", "tests/**/*.ts"],
+  "exclude": []
+}

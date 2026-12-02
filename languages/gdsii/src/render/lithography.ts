@@ -10,6 +10,7 @@
  * bridging and pinching lithography hotspots.
  */
 
+import { fft2dInPlace, fftRadix2InPlace } from "@modelscript/runtime";
 import {
   lowerGdsiiToGeometry,
   mergeBBox,
@@ -116,6 +117,10 @@ export function fft1d(re: Float64Array, im: Float64Array, inverse = false): void
     throw new RangeError(`fft1d requires a power-of-2 length, got ${n}`);
   }
   if (n === 1) return;
+  if (n >= 64) {
+    fftRadix2InPlace(re, im, inverse);
+    return;
+  }
 
   // Bit-reversal permutation
   let j = 0;
@@ -186,6 +191,10 @@ function runFft2d(re: Float64Array, im: Float64Array, width: number, height: num
   const expected = width * height;
   if (re.length !== expected || im.length !== expected) {
     throw new RangeError(`fft2d buffer length mismatch: expected ${expected}, got re=${re.length}, im=${im.length}`);
+  }
+  if (expected >= 256) {
+    fft2dInPlace(re, im, width, height, inverse);
+    return;
   }
 
   // Transform rows in-place via TypedArray views

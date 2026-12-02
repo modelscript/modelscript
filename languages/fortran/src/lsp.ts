@@ -9,8 +9,11 @@
 
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
-import { verifyFortranSource } from "./formal/verifier.js";
+import { parseFortranModule } from "./ast.js";
+import { analyzeFortranOwnershipAndBorrows, verifyFortranCFGAndOwnership } from "./formal/fortran-cfg-lowerer.js";
+import { analyzeFortranMemoryAndContracts, verifyFortranSource } from "./formal/verifier.js";
 import { lintFortranSource, type FortranDiagnostic } from "./lints/index.js";
+import { preprocessFortranSegment } from "./preprocessor.js";
 
 function tryParseFortranWasm(source: string, cstTree?: { rootNode?: unknown } | null): SyntaxNode | null {
   if (cstTree?.rootNode) {
@@ -241,10 +244,45 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+export interface FortranValidationOptions {
+  ownership?: boolean | undefined;
+  typestate?: boolean | undefined;
+}
+
+function lineRange(lines: readonly string[], rawLine: number): LspRange {
+  const line0 = Math.min(Math.max(0, rawLine - 1), Math.max(0, lines.length - 1));
+  const lineText = lines[line0] ?? "";
+  let startChar = 0;
+  while (startChar < lineText.length && (lineText[startChar] === " " || lineText[startChar] === "\t")) {
+    startChar++;
+  }
+  if (startChar >= lineText.length) startChar = 0;
+  return {
+    start: { line: line0, character: startChar },
+    end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
+  };
+}
+
+function collectFortranUnitNames(source: string): (string | undefined)[] {
+  try {
+    const hasDirectives = /^\s*#/m.test(source) || /\$#DIM/i.test(source);
+    const cleanSource = hasDirectives ? preprocessFortranSegment(source).lines.join("\n") : source;
+    const mod = parseFortranModule(cleanSource);
+    const names = Array.from(mod.units.keys());
+    return names.length > 0 ? names : [undefined];
+  } catch {
+    return [undefined];
+  }
+}
+
 /**
  * Validates Fortran source returning LSP diagnostics.
  */
-export function validateFortran(source: string, _cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+export function validateFortran(
+  source: string,
+  _cstTree?: { rootNode?: unknown } | null,
+  options?: FortranValidationOptions,
+): LspDiagnostic[] {
   const diags: LspDiagnostic[] = [];
   const rawLints: FortranDiagnostic[] = lintFortranSource(source);
 
@@ -263,12 +301,20 @@ export function validateFortran(source: string, _cstTree?: { rootNode?: unknown 
     if (lint.severity === "warning") sev = 2;
     else if (lint.severity === "info") sev = 3;
 
+    const endLineNum = lint.endLine !== undefined ? Math.max(0, lint.endLine - 1) : lineNum;
+    const endColNum =
+      lint.endColumn !== undefined
+        ? endLineNum === lineNum
+          ? Math.max(colNum + 1, lint.endColumn - 1)
+          : Math.max(0, lint.endColumn - 1)
+        : fallbackEndCol;
+
     diags.push({
       range: {
         start: { line: lineNum, character: colNum },
         end: {
-          line: lint.endLine !== undefined ? Math.max(0, lint.endLine - 1) : lineNum,
-          character: lint.endColumn !== undefined ? Math.max(colNum + 1, lint.endColumn - 1) : fallbackEndCol,
+          line: endLineNum,
+          character: endColNum,
         },
       },
       severity: sev,
@@ -283,6 +329,15 @@ export function validateFortran(source: string, _cstTree?: { rootNode?: unknown 
     const verification = verifyFortranSource(source);
     for (const check of verification.checks) {
       if (check.verdict !== "definite_bug" && check.verdict !== "potential_bug") continue;
+      // Memory/contract checks are surfaced below with dedicated F_VERIFY_* codes
+      if (
+        check.category === "use_after_free" ||
+        check.category === "double_free" ||
+        check.category === "alias_violation" ||
+        check.category === "uninitialized_read"
+      ) {
+        continue;
+      }
       const line0 = Math.max(0, (check.astNodeId ?? 1) - 1);
       const alreadyReportedOnLine = diags.some(
         (d) =>
@@ -312,6 +367,134 @@ export function validateFortran(source: string, _cstTree?: { rootNode?: unknown 
     }
   } catch {
     // Formal verifier is best-effort on incomplete/invalid source
+  }
+
+  // Run Fortran MemoryStoreState & contract verification (ALLOCATABLE lifecycle, aliasing, implicit SAVE, INTENT(OUT))
+  try {
+    const memoryChecks = analyzeFortranMemoryAndContracts(source);
+    for (const check of memoryChecks) {
+      if (check.verdict !== "definite_bug" && check.verdict !== "potential_bug") continue;
+      let code = "F_VERIFY_CONTRACT";
+      if (check.category === "use_after_free") {
+        code = "F_VERIFY_USE_AFTER_FREE";
+      } else if (check.category === "double_free") {
+        code = "F_VERIFY_DOUBLE_FREE";
+      } else if (check.category === "alias_violation") {
+        code = "F_VERIFY_ALIAS";
+      } else if (check.category === "uninitialized_read") {
+        if (check.description.includes("Implicit SAVE")) {
+          code = "F_VERIFY_IMPLICIT_SAVE";
+        } else if (check.description.includes("INTENT(OUT)")) {
+          code = "F_VERIFY_INTENT_OUT";
+        } else {
+          code = "F_VERIFY_UNINITIALIZED";
+        }
+      }
+
+      const lineMatch = /\bon line (\d+)\b/i.exec(check.description);
+      const rawLine = check.astNodeId ?? (lineMatch ? parseInt(lineMatch[1]!, 10) : 1);
+      const line0 = Math.min(Math.max(0, rawLine - 1), Math.max(0, lines.length - 1));
+      const lineText = lines[line0] ?? "";
+      let startChar = 0;
+      while (startChar < lineText.length && (lineText[startChar] === " " || lineText[startChar] === "\t")) {
+        startChar++;
+      }
+      if (startChar >= lineText.length) startChar = 0;
+
+      diags.push({
+        severity: check.verdict === "definite_bug" ? 1 : 2,
+        range: {
+          start: { line: line0, character: startChar },
+          end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
+        },
+        code,
+        message: `[${code}] ${check.description}`,
+        source: "fortran-verifier",
+      });
+    }
+  } catch {
+    // Memory/contract verifier is best-effort on incomplete/malformed buffers
+  }
+
+  const unitNames = options?.ownership !== false || options?.typestate !== false ? collectFortranUnitNames(source) : [];
+
+  // Run Ownership & Borrow Analyzer (MOVE_ALLOC use-after-move, INTENT(INOUT) aliasing, dangling pointers, leaks)
+  if (options?.ownership !== false) {
+    try {
+      const seenOwnership = new Set<string>();
+      for (const unitName of unitNames) {
+        const ownership = analyzeFortranOwnershipAndBorrows(source, unitName);
+        for (const v of ownership.violations) {
+          const range = lineRange(lines, v.line);
+          const dedupKey = `${v.code}:${v.variable}:${range.start.line}:${v.message}`;
+          if (seenOwnership.has(dedupKey)) continue;
+          seenOwnership.add(dedupKey);
+          diags.push({
+            range,
+            severity: v.severity === "error" ? 1 : 2,
+            code: v.code,
+            source: "fortran-ownership",
+            message: `[${v.code}] ${v.message}`,
+          });
+        }
+      }
+    } catch {
+      // Ownership analyzer is best-effort on incomplete/malformed buffers
+    }
+  }
+
+  // Run CFG Typestate Verification (unclosed/invalid OPEN, READ, WRITE, CLOSE file-unit protocol)
+  if (options?.typestate !== false) {
+    try {
+      const seenTypestate = new Set<string>();
+      for (const unitName of unitNames) {
+        const cfgVerification = verifyFortranCFGAndOwnership(source, unitName);
+        const instLineById = new Map<number, number>();
+        const openLineByUnit = new Map<string, number>();
+        for (const block of cfgVerification.cfgResult.cfg.blocks.values()) {
+          for (const inst of block.instructions) {
+            const instLine = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : undefined;
+            if (instLine !== undefined) {
+              instLineById.set(inst.id, instLine);
+              if (inst.op === "f_open" && inst.targetVar) {
+                openLineByUnit.set(inst.targetVar, instLine);
+              }
+            }
+          }
+        }
+
+        const checkLineByDesc = new Map<string, number>();
+        for (const chk of cfgVerification.summary.checks) {
+          const ln = instLineById.get(chk.instId);
+          if (ln !== undefined && !checkLineByDesc.has(chk.description)) {
+            checkLineByDesc.set(chk.description, ln);
+          }
+        }
+
+        for (const v of cfgVerification.typestateViolations) {
+          if (v.protocol !== "FILE_PROTOCOL") continue;
+          const formattedDesc = `[${v.rule}] ${v.message}`;
+          const rawLine =
+            (v.op === "scope_exit" ? openLineByUnit.get(v.resourceId) : undefined) ??
+            checkLineByDesc.get(formattedDesc) ??
+            openLineByUnit.get(v.resourceId) ??
+            1;
+          const range = lineRange(lines, rawLine);
+          const dedupKey = `${v.protocol}:${v.resourceId}:${v.op}:${range.start.line}:${v.message}`;
+          if (seenTypestate.has(dedupKey)) continue;
+          seenTypestate.add(dedupKey);
+          diags.push({
+            range,
+            severity: v.kind === "definite" ? 1 : 2,
+            code: v.protocol,
+            source: "fortran-typestate",
+            message: `[${v.rule}] ${v.message}`,
+          });
+        }
+      }
+    } catch {
+      // Typestate verifier is best-effort on incomplete/malformed buffers
+    }
   }
 
   return diags;
@@ -561,8 +744,8 @@ export function getFortranCompletions(_source: string, _pos: LspPosition): LspCo
  * Unified Fortran Language Server Protocol Service.
  */
 export class FortranLspService {
-  validate(source: string): LspDiagnostic[] {
-    return validateFortran(source);
+  validate(source: string, options?: FortranValidationOptions): LspDiagnostic[] {
+    return validateFortran(source, undefined, options);
   }
 
   getDocumentSymbols(source: string): LspDocumentSymbol[] {

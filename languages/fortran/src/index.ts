@@ -53,7 +53,22 @@ import {
   getFortranTextMateGrammar,
 } from "./ide/index.js";
 import { fortranLanguage } from "./language.js";
-import { FortranErrorCode, lintFortran, lintFortranSource, type FortranDiagnostic } from "./lints/index.js";
+import {
+  extractFortranModuleSymbols,
+  FortranErrorCode,
+  lintFortran,
+  lintFortranSource,
+  type FortranBaseType,
+  type FortranDerivedField,
+  type FortranDiagnostic,
+  type FortranDimensionInfo,
+  type FortranInterfaceGroup,
+  type FortranModuleInfo,
+  type FortranProcSignature,
+  type FortranType,
+  type FortranVarInfo,
+  type LintFortranOptions,
+} from "./lints/index.js";
 import {
   evaluateCondition,
   preprocessFortran,
@@ -71,6 +86,7 @@ export {
   createFortranZipArchive,
   evaluateCondition,
   exportFortranFmu,
+  extractFortranModuleSymbols,
   extractFortranSignature,
   FortranAstParser,
   FortranErrorCode,
@@ -98,25 +114,34 @@ export type {
   CompiledFortranComponent,
   CompiledUserComponentStep,
   FortranArraySpec,
+  FortranBaseType,
   FortranCaseBranch,
   FortranCaseValue,
   FortranDaeLoweringResult,
+  FortranDerivedField,
   FortranDiagnostic,
+  FortranDimensionInfo,
   FortranExecutionContext,
   FortranExpr,
   FortranFmuOptions,
   FortranFmuResult,
   FortranFmuVariable,
+  FortranInterfaceGroup,
   FortranModuleAst,
+  FortranModuleInfo,
+  FortranProcSignature,
   FortranRoutineSignature,
   FortranSimulationOptions,
   FortranSimulationResult,
   FortranStepFunction,
   FortranStmt,
   FortranSubscript,
+  FortranType,
   FortranUnitAst,
+  FortranVarInfo,
   FortranVerificationOptions,
   FortranVerificationReport,
+  LintFortranOptions,
   PreprocessedFortran,
   RuntimeFortranArray,
   SyntaxNode,
@@ -162,5 +187,7 @@ export async function parseFortran(source: string): Promise<SyntaxNode | null> {
   return tree?.rootNode ?? null;
 }
 
+export * from "./formal/fortran-cfg-lowerer.js";
+export * from "./formal/workspace-verifier.js";
 export * from "./lints/workspace.js";
 export * from "./lsp-actions.js";

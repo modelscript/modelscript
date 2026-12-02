@@ -13,6 +13,7 @@ const pkgRoot = path.resolve(__dirname, "..");
 const wasmOut = path.join(pkgRoot, "build", "pcb_kernel.wasm");
 const tsBytesOut = path.join(pkgRoot, "src", "ecad", "pcb-wasm-bytes.generated.ts");
 const assemblySrc = path.join(pkgRoot, "assembly", "pcb_kernel.ts");
+const ecadKernelsSrc = path.join(pkgRoot, "assembly", "ecad_kernels.ts");
 const asConfig = path.join(pkgRoot, "asconfig.json");
 const force = process.argv.includes("--force");
 
@@ -21,6 +22,7 @@ function isUpToDate() {
   if (!fs.existsSync(wasmOut) || !fs.existsSync(tsBytesOut)) return false;
   const outTime = Math.min(fs.statSync(wasmOut).mtimeMs, fs.statSync(tsBytesOut).mtimeMs);
   if (fs.statSync(assemblySrc).mtimeMs > outTime) return false;
+  if (fs.existsSync(ecadKernelsSrc) && fs.statSync(ecadKernelsSrc).mtimeMs > outTime) return false;
   if (fs.existsSync(asConfig) && fs.statSync(asConfig).mtimeMs > outTime) return false;
   return fs.statSync(wasmOut).size > 0;
 }

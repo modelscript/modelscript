@@ -12,6 +12,8 @@
  * Plus high-throughput linear-memory ECAD batch dispatchers built directly atop (1) and (2).
  */
 
+export { ecad_alloc, ecad_astarRouteGrid, ecad_free, ecad_zoneFillRasterize } from "./ecad_kernels";
+
 const NUM_BUCKETS: i32 = 24;
 const TWO_PI: f64 = 6.283185307179586;
 

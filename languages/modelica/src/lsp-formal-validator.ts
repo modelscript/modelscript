@@ -10,6 +10,7 @@ import {
   type DAEBuilder,
   type DaeReachabilitySummary,
   type DaeSingularityIssue,
+  type FunctionSummaryRegistry,
   HybridModeConsistencyVerifier,
   type HybridVerificationIssue,
   type HybridVerificationResult,
@@ -21,6 +22,7 @@ import {
   type VerificationVerdict,
 } from "@modelscript/runtime";
 import { ModelicaErrorCode } from "./errors.js";
+import { verifyModelicaEquationDomains } from "./formal/equation-domain-verifier.js";
 import {
   ModelicaAlgorithmAnalyzer,
   type ModelicaFormalProofResult,
@@ -542,6 +544,53 @@ export function validateModelicaAbstractInterpretation(
   return { proofMap, diagnostics };
 }
 
+export interface ModelicaEquationDomainParams {
+  text: string;
+  externalSummaries?: FunctionSummaryRegistry | undefined;
+  onError?: ((msg: string) => void) | undefined;
+}
+
+/**
+ * Runs equation-level domain, `reinit` bound, Zeno chattering, and external FFI
+ * contract checks and converts findings to LSP diagnostics.
+ */
+export function validateModelicaEquationDomains(params: ModelicaEquationDomainParams): ModelicaLspDiagnostic[] {
+  const { text, externalSummaries, onError } = params;
+  const diagnostics: ModelicaLspDiagnostic[] = [];
+  try {
+    const report = verifyModelicaEquationDomains(text, { externalSummaries });
+    const lines = text.split(/\r?\n/);
+    for (const d of report.diagnostics) {
+      const line0 = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+      const lineText = lines[line0] ?? "";
+      let startChar = 0;
+      while (startChar < lineText.length && (lineText[startChar] === " " || lineText[startChar] === "\t")) {
+        startChar++;
+      }
+      if (startChar >= lineText.length) startChar = 0;
+      diagnostics.push({
+        severity: d.severity === "error" ? SEVERITY_ERROR : SEVERITY_WARNING,
+        range: {
+          start: { line: line0, character: startChar },
+          end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
+        },
+        message: d.message,
+        source: "modelscript-dae-verifier",
+        code: d.code,
+        data: {
+          kind: d.code,
+          severity: d.severity,
+          rule: d.code,
+        },
+      });
+    }
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    onError?.(`[modelica-dae-verifier] Error in equation domain verification: ${errMsg}`);
+  }
+  return diagnostics;
+}
+
 export interface ModelicaDaeReachabilityParams {
   effectiveUri: string;
   text: string;
@@ -556,6 +605,7 @@ export interface ModelicaDaeReachabilityParams {
   daeVerificationCache: Map<string, { fingerprint: string; record: ModelicaDaeVerificationRecord }>;
   budgetMs: number;
   formalVerificationOnSave: boolean;
+  externalSummaries?: FunctionSummaryRegistry | undefined;
   onWarn?: (msg: string) => void;
   onError?: (msg: string) => void;
 }
@@ -577,12 +627,15 @@ export async function validateModelicaDaeReachability(
     daeVerificationCache,
     budgetMs,
     formalVerificationOnSave,
+    externalSummaries,
     onWarn,
     onError,
   } = params;
 
   const daeMap = new Map<string, ModelicaDaeVerificationRecord>();
   const diagnostics: ModelicaLspDiagnostic[] = [];
+
+  diagnostics.push(...validateModelicaEquationDomains({ text, externalSummaries, onError }));
 
   try {
     if (classes.length === 0) return { daeMap, diagnostics };

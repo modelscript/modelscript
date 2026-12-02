@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -20,18 +20,22 @@ import {
   SUPPORTED_POLYGLOT_EXTENSIONS,
   toJunitXml,
   toSarifReport,
+  verifyDossierFile,
   type CiDomainPresetId,
   type CiFileResult,
 } from "../src/commands/ci.js";
 import {
   computeShardPlan,
   createCompressedWorkspaceBundle,
+  estimateSweepLocal,
   packagePolyglotWorkspace,
   resolveSweepTemplate,
   submitPolyglotSweepRemote,
   Sweep,
   SWEEP_TEMPLATES,
+  type SweepCostEstimate,
 } from "../src/commands/sweep.js";
+import { loadCliEnterpriseModule } from "../src/ee-loader.js";
 
 function sha256(buf: Buffer | string): string {
   return createHash("sha256").update(buf).digest("hex");
@@ -825,6 +829,197 @@ describe("Headless Polyglot CI/CD & Batch Sweep CLI (msx ci, msx sweep)", () => 
       assert.deepStrictEqual(fallbackPayload["files"], bundle1.files);
     } finally {
       fallbackServer.close();
+    }
+  });
+
+  test("msx sweep estimate --template psse-n1 --samples 10000 --json and estimateSweepLocal compute matching estimates", async () => {
+    const localEstimate = estimateSweepLocal({
+      templateId: "psse-n1",
+      sampleCount: 10_000,
+    });
+
+    assert.strictEqual(localEstimate.templateId, "psse-n1");
+    assert.strictEqual(localEstimate.totalSamples, 10_000);
+    assert.strictEqual(localEstimate.shardSize, 250);
+    assert.strictEqual(localEstimate.totalShards, 40);
+    assert.strictEqual(localEstimate.profileId, "high-memory");
+    assert.ok(Number.isFinite(localEstimate.estimatedSpeedupFactor) && localEstimate.estimatedSpeedupFactor > 1);
+    assert.ok(Number.isFinite(localEstimate.estimatedCredits) && localEstimate.estimatedCredits > 0);
+    assert.ok(Number.isFinite(localEstimate.estimatedWallClockSeconds) && localEstimate.estimatedWallClockSeconds > 0);
+    assert.match(localEstimate.arrayDirective, /^#SBATCH --array=0-39%\d+$/);
+
+    const customEstimate = estimateSweepLocal({
+      templateId: "grid-n1-contingency",
+      sampleCount: 10_000,
+      shardSize: 500,
+      maxParallel: 10,
+      profile: "standard",
+    });
+    assert.strictEqual(customEstimate.templateId, "psse-n1");
+    assert.strictEqual(customEstimate.totalShards, 20);
+    assert.strictEqual(customEstimate.arrayDirective, "#SBATCH --array=0-19%10");
+
+    const logs: string[] = [];
+    const orig = console.log;
+    const origExit = process.exitCode;
+    console.log = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+    process.exitCode = 0;
+
+    try {
+      await Sweep.handler({
+        _: ["sweep", "estimate"],
+        $0: "msx",
+        action: "estimate",
+        template: "psse-n1",
+        samples: 10_000,
+        json: true,
+      });
+      assert.strictEqual(process.exitCode, 0);
+    } finally {
+      console.log = orig;
+      process.exitCode = origExit;
+    }
+
+    const cliEstimate = JSON.parse(logs.join("\n")) as SweepCostEstimate;
+    assert.deepStrictEqual(cliEstimate, localEstimate);
+
+    // Also verify yargs CLI argument parsing for `msx sweep estimate --template psse-n1 --samples 10000 --json`
+    const { default: yargs } = await import("yargs");
+    const yargsLogs: string[] = [];
+    console.log = (...args: unknown[]) => yargsLogs.push(args.map(String).join(" "));
+    process.exitCode = 0;
+    try {
+      await yargs(["sweep", "estimate", "--template", "psse-n1", "--samples", "10000", "--json"])
+        .command(Sweep)
+        .exitProcess(false)
+        .parseAsync();
+      assert.strictEqual(process.exitCode, 0);
+    } finally {
+      console.log = orig;
+      process.exitCode = origExit;
+    }
+    const yargsEstimate = JSON.parse(yargsLogs.join("\n")) as SweepCostEstimate;
+    assert.deepStrictEqual(yargsEstimate, localEstimate);
+  });
+
+  test("msx ci verify-dossier validates CiDossier and CompiledRegulatoryDossier offline and rejects tampered dossiers", async () => {
+    const verifyDir = path.join(tempRoot, "verify-dossier");
+    fs.mkdirSync(verifyDir, { recursive: true });
+
+    // 1. CiDossier verification (valid + tampered)
+    const ciDossier = buildCiDossier([
+      {
+        file: "Plant.mo",
+        language: "modelica",
+        sha256: sha256("model Plant end Plant;"),
+        bytes: 22,
+        status: "pass",
+        durationMs: 3.2,
+        diagnostics: [],
+      },
+    ]);
+    const ciDossierPath = path.join(verifyDir, "ci-valid.dossier.json");
+    fs.writeFileSync(ciDossierPath, JSON.stringify(ciDossier, null, 2), "utf-8");
+
+    const ciHtmlOut = path.join(verifyDir, "ci-dossier.html");
+    const ciRes = await verifyDossierFile(ciDossierPath, { printHtml: ciHtmlOut });
+    assert.strictEqual(ciRes.kind, "ci-dossier");
+    assert.strictEqual(ciRes.valid, true);
+    assert.strictEqual(ciRes.exitCode, 0);
+    assert.strictEqual(ciRes.digestValid, true);
+    assert.ok(fs.existsSync(ciHtmlOut));
+
+    // Tamper CiDossier results
+    const tamperedCiDossier = {
+      ...ciDossier,
+      results: ciDossier.results.map((r) => ({ ...r, status: "fail" as const })),
+    };
+    const tamperedCiPath = path.join(verifyDir, "ci-tampered.dossier.json");
+    fs.writeFileSync(tamperedCiPath, JSON.stringify(tamperedCiDossier, null, 2), "utf-8");
+    const tamperedCiRes = await verifyDossierFile(tamperedCiPath);
+    assert.strictEqual(tamperedCiRes.valid, false);
+    assert.strictEqual(tamperedCiRes.exitCode, 2);
+
+    // 2. CompiledRegulatoryDossier verification with Ed25519 keypair + --print-html via yargs CLI
+    const eeMod = await loadCliEnterpriseModule();
+    if (eeMod?.buildRegulatoryDossier) {
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const pubPem = publicKey.export({ format: "pem", type: "spki" }).toString();
+      const privPem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+      const pubPemPath = path.join(verifyDir, "attestation.pub.pem");
+      fs.writeFileSync(pubPemPath, pubPem, "utf-8");
+
+      const regDossier = eeMod.buildRegulatoryDossier(
+        {
+          organizationName: "Grid Utility West",
+          plantName: "SUBSTATION_ALPHA",
+          overallStatus: "COMPLIANT",
+          findings: [
+            {
+              standard: "MOD-025-2",
+              element: "Gen1",
+              rule: "active-power-limit",
+              severity: "pass",
+              description: "Verified nominal output.",
+            },
+          ],
+          simulationArtifactHashes: {
+            "Substation.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          },
+          isCeiiRestricted: true,
+        },
+        privPem,
+      ) as Record<string, unknown>;
+
+      const regPath = path.join(verifyDir, "reg-valid.dossier.json");
+      fs.writeFileSync(regPath, JSON.stringify(regDossier, null, 2), "utf-8");
+      const regHtmlOut = path.join(verifyDir, "reg-printable.html");
+
+      const { default: yargs } = await import("yargs");
+      const orig = console.log;
+      const origExit = process.exitCode;
+      const logs: string[] = [];
+      console.log = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+      process.exitCode = 0;
+
+      try {
+        await yargs(["ci", "verify-dossier", regPath, "--public-key", pubPemPath, "--print-html", regHtmlOut, "--json"])
+          .command(Ci)
+          .exitProcess(false)
+          .parseAsync();
+        assert.strictEqual(process.exitCode, 0);
+      } finally {
+        console.log = orig;
+        process.exitCode = origExit;
+      }
+
+      const cliOut = JSON.parse(logs.join("\n")) as {
+        kind: string;
+        valid: boolean;
+        digestValid: boolean;
+        signatureValid: boolean;
+        exitCode: number;
+      };
+      assert.strictEqual(cliOut.kind, "regulatory-dossier");
+      assert.strictEqual(cliOut.valid, true);
+      assert.strictEqual(cliOut.digestValid, true);
+      assert.strictEqual(cliOut.signatureValid, true);
+      assert.strictEqual(cliOut.exitCode, 0);
+      assert.ok(fs.existsSync(regHtmlOut));
+      const regHtml = fs.readFileSync(regHtmlOut, "utf-8");
+      assert.ok(regHtml.includes("@media print"));
+      assert.ok(!/https?:\/\//i.test(regHtml));
+
+      // Tampered regulatory dossier exits 2
+      const tamperedRegPath = path.join(verifyDir, "reg-tampered.dossier.json");
+      fs.writeFileSync(
+        tamperedRegPath,
+        JSON.stringify({ ...regDossier, manifestDigestSha256: "f".repeat(64) }, null, 2),
+        "utf-8",
+      );
+      const tamperedRegRes = await verifyDossierFile(tamperedRegPath, { publicKey: pubPemPath });
+      assert.strictEqual(tamperedRegRes.valid, false);
+      assert.strictEqual(tamperedRegRes.exitCode, 2);
     }
   });
 });

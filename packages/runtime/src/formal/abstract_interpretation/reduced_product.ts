@@ -4,7 +4,10 @@ import { Float64OctagonDBM, OCTAGON_INF, OCTAGON_INF_F64, OctagonDBM } from "../
 import { ArraySegmentState } from "./array_segment_domain.js";
 import type { AbstractDomain } from "./domain.js";
 import { NumericalInterval as Interval, IntervalDomain, IntervalEnvironment } from "./interval_domain.js";
+import { KnownBitsDomain, KnownBitsEnv, KnownBitsValue } from "./known_bits_domain.js";
+import { MemoryStoreDomain, MemoryStoreState } from "./memory_store_domain.js";
 import { TvpiDomain, TvpiState } from "./tvpi_domain.js";
+import { TypestateDomain, TypestateState } from "./typestate_domain.js";
 
 /**
  * State of the Reduced Product Domain combining:
@@ -12,6 +15,9 @@ import { TvpiDomain, TvpiState } from "./tvpi_domain.js";
  *   2. Relational Octagon Difference Bound Matrix (±x_i ± x_j ≤ c)
  *   3. Symbolic Array Segment Partitions
  *   4. Relational Two-Variables-Per-Inequality (TVPI) Planar Network (a*x + b*y ≤ c)
+ *   5. Field-Sensitive Points-To, Nullability & Allocation Typestate (`MemoryStoreState`)
+ *   6. Bitwise Known-Bits & Modular Congruence (`KnownBitsEnv`)
+ *   7. Multi-Protocol Resource Typestate (`TypestateState`)
  */
 export class ReducedProductState {
   constructor(
@@ -21,6 +27,9 @@ export class ReducedProductState {
     public readonly arraySegments: Map<string, ArraySegmentState> = new Map(),
     public readonly isBottomState: boolean = false,
     public readonly tvpi: TvpiState = TvpiState.top(),
+    public readonly memory: MemoryStoreState = MemoryStoreState.top(),
+    public readonly knownBits: KnownBitsEnv = KnownBitsEnv.top(),
+    public readonly typestate: TypestateState = TypestateState.top(),
   ) {}
 
   static top(maxVars: number = 32): ReducedProductState {
@@ -31,6 +40,9 @@ export class ReducedProductState {
       new Map(),
       false,
       TvpiState.top(),
+      MemoryStoreState.top(),
+      KnownBitsEnv.top(),
+      TypestateState.top(),
     );
   }
 
@@ -42,6 +54,9 @@ export class ReducedProductState {
       new Map(),
       false,
       TvpiState.top(),
+      MemoryStoreState.top(),
+      KnownBitsEnv.top(),
+      TypestateState.top(),
     );
   }
 
@@ -53,13 +68,22 @@ export class ReducedProductState {
       new Map(),
       true,
       TvpiState.bottom(),
+      MemoryStoreState.bottom(),
+      KnownBitsEnv.bottom(),
+      TypestateState.bottom(),
     );
     return s;
   }
 
   isBottom(): boolean {
     return (
-      this.isBottomState || this.intervals.isBottomState || this.octagon.hasNegativeCycle() || this.tvpi.isBottomState
+      this.isBottomState ||
+      this.intervals.isBottomState ||
+      this.octagon.hasNegativeCycle() ||
+      this.tvpi.isBottomState ||
+      this.memory.isBottom() ||
+      this.knownBits.isBottomState ||
+      this.typestate.isBottomState
     );
   }
 
@@ -76,6 +100,9 @@ export class ReducedProductState {
       newArrays,
       this.isBottomState,
       this.tvpi.clone(),
+      this.memory.clone(),
+      this.knownBits.clone(),
+      this.typestate.clone(),
     );
   }
 
@@ -99,11 +126,27 @@ export class ReducedProductState {
       return ReducedProductState.bottom(this.octagon.numVars);
     }
 
+    // 0. KnownBits -> Intervals pre-tightening (so Octagon & TVPI receive bitwise bounds too)
+    let seededIntervals = this.intervals;
+    for (const [name, kbVal] of this.knownBits.entries()) {
+      if (kbVal.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+      if (!kbVal.isTop()) {
+        const currIval = seededIntervals.get(name);
+        const kbIval = kbVal.toNumericalInterval(currIval.low < 0);
+        if (kbIval.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        if (Number.isFinite(kbIval.low) && Number.isFinite(kbIval.high)) {
+          const met = currIval.meet(kbIval);
+          if (met.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+          if (!met.equals(currIval)) seededIntervals = seededIntervals.set(name, met);
+        }
+      }
+    }
+
     // 1. Intervals -> Octagon
     const isF64 = this.octagon instanceof Float64OctagonDBM;
     const infBound = isF64 ? OCTAGON_INF_F64 / 2 : OCTAGON_INF / 2;
 
-    for (const [name, ival] of this.intervals.entries()) {
+    for (const [name, ival] of seededIntervals.entries()) {
       if (ival.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
       const idx = this.getVarIndex(name);
       if (idx < this.octagon.numVars) {
@@ -128,7 +171,7 @@ export class ReducedProductState {
     }
 
     // 3. Octagon -> Intervals tightening
-    let tightenedEnv = this.intervals;
+    let tightenedEnv = seededIntervals;
     for (const [name, idx] of this.varIndices.entries()) {
       const dbmLow = this.octagon.getLowerBound(idx);
       const dbmHigh = this.octagon.getUpperBound(idx);
@@ -205,7 +248,30 @@ export class ReducedProductState {
       }
     }
 
-    return new ReducedProductState(tightenedEnv, this.octagon, this.varIndices, this.arraySegments, false, this.tvpi);
+    // 4. Intervals -> KnownBits tightening (skip for continuous Float64 octagons / fractional bounds)
+    let tightenedKnownBits = this.knownBits;
+    if (!isF64) {
+      for (const [name, ival] of tightenedEnv.entries()) {
+        if (Number.isFinite(ival.low) && Number.isFinite(ival.high) && Math.ceil(ival.low) <= Math.floor(ival.high)) {
+          const curKb = tightenedKnownBits.get(name);
+          const refinedKb = curKb.meetWithInterval(ival);
+          if (refinedKb.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+          if (!refinedKb.equals(curKb)) tightenedKnownBits = tightenedKnownBits.set(name, refinedKb);
+        }
+      }
+    }
+
+    return new ReducedProductState(
+      tightenedEnv,
+      this.octagon,
+      this.varIndices,
+      this.arraySegments,
+      false,
+      this.tvpi,
+      this.memory,
+      tightenedKnownBits,
+      this.typestate,
+    );
   }
 }
 
@@ -216,6 +282,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
   readonly name = "ReducedProductDomain";
   private intervalDomain = new IntervalDomain();
   private tvpiDomain = new TvpiDomain();
+  private memoryDomain = new MemoryStoreDomain();
+  private knownBitsDomain = new KnownBitsDomain();
+  private typestateDomain = new TypestateDomain();
 
   constructor(private maxVars: number = 64) {}
 
@@ -233,7 +302,13 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
 
   isTop(state: ReducedProductState): boolean {
     if (state.isBottom()) return false;
-    return this.intervalDomain.isTop(state.intervals) && this.tvpiDomain.isTop(state.tvpi);
+    return (
+      this.intervalDomain.isTop(state.intervals) &&
+      this.tvpiDomain.isTop(state.tvpi) &&
+      this.memoryDomain.isTop(state.memory) &&
+      this.knownBitsDomain.isTop(state.knownBits) &&
+      this.typestateDomain.isTop(state.typestate)
+    );
   }
 
   /**
@@ -300,7 +375,14 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     if (b.isBottom()) return false;
     const aligned = this.alignOctagons(a, b);
     const octLeq = aligned.isF64 ? aligned.octA.isLeq(aligned.octB) : aligned.octA.isLeq(aligned.octB);
-    return this.intervalDomain.isLeq(a.intervals, b.intervals) && octLeq && this.tvpiDomain.isLeq(a.tvpi, b.tvpi);
+    return (
+      this.intervalDomain.isLeq(a.intervals, b.intervals) &&
+      octLeq &&
+      this.tvpiDomain.isLeq(a.tvpi, b.tvpi) &&
+      this.memoryDomain.isLeq(a.memory, b.memory) &&
+      this.knownBitsDomain.isLeq(a.knownBits, b.knownBits) &&
+      this.typestateDomain.isLeq(a.typestate, b.typestate)
+    );
   }
 
   join(a: ReducedProductState, b: ReducedProductState): ReducedProductState {
@@ -311,6 +393,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const aligned = this.alignOctagons(a, b);
     const joinedOctagon = aligned.isF64 ? aligned.octA.join(aligned.octB) : aligned.octA.join(aligned.octB);
     const joinedTvpi = this.tvpiDomain.join(a.tvpi, b.tvpi);
+    const joinedMemory = this.memoryDomain.join(a.memory, b.memory);
+    const joinedKnownBits = this.knownBitsDomain.join(a.knownBits, b.knownBits);
+    const joinedTypestate = this.typestateDomain.join(a.typestate, b.typestate);
 
     // Merge array segment states
     const joinedArrays = new Map<string, ArraySegmentState>();
@@ -328,6 +413,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       joinedArrays,
       false,
       joinedTvpi,
+      joinedMemory,
+      joinedKnownBits,
+      joinedTypestate,
     );
     return res.reduce();
   }
@@ -345,6 +433,15 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const meetTvpi = this.tvpiDomain.meet(a.tvpi, b.tvpi);
     if (this.tvpiDomain.isBottom(meetTvpi)) return this.bottom();
 
+    const meetMemory = this.memoryDomain.meet(a.memory, b.memory);
+    if (this.memoryDomain.isBottom(meetMemory)) return this.bottom();
+
+    const meetKnownBits = this.knownBitsDomain.meet(a.knownBits, b.knownBits);
+    if (this.knownBitsDomain.isBottom(meetKnownBits)) return this.bottom();
+
+    const meetTypestate = this.typestateDomain.meet(a.typestate, b.typestate);
+    if (this.typestateDomain.isBottom(meetTypestate)) return this.bottom();
+
     const meetArrays = new Map<string, ArraySegmentState>();
     const allArrayKeys = new Set([...a.arraySegments.keys(), ...b.arraySegments.keys()]);
     for (const k of allArrayKeys) {
@@ -355,7 +452,17 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       meetArrays.set(k, m);
     }
 
-    const res = new ReducedProductState(meetIntervals, meetOctagon, aligned.mergedIndices, meetArrays, false, meetTvpi);
+    const res = new ReducedProductState(
+      meetIntervals,
+      meetOctagon,
+      aligned.mergedIndices,
+      meetArrays,
+      false,
+      meetTvpi,
+      meetMemory,
+      meetKnownBits,
+      meetTypestate,
+    );
     return res.reduce();
   }
 
@@ -369,6 +476,34 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       ? aligned.octA.widenWithThresholds(aligned.octB, thresholds)
       : aligned.octA.widenWithThresholds(aligned.octB, thresholds);
     const widenedTvpi = this.tvpiDomain.widen(a.tvpi, b.tvpi, thresholds);
+    const widenedMemory = this.memoryDomain.widen(a.memory, b.memory, thresholds);
+    let widenedKnownBits = this.knownBitsDomain.widen(a.knownBits, b.knownBits, thresholds);
+    for (const name of widenedKnownBits.keys()) {
+      const wIval = widenedIntervals.get(name);
+      const bIval = b.intervals.get(name);
+      if (wIval.high > bIval.high || wIval.low < bIval.low) {
+        const joinedKb = widenedKnownBits.get(name);
+        if (!joinedKb.isTop() && !joinedKb.isBottom()) {
+          const kbIval = joinedKb.toNumericalInterval(wIval.low < 0);
+          if (kbIval.high < wIval.high || kbIval.low > wIval.low) {
+            const mask = (1n << BigInt(joinedKb.width)) - 1n;
+            const aKb = a.knownBits.get(name);
+            const diffMask = ((aKb.knownZero ^ joinedKb.knownZero) | (aKb.knownOne ^ joinedKb.knownOne)) & mask;
+            const lowMask = diffMask !== 0n ? (diffMask & -diffMask) - 1n : 0n;
+            widenedKnownBits = widenedKnownBits.set(
+              name,
+              KnownBitsValue.fromBits(
+                joinedKb.knownZero & lowMask,
+                joinedKb.knownOne & lowMask,
+                joinedKb.width,
+                joinedKb.congruence,
+              ),
+            );
+          }
+        }
+      }
+    }
+    const widenedTypestate = this.typestateDomain.widen(a.typestate, b.typestate, thresholds);
 
     const widenedArrays = new Map<string, ArraySegmentState>();
     const allArrayKeys = new Set([...a.arraySegments.keys(), ...b.arraySegments.keys()]);
@@ -385,6 +520,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       widenedArrays,
       false,
       widenedTvpi,
+      widenedMemory,
+      widenedKnownBits,
+      widenedTypestate,
     );
   }
 
@@ -395,6 +533,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const aligned = this.alignOctagons(a, b);
     const narrowedOctagon = aligned.isF64 ? aligned.octA.narrow(aligned.octB) : aligned.octA.narrow(aligned.octB);
     const narrowedTvpi = this.tvpiDomain.narrow(a.tvpi, b.tvpi);
+    const narrowedMemory = this.memoryDomain.narrow(a.memory, b.memory);
+    const narrowedKnownBits = this.knownBitsDomain.narrow(a.knownBits, b.knownBits);
+    const narrowedTypestate = this.typestateDomain.narrow(a.typestate, b.typestate);
 
     return new ReducedProductState(
       narrowedIntervals,
@@ -403,6 +544,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       new Map(a.arraySegments),
       false,
       narrowedTvpi,
+      narrowedMemory,
+      narrowedKnownBits,
+      narrowedTypestate,
     ).reduce();
   }
 
@@ -415,6 +559,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     if (a.isBottom() !== b.isBottom()) return false;
     if (!this.intervalDomain.equals(a.intervals, b.intervals)) return false;
     if (!this.tvpiDomain.equals(a.tvpi, b.tvpi)) return false;
+    if (!this.memoryDomain.equals(a.memory, b.memory)) return false;
+    if (!this.knownBitsDomain.equals(a.knownBits, b.knownBits)) return false;
+    if (!this.typestateDomain.equals(a.typestate, b.typestate)) return false;
     const aligned = this.alignOctagons(a, b);
     const octEq = aligned.isF64
       ? aligned.octA.isLeq(aligned.octB) && aligned.octB.isLeq(aligned.octA)

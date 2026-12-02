@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export * from "./dae/index.js";
+export * from "./formal/plc-verifier.js";
 export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";

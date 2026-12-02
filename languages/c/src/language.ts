@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { choice, def, field, language, optional, prec, repeat, seq, token } from "@modelscript/dsl";
+import { choice, def, field, language, optional, prec, repeat, repeat1, seq, token } from "@modelscript/dsl";
 import { cPolyglotConfig } from "./tgg/index.js";
 
 /**
@@ -81,6 +81,8 @@ export const cLanguage = language({
         "union",
         "volatile",
         "while",
+        "_Atomic",
+        "_Noreturn",
         "FIRST_STEP",
         "DT",
         "TIME",
@@ -163,39 +165,87 @@ export const cLanguage = language({
     [
       $["AssignmentExpression"]!,
       $["BinaryExpression"]!,
+      $["ConditionalExpression"]!,
       $["UnaryExpression"]!,
       $["PostfixExpression"]!,
       $["PrimaryExpression"]!,
     ],
     [$["_PointerPrefix"]!, $["IDENTIFIER"]!],
-    [$["_OptStorageClass"]!, $["IDENTIFIER"]!],
+    [$["_PointerPrefix"]!, $["AbstractDeclarator"]!],
+    [$["Declarator"]!, $["AbstractDeclarator"]!],
+    [$["_DeclSpecifiers"]!, $["IDENTIFIER"]!],
+    [$["_DeclSpecifiers"]!, $["TypeQualifier"]!],
     [$["TypedefName"]!, $["PrimaryExpression"]!],
+    [$["CastExpression"]!, $["PrimaryExpression"]!],
+    [$["CompoundLiteral"]!, $["PrimaryExpression"]!],
+    [$["LabeledStatement"]!, $["PrimaryExpression"]!],
     [$["_OptionalElse"]!],
   ],
 
   extras: () => [/[ \t\r\n]+/, /\/\/[^\n]*/, /\/\*([^*]|\*+[^*/])*\*+\//],
 
   rules: {
-    SourceFile: ($) => repeat(choice($["FunctionDefinition"]!, $["Declaration"]!, $["_EmptyStatement"]!)),
-
-    _EmptyStatement: () => ";",
+    SourceFile: ($) => repeat(choice($["FunctionDefinition"]!, $["Declaration"]!, $["Statement"]!)),
 
     // ── Declarations & Types ─────────────────────────────────────────────────
 
     Declaration: ($) =>
       seq(
-        field("storage", $["_OptStorageClass"]!),
+        $["_DeclSpecifiers"]!,
         field("type", $["TypeSpecifier"]!),
+        repeat(choice($["TypeQualifier"]!, $["AttributeSpecifier"]!)),
         optional(field("declarators", $["InitDeclaratorList"]!)),
         ";",
       ),
 
-    _OptStorageClass: ($) => optional($["StorageClassSpecifier"]!),
+    _DeclSpecifiers: ($) =>
+      repeat(
+        choice(
+          field("storage", $["StorageClassSpecifier"]!),
+          $["TypeQualifier"]!,
+          $["FunctionSpecifier"]!,
+          $["AttributeSpecifier"]!,
+        ),
+      ),
+
+    AttributeSpecifier: ($) => seq("__attribute__", "(", "(", repeat($["_AttributeToken"]!), ")", ")"),
+
+    _AttributeToken: ($) =>
+      choice(
+        $["IDENTIFIER"]!,
+        $["NUMBER"]!,
+        $["STRING_LITERAL"]!,
+        $["CHAR_LITERAL"]!,
+        ",",
+        ":",
+        "=",
+        ".",
+        "->",
+        "+",
+        "-",
+        "*",
+        "/",
+        seq("(", repeat($["_AttributeToken"]!), ")"),
+        seq("[", repeat($["_AttributeToken"]!), "]"),
+      ),
 
     StorageClassSpecifier: () => choice("typedef", "extern", "static", "auto", "register"),
 
+    TypeQualifier: () => choice("const", "volatile", "restrict", "_Atomic"),
+
+    FunctionSpecifier: () => choice("inline", "_Noreturn"),
+
+    AtomicTypeSpecifier: ($) => seq("_Atomic", "(", field("type", $["TypeName"]!), ")"),
+
     TypeSpecifier: ($) =>
-      choice($["PrimitiveType"]!, $["StructSpecifier"]!, $["UnionSpecifier"]!, $["EnumSpecifier"]!, $["TypedefName"]!),
+      choice(
+        $["PrimitiveType"]!,
+        $["AtomicTypeSpecifier"]!,
+        $["StructSpecifier"]!,
+        $["UnionSpecifier"]!,
+        $["EnumSpecifier"]!,
+        $["TypedefName"]!,
+      ),
 
     PrimitiveType: () =>
       choice(
@@ -210,6 +260,19 @@ export const cLanguage = language({
         "unsigned",
         "_Bool",
         "_Complex",
+        "_Imaginary",
+        "bool",
+        "size_t",
+        "uint8_t",
+        "uint16_t",
+        "uint32_t",
+        "uint64_t",
+        "int8_t",
+        "int16_t",
+        "int32_t",
+        "int64_t",
+        "float32_t",
+        "float64_t",
         seq("unsigned", choice("char", "short", "int", "long")),
         seq("signed", choice("char", "short", "int", "long")),
         seq("long", "long"),
@@ -218,6 +281,26 @@ export const cLanguage = language({
       ),
 
     TypedefName: ($) => field("name", $["IDENTIFIER"]!),
+
+    TypeName: ($) =>
+      seq(
+        repeat($["TypeQualifier"]!),
+        field("type", $["TypeSpecifier"]!),
+        repeat($["TypeQualifier"]!),
+        optional(field("declarator", $["AbstractDeclarator"]!)),
+      ),
+
+    AbstractDeclarator: ($) =>
+      choice(
+        seq(
+          repeat1(seq("*", repeat($["TypeQualifier"]!))),
+          optional(
+            choice(repeat1(seq("[", optional($["Expression"]!), "]")), seq("(", optional($["ParameterList"]!), ")")),
+          ),
+        ),
+        repeat1(seq("[", optional($["Expression"]!), "]")),
+        seq("(", repeat1(seq("*", repeat($["TypeQualifier"]!))), ")", "(", optional($["ParameterList"]!), ")"),
+      ),
 
     StructSpecifier: ($) =>
       def({
@@ -246,9 +329,21 @@ export const cLanguage = language({
     StructDeclarationList: ($) => seq("{", repeat($["StructFieldDeclaration"]!), "}"),
 
     StructFieldDeclaration: ($) =>
-      seq(field("type", $["TypeSpecifier"]!), field("declarators", $["StructDeclaratorList"]!), ";"),
+      seq(
+        repeat($["TypeQualifier"]!),
+        field("type", $["TypeSpecifier"]!),
+        repeat($["TypeQualifier"]!),
+        field("declarators", $["StructDeclaratorList"]!),
+        ";",
+      ),
 
-    StructDeclaratorList: ($) => seq($["Declarator"]!, repeat(seq(",", $["Declarator"]!))),
+    StructDeclaratorList: ($) => seq($["StructDeclarator"]!, repeat(seq(",", $["StructDeclarator"]!))),
+
+    StructDeclarator: ($) =>
+      choice(
+        seq($["Declarator"]!, optional(seq(":", field("bitWidth", $["Expression"]!)))),
+        seq(":", field("bitWidth", $["Expression"]!)),
+      ),
 
     EnumSpecifier: ($) =>
       seq(
@@ -268,44 +363,84 @@ export const cLanguage = language({
     InitDeclarator: ($) =>
       seq(
         field("declarator", $["Declarator"]!),
+        repeat($["AttributeSpecifier"]!),
         optional(seq("=", field("initializer", choice($["InitializerList"]!, $["Expression"]!)))),
       ),
 
     InitializerList: ($) =>
       seq(
         "{",
-        choice($["InitializerList"]!, $["Expression"]!),
-        repeat(seq(",", choice($["InitializerList"]!, $["Expression"]!))),
-        optional(","),
+        optional(
+          seq(
+            choice($["DesignatedInitializer"]!, $["InitializerList"]!, $["Expression"]!),
+            repeat(seq(",", choice($["DesignatedInitializer"]!, $["InitializerList"]!, $["Expression"]!))),
+            optional(","),
+          ),
+        ),
         "}",
       ),
 
-    Declarator: ($) =>
-      seq($["_PointerPrefix"]!, choice($["FunctionDeclarator"]!, $["ArrayDeclarator"]!, $["VariableDeclarator"]!)),
+    Designator: ($) =>
+      choice(seq(".", field("field", $["IDENTIFIER"]!)), seq("[", field("index", $["Expression"]!), "]")),
 
-    _PointerPrefix: () => repeat("*"),
+    DesignatedInitializer: ($) =>
+      seq(repeat1($["Designator"]!), "=", field("value", choice($["InitializerList"]!, $["Expression"]!))),
+
+    Declarator: ($) =>
+      seq(
+        $["_PointerPrefix"]!,
+        choice(
+          $["FunctionPointerDeclarator"]!,
+          $["FunctionDeclarator"]!,
+          $["ArrayDeclarator"]!,
+          $["VariableDeclarator"]!,
+        ),
+      ),
+
+    _PointerPrefix: ($) => repeat(seq("*", repeat($["TypeQualifier"]!))),
 
     VariableDeclarator: ($) => field("name", $["IDENTIFIER"]!),
 
     ArrayDeclarator: ($) =>
-      seq(field("name", $["IDENTIFIER"]!), repeat(seq("[", optional(field("size", $["Expression"]!)), "]"))),
+      seq(field("name", $["IDENTIFIER"]!), repeat1(seq("[", optional(field("size", $["Expression"]!)), "]"))),
 
     FunctionDeclarator: ($) =>
       seq(field("name", $["IDENTIFIER"]!), "(", optional(field("parameters", $["ParameterList"]!)), ")"),
 
+    FunctionPointerDeclarator: ($) =>
+      seq(
+        "(",
+        repeat1(seq("*", repeat($["TypeQualifier"]!))),
+        optional(field("name", $["IDENTIFIER"]!)),
+        ")",
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+      ),
+
     ParameterList: ($) =>
-      seq($["ParameterDeclaration"]!, repeat(seq(",", $["ParameterDeclaration"]!)), optional(seq(",", "..."))),
+      choice(
+        seq($["ParameterDeclaration"]!, repeat(seq(",", $["ParameterDeclaration"]!)), optional(seq(",", "..."))),
+        "...",
+      ),
 
     ParameterDeclaration: ($) =>
-      seq(field("type", $["TypeSpecifier"]!), optional(field("declarator", $["Declarator"]!))),
+      seq(
+        repeat($["TypeQualifier"]!),
+        field("type", $["TypeSpecifier"]!),
+        repeat($["TypeQualifier"]!),
+        optional(choice(field("declarator", $["Declarator"]!), field("abstractDeclarator", $["AbstractDeclarator"]!))),
+      ),
 
     // ── Functions ────────────────────────────────────────────────────────────
 
     FunctionDefinition: ($) =>
       def({
         syntax: seq(
-          field("storage", $["_OptStorageClass"]!),
+          $["_DeclSpecifiers"]!,
           field("returnType", $["TypeSpecifier"]!),
+          repeat(choice($["TypeQualifier"]!, $["AttributeSpecifier"]!)),
+          $["_PointerPrefix"]!,
           field("declarator", $["FunctionDeclarator"]!),
           field("body", $["CompoundStatement"]!),
         ),
@@ -322,9 +457,14 @@ export const cLanguage = language({
         $["CompoundStatement"]!,
         $["ExpressionStatement"]!,
         $["IfStatement"]!,
+        $["SwitchStatement"]!,
+        $["CaseClause"]!,
+        $["DefaultClause"]!,
+        $["LabeledStatement"]!,
         $["WhileStatement"]!,
         $["DoWhileStatement"]!,
         $["ForStatement"]!,
+        $["GotoStatement"]!,
         $["ReturnStatement"]!,
         $["BreakStatement"]!,
         $["ContinueStatement"]!,
@@ -347,6 +487,17 @@ export const cLanguage = language({
       ),
 
     _OptionalElse: ($) => optional(seq("else", field("alternative", $["Statement"]!))),
+
+    SwitchStatement: ($) =>
+      seq("switch", "(", field("condition", $["Expression"]!), ")", field("body", $["Statement"]!)),
+
+    CaseClause: ($) => seq("case", field("value", $["Expression"]!), ":"),
+
+    DefaultClause: () => seq("default", ":"),
+
+    LabeledStatement: ($) => seq(field("label", $["IDENTIFIER"]!), ":"),
+
+    GotoStatement: ($) => seq("goto", field("label", $["IDENTIFIER"]!), ";"),
 
     WhileStatement: ($) => seq("while", "(", field("condition", $["Expression"]!), ")", field("body", $["Statement"]!)),
 
@@ -376,6 +527,7 @@ export const cLanguage = language({
     Expression: ($) =>
       choice(
         $["AssignmentExpression"]!,
+        $["ConditionalExpression"]!,
         $["BinaryExpression"]!,
         $["UnaryExpression"]!,
         $["PostfixExpression"]!,
@@ -389,6 +541,18 @@ export const cLanguage = language({
           field("left", $["UnaryExpression"]!),
           field("operator", choice("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")),
           field("right", $["Expression"]!),
+        ),
+      ),
+
+    ConditionalExpression: ($) =>
+      prec.right(
+        C_PREC.CONDITIONAL,
+        seq(
+          field("condition", $["Expression"]!),
+          "?",
+          field("consequence", $["Expression"]!),
+          ":",
+          field("alternative", $["Expression"]!),
         ),
       ),
 
@@ -421,11 +585,16 @@ export const cLanguage = language({
         ),
       ),
 
+    CastExpression: ($) =>
+      prec.right(C_PREC.UNARY, seq("(", field("type", $["TypeName"]!), ")", field("value", $["UnaryExpression"]!))),
+
     UnaryExpression: ($) =>
       choice(
         prec.right(C_PREC.UNARY, seq(choice("-", "+", "!", "~", "*", "&"), field("operand", $["Expression"]!))),
         prec.right(C_PREC.UNARY, seq(choice("++", "--"), field("operand", $["UnaryExpression"]!))),
-        prec.right(C_PREC.UNARY, seq("sizeof", "(", field("type", choice($["TypeSpecifier"]!, $["Expression"]!)), ")")),
+        prec.right(C_PREC.UNARY, seq("sizeof", "(", field("type", choice($["TypeName"]!, $["Expression"]!)), ")")),
+        prec.right(C_PREC.UNARY, seq("sizeof", field("operand", $["IDENTIFIER"]!))),
+        $["CastExpression"]!,
         $["PostfixExpression"]!,
       ),
 
@@ -436,8 +605,12 @@ export const cLanguage = language({
         $["MemberExpression"]!,
         $["PointerMemberExpression"]!,
         $["PostfixIncrement"]!,
+        $["CompoundLiteral"]!,
         $["PrimaryExpression"]!,
       ),
+
+    CompoundLiteral: ($) =>
+      prec(C_PREC.POSTFIX, seq("(", field("type", $["TypeName"]!), ")", field("initializer", $["InitializerList"]!))),
 
     CallExpression: ($) =>
       prec(
@@ -471,7 +644,8 @@ export const cLanguage = language({
 
     IDENTIFIER: () => /[A-Za-z_][A-Za-z0-9_]*/,
 
-    NUMBER: () => /[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?[fFlLuU]*/,
+    NUMBER: () =>
+      /(?:0[xX][0-9a-fA-F]+(?:\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/,
 
     STRING_LITERAL: () => /"(?:[^"\\]|\\.)*"/,
 

@@ -6,25 +6,33 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  KiCadAutorouteCommand,
   KiCadBomCommand,
+  KiCadConstraintsCommand,
   KiCadDatasetCommand,
   KiCadDrcCommand,
   KiCadEcoCommand,
+  KiCadFabDrawingCommand,
   KiCadFillZonesCommand,
   KiCadFromIpc2581Command,
   KiCadGerberCommand,
+  KiCadIbisCommand,
   KiCadLintCommand,
+  KiCadPanelizeCommand,
   KiCadParasiticsCommand,
+  KiCadPkgIndexCommand,
   KiCadPlotCommand,
   KiCadPosCommand,
   KiCadRepairCommand,
   KiCadStlCommand,
+  KiCadSupplyChainCommand,
   KiCadThermalCommand,
   KiCadToIdxCommand,
   KiCadToIpc2581Command,
   KiCadToSpecctraCommand,
   KiCadTouchstoneCommand,
   KiCadVerifyCommand,
+  KiCadViaEmCommand,
 } from "../src/commands/kicad.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -627,6 +635,382 @@ describe("@modelscript/cli — KiCad ECAD Subcommands", () => {
       assert(repairOut.appliedRepairs.length > 0);
       assert(fs.existsSync(repairedOutFile));
       assert.strictEqual(process.exitCode, undefined);
+      logs.length = 0;
+
+      // 8. autoroute (PathFinder multi-layer autorouter)
+      const autorouteOutFile = path.join(SCRATCH_DIR, "routed.kicad_pcb");
+      const unroutedPcbFile = path.join(SCRATCH_DIR, "unrouted-autoroute.kicad_pcb");
+      fs.writeFileSync(
+        unroutedPcbFile,
+        `(kicad_pcb
+  (version 20240108)
+  (layers
+    (0 "F.Cu" signal)
+    (31 "B.Cu" signal)
+    (44 "Edge.Cuts" user)
+  )
+  (net 0 "")
+  (net 1 "SIG_A")
+  (gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts") (width 0.1))
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 5 10)
+    (property "Reference" "R1" (at 0 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "SIG_A"))
+  )
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 15 10)
+    (property "Reference" "R2" (at 0 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "SIG_A"))
+  )
+)`,
+        "utf-8",
+      );
+      await KiCadAutorouteCommand.handler({
+        file: unroutedPcbFile,
+        output: autorouteOutFile,
+        gridStep: 0.25,
+        trackWidth: 0.25,
+        clearance: 0.2,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const autorouteOut = JSON.parse(logs.pop()!) as {
+        converged: boolean;
+        routedNets: string[];
+        unroutedConnections: number;
+        totalSegments: number;
+      };
+      assert.strictEqual(autorouteOut.converged, true);
+      assert(autorouteOut.routedNets.includes("SIG_A"));
+      assert.strictEqual(autorouteOut.unroutedConnections, 0);
+      assert(autorouteOut.totalSegments > 0);
+      assert(fs.existsSync(autorouteOutFile));
+      assert(fs.readFileSync(autorouteOutFile, "utf-8").includes("(segment"));
+      assert.strictEqual(process.exitCode, undefined);
+      logs.length = 0;
+
+      // 9. supply-chain (offline distributor BOM enrichment + JLCPCB/DigiKey CSV exports)
+      const supplyPcbFile = path.join(SCRATCH_DIR, "supply-chain.kicad_pcb");
+      const jlcpcbCsvFile = path.join(SCRATCH_DIR, "jlcpcb-bom.csv");
+      const digikeyCsvFile = path.join(SCRATCH_DIR, "digikey-bom.csv");
+      fs.writeFileSync(
+        supplyPcbFile,
+        `(kicad_pcb
+  (version 20240108)
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 10 10)
+    (property "Reference" "R1") (property "Value" "10k")
+  )
+  (footprint "Package_DFN_QFN:QFN-16" (layer "F.Cu") (at 20 10)
+    (property "Reference" "U1") (property "Value" "TPS62130")
+  )
+  (footprint "Package_BGA:BGA-64" (layer "F.Cu") (at 30 10)
+    (property "Reference" "U2") (property "Value" "UNMATCHED_ASIC_999")
+  )
+)`,
+        "utf-8",
+      );
+      await KiCadSupplyChainCommand.handler({
+        file: supplyPcbFile,
+        quantity: 10,
+        jlcpcbCsv: jlcpcbCsvFile,
+        digikeyCsv: digikeyCsvFile,
+        extendedFees: true,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const supplyOut = JSON.parse(logs.pop()!) as {
+        boardQuantity: number;
+        uniqueLines: number;
+        matchedLines: number;
+        unmatchedLines: number;
+        bomCostPerBoardUsd: number;
+        extendedFeederFeesUsd: number;
+        totalBuildCostUsd: number;
+        risks: Array<{ code: string; severity: string }>;
+      };
+      assert.strictEqual(supplyOut.boardQuantity, 10);
+      assert.strictEqual(supplyOut.uniqueLines, 3);
+      assert.strictEqual(supplyOut.matchedLines, 2);
+      assert.strictEqual(supplyOut.unmatchedLines, 1);
+      assert(supplyOut.bomCostPerBoardUsd > 0);
+      assert.strictEqual(supplyOut.extendedFeederFeesUsd, 3);
+      assert(supplyOut.totalBuildCostUsd > supplyOut.extendedFeederFeesUsd);
+      assert(supplyOut.risks.some((r) => r.code === "unmatched_part"));
+      assert(fs.existsSync(jlcpcbCsvFile));
+      assert(fs.existsSync(digikeyCsvFile));
+      const jlcCsvText = fs.readFileSync(jlcpcbCsvFile, "utf-8");
+      const dkCsvText = fs.readFileSync(digikeyCsvFile, "utf-8");
+      assert(jlcCsvText.includes("C25804"));
+      assert(jlcCsvText.includes("C32165"));
+      assert(dkCsvText.includes("311-10.0KHRCT-ND"));
+      assert(dkCsvText.includes("296-29700-1-ND"));
+
+      // Also verify pretty format and --extended-fees=false
+      await KiCadSupplyChainCommand.handler({
+        file: supplyPcbFile,
+        quantity: 5,
+        extendedFees: false,
+        format: "pretty",
+        _: [],
+        $0: "msx",
+      });
+      const supplyPrettyOut = logs.join("\n");
+      assert(supplyPrettyOut.includes("Supply-Chain BOM"));
+      assert(supplyPrettyOut.includes("Extended fees: $0.00"));
+      assert.strictEqual(process.exitCode, undefined);
+      logs.length = 0;
+
+      // 10. via-em (3D via discontinuity & stub resonance EM audit + Touchstone .s2p export)
+      const viaEmPcbFile = path.join(SCRATCH_DIR, "via-em.kicad_pcb");
+      const viaS2pFile = path.join(SCRATCH_DIR, "via-audit.s2p");
+      fs.writeFileSync(
+        viaEmPcbFile,
+        `(kicad_pcb
+  (version 20240108)
+  (setup
+    (stackup
+      (layer "F.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 1" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "In1.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 2" (type "core") (thickness 1.1) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "In2.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 3" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "B.Cu" (type "copper") (thickness 0.035))
+    )
+  )
+  (net 0 "")
+  (net 1 "PCIE_TXP")
+  (net 2 "SLOW_GPIO")
+  (net 3 "GND")
+  (gr_rect (start 0 0) (end 40 40) (layer "Edge.Cuts") (width 0.1))
+  (segment (start 5 10) (end 15 10) (width 0.15) (layer "F.Cu") (net 1))
+  (segment (start 15 10) (end 25 10) (width 0.15) (layer "In1.Cu") (net 1))
+  (via (at 15 10) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 1))
+  (via (at 16 10) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 3))
+  (segment (start 5 20) (end 15 20) (width 0.2) (layer "F.Cu") (net 2))
+  (segment (start 15 20) (end 25 20) (width 0.2) (layer "B.Cu") (net 2))
+  (via (at 15 20) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 2))
+)`,
+        "utf-8",
+      );
+
+      // Non-critical check at default 5 GHz Nyquist even with strict: true
+      await KiCadViaEmCommand.handler({
+        file: viaEmPcbFile,
+        nyquist: 5,
+        nets: "PCIE_TXP",
+        strict: true,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const viaEmLowOut = JSON.parse(logs.pop()!) as {
+        nyquistGHz: number;
+        totalViasAnalyzed: number;
+        criticalVias: Array<{ netName: string }>;
+      };
+      assert.strictEqual(viaEmLowOut.nyquistGHz, 5);
+      assert.strictEqual(viaEmLowOut.totalViasAnalyzed, 1);
+      assert.strictEqual(viaEmLowOut.criticalVias.length, 0);
+      assert.strictEqual(process.exitCode, undefined);
+
+      // Non-strict run at 25 GHz Nyquist filtered to PCIE_TXP with s2p export
+      await KiCadViaEmCommand.handler({
+        file: viaEmPcbFile,
+        nyquist: 25,
+        nets: "PCIE_TXP",
+        s2pOutput: viaS2pFile,
+        strict: false,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const viaEmOut = JSON.parse(logs.pop()!) as {
+        nyquistGHz: number;
+        totalViasAnalyzed: number;
+        criticalVias: Array<{ netName: string; stubLengthMm: number; backdrillRecommended: boolean }>;
+        vias: Array<{ netName: string; stubLengthMm: number; s21AtNyquistDb: number }>;
+        s2pOutputPath?: string;
+      };
+      assert.strictEqual(viaEmOut.nyquistGHz, 25);
+      assert.strictEqual(viaEmOut.totalViasAnalyzed, 1);
+      assert.strictEqual(viaEmOut.vias[0]!.netName, "PCIE_TXP");
+      assert(viaEmOut.vias[0]!.stubLengthMm > 1.0);
+      assert(viaEmOut.criticalVias.length >= 1);
+      assert.strictEqual(viaEmOut.s2pOutputPath, viaS2pFile);
+      assert.strictEqual(process.exitCode, undefined);
+      assert(fs.existsSync(viaS2pFile));
+      const s2pContent = fs.readFileSync(viaS2pFile, "utf-8");
+      assert(s2pContent.includes("# GHZ S DB R 50"));
+      assert(s2pContent.split("\n").filter((l) => l.trim() && !l.startsWith("!") && !l.startsWith("#")).length >= 100);
+
+      // Strict run sets process.exitCode = 1 when critical vias exist
+      await KiCadViaEmCommand.handler({
+        file: viaEmPcbFile,
+        nyquist: 25,
+        strict: true,
+        format: "pretty",
+        _: [],
+        $0: "msx",
+      });
+      assert.strictEqual(process.exitCode, 1);
+      assert(logs.join("\n").includes("Via 3D EM Audit"));
+      process.exitCode = undefined;
+      logs.length = 0;
+
+      // 11. panelize & fab-drawing
+      const panelOutDir = path.join(SCRATCH_DIR, "panel-gerbers");
+      await KiCadPanelizeCommand.handler({
+        file: pcbFile,
+        rows: 2,
+        cols: 2,
+        style: "v-score",
+        rotateAlternate: true,
+        outputDir: panelOutDir,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const panelOut = JSON.parse(logs.pop()!) as {
+        instanceCount: number;
+        fiducials: number;
+        toolingHoles: number;
+        gerberFileCount: number;
+      };
+      assert.strictEqual(panelOut.instanceCount, 4);
+      assert.strictEqual(panelOut.fiducials, 3);
+      assert.strictEqual(panelOut.toolingHoles, 4);
+      assert(panelOut.gerberFileCount >= 4);
+      assert(fs.existsSync(panelOutDir));
+
+      const fabSvgOut = path.join(SCRATCH_DIR, "fab-drawing.svg");
+      const assySvgOut = path.join(SCRATCH_DIR, "assembly-drawing.svg");
+      await KiCadFabDrawingCommand.handler({
+        file: viaEmPcbFile,
+        title: "CLI_TEST_BOARD",
+        revision: "R2",
+        ipcClass: "Class 2",
+        fabOutput: fabSvgOut,
+        assemblyOutput: assySvgOut,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const fabDrawOut = JSON.parse(logs.pop()!) as {
+        totalHoles: number;
+        layerCount: number;
+        drillTable: unknown[];
+      };
+      assert(fabDrawOut.layerCount >= 2);
+      assert(fabDrawOut.totalHoles > 0);
+      assert(fs.existsSync(fabSvgOut));
+      assert(fs.existsSync(assySvgOut));
+      assert(fs.readFileSync(fabSvgOut, "utf-8").includes("<svg"));
+      assert(fs.readFileSync(assySvgOut, "utf-8").includes("<svg"));
+      logs.length = 0;
+
+      // 12. constraints, ibis, & pkg-index
+      const constraintsFile = path.join(SCRATCH_DIR, "hs-constraints.json");
+      fs.writeFileSync(
+        constraintsFile,
+        JSON.stringify({
+          netClasses: [{ name: "SIG", nets: ["SIG_*"], targetZ0Ohm: 50, z0TolOhm: 25 }],
+        }),
+        "utf-8",
+      );
+      await KiCadConstraintsCommand.handler({
+        file: pcbFile,
+        constraints: constraintsFile,
+        strict: false,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const constrOut = JSON.parse(logs.pop()!) as {
+        violationCount: number;
+        netMetrics: Record<string, { lengthMm: number }>;
+      };
+      assert(Object.keys(constrOut.netMetrics).length >= 1);
+
+      const ibisFile = path.join(SCRATCH_DIR, "cli_drv.ibs");
+      fs.writeFileSync(
+        ibisFile,
+        `[IBIS Ver] 5.0
+[File Name] cli_drv.ibs
+[Component] U_TX
+[Manufacturer] ModelScript
+[Package]
+R_pkg 0.1 0.05 0.2
+L_pkg 1.0nH 0.5nH 2.0nH
+C_pkg 0.5pF 0.3pF 0.8pF
+[Pin] signal_name model_name
+1 DQ0 DRV_33
+[Model] DRV_33
+Model_type I/O
+C_comp 1.2pF 0.9pF 1.6pF
+Vinh = 2.0
+Vinl = 0.8
+[Voltage Range] 3.3 3.0 3.6
+[Pulldown]
+0.0 0.0 0.0 0.0
+1.65 33m 25m 42m
+3.3 66m 50m 84m
+[Pullup]
+0.0 0.0 0.0 0.0
+1.65 -33m -25m -42m
+3.3 -66m -50m -84m
+[Ramp]
+dV/dt_r 1.98/0.15n 1.80/0.22n 2.16/0.10n
+dV/dt_f 1.98/0.15n 1.80/0.22n 2.16/0.10n
+[End]
+`,
+        "utf-8",
+      );
+      await KiCadIbisCommand.handler({
+        ibisFile,
+        driver: "DRV_33",
+        corner: "typ",
+        rate: 2.0,
+        length: 20,
+        z0: 50,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const ibisOut = JSON.parse(logs.pop()!) as {
+        eyeHeightMv: number;
+        eyeMaskPassed: boolean;
+      };
+      assert(ibisOut.eyeHeightMv > 500);
+      assert.strictEqual(ibisOut.eyeMaskPassed, true);
+
+      const pkgWorkspace = path.join(SCRATCH_DIR, "pkg-ws");
+      const { scaffoldKiCadLibraryPackage } = await import("@modelscript/kicad");
+      scaffoldKiCadLibraryPackage({
+        targetDir: path.join(pkgWorkspace, ".modelscript", "packages", "passives-pack"),
+        name: "passives-pack",
+        version: "1.0.0",
+        symbols: [
+          {
+            filename: "R_Pack.kicad_sym",
+            content: `(kicad_symbol_lib (version 20231120)
+  (symbol "R_Tiny" (property "Reference" "R") (property "Value" "10k"))
+)`,
+          },
+        ],
+      });
+      await KiCadPkgIndexCommand.handler({
+        dir: pkgWorkspace,
+        query: "R_Tiny",
+        kind: "symbol",
+        includeSystem: false,
+        format: "json",
+        _: [],
+        $0: "msx",
+      });
+      const pkgOut = JSON.parse(logs.pop()!) as { packageCount: number; symbolCount: number };
+      assert.strictEqual(pkgOut.packageCount, 1);
+      assert.strictEqual(pkgOut.symbolCount, 1);
     } finally {
       console.log = origLog;
       process.exitCode = origExitCode;

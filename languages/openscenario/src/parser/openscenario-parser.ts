@@ -97,7 +97,10 @@ function makeRange(source: string, elem: XmlElement): OpenScenarioRange {
 export function parseOpenScenario(
   source: string,
   filename?: string,
-  options?: { cstTree?: { rootNode?: unknown } | null | undefined },
+  options?: {
+    cstTree?: { rootNode?: unknown } | null | undefined;
+    parameterOverrides?: Record<string, number | string> | undefined;
+  },
 ): OpenScenarioDocument {
   activeParamMap = new Map();
   const trimmed = source.trim();
@@ -143,10 +146,17 @@ export function parseOpenScenario(
   // 2. ParameterDeclarations
   const parameters: ScenarioParameter[] = [];
   const paramDecls = findChild(root, "ParameterDeclarations");
+  const overrides = options?.parameterOverrides;
   if (paramDecls) {
     for (const p of findChildren(paramDecls, "ParameterDeclaration")) {
       const pName = getAttr(p, "name") ?? "";
-      const pVal = getAttr(p, "value") ?? "";
+      let pVal = getAttr(p, "value") ?? "";
+      if (pName && overrides && Object.prototype.hasOwnProperty.call(overrides, pName)) {
+        const ov = overrides[pName];
+        if (ov !== undefined) {
+          pVal = String(ov);
+        }
+      }
       if (pName) {
         activeParamMap.set(pName, pVal);
       }
@@ -155,6 +165,21 @@ export function parseOpenScenario(
         parameterType: (getAttr(p, "parameterType") as ScenarioParameter["parameterType"]) ?? "string",
         value: pVal,
       });
+    }
+  }
+  if (overrides) {
+    for (const [k, v] of Object.entries(overrides)) {
+      activeParamMap.set(k, String(v));
+    }
+  }
+
+  // 2b. RoadNetwork -> LogicFile
+  let roadNetworkFile: string | undefined;
+  const roadNetworkElem = findChild(root, "RoadNetwork");
+  if (roadNetworkElem) {
+    const logicFileElem = findChild(roadNetworkElem, "LogicFile");
+    if (logicFileElem) {
+      roadNetworkFile = getAttr(logicFileElem, "filepath");
     }
   }
 
@@ -361,6 +386,7 @@ export function parseOpenScenario(
   return {
     header,
     parameters,
+    roadNetworkFile,
     entities,
     initActions,
     stories,
@@ -827,6 +853,13 @@ export function serializeOpenScenario(doc: OpenScenarioDocument): string {
     lines.push(`  </ParameterDeclarations>`);
   }
 
+  // RoadNetwork
+  if (doc.roadNetworkFile) {
+    lines.push(`  <RoadNetwork>`);
+    lines.push(`    <LogicFile filepath="${escapeXml(doc.roadNetworkFile)}"/>`);
+    lines.push(`  </RoadNetwork>`);
+  }
+
   // Entities
   lines.push(`  <Entities>`);
   for (const ent of doc.entities.values()) {
@@ -993,4 +1026,63 @@ function escapeXml(str: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+/**
+ * Updates `<ParameterDeclaration ... value="..."/>` (and any undeclared `$Param` / `${Param}`
+ * attribute references) in raw OpenSCENARIO XML using exact AST attribute spans.
+ */
+export function updateXoscParameters(rawXml: string, params: Record<string, number | string>): string {
+  const xmlDoc = parseOpenScenarioXmlDocument(rawXml);
+  if (!xmlDoc.root) return rawXml;
+
+  const splices: { start: number; end: number; text: string }[] = [];
+  const declaredParams = new Set<string>();
+
+  const paramDecls = findChild(xmlDoc.root, "ParameterDeclarations");
+  if (paramDecls) {
+    for (const p of findChildren(paramDecls, "ParameterDeclaration")) {
+      const nameAttr = p.attributes.find((a) => a.name.toLowerCase() === "name");
+      const valAttr = p.attributes.find((a) => a.name.toLowerCase() === "value");
+      const pName = nameAttr?.value;
+      if (pName) declaredParams.add(pName);
+      if (pName && valAttr && Object.prototype.hasOwnProperty.call(params, pName)) {
+        const nextVal = params[pName];
+        if (nextVal !== undefined) {
+          splices.push({ start: valAttr.valueStart, end: valAttr.valueEnd, text: escapeXml(String(nextVal)) });
+        }
+      }
+    }
+  }
+
+  // Also substitute any attribute using `$Param` or `${Param}` for undeclared parameters
+  const visitAttrs = (elem: XmlElement): void => {
+    for (const attr of elem.attributes) {
+      const trimmed = attr.value.trim();
+      let refKey: string | undefined;
+      if (trimmed.startsWith("${") && trimmed.endsWith("}")) {
+        refKey = trimmed.slice(2, -1).trim();
+      } else if (trimmed.startsWith("$") && trimmed.length > 1) {
+        refKey = trimmed.slice(1).trim();
+      }
+      if (refKey && !declaredParams.has(refKey) && Object.prototype.hasOwnProperty.call(params, refKey)) {
+        const nextVal = params[refKey];
+        if (nextVal !== undefined) {
+          splices.push({ start: attr.valueStart, end: attr.valueEnd, text: escapeXml(String(nextVal)) });
+        }
+      }
+    }
+    for (const child of elem.children) {
+      visitAttrs(child);
+    }
+  };
+  visitAttrs(xmlDoc.root);
+
+  if (splices.length === 0) return rawXml;
+  splices.sort((a, b) => b.start - a.start);
+  let out = rawXml;
+  for (const sp of splices) {
+    out = out.slice(0, sp.start) + sp.text + out.slice(sp.end);
+  }
+  return out;
 }

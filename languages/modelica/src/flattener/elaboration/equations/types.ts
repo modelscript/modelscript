@@ -10,7 +10,7 @@ export interface EquationCstNode extends SyntaxNode {
   _cachedEqAlgSections?: EquationCstNode[];
   _cachedShortSpec?: EquationCstNode | null;
   _classAsCompId?: SymbolId;
-  _classAsComp?: { name: string; node: EquationCstNode } | null;
+  _classAsComp?: { name: string; node: EquationCstNode; isTypeName?: boolean } | null;
   _eqStaticMeta?: { diffVal: unknown; description: string };
 }
 

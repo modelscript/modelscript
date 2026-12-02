@@ -1437,134 +1437,158 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  SourceFile = 80,
-  Declaration = 81,
-  OptStorageClass = 82,
-  _OptStorageClass = 82,
-  StorageClassSpecifier = 83,
-  TypeSpecifier = 84,
-  PrimitiveType = 85,
-  TypedefName = 86,
-  StructSpecifier = 87,
-  UnionSpecifier = 88,
-  StructDeclarationList = 89,
-  StructFieldDeclaration = 90,
-  StructDeclaratorList = 91,
-  EnumSpecifier = 92,
-  EnumeratorList = 93,
-  Enumerator = 94,
-  InitDeclaratorList = 95,
-  InitDeclarator = 96,
-  InitializerList = 97,
-  Declarator = 98,
-  PointerPrefix = 99,
-  _PointerPrefix = 99,
-  VariableDeclarator = 100,
-  ArrayDeclarator = 101,
-  FunctionDeclarator = 102,
-  ParameterList = 103,
-  ParameterDeclaration = 104,
-  FunctionDefinition = 105,
-  Statement = 106,
-  CompoundStatement = 107,
-  ExpressionStatement = 108,
-  IfStatement = 109,
-  OptionalElse = 110,
-  _OptionalElse = 110,
-  WhileStatement = 111,
-  DoWhileStatement = 112,
-  ForStatement = 113,
-  ReturnStatement = 114,
-  BreakStatement = 115,
-  ContinueStatement = 116,
-  Expression = 117,
-  AssignmentExpression = 118,
-  BinaryExpression = 119,
-  UnaryExpression = 120,
-  PostfixExpression = 121,
-  CallExpression = 122,
-  ArgumentList = 123,
-  SubscriptExpression = 124,
-  MemberExpression = 125,
-  PointerMemberExpression = 126,
-  PostfixIncrement = 127,
-  PrimaryExpression = 128,
-  START = 129,
-  _START = 129,
-  EmptyStatement = 132,
-  _EmptyStatement = 132,
-  IDENTIFIER = 187,
-  NUMBER = 188,
-  STRINGLITERAL = 189,
-  STRING_LITERAL = 189,
-  CHARLITERAL = 190,
-  CHAR_LITERAL = 190,
+  SourceFile = 106,
+  Declaration = 107,
+  DeclSpecifiers = 108,
+  _DeclSpecifiers = 108,
+  AttributeSpecifier = 109,
+  AttributeToken = 110,
+  _AttributeToken = 110,
+  StorageClassSpecifier = 111,
+  TypeQualifier = 112,
+  FunctionSpecifier = 113,
+  AtomicTypeSpecifier = 114,
+  TypeSpecifier = 115,
+  PrimitiveType = 116,
+  TypedefName = 117,
+  TypeName = 118,
+  AbstractDeclarator = 119,
+  StructSpecifier = 120,
+  UnionSpecifier = 121,
+  StructDeclarationList = 122,
+  StructFieldDeclaration = 123,
+  StructDeclaratorList = 124,
+  StructDeclarator = 125,
+  EnumSpecifier = 126,
+  EnumeratorList = 127,
+  Enumerator = 128,
+  InitDeclaratorList = 129,
+  InitDeclarator = 130,
+  InitializerList = 131,
+  Designator = 132,
+  DesignatedInitializer = 133,
+  Declarator = 134,
+  PointerPrefix = 135,
+  _PointerPrefix = 135,
+  VariableDeclarator = 136,
+  ArrayDeclarator = 137,
+  FunctionDeclarator = 138,
+  FunctionPointerDeclarator = 139,
+  ParameterList = 140,
+  ParameterDeclaration = 141,
+  FunctionDefinition = 142,
+  Statement = 143,
+  CompoundStatement = 144,
+  ExpressionStatement = 145,
+  IfStatement = 146,
+  OptionalElse = 147,
+  _OptionalElse = 147,
+  SwitchStatement = 148,
+  CaseClause = 149,
+  DefaultClause = 150,
+  LabeledStatement = 151,
+  GotoStatement = 152,
+  WhileStatement = 153,
+  DoWhileStatement = 154,
+  ForStatement = 155,
+  ReturnStatement = 156,
+  BreakStatement = 157,
+  ContinueStatement = 158,
+  Expression = 159,
+  AssignmentExpression = 160,
+  ConditionalExpression = 161,
+  BinaryExpression = 162,
+  CastExpression = 163,
+  UnaryExpression = 164,
+  PostfixExpression = 165,
+  CompoundLiteral = 166,
+  CallExpression = 167,
+  ArgumentList = 168,
+  SubscriptExpression = 169,
+  MemberExpression = 170,
+  PointerMemberExpression = 171,
+  PostfixIncrement = 172,
+  PrimaryExpression = 173,
+  START = 174,
+  _START = 174,
+  IDENTIFIER = 257,
+  NUMBER = 258,
+  STRINGLITERAL = 259,
+  STRING_LITERAL = 259,
+  CHARLITERAL = 260,
+  CHAR_LITERAL = 260,
   EOF = 1023,
 }
 
 export declare enum FieldId {
-  Storage = 1,
-  storage = 1,
-  Type = 2,
-  type = 2,
-  Declarators = 3,
-  declarators = 3,
+  Type = 1,
+  type = 1,
+  Declarators = 2,
+  declarators = 2,
+  Storage = 3,
+  storage = 3,
   Name = 4,
   name = 4,
-  Body = 5,
-  body = 5,
-  Value = 6,
-  value = 6,
-  Declarator = 7,
-  declarator = 7,
-  Initializer = 8,
-  initializer = 8,
-  Size = 9,
-  size = 9,
-  Parameters = 10,
-  parameters = 10,
-  ReturnType = 11,
-  returnType = 11,
-  Expr = 12,
-  expr = 12,
-  Condition = 13,
-  condition = 13,
-  Consequence = 14,
-  consequence = 14,
-  Alternative = 15,
-  alternative = 15,
-  Init = 16,
-  init = 16,
-  Step = 17,
-  step = 17,
-  Left = 18,
-  left = 18,
-  Operator = 19,
-  operator = 19,
-  Right = 20,
-  right = 20,
-  Operand = 21,
-  operand = 21,
-  Callee = 22,
-  callee = 22,
-  Arguments = 23,
-  arguments = 23,
-  Array = 24,
-  array = 24,
-  Index = 25,
-  index = 25,
-  Target = 26,
-  target = 26,
-  Field = 27,
-  field = 27,
-  NumberNode = 28,
-  number = 28,
-  StringNode = 29,
-  string = 29,
-  Char = 30,
-  char = 30,
-  Expression = 31,
-  expression = 31,
+  Declarator = 5,
+  declarator = 5,
+  Body = 6,
+  body = 6,
+  BitWidth = 7,
+  bitWidth = 7,
+  Value = 8,
+  value = 8,
+  Initializer = 9,
+  initializer = 9,
+  Field = 10,
+  field = 10,
+  Index = 11,
+  index = 11,
+  Size = 12,
+  size = 12,
+  Parameters = 13,
+  parameters = 13,
+  AbstractDeclarator = 14,
+  abstractDeclarator = 14,
+  ReturnType = 15,
+  returnType = 15,
+  Expr = 16,
+  expr = 16,
+  Condition = 17,
+  condition = 17,
+  Consequence = 18,
+  consequence = 18,
+  Alternative = 19,
+  alternative = 19,
+  Label = 20,
+  label = 20,
+  Init = 21,
+  init = 21,
+  Step = 22,
+  step = 22,
+  Left = 23,
+  left = 23,
+  Operator = 24,
+  operator = 24,
+  Right = 25,
+  right = 25,
+  Operand = 26,
+  operand = 26,
+  Callee = 27,
+  callee = 27,
+  Arguments = 28,
+  arguments = 28,
+  Array = 29,
+  array = 29,
+  Target = 30,
+  target = 30,
+  NumberNode = 31,
+  number = 31,
+  StringNode = 32,
+  string = 32,
+  Char = 33,
+  char = 33,
+  Expression = 34,
+  expression = 34,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1580,10 +1604,26 @@ export interface DeclarationNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Declaration;
 }
 export declare function isDeclaration(node: SyntaxNode | null | undefined): node is DeclarationNode;
+export interface AttributeSpecifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AttributeSpecifier;
+}
+export declare function isAttributeSpecifier(node: SyntaxNode | null | undefined): node is AttributeSpecifierNode;
 export interface StorageClassSpecifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.StorageClassSpecifier;
 }
 export declare function isStorageClassSpecifier(node: SyntaxNode | null | undefined): node is StorageClassSpecifierNode;
+export interface TypeQualifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeQualifier;
+}
+export declare function isTypeQualifier(node: SyntaxNode | null | undefined): node is TypeQualifierNode;
+export interface FunctionSpecifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FunctionSpecifier;
+}
+export declare function isFunctionSpecifier(node: SyntaxNode | null | undefined): node is FunctionSpecifierNode;
+export interface AtomicTypeSpecifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AtomicTypeSpecifier;
+}
+export declare function isAtomicTypeSpecifier(node: SyntaxNode | null | undefined): node is AtomicTypeSpecifierNode;
 export interface TypeSpecifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TypeSpecifier;
 }
@@ -1596,6 +1636,14 @@ export interface TypedefNameNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TypedefName;
 }
 export declare function isTypedefName(node: SyntaxNode | null | undefined): node is TypedefNameNode;
+export interface TypeNameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeName;
+}
+export declare function isTypeName(node: SyntaxNode | null | undefined): node is TypeNameNode;
+export interface AbstractDeclaratorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AbstractDeclarator;
+}
+export declare function isAbstractDeclarator(node: SyntaxNode | null | undefined): node is AbstractDeclaratorNode;
 export interface StructSpecifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.StructSpecifier;
 }
@@ -1616,6 +1664,10 @@ export interface StructDeclaratorListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.StructDeclaratorList;
 }
 export declare function isStructDeclaratorList(node: SyntaxNode | null | undefined): node is StructDeclaratorListNode;
+export interface StructDeclaratorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StructDeclarator;
+}
+export declare function isStructDeclarator(node: SyntaxNode | null | undefined): node is StructDeclaratorNode;
 export interface EnumSpecifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.EnumSpecifier;
 }
@@ -1640,6 +1692,14 @@ export interface InitializerListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.InitializerList;
 }
 export declare function isInitializerList(node: SyntaxNode | null | undefined): node is InitializerListNode;
+export interface DesignatorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Designator;
+}
+export declare function isDesignator(node: SyntaxNode | null | undefined): node is DesignatorNode;
+export interface DesignatedInitializerNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DesignatedInitializer;
+}
+export declare function isDesignatedInitializer(node: SyntaxNode | null | undefined): node is DesignatedInitializerNode;
 export interface DeclaratorNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Declarator;
 }
@@ -1656,6 +1716,10 @@ export interface FunctionDeclaratorNode extends SyntaxNode {
   readonly typeId: SyntaxKind.FunctionDeclarator;
 }
 export declare function isFunctionDeclarator(node: SyntaxNode | null | undefined): node is FunctionDeclaratorNode;
+export interface FunctionPointerDeclaratorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FunctionPointerDeclarator;
+}
+export declare function isFunctionPointerDeclarator(node: SyntaxNode | null | undefined): node is FunctionPointerDeclaratorNode;
 export interface ParameterListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ParameterList;
 }
@@ -1684,6 +1748,26 @@ export interface IfStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IfStatement;
 }
 export declare function isIfStatement(node: SyntaxNode | null | undefined): node is IfStatementNode;
+export interface SwitchStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SwitchStatement;
+}
+export declare function isSwitchStatement(node: SyntaxNode | null | undefined): node is SwitchStatementNode;
+export interface CaseClauseNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CaseClause;
+}
+export declare function isCaseClause(node: SyntaxNode | null | undefined): node is CaseClauseNode;
+export interface DefaultClauseNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DefaultClause;
+}
+export declare function isDefaultClause(node: SyntaxNode | null | undefined): node is DefaultClauseNode;
+export interface LabeledStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LabeledStatement;
+}
+export declare function isLabeledStatement(node: SyntaxNode | null | undefined): node is LabeledStatementNode;
+export interface GotoStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GotoStatement;
+}
+export declare function isGotoStatement(node: SyntaxNode | null | undefined): node is GotoStatementNode;
 export interface WhileStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.WhileStatement;
 }
@@ -1716,10 +1800,18 @@ export interface AssignmentExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AssignmentExpression;
 }
 export declare function isAssignmentExpression(node: SyntaxNode | null | undefined): node is AssignmentExpressionNode;
+export interface ConditionalExpressionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ConditionalExpression;
+}
+export declare function isConditionalExpression(node: SyntaxNode | null | undefined): node is ConditionalExpressionNode;
 export interface BinaryExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.BinaryExpression;
 }
 export declare function isBinaryExpression(node: SyntaxNode | null | undefined): node is BinaryExpressionNode;
+export interface CastExpressionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CastExpression;
+}
+export declare function isCastExpression(node: SyntaxNode | null | undefined): node is CastExpressionNode;
 export interface UnaryExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.UnaryExpression;
 }
@@ -1728,6 +1820,10 @@ export interface PostfixExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PostfixExpression;
 }
 export declare function isPostfixExpression(node: SyntaxNode | null | undefined): node is PostfixExpressionNode;
+export interface CompoundLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CompoundLiteral;
+}
+export declare function isCompoundLiteral(node: SyntaxNode | null | undefined): node is CompoundLiteralNode;
 export interface CallExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CallExpression;
 }
@@ -1784,17 +1880,39 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeclarationNode;
-    storage(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    storageList(node: SyntaxNode | null | undefined): SyntaxNode[];
     typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
     typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declarators(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaratorsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    storage(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    storageList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AttributeSpecifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AttributeSpecifierNode;
   };
   export const StorageClassSpecifier: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is StorageClassSpecifierNode;
+  };
+  export const TypeQualifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeQualifierNode;
+  };
+  export const FunctionSpecifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FunctionSpecifierNode;
+  };
+  export const AtomicTypeSpecifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AtomicTypeSpecifierNode;
+    typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const TypeSpecifier: {
     readonly typeId: number;
@@ -1812,6 +1930,20 @@ export declare namespace Cst {
     is(node: SyntaxNode | null | undefined): node is TypedefNameNode;
     name(node: SyntaxNode | null | undefined): SyntaxNode | null;
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeName: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeNameNode;
+    typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declarator(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaratorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AbstractDeclarator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AbstractDeclaratorNode;
   };
   export const StructSpecifier: {
     readonly typeId: number;
@@ -1849,6 +1981,13 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is StructDeclaratorListNode;
+  };
+  export const StructDeclarator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StructDeclaratorNode;
+    bitWidth(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bitWidthList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const EnumSpecifier: {
     readonly typeId: number;
@@ -1892,6 +2031,22 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is InitializerListNode;
   };
+  export const Designator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DesignatorNode;
+    field(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    fieldList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    index(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    indexList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DesignatedInitializer: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DesignatedInitializerNode;
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const Declarator: {
     readonly typeId: number;
     readonly type: string;
@@ -1922,6 +2077,15 @@ export declare namespace Cst {
     parameters(node: SyntaxNode | null | undefined): SyntaxNode | null;
     parametersList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const FunctionPointerDeclarator: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FunctionPointerDeclaratorNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    parameters(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    parametersList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const ParameterList: {
     readonly typeId: number;
     readonly type: string;
@@ -1935,19 +2099,21 @@ export declare namespace Cst {
     typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declarator(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaratorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    abstractDeclarator(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    abstractDeclaratorList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const FunctionDefinition: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is FunctionDefinitionNode;
-    storage(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    storageList(node: SyntaxNode | null | undefined): SyntaxNode[];
     returnType(node: SyntaxNode | null | undefined): SyntaxNode | null;
     returnTypeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declarator(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaratorList(node: SyntaxNode | null | undefined): SyntaxNode[];
     body(node: SyntaxNode | null | undefined): SyntaxNode | null;
     bodyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    storage(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    storageList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const Statement: {
     readonly typeId: number;
@@ -1976,6 +2142,41 @@ export declare namespace Cst {
     consequenceList(node: SyntaxNode | null | undefined): SyntaxNode[];
     alternative(node: SyntaxNode | null | undefined): SyntaxNode | null;
     alternativeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SwitchStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SwitchStatementNode;
+    condition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    conditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    body(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bodyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const CaseClause: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CaseClauseNode;
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DefaultClause: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DefaultClauseNode;
+  };
+  export const LabeledStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LabeledStatementNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const GotoStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is GotoStatementNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const WhileStatement: {
     readonly typeId: number;
@@ -2041,6 +2242,17 @@ export declare namespace Cst {
     right(node: SyntaxNode | null | undefined): SyntaxNode | null;
     rightList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const ConditionalExpression: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ConditionalExpressionNode;
+    condition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    conditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    consequence(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    consequenceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    alternative(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    alternativeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const BinaryExpression: {
     readonly typeId: number;
     readonly type: string;
@@ -2049,6 +2261,15 @@ export declare namespace Cst {
     leftList(node: SyntaxNode | null | undefined): SyntaxNode[];
     right(node: SyntaxNode | null | undefined): SyntaxNode | null;
     rightList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const CastExpression: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CastExpressionNode;
+    typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const UnaryExpression: {
     readonly typeId: number;
@@ -2063,6 +2284,15 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is PostfixExpressionNode;
+  };
+  export const CompoundLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CompoundLiteralNode;
+    typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    initializer(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    initializerList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const CallExpression: {
     readonly typeId: number;

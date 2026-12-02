@@ -14,6 +14,7 @@
  * 8. `eosToPvtTable(...)` converter synthesizing full 2D `PvtTableData` grids for `simulateDriftFlux`
  */
 
+import { eosCubicZFactorWasm, eosMixParametersWasm, eosRachfordRiceWasm } from "@modelscript/runtime";
 import { DEFAULT_SI_UNITS, type PvtTableData } from "../parser/pvt-table-parser.js";
 
 export const R_GAS = 8.314462618; // Universal gas constant [J / (mol * K)]
@@ -240,6 +241,7 @@ export class CubicEos {
   private readonly scratchLnPhiL: Float64Array;
   private readonly scratchLnPhiV: Float64Array;
   private readonly scratchSqrtA: Float64Array;
+  private readonly scratchX: Float64Array;
 
   constructor(
     componentNames: string[],
@@ -264,6 +266,7 @@ export class CubicEos {
     this.scratchLnPhiL = new Float64Array(this.numComponents);
     this.scratchLnPhiV = new Float64Array(this.numComponents);
     this.scratchSqrtA = new Float64Array(this.numComponents);
+    this.scratchX = new Float64Array(this.numComponents);
 
     if (modelType === "PENG_ROBINSON") {
       this.omegaA = 0.457235529;
@@ -343,9 +346,20 @@ export class CubicEos {
    * b = sum_i (x_i b_i)
    */
   public mixParameters(x: ArrayLike<number>, pureA: Float64Array, pureB: Float64Array): { aMix: number; bMix: number } {
+    const n = this.numComponents;
+    if (n >= 2) {
+      let xArr: Float64Array;
+      if (x instanceof Float64Array) {
+        xArr = x;
+      } else {
+        xArr = this.scratchX;
+        for (let i = 0; i < n; i++) xArr[i] = x[i]!;
+      }
+      return eosMixParametersWasm(xArr, pureA, pureB, this.kijMatrix, n);
+    }
+
     let aMix = 0.0;
     let bMix = 0.0;
-    const n = this.numComponents;
     const sqrtA = this.scratchSqrtA;
     for (let i = 0; i < n; i++) {
       sqrtA[i] = Math.sqrt(pureA[i]!);
@@ -370,83 +384,7 @@ export class CubicEos {
    * Returns [zLiquid, zVapor] where zLiquid is minimum real root and zVapor is maximum real root.
    */
   public solveZFactor(P: number, T: number, aMix: number, bMix: number): { zLiquid: number; zVapor: number } {
-    const A = (aMix * P) / (R_GAS * R_GAS * T * T);
-    const B = (bMix * P) / (R_GAS * T);
-
-    let c2: number;
-    let c1: number;
-    let c0: number;
-
-    if (this.modelType === "PENG_ROBINSON") {
-      // Z^3 - (1 - B)*Z^2 + (A - 3B^2 - 2B)*Z - (AB - B^2 - B^3) = 0
-      c2 = -(1.0 - B);
-      c1 = A - 3.0 * B * B - 2.0 * B;
-      c0 = -(A * B - B * B - B * B * B);
-    } else {
-      // SRK: Z^3 - Z^2 + (A - B - B^2)*Z - A*B = 0
-      c2 = -1.0;
-      c1 = A - B - B * B;
-      c0 = -A * B;
-    }
-
-    // Solve depressed cubic: y^3 + p*y + q = 0 with Z = y - c2 / 3
-    const p = c1 - (c2 * c2) / 3.0;
-    const q = (2.0 * c2 * c2 * c2) / 27.0 - (c2 * c1) / 3.0 + c0;
-    const delta = (q * q) / 4.0 + (p * p * p) / 27.0;
-
-    const bMin = Math.max(B, 1e-4);
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-
-    if (delta > 1e-14) {
-      // Single real root (Cardano)
-      const u = Math.cbrt(-q / 2.0 + Math.sqrt(delta));
-      const v = Math.cbrt(-q / 2.0 - Math.sqrt(delta));
-      const z = u + v - c2 / 3.0;
-      if (z > bMin && isFinite(z)) {
-        minZ = z;
-        maxZ = z;
-      }
-    } else if (Math.abs(delta) <= 1e-14) {
-      // All real roots, at least two equal
-      const u = Math.cbrt(-q / 2.0);
-      const z1 = 2.0 * u - c2 / 3.0;
-      const z2 = -u - c2 / 3.0;
-      if (z1 > bMin && isFinite(z1)) {
-        if (z1 < minZ) minZ = z1;
-        if (z1 > maxZ) maxZ = z1;
-      }
-      if (z2 > bMin && isFinite(z2)) {
-        if (z2 < minZ) minZ = z2;
-        if (z2 > maxZ) maxZ = z2;
-      }
-    } else {
-      // Three distinct real roots (Trigonometric / Viete)
-      const phi = Math.acos(Math.max(-1.0, Math.min(1.0, -q / (2.0 * Math.sqrt(-Math.pow(p / 3.0, 3))))));
-      const r = 2.0 * Math.sqrt(-p / 3.0);
-      const z1 = r * Math.cos(phi / 3.0) - c2 / 3.0;
-      const z2 = r * Math.cos((phi + 2.0 * Math.PI) / 3.0) - c2 / 3.0;
-      const z3 = r * Math.cos((phi + 4.0 * Math.PI) / 3.0) - c2 / 3.0;
-      if (z1 > bMin && isFinite(z1)) {
-        if (z1 < minZ) minZ = z1;
-        if (z1 > maxZ) maxZ = z1;
-      }
-      if (z2 > bMin && isFinite(z2)) {
-        if (z2 < minZ) minZ = z2;
-        if (z2 > maxZ) maxZ = z2;
-      }
-      if (z3 > bMin && isFinite(z3)) {
-        if (z3 < minZ) minZ = z3;
-        if (z3 > maxZ) maxZ = z3;
-      }
-    }
-
-    if (minZ === Infinity) {
-      const fallback = Math.max(B + 0.01, 0.8);
-      return { zLiquid: fallback, zVapor: fallback };
-    }
-
-    return { zLiquid: minZ, zVapor: maxZ };
+    return eosCubicZFactorWasm(P, T, aMix, bMix, this.modelType === "PENG_ROBINSON");
   }
 
   /**
@@ -677,6 +615,10 @@ export class CubicEos {
    * via guarded Newton-Raphson.
    */
   private solveRachfordRice(z: Float64Array, K: Float64Array): number {
+    if (this.numComponents >= 2) {
+      return eosRachfordRiceWasm(z, K, this.numComponents);
+    }
+
     let f0 = 0.0;
     let f1 = 0.0;
     let kMax = -Infinity;

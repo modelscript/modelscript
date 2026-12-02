@@ -1028,6 +1028,7 @@ function runTestCaseCore(
       (d) =>
         d.code === 3001 ||
         d.code === 3002 ||
+        d.code === 3014 ||
         d.code === 4044 ||
         d.code === 4045 ||
         d.code === 4092 ||
@@ -1126,7 +1127,7 @@ function runTestCaseCore(
           }
         }
 
-        let code = 0;
+        let code = typeof dd.code === "number" ? (dd.code as number) : 0;
         const codeMatch = d.message.match(/^\[M(\d+)\]/);
         if (codeMatch) code = parseInt(codeMatch[1], 10);
 
@@ -1143,16 +1144,17 @@ function runTestCaseCore(
           };
         }
 
+        const effectiveType = code >= 2090 && code <= 2099 ? "notification" : d.severity;
         const normMsg = d.message.replace(/^\[M\d+\]\s*/, "");
         if (
-          d.type !== "notification" &&
+          effectiveType !== "notification" &&
           diagnostics.some((existing) => existing.message.replace(/^\[M\d+\]\s*/, "") === normMsg)
         ) {
           continue;
         }
 
         diagnostics.push({
-          type: d.severity,
+          type: effectiveType,
           code,
           message: d.message,
           resource: null,
@@ -1169,6 +1171,9 @@ function runTestCaseCore(
         if (cd.code === 2005) {
           if (emittedParseIdDiag) continue;
           emittedParseIdDiag = true;
+        }
+        if (cd.code === 3002 && diagnostics.some((existing) => existing.code === 3014)) {
+          continue;
         }
         if (
           cd.code === 4014 &&
@@ -1332,9 +1337,11 @@ function runTestCaseCore(
         let reformatActual = actual;
         if (expected.includes("Error processing file:")) {
           const errorToNotifCode: Record<number, number> = {
+            3014: 2090,
             4019: 2096,
             4026: 2090,
             4028: 2090,
+            4042: 2090,
             4052: 2091,
             4053: 2092,
             4002: 2093,

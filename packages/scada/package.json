@@ -1,0 +1,89 @@
+{
+  "name": "@modelscript/scada",
+  "version": "0.1.0",
+  "description": "ModelScript Dual-Mode Electric Verified Cognitive SCADA — Persistent ISA-95 UNS, Zero-Touch Auto-SCADA Compiler, Formal Safety Shield, ISA-18.2 Alarms, and Air-Gapped Zonotope Copilot",
+  "keywords": [
+    "modelscript",
+    "scada",
+    "electric-grid",
+    "iec61850",
+    "dnp3",
+    "opcua",
+    "sparkplug-b",
+    "formal-verification"
+  ],
+  "homepage": "https://modelscript.org",
+  "bugs": {
+    "url": "https://github.com/modelscript/modelscript/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/modelscript/modelscript.git",
+    "directory": "packages/scada"
+  },
+  "license": "AGPL-3.0-or-later",
+  "author": "ModelScript Contributors",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./uns": {
+      "types": "./dist/uns/index.d.ts",
+      "default": "./dist/uns/index.js"
+    },
+    "./compiler": {
+      "types": "./dist/compiler/index.d.ts",
+      "default": "./dist/compiler/index.js"
+    },
+    "./shield": {
+      "types": "./dist/shield/index.d.ts",
+      "default": "./dist/shield/index.js"
+    },
+    "./alarms": {
+      "types": "./dist/alarms/index.d.ts",
+      "default": "./dist/alarms/index.js"
+    },
+    "./copilot": {
+      "types": "./dist/copilot/index.d.ts",
+      "default": "./dist/copilot/index.js"
+    },
+    "./drivers": {
+      "types": "./dist/drivers/index.d.ts",
+      "default": "./dist/drivers/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/cgmes": "workspace:*",
+    "@modelscript/diagram": "workspace:*",
+    "@modelscript/dnp3": "workspace:*",
+    "@modelscript/exchange": "workspace:*",
+    "@modelscript/psse": "workspace:*",
+    "@modelscript/runtime": "workspace:*",
+    "@modelscript/scl": "workspace:*",
+    "@modelscript/simulate": "workspace:*",
+    "mqtt": "^5.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  }
+}

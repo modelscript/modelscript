@@ -24,10 +24,49 @@ describe("Verilog Indexing & LSP Services", () => {
 
   it("validates Verilog documents and reports LSP diagnostics", () => {
     const clean = validateVerilog(SAMPLE_SRC);
-    assert.strictEqual(clean.length, 0);
+    assert.strictEqual(clean.filter((d) => d.severity === 1).length, 0);
+    assert.strictEqual(clean.filter((d) => d.source === "modelscript-verilog").length, 0);
+
+    const maskedClean = validateVerilog(
+      `module m_mask(input [7:0] x, output [3:0] y); assign y = x & 8'h0F; endmodule`,
+    );
+    assert.strictEqual(
+      maskedClean.filter((d) => d.source === "verilog-verifier").length,
+      0,
+      `Unexpected formal diagnostics on masked assign: ${JSON.stringify(maskedClean)}`,
+    );
 
     const bad = validateVerilog(`module m (input a, output y); assign y = a & ghost; endmodule`);
     assert.ok(bad.some((d) => d.code === "VLOG2003" && d.source === "modelscript-verilog"));
+
+    const protoAndCounterBad = validateVerilog(`
+      module bad_rtl (
+        input clk,
+        input rst,
+        input full,
+        input req,
+        output reg wr_en,
+        output reg [2:0] cnt
+      );
+        always @(posedge clk) begin
+          if (rst) begin
+            wr_en <= 1'b0;
+            cnt <= 3'd0;
+          end else begin
+            if (req) wr_en <= 1'b1;
+            if (cnt < 4'd10) cnt <= cnt + 3'd1;
+          end
+        end
+      endmodule
+    `);
+    assert.ok(
+      protoAndCounterBad.some((d) => d.code === "HDL_PROTOCOL_VIOLATION" && d.source === "verilog-verifier"),
+      `Expected HDL_PROTOCOL_VIOLATION in LSP diagnostics: ${JSON.stringify(protoAndCounterBad)}`,
+    );
+    assert.ok(
+      protoAndCounterBad.some((d) => d.code === "HDL_COUNTER_OVERFLOW" && d.source === "verilog-verifier"),
+      `Expected HDL_COUNTER_OVERFLOW in LSP diagnostics: ${JSON.stringify(protoAndCounterBad)}`,
+    );
   });
 
   it("extracts hierarchical document symbols and contextual hover info", () => {

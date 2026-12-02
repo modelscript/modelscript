@@ -10,6 +10,7 @@ export * from "./language.js";
 export { default, default as stepLanguage } from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp-providers.js";
+export * from "./ml/step-rlvr-benchmark.js";
 export * from "./occt-tessellator.js";
 export * from "./physical-data.js";
 export * from "./schema.js";

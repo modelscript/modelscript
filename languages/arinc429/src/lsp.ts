@@ -12,6 +12,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { ARINC429_STANDARD_LABELS, lookupStandardArinc429Label } from "./catalog/arinc429-std-schemas.js";
+import { verifyArinc429Formal } from "./formal/arinc429-verifier.js";
 import { lintArinc429 } from "./lints/index.js";
 import { decodeArinc429Word } from "./parser/codec.js";
 import { parseArinc429 } from "./parser/schema-parser.js";
@@ -135,7 +136,7 @@ export function validateArinc429(content: string, _uri: string = "bus.a429"): Ls
   const diags = lintArinc429(doc);
   const cstIndex = buildArinc429CstLineIndex(content);
 
-  return diags.map((d) => {
+  const items: LspDiagnostic[] = diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
     const entry = cstIndex.byRow.get(lineIdx);
     const startChar = Math.max(0, d.column - 1);
@@ -151,6 +152,30 @@ export function validateArinc429(content: string, _uri: string = "bus.a429"): Ls
       message: d.message,
     };
   });
+
+  try {
+    const formal = verifyArinc429Formal(content);
+    for (const fd of formal.diagnostics) {
+      const lineIdx = Math.max(0, fd.line - 1);
+      const entry = cstIndex.byRow.get(lineIdx);
+      const startChar = entry?.startCol ?? 0;
+      const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+      items.push({
+        range: {
+          start: { line: lineIdx, character: startChar },
+          end: { line: lineIdx, character: endChar },
+        },
+        severity: fd.severity === "error" ? 1 : 2,
+        code: fd.code,
+        source: "modelscript-arinc429-formal",
+        message: fd.message,
+      });
+    }
+  } catch {
+    // Preserve lint diagnostics if formal verification fails on malformed input
+  }
+
+  return items;
 }
 
 /**

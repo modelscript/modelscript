@@ -1000,4 +1000,8 @@ export * from "../src/wasm/cad/wasm_cad_kinematics_sdf";
 export * from "../src/wasm/diagram/sugiyama_layout";
 export * from "../src/wasm/formal/eda_aig";
 export * from "../src/wasm/formal/eda_router";
+export * from "./dense_linalg";
+export * from "./domain_physics";
+export * from "./eda_kernels";
+export * from "./dynamic_zonotope";
 

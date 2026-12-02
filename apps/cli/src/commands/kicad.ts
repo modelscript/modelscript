@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { DesignRules, Point2D } from "@modelscript/cad/ecad";
+import type { BoardViaAnalysisEntry, KiCadBoard, KiCadStackupLayer, Via3dGeometry } from "@modelscript/kicad";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";
@@ -139,6 +140,94 @@ interface KiCadRepairArgs {
   minTraceWidth?: number | undefined;
   maxIterations?: number | undefined;
   pourZones?: boolean | undefined;
+  format: "pretty" | "json";
+}
+
+interface KiCadAutorouteArgs {
+  file: string;
+  output?: string | undefined;
+  gridStep?: number | undefined;
+  maxIterations?: number | undefined;
+  trackWidth?: number | undefined;
+  viaDiameter?: number | undefined;
+  viaDrill?: number | undefined;
+  clearance?: number | undefined;
+  layers?: string | undefined;
+  nets?: string | undefined;
+  skipRouted?: boolean | undefined;
+  preserveExisting?: boolean | undefined;
+  format: "pretty" | "json";
+}
+
+interface KiCadSupplyChainArgs {
+  file: string;
+  quantity: number;
+  jlcpcbCsv?: string | undefined;
+  digikeyCsv?: string | undefined;
+  extendedFees: boolean;
+  format: "pretty" | "json";
+}
+
+interface KiCadViaEmArgs {
+  file: string;
+  nyquist: number;
+  nets?: string | undefined;
+  s2pOutput?: string | undefined;
+  strict: boolean;
+  format: "pretty" | "json";
+}
+
+interface KiCadPanelizeArgs {
+  file: string;
+  rows: number;
+  cols: number;
+  style: "v-score" | "mouse-bites";
+  railWidth?: number | undefined;
+  gap?: number | undefined;
+  rotateAlternate: boolean;
+  outputDir?: string | undefined;
+  format: "pretty" | "json";
+}
+
+interface KiCadFabDrawingArgs {
+  file: string;
+  title?: string | undefined;
+  revision?: string | undefined;
+  ipcClass: "Class 2" | "Class 3";
+  fabOutput?: string | undefined;
+  assemblyOutput?: string | undefined;
+  format: "pretty" | "json";
+}
+
+interface KiCadConstraintsArgs {
+  file: string;
+  constraints?: string | undefined;
+  targetZ0?: number | undefined;
+  z0Tol?: number | undefined;
+  maxSkew?: number | undefined;
+  strict: boolean;
+  format: "pretty" | "json";
+}
+
+interface KiCadIbisArgs {
+  ibisFile: string;
+  driver: string;
+  receiver?: string | undefined;
+  corner: "typ" | "min" | "max";
+  rate: number;
+  length: number;
+  z0: number;
+  loss?: number | undefined;
+  format: "pretty" | "json";
+}
+
+interface KiCadPkgIndexArgs {
+  dir?: string | undefined;
+  query?: string | undefined;
+  kind: "all" | "symbol" | "footprint" | "model3d";
+  includeSystem: boolean;
+  symTableOut?: string | undefined;
+  fpTableOut?: string | undefined;
   format: "pretty" | "json";
 }
 
@@ -1503,10 +1592,812 @@ export const KiCadRepairCommand: CommandModule<{}, KiCadRepairArgs> = {
   },
 };
 
+export const KiCadAutorouteCommand: CommandModule<{}, KiCadAutorouteArgs> = {
+  command: "autoroute <file>",
+  describe: "Run multi-layer PathFinder negotiated-congestion autorouting on a KiCad .kicad_pcb board",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("output", {
+        alias: "o",
+        description: "Output routed .kicad_pcb path",
+        type: "string",
+      })
+      .option("grid-step", {
+        description: "Routing grid step in mm (default: 0.25)",
+        type: "number",
+      })
+      .option("max-iterations", {
+        description: "Maximum PathFinder congestion iterations (default: 16)",
+        type: "number",
+      })
+      .option("track-width", {
+        description: "Routed track width in mm (default: 0.25)",
+        type: "number",
+      })
+      .option("via-diameter", {
+        description: "Via outer pad diameter in mm (default: 0.6)",
+        type: "number",
+      })
+      .option("via-drill", {
+        description: "Via drill hole diameter in mm (default: 0.3)",
+        type: "number",
+      })
+      .option("clearance", {
+        description: "Minimum copper clearance in mm (default: 0.2)",
+        type: "number",
+      })
+      .option("layers", {
+        description: "Comma-separated copper layers (e.g. F.Cu,B.Cu)",
+        type: "string",
+      })
+      .option("nets", {
+        description: "Comma-separated net names to route",
+        type: "string",
+      })
+      .option("skip-routed", {
+        default: false,
+        description: "Skip nets that already have routed tracks",
+        type: "boolean",
+      })
+      .option("preserve-existing", {
+        default: true,
+        description: "Preserve existing board tracks and vias as obstacles",
+        type: "boolean",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadAutorouteArgs>,
+  handler: async (args) => {
+    const { autorouteKiCadBoard } = await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.file);
+    const parseList = (raw: string | undefined): string[] | undefined => {
+      if (!raw) return undefined;
+      const items = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      return items.length > 0 ? items : undefined;
+    };
+    const layers = parseList(args.layers);
+    const netFilter = parseList(args.nets);
+    const result = autorouteKiCadBoard(content, {
+      ...(args.gridStep !== undefined ? { gridStepMm: args.gridStep } : {}),
+      ...(args.maxIterations !== undefined ? { maxIterations: args.maxIterations } : {}),
+      ...(args.trackWidth !== undefined ? { trackWidthMm: args.trackWidth } : {}),
+      ...(args.viaDiameter !== undefined ? { viaDiameterMm: args.viaDiameter } : {}),
+      ...(args.viaDrill !== undefined ? { viaDrillMm: args.viaDrill } : {}),
+      ...(args.clearance !== undefined ? { clearanceMm: args.clearance } : {}),
+      ...(layers !== undefined ? { layers } : {}),
+      ...(netFilter !== undefined ? { netFilter } : {}),
+      ...(args.skipRouted !== undefined ? { skipRoutedNets: args.skipRouted } : {}),
+      ...(args.preserveExisting !== undefined ? { preserveExistingTracks: args.preserveExisting } : {}),
+    });
+
+    if (args.output) {
+      fs.writeFileSync(path.resolve(process.cwd(), args.output), result.kicadSexpr, "utf-8");
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            converged: result.report.converged,
+            routedNets: result.report.routedNets,
+            unroutedNets: result.report.unroutedNets,
+            unroutedConnections: result.report.unroutedConnections,
+            totalSegments: result.report.totalSegments,
+            totalVias: result.report.totalVias,
+            iterations: result.report.iterations,
+            ripupCount: result.report.ripupCount,
+            netLengthsMm: result.report.netLengthsMm,
+            ...(args.output ? { outputPath: args.output } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `${result.report.converged ? "✓" : "✗"} Autoroute ${result.report.converged ? "converged" : "incomplete"}: ${result.report.routedNets.length} routed net(s), ${result.report.totalSegments} segment(s), ${result.report.totalVias} via(s), ${result.report.unroutedConnections} unrouted connection(s)`,
+      );
+      if (args.output) {
+        console.log(`Exported routed board -> ${args.output}`);
+      }
+    }
+    if (result.report.unroutedConnections > 0) {
+      process.exitCode = 1;
+    }
+  },
+};
+
+function writeFileEnsuringDir(rawOutPath: string, content: string): void {
+  const resolved = path.resolve(process.cwd(), rawOutPath);
+  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  fs.writeFileSync(resolved, content, "utf-8");
+}
+
+function isDielectricStackupLayer(layer: KiCadStackupLayer): boolean {
+  const t = layer.type.toLowerCase();
+  return t.includes("core") || t.includes("prepreg") || t.includes("dielectric");
+}
+
+function isCopperStackupLayer(layer: KiCadStackupLayer): boolean {
+  const t = layer.type.toLowerCase();
+  return t.includes("copper") || t === "signal" || t === "power" || t === "mixed" || layer.name.endsWith(".Cu");
+}
+
+function buildViaGeometryForS2p(board: KiCadBoard, entry: BoardViaAnalysisEntry): Via3dGeometry {
+  const matchedVia = board.vias.find(
+    (v) => v.netName === entry.netName && Math.hypot(v.at[0] - entry.position[0], v.at[1] - entry.position[1]) < 1e-6,
+  );
+  const drillDiameterMm = matchedVia && matchedVia.drill > 0 ? matchedVia.drill : 0.25;
+  const padDiameterMm = matchedVia && matchedVia.size > drillDiameterMm ? matchedVia.size : drillDiameterMm + 0.2;
+
+  const layerDepthMap = new Map<string, number>();
+  let boardThicknessMm = 1.6;
+  let erSum = 0;
+  let ltSum = 0;
+  let dielWeight = 0;
+
+  if (board.stackup.length > 0) {
+    const cuIndices = board.stackup.map((s, idx) => (isCopperStackupLayer(s) ? idx : -1)).filter((idx) => idx >= 0);
+    const firstCu = cuIndices[0] ?? 0;
+    const lastCu = cuIndices[cuIndices.length - 1] ?? board.stackup.length - 1;
+    let totalSpanMm = 0;
+    for (let i = firstCu; i <= lastCu; i++) {
+      const s = board.stackup[i]!;
+      totalSpanMm += s.thicknessMm ?? (isDielectricStackupLayer(s) ? 0.2 : 0.035);
+      if (isDielectricStackupLayer(s) && s.dielectricConstant !== undefined && s.dielectricConstant > 1) {
+        const w = Math.max(0.01, s.thicknessMm ?? 0.2);
+        erSum += s.dielectricConstant * w;
+        ltSum += (s.lossTangent ?? 0.02) * w;
+        dielWeight += w;
+      }
+    }
+    if (totalSpanMm > 0) boardThicknessMm = totalSpanMm;
+
+    let cursor = 0;
+    for (let i = firstCu; i <= lastCu; i++) {
+      const s = board.stackup[i]!;
+      const thick = s.thicknessMm ?? (isDielectricStackupLayer(s) ? 0.2 : 0.035);
+      if (isCopperStackupLayer(s)) {
+        const depth = i === firstCu ? 0 : i === lastCu ? boardThicknessMm : cursor + 0.5 * thick;
+        layerDepthMap.set(s.name, depth);
+      }
+      cursor += thick;
+    }
+  } else {
+    const cuLayers = board.layers.filter(
+      (l) => l.name.endsWith(".Cu") || l.type === "signal" || l.type === "power" || l.type === "mixed",
+    );
+    const names = cuLayers.length > 0 ? cuLayers.map((l) => l.name) : ["F.Cu", "B.Cu"];
+    const denom = Math.max(1, names.length - 1);
+    names.forEach((name, idx) => {
+      layerDepthMap.set(name, (idx / denom) * boardThicknessMm);
+    });
+  }
+
+  let clearanceSum = 0;
+  let clearanceCount = 0;
+  for (const z of board.zones) {
+    if (z.clearance !== undefined && z.clearance > 0) {
+      clearanceSum += z.clearance;
+      clearanceCount++;
+    }
+  }
+  const defaultClearanceMm = clearanceCount > 0 ? clearanceSum / clearanceCount : 0.25;
+  const antipadDiameterMm = Math.max(padDiameterMm * 1.5, padDiameterMm + 2 * defaultClearanceMm);
+  const startLayerDepthMm = layerDepthMap.get(entry.startLayer) ?? 0;
+  const endLayerDepthMm = layerDepthMap.get(entry.endLayer) ?? Math.max(0, boardThicknessMm - entry.stubLengthMm);
+
+  return {
+    drillDiameterMm,
+    padDiameterMm,
+    antipadDiameterMm,
+    boardThicknessMm,
+    startLayerDepthMm,
+    endLayerDepthMm,
+    backdrillRemainingStubMm: entry.stubLengthMm,
+    returnViaDistanceMm: entry.returnViaDistanceMm,
+    er: dielWeight > 0 ? erSum / dielWeight : 4.2,
+    lossTangent: dielWeight > 0 ? ltSum / dielWeight : 0.02,
+  };
+}
+
+export const KiCadSupplyChainCommand: CommandModule<{}, KiCadSupplyChainArgs> = {
+  command: "supply-chain <file>",
+  describe: "Enrich KiCad BOM with distributor pricing, stock, JLCPCB feeder fees, and supply-chain risks",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("quantity", {
+        alias: "q",
+        default: 1,
+        description: "Board build quantity for price breaks and stock checks",
+        type: "number",
+      })
+      .option("jlcpcb-csv", {
+        description: "Output path for JLCPCB BOM CSV",
+        type: "string",
+      })
+      .option("digikey-csv", {
+        description: "Output path for DigiKey BOM CSV",
+        type: "string",
+      })
+      .option("extended-fees", {
+        default: true,
+        description: "Include JLCPCB Extended feeder fees",
+        type: "boolean",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadSupplyChainArgs>,
+  handler: async (args) => {
+    const { enrichBoardBomSync } = await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.file);
+    const report = enrichBoardBomSync(content, {
+      quantity: args.quantity,
+      includeExtendedFeederFees: args.extendedFees,
+    });
+
+    if (args.jlcpcbCsv) {
+      writeFileEnsuringDir(args.jlcpcbCsv, report.jlcpcbBomCsv);
+    }
+    if (args.digikeyCsv) {
+      writeFileEnsuringDir(args.digikeyCsv, report.digikeyBomCsv);
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            ...report,
+            ...(args.jlcpcbCsv ? { jlcpcbCsvPath: args.jlcpcbCsv } : {}),
+            ...(args.digikeyCsv ? { digikeyCsvPath: args.digikeyCsv } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+      return;
+    }
+
+    console.log(
+      `Supply-Chain BOM (qty=${report.boardQuantity}): ${report.uniqueLines} unique line(s) (${report.matchedLines} matched, ${report.unmatchedLines} unmatched)`,
+    );
+    console.log(
+      `  Per-board: $${report.bomCostPerBoardUsd.toFixed(4)} | Extended fees: $${report.extendedFeederFeesUsd.toFixed(2)} | Total build (${report.boardQuantity}x): $${report.totalBuildCostUsd.toFixed(2)}`,
+    );
+    if (report.risks.length > 0) {
+      console.log(`Risk warnings (${report.risks.length}):`);
+      for (const risk of report.risks) {
+        console.log(`  [${risk.severity.toUpperCase()}] [${risk.code}] ${risk.message}`);
+      }
+    }
+    if (args.jlcpcbCsv) {
+      console.log(`Exported JLCPCB BOM CSV -> ${args.jlcpcbCsv}`);
+    }
+    if (args.digikeyCsv) {
+      console.log(`Exported DigiKey BOM CSV -> ${args.digikeyCsv}`);
+    }
+  },
+};
+
+export const KiCadViaEmCommand: CommandModule<{}, KiCadViaEmArgs> = {
+  command: "via-em <file>",
+  describe: "Run 3D full-wave via discontinuity & stub resonance EM audit on a KiCad .kicad_pcb board",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("nyquist", {
+        default: 5,
+        description: "Nyquist frequency in GHz",
+        type: "number",
+      })
+      .option("nets", {
+        description: "Comma-separated signal net names to analyze",
+        type: "string",
+      })
+      .option("s2p-output", {
+        description: "Optional Touchstone v1 (.s2p) output path for the first critical or analyzed via",
+        type: "string",
+      })
+      .option("strict", {
+        default: false,
+        description: "Exit with code 1 if any critical vias are detected",
+        type: "boolean",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadViaEmArgs>,
+  handler: async (args) => {
+    const { parseKiCadBoard, analyzeBoardHighSpeedVias, solveVia3dDiscontinuity, exportViaTouchstoneS2p } =
+      await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.file);
+    const board = parseKiCadBoard(content);
+
+    const parsedNets = args.nets
+      ? args.nets
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+      : [];
+    const targetSignalNets = parsedNets.length > 0 ? parsedNets : undefined;
+
+    const report = analyzeBoardHighSpeedVias(board, {
+      nyquistGHz: args.nyquist,
+      ...(targetSignalNets !== undefined ? { targetSignalNets } : {}),
+    });
+
+    const exportedS2p = Boolean(args.s2pOutput && report.vias.length > 0);
+    if (args.s2pOutput && report.vias.length > 0) {
+      const targetVia = report.criticalVias[0] ?? report.vias[0]!;
+      const viaGeom = buildViaGeometryForS2p(board, targetVia);
+      const emResult = solveVia3dDiscontinuity(viaGeom, {
+        fStartGHz: 0.1,
+        fStopGHz: Math.max(40, report.nyquistGHz * 2),
+        numPoints: 201,
+      });
+      writeFileEnsuringDir(args.s2pOutput, exportViaTouchstoneS2p(emResult));
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            ...report,
+            ...(exportedS2p && args.s2pOutput ? { s2pOutputPath: args.s2pOutput } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `Via 3D EM Audit @ ${report.nyquistGHz.toFixed(2)} GHz: ${report.totalViasAnalyzed} via(s) analyzed, ${report.criticalVias.length} critical`,
+      );
+      for (const v of report.vias) {
+        const resLabel = v.stubResonanceGHz !== null ? `${v.stubResonanceGHz.toFixed(2)} GHz` : "none";
+        const status = v.backdrillRecommended || v.riskReason ? "CRITICAL" : "OK";
+        console.log(
+          `  [${status}] ${v.netName} @ (${v.position[0].toFixed(2)}, ${v.position[1].toFixed(2)}) ${v.startLayer}->${v.endLayer}: stub=${v.stubLengthMm.toFixed(3)} mm, f_res=${resLabel}, S21=${v.s21AtNyquistDb.toFixed(2)} dB${v.riskReason ? ` (${v.riskReason})` : ""}`,
+        );
+      }
+      for (const warning of report.warnings) {
+        console.log(`  [WARN] ${warning}`);
+      }
+      if (exportedS2p && args.s2pOutput) {
+        console.log(`Exported Touchstone .s2p -> ${args.s2pOutput}`);
+      }
+    }
+
+    if (args.strict && report.criticalVias.length > 0) {
+      process.exitCode = 1;
+    }
+  },
+};
+
+export const KiCadPanelizeCommand: CommandModule<{}, KiCadPanelizeArgs> = {
+  command: "panelize <file>",
+  describe:
+    "Tile a KiCad .kicad_pcb board into an N×M manufacturing panel with V-score or mouse-bites, tooling holes, and fiducials",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("rows", {
+        alias: "r",
+        default: 2,
+        description: "Number of panel rows",
+        type: "number",
+      })
+      .option("cols", {
+        alias: "c",
+        default: 2,
+        description: "Number of panel columns",
+        type: "number",
+      })
+      .option("style", {
+        choices: ["v-score", "mouse-bites"],
+        default: "v-score",
+        description: "Board separation style",
+        type: "string",
+      })
+      .option("rail-width", {
+        description: "Breakaway edge rail width in mm (default: 5.0)",
+        type: "number",
+      })
+      .option("gap", {
+        description: "Inter-board spacing in mm",
+        type: "number",
+      })
+      .option("rotate-alternate", {
+        default: false,
+        description: "Rotate alternate rows by 180 degrees",
+        type: "boolean",
+      })
+      .option("output-dir", {
+        alias: "o",
+        description: "Output directory for panelized Gerber & Excellon files",
+        type: "string",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadPanelizeArgs>,
+  handler: async (args) => {
+    const [{ generateManufacturingFiles, panelizePcbLayout }, { kicadBoardToPcbLayout }, { parseKiCadBoard }] =
+      await Promise.all([import("@modelscript/cad/ecad"), import("@modelscript/kicad"), import("@modelscript/kicad")]);
+    const { content } = readRequiredFile(args.file);
+    const board = parseKiCadBoard(content);
+    const baseLayout = kicadBoardToPcbLayout(board);
+    const panelRes = panelizePcbLayout(baseLayout, {
+      rows: args.rows,
+      cols: args.cols,
+      separationStyle: args.style,
+      rotateAlternateRows: args.rotateAlternate,
+      ...(args.railWidth !== undefined ? { railWidthMm: args.railWidth } : {}),
+      ...(args.gap !== undefined ? { gapMm: args.gap } : {}),
+    });
+    const mfgFiles = generateManufacturingFiles(panelRes.layout);
+
+    if (args.outputDir) {
+      const outDir = path.resolve(process.cwd(), args.outputDir);
+      fs.mkdirSync(outDir, { recursive: true });
+      for (const f of mfgFiles) {
+        fs.writeFileSync(path.join(outDir, f.filename), f.content, "utf-8");
+      }
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            panelWidthMm: panelRes.panelWidthMm,
+            panelHeightMm: panelRes.panelHeightMm,
+            boardWidthMm: panelRes.boardWidthMm,
+            boardHeightMm: panelRes.boardHeightMm,
+            rows: panelRes.rows,
+            cols: panelRes.cols,
+            instanceCount: panelRes.instanceCount,
+            fiducials: panelRes.fiducials.length,
+            toolingHoles: panelRes.toolingHoles.length,
+            vScoreLines: panelRes.vScoreLines.length,
+            mouseBiteDrills: panelRes.mouseBiteDrills.length,
+            gerberFileCount: mfgFiles.length,
+            ...(args.outputDir ? { outputDir: args.outputDir } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `Panelized ${panelRes.rows}×${panelRes.cols} (${panelRes.instanceCount} boards): ${panelRes.panelWidthMm.toFixed(2)}×${panelRes.panelHeightMm.toFixed(2)} mm · ${panelRes.fiducials.length} fiducials · ${panelRes.toolingHoles.length} tooling holes · ${mfgFiles.length} Gerber/Excellon files`,
+      );
+      if (args.outputDir) {
+        console.log(`Exported panel Gerbers -> ${args.outputDir}`);
+      }
+    }
+  },
+};
+
+export const KiCadFabDrawingCommand: CommandModule<{}, KiCadFabDrawingArgs> = {
+  command: "fab-drawing <file>",
+  describe: "Generate IPC-6012 Fabrication Drawing & IPC-A-610 Assembly Drawing SVGs from a KiCad .kicad_pcb board",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("title", {
+        description: "Title block board/drawing name",
+        type: "string",
+      })
+      .option("revision", {
+        description: "Drawing revision (e.g. A1)",
+        type: "string",
+      })
+      .option("ipc-class", {
+        choices: ["Class 2", "Class 3"],
+        default: "Class 2",
+        description: "IPC-6012 fabrication class",
+        type: "string",
+      })
+      .option("fab-output", {
+        description: "Output SVG path for Fabrication Drawing (Sheet 1/2)",
+        type: "string",
+      })
+      .option("assembly-output", {
+        description: "Output SVG path for Assembly Drawing (Sheet 2/2)",
+        type: "string",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadFabDrawingArgs>,
+  handler: async (args) => {
+    const { generateKiCadFabDrawing } = await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.file);
+    const drawRes = generateKiCadFabDrawing(content, {
+      ...(args.title !== undefined ? { title: args.title } : {}),
+      ...(args.revision !== undefined ? { revision: args.revision } : {}),
+      ipcClass: args.ipcClass,
+    });
+
+    if (args.fabOutput) {
+      writeFileEnsuringDir(args.fabOutput, drawRes.fabDrawingSvg);
+    }
+    if (args.assemblyOutput) {
+      writeFileEnsuringDir(args.assemblyOutput, drawRes.assemblyDrawingSvg);
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            boardWidthMm: drawRes.boardWidthMm,
+            boardHeightMm: drawRes.boardHeightMm,
+            layerCount: drawRes.layerCount,
+            totalThicknessMm: drawRes.totalThicknessMm,
+            totalHoles: drawRes.totalHoles,
+            componentCount: drawRes.componentCount,
+            drillTable: drawRes.drillTable,
+            ...(args.fabOutput ? { fabOutputPath: args.fabOutput } : {}),
+            ...(args.assemblyOutput ? { assemblyOutputPath: args.assemblyOutput } : {}),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `Generated Fab & Assembly Drawings (${drawRes.boardWidthMm.toFixed(2)}×${drawRes.boardHeightMm.toFixed(2)} mm, ${drawRes.layerCount}L, ${drawRes.totalThicknessMm.toFixed(2)} mm, ${drawRes.totalHoles} holes across ${drawRes.drillTable.length} drill size(s), ${drawRes.componentCount} parts)`,
+      );
+    }
+  },
+};
+
+export const KiCadConstraintsCommand: CommandModule<{}, KiCadConstraintsArgs> = {
+  command: "constraints <file>",
+  describe:
+    "Audit high-speed net-class, impedance, diff-pair skew, match-group, and XSignal delay constraints on a .kicad_pcb",
+  builder: (yargs) =>
+    yargs
+      .positional("file", { demandOption: true, description: "Path to .kicad_pcb", type: "string" })
+      .option("constraints", {
+        alias: "c",
+        description: "Path to HighSpeedConstraintSet JSON file",
+        type: "string",
+      })
+      .option("target-z0", {
+        description: "Default single-ended impedance target in ohm (when no JSON provided)",
+        type: "number",
+      })
+      .option("z0-tol", {
+        description: "Single-ended impedance tolerance in ohm",
+        type: "number",
+      })
+      .option("max-skew", {
+        description: "Default max diff-pair skew in mm",
+        type: "number",
+      })
+      .option("strict", {
+        default: false,
+        description: "Exit non-zero when constraint violations exist",
+        type: "boolean",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadConstraintsArgs>,
+  handler: async (args) => {
+    const { evaluateHighSpeedConstraints } = await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.file);
+    let constraintSet = args.constraints
+      ? (JSON.parse(readRequiredFile(args.constraints).content) as import("@modelscript/kicad").HighSpeedConstraintSet)
+      : {
+          netClasses: [
+            {
+              name: "DEFAULT_HS",
+              nets: ["*"],
+              ...(args.targetZ0 !== undefined ? { targetZ0Ohm: args.targetZ0 } : { targetZ0Ohm: 50 }),
+              ...(args.z0Tol !== undefined ? { z0TolOhm: args.z0Tol } : { z0TolOhm: 10 }),
+            },
+          ],
+        };
+    if (!args.constraints && args.maxSkew !== undefined) {
+      constraintSet = {
+        ...constraintSet,
+        diffPairs: [],
+      };
+    }
+    const report = evaluateHighSpeedConstraints(content, constraintSet);
+    if (args.format === "json") {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `${report.passed ? "✓" : "✗"} High-Speed Constraints: ${report.passed ? "PASS" : "FAIL"} (${report.violationCount} violation(s), ${Object.keys(report.netMetrics).length} net(s))`,
+      );
+      for (const v of report.violations) {
+        console.log(`  [${v.severity.toUpperCase()}] ${v.rule} (${v.target}): ${v.message}`);
+      }
+    }
+    if (args.strict && !report.passed) {
+      process.exitCode = 1;
+    }
+  },
+};
+
+export const KiCadIbisCommand: CommandModule<{}, KiCadIbisArgs> = {
+  command: "ibis <ibisFile>",
+  describe: "Simulate a high-speed PCB channel eye diagram using a clean-room IBIS (.ibs) buffer model",
+  builder: (yargs) =>
+    yargs
+      .positional("ibisFile", { demandOption: true, description: "Path to .ibs IBIS file", type: "string" })
+      .option("driver", {
+        demandOption: true,
+        description: "Driver [Model] name",
+        type: "string",
+      })
+      .option("receiver", {
+        description: "Optional receiver [Model] name",
+        type: "string",
+      })
+      .option("corner", {
+        choices: ["typ", "min", "max"],
+        default: "typ",
+        description: "PVT corner",
+        type: "string",
+      })
+      .option("rate", {
+        default: 5,
+        description: "Data rate in Gbps",
+        type: "number",
+      })
+      .option("length", {
+        default: 40,
+        description: "Channel trace length in mm",
+        type: "number",
+      })
+      .option("z0", {
+        default: 50,
+        description: "Channel characteristic impedance in ohm",
+        type: "number",
+      })
+      .option("loss", {
+        description: "Attenuation in dB/mm at 10 GHz",
+        type: "number",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadIbisArgs>,
+  handler: async (args) => {
+    const { simulateIbisChannel } = await import("@modelscript/kicad");
+    const { content } = readRequiredFile(args.ibisFile);
+    const result = simulateIbisChannel({
+      ibis: content,
+      driverModelName: args.driver,
+      ...(args.receiver !== undefined ? { receiverModelName: args.receiver } : {}),
+      corner: args.corner,
+      dataRateGbps: args.rate,
+      channelLengthMm: args.length,
+      channelZ0Ohm: args.z0,
+      ...(args.loss !== undefined ? { attenuationDbPerMmAt10GHz: args.loss } : {}),
+    });
+    if (args.format === "json") {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(
+        `${result.eyeMaskPassed ? "✓" : "✗"} IBIS Eye (${result.driverModel} @ ${result.dataRateGbps} Gbps, ${result.corner}): Height=${result.eyeHeightMv.toFixed(1)} mV, Width=${result.eyeWidthPs.toFixed(1)} ps (${(result.eyeWidthUi * 100).toFixed(1)}% UI), Jitter=${result.jitterPs.toFixed(1)} ps`,
+      );
+    }
+  },
+};
+
+export const KiCadPkgIndexCommand: CommandModule<{}, KiCadPkgIndexArgs> = {
+  command: "pkg-index [dir]",
+  describe:
+    "Discover & index KiCad libraries installed as ModelScript packages (.modelscript/packages + modelscript.yaml)",
+  builder: (yargs) =>
+    yargs
+      .positional("dir", { description: "Workspace directory (default: cwd)", type: "string" })
+      .option("query", {
+        alias: "q",
+        description: "Optional search filter string",
+        type: "string",
+      })
+      .option("kind", {
+        choices: ["all", "symbol", "footprint", "model3d"],
+        default: "all",
+        type: "string",
+      })
+      .option("include-system", {
+        default: false,
+        description: "Also scan standard system KiCad directories",
+        type: "boolean",
+      })
+      .option("sym-table-out", {
+        description: "Write generated sym-lib-table path",
+        type: "string",
+      })
+      .option("fp-table-out", {
+        description: "Write generated fp-lib-table path",
+        type: "string",
+      })
+      .option("format", {
+        alias: "f",
+        choices: ["pretty", "json"],
+        default: "pretty",
+        type: "string",
+      }) as unknown as Argv<KiCadPkgIndexArgs>,
+  handler: async (args) => {
+    const {
+      discoverInstalledKiCadPackages,
+      generateLibTablesFromPackages,
+      indexKiCadPackages,
+      searchKiCadPackageCatalog,
+    } = await import("@modelscript/kicad");
+    const rootDir = args.dir ? path.resolve(process.cwd(), args.dir) : process.cwd();
+    const packages = discoverInstalledKiCadPackages(rootDir, { includeSystemKiCad: args.includeSystem });
+    const catalog = indexKiCadPackages(packages);
+    const filtered = args.query ? searchKiCadPackageCatalog(catalog, args.query, args.kind) : null;
+    const tables = generateLibTablesFromPackages(packages);
+
+    if (args.symTableOut) {
+      writeFileEnsuringDir(args.symTableOut, tables.symLibTable);
+    }
+    if (args.fpTableOut) {
+      writeFileEnsuringDir(args.fpTableOut, tables.fpLibTable);
+    }
+
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            packageCount: packages.length,
+            symbolCount: filtered ? filtered.symbols.length : catalog.symbols.length,
+            footprintCount: filtered ? filtered.footprints.length : catalog.footprints.length,
+            model3dCount: filtered ? filtered.models3d.length : catalog.models3d.length,
+            packages: packages.map((p) => ({ name: p.name, version: p.version, source: p.source })),
+            ...(filtered ?? {
+              symbols: catalog.symbols,
+              footprints: catalog.footprints,
+              models3d: catalog.models3d,
+            }),
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `Indexed ${packages.length} KiCad package(s): ${catalog.symbols.length} symbol(s), ${catalog.footprints.length} footprint(s), ${catalog.models3d.length} 3D model(s)`,
+      );
+    }
+  },
+};
+
 export const KiCad: CommandModule = {
   command: "kicad <action>",
   describe:
-    "KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, formal verification, CEGIS auto-repair, ECO/TGG, Touchstone, electro-thermal, STL, dataset generation, zone pouring, SVG plotting, RLGC parasitics, consistency, BOM/POS/Gerber manufacturing, and IPC-2581/IDX/Specctra/SPICE translation",
+    "KiCad ECAD (.kicad_pcb, .kicad_sch) linting, ERC, DRC, formal verification, CEGIS auto-repair, autorouting, supply-chain BOM, via 3D EM, constraints, IBIS eye simulation, package registry, panelization, fab drawings, ECO/TGG, Touchstone, electro-thermal, STL, dataset generation, zone pouring, SVG plotting, RLGC parasitics, consistency, BOM/POS/Gerber manufacturing, and IPC-2581/IDX/Specctra/SPICE translation",
   builder: (yargs) =>
     yargs
       .command(KiCadLintCommand)
@@ -1515,6 +2406,14 @@ export const KiCad: CommandModule = {
       .command(KiCadDrcCommand)
       .command(KiCadVerifyCommand)
       .command(KiCadRepairCommand)
+      .command(KiCadAutorouteCommand)
+      .command(KiCadSupplyChainCommand)
+      .command(KiCadViaEmCommand)
+      .command(KiCadConstraintsCommand)
+      .command(KiCadIbisCommand)
+      .command(KiCadPkgIndexCommand)
+      .command(KiCadPanelizeCommand)
+      .command(KiCadFabDrawingCommand)
       .command(KiCadEcoCommand)
       .command(KiCadTouchstoneCommand)
       .command(KiCadThermalCommand)
@@ -1532,7 +2431,7 @@ export const KiCad: CommandModule = {
       .command(KiCadToSpiceCommand)
       .demandCommand(
         1,
-        "Please specify an action (lint, parasitics, consistency, drc, verify, repair, eco, touchstone, thermal, stl, dataset, fill-zones, plot, bom, pos, gerber, to-ipc2581, from-ipc2581, to-idx, to-specctra, or to-spice)",
+        "Please specify an action (lint, parasitics, consistency, drc, verify, repair, autoroute, supply-chain, via-em, constraints, ibis, pkg-index, panelize, fab-drawing, eco, touchstone, thermal, stl, dataset, fill-zones, plot, bom, pos, gerber, to-ipc2581, from-ipc2581, to-idx, to-specctra, or to-spice)",
       ),
   handler: () => {},
 };

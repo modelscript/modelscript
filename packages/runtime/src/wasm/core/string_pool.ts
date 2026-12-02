@@ -14,7 +14,7 @@ function hashBytes64(ptr: usize, len: u32): u64 {
 }
 
 @inline
-function hashChunkedBytes64(buf: ChunkedUint8Array, start: u32, len: u32): u64 {
+export function hashChunkedBytes64(buf: ChunkedUint8Array, start: u32, len: u32): u64 {
   let h: u64 = 0xcbf29ce484222325;
   for (let i: u32 = 0; i < len; i++) {
     h ^= buf.get(start + i) as u64;

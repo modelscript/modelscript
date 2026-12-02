@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenDRIVE>
+  <header revMajor="1" revMinor="6" name="HighwayCurveWet" version="1.0" date="2026-12-01" north="300.0" south="-50.0" east="500.0" west="0.0" vendor="ModelScript"/>
+  <!-- Wet asphalt curved highway corridor: nominal friction mu = 0.40 -->
+  <road name="WetCurvedHighway" length="450.00000000" id="1" junction="-1">
+    <type s="0.00000000" type="motorway">
+      <speed max="27.78" unit="m/s"/>
+    </type>
+    <planView>
+      <geometry s="0.00000000" x="0.00000000" y="0.00000000" hdg="0.00000000" length="150.00000000">
+        <line/>
+      </geometry>
+      <geometry s="150.00000000" x="150.00000000" y="0.00000000" hdg="0.00000000" length="100.00000000">
+        <spiral curvStart="0.00000000" curvEnd="0.00800000"/>
+      </geometry>
+      <geometry s="250.00000000" x="248.41180819" y="13.18172598" hdg="0.40000000" length="200.00000000">
+        <arc curvature="0.00800000"/>
+      </geometry>
+    </planView>
+    <elevationProfile>
+      <elevation s="0.00000000" a="0.00000000" b="0.00000000" c="0.00000000" d="0.00000000"/>
+    </elevationProfile>
+    <lateralProfile>
+      <superelevation s="0.00000000" a="0.00000000" b="0.00000000" c="0.00000000" d="0.00000000"/>
+    </lateralProfile>
+    <lanes>
+      <laneSection s="0.00000000">
+        <center>
+          <lane id="0" type="none" level="false"/>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <width sOffset="0.00000000" a="3.50000000" b="0.00000000" c="0.00000000" d="0.00000000"/>
+            <roadMark sOffset="0.00000000" type="broken" weight="standard" color="white" width="0.15"/>
+          </lane>
+          <lane id="-2" type="driving" level="false">
+            <width sOffset="0.00000000" a="3.50000000" b="0.00000000" c="0.00000000" d="0.00000000"/>
+            <roadMark sOffset="0.00000000" type="solid" weight="standard" color="white" width="0.15"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+</OpenDRIVE>

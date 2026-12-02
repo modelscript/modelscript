@@ -12,6 +12,8 @@
  * time-stepping.
  */
 
+import { euler2dEdgeFluxSweepWasm, euler2dRkStageUpdateWasm } from "@modelscript/runtime";
+
 export interface Su2Mesh2D {
   npoin: number;
   x: Float64Array;
@@ -699,6 +701,23 @@ export function solve2DEulerMesh(opts: Euler2DSolverOptions): Euler2DSolverResul
     };
   };
 
+  const useWasmKernels = npoin >= 16 && nedges >= 16;
+  const uInterleaved = useWasmKernels ? new Float64Array(npoin * 4) : null;
+  const resInterleaved = useWasmKernels ? new Float64Array(npoin * 4) : null;
+  const dInterleaved = useWasmKernels ? new Float64Array(npoin * 4) : null;
+  const uNextInterleaved = useWasmKernels ? new Float64Array(npoin * 4) : null;
+  const edgeIdxPacked = useWasmKernels ? new Int32Array(nedges * 2) : null;
+  const edgeGeomPacked = useWasmKernels ? new Float64Array(nedges * 3) : null;
+  if (useWasmKernels) {
+    for (let e = 0; e < nedges; e++) {
+      edgeIdxPacked![2 * e] = eU[e]!;
+      edgeIdxPacked![2 * e + 1] = eV[e]!;
+      edgeGeomPacked![3 * e] = eSx[e]!;
+      edgeGeomPacked![3 * e + 1] = eSy[e]!;
+      edgeGeomPacked![3 * e + 2] = eLen[e]!;
+    }
+  }
+
   const residualHistory: number[] = [];
   let r0Init = 0.0;
   let finalLogResidual = 0.0;
@@ -708,18 +727,6 @@ export function solve2DEulerMesh(opts: Euler2DSolverOptions): Euler2DSolverResul
 
   for (let iter = 0; iter < maxIter; iter++) {
     iterations = iter + 1;
-
-    R0.fill(0);
-    R1.fill(0);
-    R2.fill(0);
-    R3.fill(0);
-    L0.fill(0);
-    L1.fill(0);
-    L2.fill(0);
-    L3.fill(0);
-    LAM.fill(0);
-    pNum.fill(0);
-    pDen.fill(0);
 
     for (let i = 0; i < npoin; i++) {
       const r = Math.max(U0[i]!, 1e-6);
@@ -733,106 +740,147 @@ export function solve2DEulerMesh(opts: Euler2DSolverOptions): Euler2DSolverResul
       C[i] = Math.sqrt((gamma * p) / r);
     }
 
-    // Central convective flux + undivided Laplacian + pressure switch accumulation
-    for (let e = 0; e < nedges; e++) {
-      const i = eU[e]!;
-      const j = eV[e]!;
-      const sx = eSx[e]!;
-      const sy = eSy[e]!;
-      const area = eLen[e]!;
+    if (useWasmKernels) {
+      for (let i = 0; i < npoin; i++) {
+        const b = 4 * i;
+        uInterleaved![b] = U0[i]!;
+        uInterleaved![b + 1] = U1[i]!;
+        uInterleaved![b + 2] = U2[i]!;
+        uInterleaved![b + 3] = U3[i]!;
+      }
+      euler2dEdgeFluxSweepWasm({
+        U: uInterleaved!,
+        nNodes: npoin,
+        edgeIdx: edgeIdxPacked!,
+        edgeGeom: edgeGeomPacked!,
+        nEdges: nedges,
+        gamma,
+        kappa2,
+        kappa4,
+        outRes: resInterleaved!,
+        outLam: LAM,
+      });
+      for (let i = 0; i < npoin; i++) {
+        const b = 4 * i;
+        R0[i] = resInterleaved![b]!;
+        R1[i] = resInterleaved![b + 1]!;
+        R2[i] = resInterleaved![b + 2]!;
+        R3[i] = resInterleaved![b + 3]!;
+      }
+    } else {
+      R0.fill(0);
+      R1.fill(0);
+      R2.fill(0);
+      R3.fill(0);
+      L0.fill(0);
+      L1.fill(0);
+      L2.fill(0);
+      L3.fill(0);
+      LAM.fill(0);
+      pNum.fill(0);
+      pDen.fill(0);
 
-      const rI = U0[i]!;
-      const ruI = U1[i]!;
-      const rvI = U2[i]!;
-      const rEI = U3[i]!;
-      const uI = UX[i]!;
-      const vI = UY[i]!;
-      const pI = P[i]!;
-      const cI = C[i]!;
+      // Central convective flux + undivided Laplacian + pressure switch accumulation
+      for (let e = 0; e < nedges; e++) {
+        const i = eU[e]!;
+        const j = eV[e]!;
+        const sx = eSx[e]!;
+        const sy = eSy[e]!;
+        const area = eLen[e]!;
 
-      const rJ = U0[j]!;
-      const ruJ = U1[j]!;
-      const rvJ = U2[j]!;
-      const rEJ = U3[j]!;
-      const uJ = UX[j]!;
-      const vJ = UY[j]!;
-      const pJ = P[j]!;
-      const cJ = C[j]!;
+        const rI = U0[i]!;
+        const ruI = U1[i]!;
+        const rvI = U2[i]!;
+        const rEI = U3[i]!;
+        const uI = UX[i]!;
+        const vI = UY[i]!;
+        const pI = P[i]!;
+        const cI = C[i]!;
 
-      const d0 = rJ - rI;
-      const d1 = ruJ - ruI;
-      const d2 = rvJ - rvI;
-      const d3 = rEJ - rEI;
-      L0[i]! += d0;
-      L1[i]! += d1;
-      L2[i]! += d2;
-      L3[i]! += d3;
-      L0[j]! -= d0;
-      L1[j]! -= d1;
-      L2[j]! -= d2;
-      L3[j]! -= d3;
+        const rJ = U0[j]!;
+        const ruJ = U1[j]!;
+        const rvJ = U2[j]!;
+        const rEJ = U3[j]!;
+        const uJ = UX[j]!;
+        const vJ = UY[j]!;
+        const pJ = P[j]!;
+        const cJ = C[j]!;
 
-      const dp = pJ - pI;
-      const sp = pJ + pI;
-      pNum[i]! += dp;
-      pDen[i]! += sp;
-      pNum[j]! -= dp;
-      pDen[j]! += sp;
+        const d0 = rJ - rI;
+        const d1 = ruJ - ruI;
+        const d2 = rvJ - rvI;
+        const d3 = rEJ - rEI;
+        L0[i]! += d0;
+        L1[i]! += d1;
+        L2[i]! += d2;
+        L3[i]! += d3;
+        L0[j]! -= d0;
+        L1[j]! -= d1;
+        L2[j]! -= d2;
+        L3[j]! -= d3;
 
-      const uAvg = 0.5 * (uI + uJ);
-      const vAvg = 0.5 * (vI + vJ);
-      const cAvg = 0.5 * (cI + cJ);
-      const lam = Math.abs(uAvg * sx + vAvg * sy) + cAvg * area;
-      eLam[e] = lam;
-      LAM[i]! += lam;
-      LAM[j]! += lam;
+        const dp = pJ - pI;
+        const sp = pJ + pI;
+        pNum[i]! += dp;
+        pDen[i]! += sp;
+        pNum[j]! -= dp;
+        pDen[j]! += sp;
 
-      const vnI = uI * sx + vI * sy;
-      const vnJ = uJ * sx + vJ * sy;
-      const f0 = 0.5 * (rI * vnI + rJ * vnJ);
-      const f1 = 0.5 * (ruI * vnI + pI * sx + ruJ * vnJ + pJ * sx);
-      const f2 = 0.5 * (rvI * vnI + pI * sy + rvJ * vnJ + pJ * sy);
-      const f3 = 0.5 * ((rEI + pI) * vnI + (rEJ + pJ) * vnJ);
+        const uAvg = 0.5 * (uI + uJ);
+        const vAvg = 0.5 * (vI + vJ);
+        const cAvg = 0.5 * (cI + cJ);
+        const lam = Math.abs(uAvg * sx + vAvg * sy) + cAvg * area;
+        eLam[e] = lam;
+        LAM[i]! += lam;
+        LAM[j]! += lam;
 
-      R0[i]! += f0;
-      R1[i]! += f1;
-      R2[i]! += f2;
-      R3[i]! += f3;
-      R0[j]! -= f0;
-      R1[j]! -= f1;
-      R2[j]! -= f2;
-      R3[j]! -= f3;
-    }
+        const vnI = uI * sx + vI * sy;
+        const vnJ = uJ * sx + vJ * sy;
+        const f0 = 0.5 * (rI * vnI + rJ * vnJ);
+        const f1 = 0.5 * (ruI * vnI + pI * sx + ruJ * vnJ + pJ * sx);
+        const f2 = 0.5 * (rvI * vnI + pI * sy + rvJ * vnJ + pJ * sy);
+        const f3 = 0.5 * ((rEI + pI) * vnI + (rEJ + pJ) * vnJ);
 
-    for (let i = 0; i < npoin; i++) {
-      SW[i] = Math.abs(pNum[i]!) / Math.max(pDen[i]!, 1e-12);
-    }
+        R0[i]! += f0;
+        R1[i]! += f1;
+        R2[i]! += f2;
+        R3[i]! += f3;
+        R0[j]! -= f0;
+        R1[j]! -= f1;
+        R2[j]! -= f2;
+        R3[j]! -= f3;
+      }
 
-    // JST 2nd/4th-order scalar artificial dissipation
-    for (let e = 0; e < nedges; e++) {
-      const i = eU[e]!;
-      const j = eV[e]!;
-      const lamEdge = eLam[e]!;
-      const rLam = 1.0 / Math.max(4.0 * lamEdge, 1e-12);
-      const pI = Math.sqrt(Math.sqrt(LAM[i]! * rLam));
-      const pJ = Math.sqrt(Math.sqrt(LAM[j]! * rLam));
-      const psi = (4.0 * pI * pJ) / Math.max(pI + pJ, 1e-12);
-      const eps2 = 0.5 * kappa2 * (SW[i]! + SW[j]!) * psi * sc2Edge[e]!;
-      const eps4 = Math.max(0.0, kappa4 * psi * sc4Edge[e]! - eps2);
+      for (let i = 0; i < npoin; i++) {
+        SW[i] = Math.abs(pNum[i]!) / Math.max(pDen[i]!, 1e-12);
+      }
 
-      const diss0 = lamEdge * (eps2 * (U0[j]! - U0[i]!) - eps4 * (L0[j]! - L0[i]!));
-      const diss1 = lamEdge * (eps2 * (U1[j]! - U1[i]!) - eps4 * (L1[j]! - L1[i]!));
-      const diss2 = lamEdge * (eps2 * (U2[j]! - U2[i]!) - eps4 * (L2[j]! - L2[i]!));
-      const diss3 = lamEdge * (eps2 * (U3[j]! - U3[i]!) - eps4 * (L3[j]! - L3[i]!));
+      // JST 2nd/4th-order scalar artificial dissipation
+      for (let e = 0; e < nedges; e++) {
+        const i = eU[e]!;
+        const j = eV[e]!;
+        const lamEdge = eLam[e]!;
+        const rLam = 1.0 / Math.max(4.0 * lamEdge, 1e-12);
+        const pI = Math.sqrt(Math.sqrt(LAM[i]! * rLam));
+        const pJ = Math.sqrt(Math.sqrt(LAM[j]! * rLam));
+        const psi = (4.0 * pI * pJ) / Math.max(pI + pJ, 1e-12);
+        const eps2 = 0.5 * kappa2 * (SW[i]! + SW[j]!) * psi * sc2Edge[e]!;
+        const eps4 = Math.max(0.0, kappa4 * psi * sc4Edge[e]! - eps2);
 
-      R0[i]! -= diss0;
-      R1[i]! -= diss1;
-      R2[i]! -= diss2;
-      R3[i]! -= diss3;
-      R0[j]! += diss0;
-      R1[j]! += diss1;
-      R2[j]! += diss2;
-      R3[j]! += diss3;
+        const diss0 = lamEdge * (eps2 * (U0[j]! - U0[i]!) - eps4 * (L0[j]! - L0[i]!));
+        const diss1 = lamEdge * (eps2 * (U1[j]! - U1[i]!) - eps4 * (L1[j]! - L1[i]!));
+        const diss2 = lamEdge * (eps2 * (U2[j]! - U2[i]!) - eps4 * (L2[j]! - L2[i]!));
+        const diss3 = lamEdge * (eps2 * (U3[j]! - U3[i]!) - eps4 * (L3[j]! - L3[i]!));
+
+        R0[i]! -= diss0;
+        R1[i]! -= diss1;
+        R2[i]! -= diss2;
+        R3[i]! -= diss3;
+        R0[j]! += diss0;
+        R1[j]! += diss1;
+        R2[j]! += diss2;
+        R3[j]! += diss3;
+      }
     }
 
     // Inviscid slip-wall BC on airfoil and symmetry markers
@@ -1033,13 +1081,33 @@ export function solve2DEulerMesh(opts: Euler2DSolverOptions): Euler2DSolverResul
       D3[i]! -= s3 * invD;
     }
 
-    for (let i = 0; i < npoin; i++) {
-      const rNew = U0[i]! + D0[i]!;
-      const eNew = U3[i]! + D3[i]!;
-      U0[i] = Number.isFinite(rNew) ? Math.max(rNew, 1e-4) : rhoInf;
-      U1[i] = Number.isFinite(U1[i]! + D1[i]!) ? U1[i]! + D1[i]! : rhoInf * uxInf;
-      U2[i] = Number.isFinite(U2[i]! + D2[i]!) ? U2[i]! + D2[i]! : rhoInf * uyInf;
-      U3[i] = Number.isFinite(eNew) ? Math.max(eNew, 1e-4) : rhoEInf;
+    if (useWasmKernels) {
+      for (let i = 0; i < npoin; i++) {
+        const b = 4 * i;
+        dInterleaved![b] = D0[i]!;
+        dInterleaved![b + 1] = D1[i]!;
+        dInterleaved![b + 2] = D2[i]!;
+        dInterleaved![b + 3] = D3[i]!;
+      }
+      euler2dRkStageUpdateWasm(uInterleaved!, dInterleaved!, npoin, -1.0, 1.0, undefined, undefined, uNextInterleaved!);
+      for (let i = 0; i < npoin; i++) {
+        const b = 4 * i;
+        const rNew = U0[i]! + D0[i]!;
+        const eNew = U3[i]! + D3[i]!;
+        U0[i] = Number.isFinite(rNew) ? Math.max(uNextInterleaved![b]!, 1e-4) : rhoInf;
+        U1[i] = Number.isFinite(U1[i]! + D1[i]!) ? uNextInterleaved![b + 1]! : rhoInf * uxInf;
+        U2[i] = Number.isFinite(U2[i]! + D2[i]!) ? uNextInterleaved![b + 2]! : rhoInf * uyInf;
+        U3[i] = Number.isFinite(eNew) ? Math.max(uNextInterleaved![b + 3]!, 1e-4) : rhoEInf;
+      }
+    } else {
+      for (let i = 0; i < npoin; i++) {
+        const rNew = U0[i]! + D0[i]!;
+        const eNew = U3[i]! + D3[i]!;
+        U0[i] = Number.isFinite(rNew) ? Math.max(rNew, 1e-4) : rhoInf;
+        U1[i] = Number.isFinite(U1[i]! + D1[i]!) ? U1[i]! + D1[i]! : rhoInf * uxInf;
+        U2[i] = Number.isFinite(U2[i]! + D2[i]!) ? U2[i]! + D2[i]! : rhoInf * uyInf;
+        U3[i] = Number.isFinite(eNew) ? Math.max(eNew, 1e-4) : rhoEInf;
+      }
     }
 
     if (subsonicFarfield) {

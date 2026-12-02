@@ -172,5 +172,45 @@ end ServoParams;
       const unitDiags = diags.filter((d: any) => d.code === 3022 || d.code === 3010);
       expect(unitDiags.length).toBe(0);
     });
+
+    it("should check arbitrary compound SI units (N.m/rad, W/(m2.K), kg.m2/s2) accurately without false positives", () => {
+      const okCode = `type Torque = Real(unit="N.m/rad");
+model CompoundUnitsOk
+  Torque tau;
+  Real F(unit="N");
+  Real r(unit="m");
+  Real a(unit="rad");
+  Real h(unit="W/(m2.K)");
+  Real A(unit="m2");
+  Real dT(unit="K");
+  Real Q(unit="W");
+  Real m(unit="kg");
+  Real v(unit="m/s");
+  Real E(unit="kg.m2/s2") = 0.5 * m * v^2;
+  Real x(unit="m") = 1.0 + r;
+equation
+  tau = F * r / a;
+  Q = h * A * dT;
+  x = r;
+end CompoundUnitsOk;
+`;
+      const okAst = facade.parse(okCode);
+      const okDiags = facade.getDiagnostics(okAst).filter((d: any) => d.code === 3010 || d.code === 3022);
+      expect(okDiags.length).toBe(0);
+
+      const badCode = `model CompoundUnitsBad
+  Real h(unit="W/(m2.K)");
+  Real A(unit="m2");
+  Real Q(unit="W");
+  Real E(unit="kg.m2/s2") = Q;
+equation
+  Q = h * A;
+end CompoundUnitsBad;
+`;
+      const badAst = facade.parse(badCode);
+      const badDiags = facade.getDiagnostics(badAst);
+      expect(badDiags.filter((d: any) => d.code === 3010).length).toBeGreaterThan(0);
+      expect(badDiags.filter((d: any) => d.code === 3022).length).toBeGreaterThan(0);
+    });
   });
 });

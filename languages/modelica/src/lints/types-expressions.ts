@@ -15,6 +15,7 @@ import {
   getDeclaredArraySubscripts,
   getEnclosingClass,
   getVariableTypeInClass,
+  hasInternalUnitMismatch,
   hasTypePrefix,
   hasUnitInClass,
   inferExprType,
@@ -416,18 +417,83 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
   /**
    * M3009: Array index must be Integer or Boolean (MLS §10.1, §10.5).
    *
-   * Rejects `Real` or `String` expressions used as array subscripts.
+   * Rejects `Real`, `String`, or array expressions used as array subscripts or declaration dimensions.
    */
   arrayIndexTypeMismatch: {
     nodes: ["subscript"],
     severity: "error",
     code: 3009,
-    message: (target) => `Array index '${target.text}' has invalid type: expected Integer or Boolean.`,
+    message: (target, dimKind, dimCount) => {
+      const k = dimKind && dimKind.asNumber ? dimKind.asNumber() : Number(dimKind);
+      if (k > 0) {
+        const baseNames = ["Real", "Integer", "Boolean", "String"];
+        const baseIdx = k & 0xf;
+        const isArr = (k & 0x10) != 0;
+        const baseName = baseIdx >= 0 && baseIdx < baseNames.length ? baseNames[baseIdx] : "Real";
+        const cnt = dimCount && dimCount.asNumber ? dimCount.asNumber() : Number(dimCount);
+        const typeStr = isArr && cnt > 0 ? `${baseName}[${cnt}]` : baseName;
+        return `Dimension '${target.text}' of type ${typeStr} is not an integer expression or an enumeration or Boolean type name.`;
+      }
+      return `Array index '${target.text}' has invalid type: expected Integer or Boolean.`;
+    },
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
+      // Determine whether this subscript is a declaration dimension (under declaration/component_clause/type_specifier,
+      // not an expression subscript under component_reference).
+      let isDeclDim = false;
+      for (const anc of db.ast.getAncestors(node, 0)) {
+        if (anc == node) continue;
+        const at = db.ast.getType(anc);
+        if ($.component_reference != 0 && at == $.component_reference) {
+          isDeclDim = false;
+          break;
+        }
+        if (
+          at == $.declaration ||
+          at == $.component_clause ||
+          at == $.component_clause1 ||
+          at == $.type_specifier ||
+          at == $.short_class_specifier
+        ) {
+          isDeclDim = true;
+          break;
+        }
+      }
+
+      if (isDeclDim && $.array_arguments != 0) {
+        for (const arr of db.ast.getDescendants(node, $.array_arguments)) {
+          let count: u32 = 1;
+          if ($.array_arguments_non_first != 0) {
+            for (const elem of db.ast.getDescendants(arr, $.array_arguments_non_first)) {
+              let nested = false;
+              for (const anc of db.ast.getAncestors(elem, 0, arr)) {
+                if (db.ast.getType(anc) == $.array_arguments) {
+                  nested = true;
+                  break;
+                }
+              }
+              if (!nested) count++;
+            }
+          }
+          const elType = inferExprType(db, arr, $);
+          let baseIdx: u32 = 1; // Integer default
+          if (elType == TYPE_REAL) baseIdx = 0;
+          else if (elType == TYPE_BOOLEAN) baseIdx = 2;
+          else if (elType == TYPE_STRING) baseIdx = 3;
+          db.diagnostic(node, (0x10 | baseIdx) as u32, count);
+          return;
+        }
+      }
+
       // Infer subscript expression type and ensure it is Integer, Boolean, or Enumeration
       const idxType = inferExprType(db, node, $);
       if (idxType != TYPE_UNKNOWN && idxType != TYPE_INTEGER && idxType != 2 /* Boolean */) {
-        db.diagnostic(node);
+        if (isDeclDim) {
+          let baseIdx: u32 = 0;
+          if (idxType == TYPE_STRING) baseIdx = 3;
+          db.diagnostic(node, (0x20 | baseIdx) as u32, 0);
+        } else {
+          db.diagnostic(node, 0, 0);
+        }
       }
     },
   },
@@ -1060,6 +1126,10 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
       }
 
       if (lhs != 0 && rhs != 0) {
+        if (hasInternalUnitMismatch(db, lhs, $, classNode) || hasInternalUnitMismatch(db, rhs, $, classNode)) {
+          db.diagnosticAt(rhs, node, 1);
+          return;
+        }
         if (!isPureNumericLiteralExpr(db, lhs, $) && !isPureNumericLiteralExpr(db, rhs, $)) {
           const lhsUnit = inferExprUnit(db, lhs, $, classNode);
           const rhsUnit = inferExprUnit(db, rhs, $, classNode);
@@ -1136,10 +1206,16 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
         }
       }
 
-      if (exprNode != 0 && !isPureNumericLiteralExpr(db, exprNode, $)) {
-        const exprUnit = inferExprUnit(db, exprNode, $, classNode);
-        if (exprUnit != null && !unitsCompatible(compUnit, exprUnit)) {
+      if (exprNode != 0) {
+        if (hasInternalUnitMismatch(db, exprNode, $, classNode)) {
           db.diagnosticAt(exprNode, node);
+          return;
+        }
+        if (!isPureNumericLiteralExpr(db, exprNode, $)) {
+          const exprUnit = inferExprUnit(db, exprNode, $, classNode);
+          if (exprUnit != null && !unitsCompatible(compUnit, exprUnit)) {
+            db.diagnosticAt(exprNode, node);
+          }
         }
       }
     },

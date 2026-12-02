@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
+apiVersion: v2
+name: modelscript-appliance
+description: Hardened Air-Gapped Enterprise Appliance & HPC Compute Worker Helm Chart for ModelScript Enterprise Edition (FERC CEII / NERC CIP-002 through CIP-014)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - modelscript
+  - enterprise
+  - airgap
+  - nerc-cip
+  - ferc-ceii
+  - hpc
+maintainers:
+  - name: ModelScript Enterprise Engineering
+    url: https://modelscript.org

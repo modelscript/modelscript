@@ -45,6 +45,7 @@ COPY packages/examples/drone-chassis/package.json packages/examples/drone-chassi
 COPY packages/examples/pscad-microgrid/package.json packages/examples/pscad-microgrid/
 COPY packages/examples/telecom-co-microgrid/package.json packages/examples/telecom-co-microgrid/
 COPY packages/exchange/package.json packages/exchange/
+COPY packages/scada/package.json packages/scada/
 COPY packages/ide/package.json packages/ide/
 COPY packages/ide-packager/package.json packages/ide-packager/
 COPY packages/lsp/package.json packages/lsp/
@@ -58,11 +59,13 @@ COPY packages/runtime/package.json packages/runtime/
 COPY packages/sdk/package.json packages/sdk/
 COPY packages/simulate/package.json packages/simulate/
 COPY packages/solve/package.json packages/solve/
+COPY packages/wasm-core/package.json packages/wasm-core/
 
 # Languages manifests
 COPY languages/adams/package.json languages/adams/
 COPY languages/ampl/package.json languages/ampl/
 COPY languages/antimony/package.json languages/antimony/
+COPY languages/asam-osi/package.json languages/asam-osi/
 COPY languages/asm/package.json languages/asm/
 COPY languages/aspen/package.json languages/aspen/
 COPY languages/atp/package.json languages/atp/
@@ -71,6 +74,7 @@ COPY languages/autosar/package.json languages/autosar/
 COPY languages/bngl/package.json languages/bngl/
 COPY languages/c/package.json languages/c/
 COPY languages/c37118/package.json languages/c37118/
+COPY languages/can-dbc/package.json languages/can-dbc/
 COPY languages/cantera/package.json languages/cantera/
 COPY languages/ccsds/package.json languages/ccsds/
 COPY languages/cellml/package.json languages/cellml/
@@ -108,6 +112,8 @@ COPY languages/las/package.json languages/las/
 COPY languages/lps/package.json languages/lps/
 COPY languages/magicdraw/package.json languages/magicdraw/
 COPY languages/matpower/package.json languages/matpower/
+COPY languages/mcap/package.json languages/mcap/
+COPY languages/mdf4/package.json languages/mdf4/
 COPY languages/mlxtran/package.json languages/mlxtran/
 COPY languages/modelica/package.json languages/modelica/
 COPY languages/modelscript/package.json languages/modelscript/

@@ -35,6 +35,7 @@ import {
 } from "./OctopusShowcaseAssembly.js";
 import { RotundaContextDock, type DiagramHudApi } from "./RotundaContextDock.js";
 import { RotundaStageCameraRig } from "./RotundaStageCameraRig.js";
+import type { SpatialAuthoringHost, SpatialSourceDiffPayload } from "./spatial-authoring.js";
 import type { SpatialNodePose3D } from "./spatial-diagram-state.js";
 import type { SpatialInteractionLock } from "./spatial-interaction.js";
 import { SpatialDiagramStage } from "./SpatialDiagramStage.js";
@@ -65,6 +66,7 @@ import {
   type RotundaWorkspaceFile,
 } from "./types.js";
 import { VrSimulationPanel3D } from "./VrSimulationPanel3D.js";
+import { VrSpatialAuthoringPanel3D } from "./VrSpatialAuthoringPanel3D.js";
 import { VrSpatialNavBar3D } from "./VrSpatialNavBar3D.js";
 import {
   FloatingCodePanel3D,
@@ -282,6 +284,8 @@ interface RotundaSceneContentsProps {
   onTourFinish?: (() => void) | undefined;
   onUserTourInterrupt?: (() => void) | undefined;
   xrTourTeleportPose?: { position: [number, number, number]; nonce: number } | null | undefined;
+  spatialAuthoringHost?: SpatialAuthoringHost | null | undefined;
+  onSpatialAuthoringDiff?: ((diff: SpatialSourceDiffPayload) => void) | undefined;
 }
 
 function RotundaSceneContents({
@@ -339,6 +343,8 @@ function RotundaSceneContents({
   onTourFinish,
   onUserTourInterrupt,
   xrTourTeleportPose = null,
+  spatialAuthoringHost = null,
+  onSpatialAuthoringDiff,
 }: RotundaSceneContentsProps): React.ReactElement {
   const isInXr = useXR((s) => Boolean(s.session));
   const isArSession = useXR((s) => s.mode === "immersive-ar");
@@ -786,6 +792,14 @@ function RotundaSceneContents({
         onCue={onCue}
       />
 
+      {/* Stereo-Native Pure-3D Spatial Authoring Wing & Diff Card */}
+      <VrSpatialAuthoringPanel3D
+        host={spatialAuthoringHost}
+        visible={Boolean(spatialAuthoringHost) && (is3dStage || isDiagramStage || isInspectorStage)}
+        onDiffCommitted={onSpatialAuthoringDiff}
+        onCue={onCue}
+      />
+
       {/* Dedicated Curved 3D VR Simulation & Multi-Channel Oscilloscope Theater (strictly active in Simulation View) */}
       <VrSimulationPanel3D
         visible={isSimulationStage}
@@ -997,6 +1011,8 @@ export function EngineeringRotunda({
   onDiagramEdit,
   cameraTour = null,
   initialTourPlaying = false,
+  spatialAuthoringHost = null,
+  onSpatialAuthoringDiff,
 }: EngineeringRotundaProps): React.ReactElement {
   const [codeScrollCommand, setCodeScrollCommand] = useState<{
     readonly action: "top" | "bottom";
@@ -1814,6 +1830,8 @@ export function EngineeringRotunda({
                       onTourFinish={handleStopTour}
                       onUserTourInterrupt={handleStopTour}
                       xrTourTeleportPose={xrTourTeleportPose}
+                      spatialAuthoringHost={spatialAuthoringHost}
+                      onSpatialAuthoringDiff={onSpatialAuthoringDiff}
                     />
                   </Suspense>
                 </XR>

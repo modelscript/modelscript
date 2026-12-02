@@ -38,6 +38,9 @@ export const shortClassSpecifierQueries: ModelicaQueryHooks = {
       const selfCstShort = db.cstNode(self.id) as SyntaxNode | null;
       const specShort = getShortClassSpecifierNode(selfCstShort);
       if (specShort) {
+        if (specShort.children?.some((c: SyntaxNode) => c.text === "$overload")) {
+          return null;
+        }
         const typeSpec =
           Cst.ShortClassSpecifier.typeSpecifier(specShort) ??
           specShort.children?.find((c: SyntaxNode) => c.type === "type_specifier" || c.type === "TypeSpecifier");

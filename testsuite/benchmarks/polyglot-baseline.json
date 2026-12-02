@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0.0",
   "provenance": {
-    "gitSha": "12853ca8e",
-    "recordedAt": "2026-11-25T22:15:31.131Z",
+    "gitSha": "6c409aa1a",
+    "recordedAt": "2026-12-02T05:36:44.213Z",
     "os": "linux 6.12.116+deb13-amd64",
     "arch": "x64",
     "cpuModel": "Intel(R) Core(TM) Ultra 9 285H",
@@ -11,13 +11,13 @@
     "flattenerBackend": "hybrid"
   },
   "aggregate": {
-    "totalLanguages": 170,
+    "totalLanguages": 174,
     "betaCount": 97,
-    "alphaCount": 72,
+    "alphaCount": 76,
     "preAlphaCount": 1,
     "languagesWithAdapters": 93,
-    "totalCases": 285,
-    "passedCases": 285,
+    "totalCases": 289,
+    "passedCases": 289,
     "overallPassRate": 100
   },
   "languages": [
@@ -883,6 +883,123 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "asam-osi",
+      "name": "ASAM OSI",
+      "pkgName": "@modelscript/asam-osi",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=asam-osi",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 10,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 8,
+        "testCaseCount": 13,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 13 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 489,
+          "parserKind": "wasm-glr"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 10,
+          "negativeCasesPassed": 10,
+          "negativeCasesTotal": 10
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.279,
+          "p95Ms": 0.446,
+          "throughputMbPerSec": 2.56,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.002,
+          "p95Ms": 0.013,
+          "throughputMbPerSec": 356.67,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.248,
+          "p95Ms": 0.89,
+          "throughputMbPerSec": 2.88,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "asam-osi-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript WASM GLR",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.279,
+          "details": "489 CST nodes"
         }
       ],
       "summary": {
@@ -2199,6 +2316,123 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "can-dbc",
+      "name": "CAN DBC",
+      "pkgName": "@modelscript/can-dbc",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=can-dbc",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 10,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 9,
+        "testCaseCount": 26,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (9 files, 26 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 429,
+          "parserKind": "wasm-glr"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 10,
+          "negativeCasesPassed": 10,
+          "negativeCasesTotal": 10
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.185,
+          "p95Ms": 0.229,
+          "throughputMbPerSec": 2.35,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.024,
+          "p95Ms": 0.045,
+          "throughputMbPerSec": 18.12,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.131,
+          "p95Ms": 0.447,
+          "throughputMbPerSec": 3.32,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "can-dbc-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript WASM GLR",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.185,
+          "details": "429 CST nodes"
         }
       ],
       "summary": {
@@ -10257,6 +10491,123 @@
       }
     },
     {
+      "slug": "mcap",
+      "name": "MCAP",
+      "pkgName": "@modelscript/mcap",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=mcap",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 10,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 8,
+        "testCaseCount": 17,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 17 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 255,
+          "parserKind": "wasm-glr"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 10,
+          "negativeCasesPassed": 10,
+          "negativeCasesTotal": 10
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.117,
+          "p95Ms": 0.128,
+          "throughputMbPerSec": 4.03,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "supported",
+          "medianMs": 0.002,
+          "p95Ms": 0.003,
+          "throughputMbPerSec": 235.56,
+          "iterations": 10
+        },
+        "lower": {
+          "status": "supported",
+          "medianMs": 0.155,
+          "p95Ms": 0.634,
+          "throughputMbPerSec": 3.04,
+          "iterations": 10
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "mcap-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript WASM GLR",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.117,
+          "details": "255 CST nodes"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
       "slug": "mcnp",
       "name": "MCNP",
       "pkgName": "@modelscript/mcnp",
@@ -10357,6 +10708,121 @@
           "passed": true,
           "durationMs": 0,
           "details": "Parser verified via package unit tests"
+        }
+      ],
+      "summary": {
+        "totalCases": 1,
+        "passedCases": 1,
+        "passRate": 100
+      }
+    },
+    {
+      "slug": "mdf4",
+      "name": "ASAM MDF4",
+      "pkgName": "@modelscript/mdf4",
+      "tier": "alpha",
+      "reproduceCommand": "npm run bench:languages -- --lang=mdf4",
+      "catalogIds": [],
+      "scorecard": {
+        "domainKind": "simulation",
+        "hasParser": true,
+        "hasParserTests": true,
+        "hasLinter": true,
+        "hasLinterTests": true,
+        "testedErrorCodesCount": 10,
+        "hasBenchmark": true,
+        "hasToleranceCheck": true,
+        "hasDomainLowering": true,
+        "hasDomainLoweringTests": true,
+        "usesRuntimeArena": true,
+        "hasLsp": true,
+        "hasLspTests": true,
+        "hasRlvrAntiHack": false,
+        "hasRlvrAntiHackTests": false,
+        "testFileCount": 8,
+        "testCaseCount": 16,
+        "auditedTier": "alpha",
+        "currentDeclaredTier": "alpha",
+        "gaps": [
+          "Test depth (8 files, 16 cases) below certified Beta threshold (>=100 files and >=500 cases)",
+          "Missing formal external conformance certification (modelscript.betaCertified)"
+        ]
+      },
+      "stages": {
+        "parse": {
+          "status": "supported",
+          "positiveFixtures": 1,
+          "passedFixtures": 1,
+          "errorRecoveryVerified": true,
+          "cstNodeCount": 258,
+          "parserKind": "wasm-glr"
+        },
+        "lint": {
+          "status": "supported",
+          "declaredRuleCount": 10,
+          "testedRuleCount": 10,
+          "negativeCasesPassed": 10,
+          "negativeCasesTotal": 10
+        },
+        "lower": {
+          "status": "supported",
+          "targetIr": "dae-arena",
+          "zeroAllocArena": true
+        },
+        "solve": {
+          "status": "n/a",
+          "casesRun": 0,
+          "casesPassed": 0,
+          "referenceTool": "N/A",
+          "metricKind": "exact",
+          "tolerance": 0.001,
+          "measuredWorstError": null
+        },
+        "projection": {
+          "status": "n/a",
+          "targets": [],
+          "roundtripVerified": false
+        }
+      },
+      "timings": {
+        "parse": {
+          "status": "supported",
+          "medianMs": 0.116,
+          "p95Ms": 0.128,
+          "throughputMbPerSec": 4.5,
+          "iterations": 10
+        },
+        "lint": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "lower": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        },
+        "solve": {
+          "status": "n/a",
+          "medianMs": 0,
+          "p95Ms": 0,
+          "iterations": 0
+        }
+      },
+      "cases": [
+        {
+          "id": "mdf4-parse-canonical",
+          "name": "Canonical Fixture Parse",
+          "scale": "micro",
+          "referenceTool": "ModelScript WASM GLR",
+          "metricKind": "ast-pass-rate",
+          "threshold": 1,
+          "measuredError": 0,
+          "passed": true,
+          "durationMs": 0.116,
+          "details": "258 CST nodes"
         }
       ],
       "summary": {

@@ -20,7 +20,13 @@ import {
   type MappedGateNetlist,
   type SynthesisDiagnostic,
 } from "../synth/synthesize.js";
-import { computeSky130PinAccessMap, routePlacedDesign, type RoutingResult } from "./cts-route.js";
+import {
+  computeSky130PinAccessMap,
+  getCellInteriorM1Boxes,
+  routePlacedDesign,
+  type RoutingResult,
+} from "./cts-route.js";
+import { SKY130A_BEOL_RULES, type PdkBeolRules } from "./detailed-route.js";
 import {
   getPlacedPinPosition,
   placeGateNetlist,
@@ -185,30 +191,343 @@ function emitSky130ViaWithEnclosures(
   }
 }
 
-function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
+const CANONICAL_BEOL_METALS = [5, 7, 9, 11, 13] as const;
+
+/**
+ * Emits a foundry-sized BEOL via cut with lower and upper metal enclosure pads
+ * derived from `PdkBeolRules` for non-Sky130 foundry PDKs.
+ */
+function emitBeolViaWithEnclosures(
+  out: GdsiiElement[],
+  canonViaLayer: number,
+  cx: number,
+  cy: number,
+  rules: PdkBeolRules,
+  mapLayer: (canonLayer: number) => { layer: number; datatype: number },
+): void {
+  const viaRuleIndex: 0 | 1 | 2 | 3 = canonViaLayer === 6 ? 0 : canonViaLayer === 8 ? 1 : canonViaLayer === 10 ? 2 : 3;
+  const vr = rules.vias[viaRuleIndex];
+  const loMetalCanon = CANONICAL_BEOL_METALS[viaRuleIndex]!;
+  const hiMetalCanon = CANONICAL_BEOL_METALS[viaRuleIndex + 1]!;
+  const vMapped = mapLayer(canonViaLayer);
+  const loMapped = mapLayer(loMetalCanon);
+  const hiMapped = mapLayer(hiMetalCanon);
+  out.push(viaCutBoundary(vMapped.layer, cx, cy, vr.cutHalfDb, vMapped.datatype));
+  out.push(
+    rectCenterBoundary(
+      loMapped.layer,
+      cx,
+      cy,
+      vr.gdsLowerHalfXDb ?? vr.lowerHalfXDb,
+      vr.gdsLowerHalfYDb ?? vr.lowerHalfYDb,
+      loMapped.datatype,
+    ),
+  );
+  out.push(
+    rectCenterBoundary(
+      hiMapped.layer,
+      cx,
+      cy,
+      vr.gdsUpperHalfXDb ?? vr.upperHalfXDb,
+      vr.gdsUpperHalfYDb ?? vr.upperHalfYDb,
+      hiMapped.datatype,
+    ),
+  );
+}
+
+interface NetMetalBox {
+  layer: number;
+  datatype: number;
+  net: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+function boxDistSq2D(
+  ax0: number,
+  ay0: number,
+  ax1: number,
+  ay1: number,
+  bx0: number,
+  by0: number,
+  bx1: number,
+  by1: number,
+): number {
+  const dx = Math.max(0, ax0 - bx1, bx0 - ax1);
+  const dy = Math.max(0, ay0 - by1, by0 - ay1);
+  return dx * dx + dy * dy;
+}
+
+/**
+ * PDK-generic spatial-hashed pass bridging same-net metal notches (`0 < gap < minSpaceDb`)
+ * across routed wires, via enclosures, IO landing pads, and pin-access shapes while verifying
+ * strict `>= minSpaceDb` Euclidean clearance from every foreign-net and `"__PDN__"` rectangle.
+ */
+function bridgeSameNetMetalNotches(
+  topElements: GdsiiElement[],
+  netMetalBoxes: NetMetalBox[],
+  rules: PdkBeolRules,
+  mapLayer: (canonLayer: number) => { layer: number; datatype: number },
+): void {
+  const byLayerDt = new Map<string, NetMetalBox[]>();
+  for (let i = 0; i < netMetalBoxes.length; i++) {
+    const b = netMetalBoxes[i]!;
+    if (b.x1 <= b.x0 || b.y1 <= b.y0) continue;
+    const key = `${b.layer}:${b.datatype}`;
+    let arr = byLayerDt.get(key);
+    if (!arr) {
+      arr = [];
+      byLayerDt.set(key, arr);
+    }
+    arr.push(b);
+  }
+
+  const bucketSize = 2000;
+  const bucketKey = (gx: number, gy: number): number => ((gx + 16384) * 32768) ^ (gy + 16384);
+
+  for (const m of rules.metals) {
+    const mapped = mapLayer(m.canonicalLayer);
+    const minSpace = m.minSpaceDb;
+    const minWidth = m.widthDb;
+    if (minSpace <= 0) continue;
+    const boxes = byLayerDt.get(`${mapped.layer}:${mapped.datatype}`);
+    if (!boxes || boxes.length < 2) continue;
+
+    const minSpaceSq = minSpace * minSpace;
+    const grid = new Map<number, number[]>();
+    const insertToGrid = (idx: number, b: NetMetalBox): void => {
+      const gx0 = Math.floor(b.x0 / bucketSize);
+      const gx1 = Math.floor(b.x1 / bucketSize);
+      const gy0 = Math.floor(b.y0 / bucketSize);
+      const gy1 = Math.floor(b.y1 / bucketSize);
+      for (let gy = gy0; gy <= gy1; gy++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const k = bucketKey(gx, gy);
+          let arr = grid.get(k);
+          if (!arr) {
+            arr = [];
+            grid.set(k, arr);
+          }
+          arr.push(idx);
+        }
+      }
+    };
+    for (let i = 0; i < boxes.length; i++) {
+      insertToGrid(i, boxes[i]!);
+    }
+
+    let seenStamp = new Int32Array(Math.max(256, boxes.length * 2));
+    let curStamp = 1;
+    const nextStamp = (): number => {
+      curStamp++;
+      if (curStamp >= 0x7ffffff0) {
+        seenStamp.fill(0);
+        curStamp = 1;
+      }
+      return curStamp;
+    };
+    const ensureStampCap = (len: number): void => {
+      if (len > seenStamp.length) {
+        const next = new Int32Array(len * 2);
+        next.set(seenStamp);
+        seenStamp = next;
+      }
+    };
+
+    const isForeignClearAndUncovered = (net: string, cx0: number, cy0: number, cx1: number, cy1: number): boolean => {
+      const stamp = nextStamp();
+      ensureStampCap(boxes.length);
+      const gx0 = Math.floor((cx0 - minSpace) / bucketSize);
+      const gx1 = Math.floor((cx1 + minSpace) / bucketSize);
+      const gy0 = Math.floor((cy0 - minSpace) / bucketSize);
+      const gy1 = Math.floor((cy1 + minSpace) / bucketSize);
+      let covered = false;
+      for (let gy = gy0; gy <= gy1; gy++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const arr = grid.get(bucketKey(gx, gy));
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const j = arr[k]!;
+            if (seenStamp[j] === stamp) continue;
+            seenStamp[j] = stamp;
+            const o = boxes[j]!;
+            if (o.net === net) {
+              if (o.x0 <= cx0 && o.x1 >= cx1 && o.y0 <= cy0 && o.y1 >= cy1) {
+                covered = true;
+              }
+              continue;
+            }
+            if (boxDistSq2D(cx0, cy0, cx1, cy1, o.x0, o.y0, o.x1, o.y1) < minSpaceSq) {
+              return false;
+            }
+          }
+        }
+      }
+      return !covered;
+    };
+
+    const emitBridge = (net: string, bx0: number, by0: number, bx1: number, by1: number): void => {
+      if (bx1 <= bx0 || by1 <= by0) return;
+      if (!isForeignClearAndUncovered(net, bx0, by0, bx1, by1)) return;
+      topElements.push({
+        kind: "boundary",
+        layer: mapped.layer,
+        datatype: mapped.datatype,
+        xy: [
+          { x: bx0, y: by0 },
+          { x: bx1, y: by0 },
+          { x: bx1, y: by1 },
+          { x: bx0, y: by1 },
+          { x: bx0, y: by0 },
+        ],
+      });
+      const nb: NetMetalBox = {
+        layer: mapped.layer,
+        datatype: mapped.datatype,
+        net,
+        x0: bx0,
+        y0: by0,
+        x1: bx1,
+        y1: by1,
+      };
+      const idx = boxes.length;
+      boxes.push(nb);
+      insertToGrid(idx, nb);
+    };
+
+    const expandSpanToMinWidth = (ov0: number, ov1: number, spanMin: number, spanMax: number): [number, number] => {
+      if (ov1 - ov0 >= minWidth || spanMax - spanMin <= minWidth) {
+        return ov1 - ov0 >= minWidth ? [ov0, ov1] : [spanMin, spanMax];
+      }
+      const mid = Math.round(((ov0 + ov1) * 0.5) / 5) * 5;
+      let c0 = Math.max(spanMin, mid - Math.floor(minWidth * 0.5));
+      let c1 = c0 + minWidth;
+      if (c1 > spanMax) {
+        c1 = spanMax;
+        c0 = Math.max(spanMin, spanMax - minWidth);
+      }
+      return [c0, c1];
+    };
+
+    const initialCount = boxes.length;
+    const maxTotalBoxes = initialCount * 3;
+    const nbrBuf: number[] = [];
+    for (let i = 0; i < boxes.length && boxes.length < maxTotalBoxes; i++) {
+      const a = boxes[i]!;
+      if (a.net === "__PDN__") continue;
+      const stamp = nextStamp();
+      ensureStampCap(boxes.length);
+      nbrBuf.length = 0;
+      const gx0 = Math.floor((a.x0 - minSpace) / bucketSize);
+      const gx1 = Math.floor((a.x1 + minSpace) / bucketSize);
+      const gy0 = Math.floor((a.y0 - minSpace) / bucketSize);
+      const gy1 = Math.floor((a.y1 + minSpace) / bucketSize);
+      for (let gy = gy0; gy <= gy1; gy++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const arr = grid.get(bucketKey(gx, gy));
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const j = arr[k]!;
+            if (j <= i || seenStamp[j] === stamp) continue;
+            seenStamp[j] = stamp;
+            if (boxes[j]!.net === a.net) {
+              nbrBuf.push(j);
+            }
+          }
+        }
+      }
+
+      for (let ni = 0; ni < nbrBuf.length; ni++) {
+        const b = boxes[nbrBuf[ni]!]!;
+        const gapX = Math.max(0, a.x0 - b.x1, b.x0 - a.x1);
+        const gapY = Math.max(0, a.y0 - b.y1, b.y0 - a.y1);
+        if (gapX === 0 && gapY === 0) continue;
+        if (gapX * gapX + gapY * gapY >= minSpaceSq) continue;
+
+        if (gapX > 0 && gapY === 0) {
+          const bx0 = Math.min(a.x1, b.x1);
+          const bx1 = Math.max(a.x0, b.x0);
+          const ovY0 = Math.max(a.y0, b.y0);
+          const ovY1 = Math.min(a.y1, b.y1);
+          const [by0, by1] = expandSpanToMinWidth(ovY0, ovY1, Math.min(a.y0, b.y0), Math.max(a.y1, b.y1));
+          emitBridge(a.net, bx0, by0, bx1, by1);
+        } else if (gapY > 0 && gapX === 0) {
+          const by0 = Math.min(a.y1, b.y1);
+          const by1 = Math.max(a.y0, b.y0);
+          const ovX0 = Math.max(a.x0, b.x0);
+          const ovX1 = Math.min(a.x1, b.x1);
+          const [bx0, bx1] = expandSpanToMinWidth(ovX0, ovX1, Math.min(a.x0, b.x0), Math.max(a.x1, b.x1));
+          emitBridge(a.net, bx0, by0, bx1, by1);
+        } else {
+          // Corner-to-corner diagonal same-net notch (`0 < gapX, gapY` with Euclidean dist < minSpace)
+          const leftBox = a.x1 < b.x0 ? a : b;
+          const rightBox = leftBox === a ? b : a;
+          const botBox = a.y1 < b.y0 ? a : b;
+          const topBox = botBox === a ? b : a;
+          const ov = Math.round(minWidth * 0.5);
+          let bx0 = Math.max(Math.min(a.x0, b.x0), leftBox.x1 - ov);
+          let bx1 = Math.min(Math.max(a.x1, b.x1), rightBox.x0 + ov);
+          let by0 = Math.max(Math.min(a.y0, b.y0), botBox.y1 - ov);
+          let by1 = Math.min(Math.max(a.y1, b.y1), topBox.y0 + ov);
+          if (bx0 - leftBox.x0 > 0 && bx0 - leftBox.x0 < minSpace) bx0 = leftBox.x0;
+          if (rightBox.x1 - bx1 > 0 && rightBox.x1 - bx1 < minSpace) bx1 = rightBox.x1;
+          if (by0 - botBox.y0 > 0 && by0 - botBox.y0 < minSpace) by0 = botBox.y0;
+          if (topBox.y1 - by1 > 0 && topBox.y1 - by1 < minSpace) by1 = topBox.y1;
+          emitBridge(a.net, bx0, by0, bx1, by1);
+        }
+      }
+    }
+  }
+}
+
+function repairTopMetalHolesAndArea(
+  topElements: GdsiiElement[],
+  rules: PdkBeolRules,
+  mapLayer?: (canonLayer: number) => { layer: number; datatype: number },
+  staticObstaclesByLayerDt?: ReadonlyMap<string, ReadonlyArray<{ x0: number; y0: number; x1: number; y1: number }>>,
+): void {
   interface Box2D {
     x0: number;
     y0: number;
     x1: number;
     y1: number;
+    isStatic?: boolean;
   }
 
-  const targetLayers: ReadonlyArray<{ layer: number; minHoleArea: number; minArea: number; minSpace: number }> = [
-    { layer: 68, minHoleArea: 145_000, minArea: 84_000, minSpace: 145 },
-    { layer: 69, minHoleArea: 145_000, minArea: 69_000, minSpace: 145 },
-    { layer: 70, minHoleArea: 0, minArea: 242_000, minSpace: 310 },
-    { layer: 71, minHoleArea: 0, minArea: 242_000, minSpace: 310 },
-    { layer: 72, minHoleArea: 0, minArea: 4_020_000, minSpace: 1620 },
-  ];
+  const targetLayers = rules.metals
+    .filter((m) => m.minAreaDb2 > 0 || m.minHoleAreaDb2 > 0)
+    .map((m) => {
+      const mapped = mapLayer ? mapLayer(m.canonicalLayer) : { layer: m.gdsLayer, datatype: m.gdsDatatype };
+      return {
+        layer: mapped.layer,
+        datatype: mapped.datatype,
+        width: m.widthDb,
+        preferHorizontal: m.canonicalLayer === 5 || m.canonicalLayer === 9 || m.canonicalLayer === 13,
+        minHoleArea: m.minHoleAreaDb2,
+        minArea: m.minAreaDb2,
+        minSpace: m.minSpaceDb,
+      };
+    });
+  if (targetLayers.length === 0) return;
 
-  const byLayer = new Map<number, Box2D[]>();
-  for (const cfg of targetLayers) byLayer.set(cfg.layer, []);
+  const byLayer = new Map<string, Box2D[]>();
+  const dtByLayer = new Map<number, number[]>();
+  for (const cfg of targetLayers) {
+    const k = `${cfg.layer}:${cfg.datatype}`;
+    if (!byLayer.has(k)) byLayer.set(k, []);
+    const dts = dtByLayer.get(cfg.layer);
+    if (dts) dts.push(cfg.datatype);
+    else dtByLayer.set(cfg.layer, [cfg.datatype]);
+  }
 
   for (let ei = 0; ei < topElements.length; ei++) {
     const el = topElements[ei]!;
     if (el.kind !== "boundary" && el.kind !== "path") continue;
-    if (el.datatype !== 20) continue;
-    const list = byLayer.get(el.layer);
+    const dts = dtByLayer.get(el.layer);
+    if (!dts || !dts.includes(el.datatype)) continue;
+    const list = byLayer.get(`${el.layer}:${el.datatype}`);
     if (!list) continue;
     if (el.kind === "boundary" && el.xy.length >= 4) {
       let x0 = Infinity;
@@ -248,7 +567,15 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
   }
 
   for (const cfg of targetLayers) {
-    const boxes = byLayer.get(cfg.layer)!;
+    const layerKey = `${cfg.layer}:${cfg.datatype}`;
+    const boxes = byLayer.get(layerKey)!;
+    const staticObs = staticObstaclesByLayerDt?.get(layerKey);
+    if (staticObs && staticObs.length > 0) {
+      for (let si = 0; si < staticObs.length; si++) {
+        const s = staticObs[si]!;
+        boxes.push({ x0: s.x0, y0: s.y0, x1: s.x1, y1: s.y1, isStatic: true });
+      }
+    }
     const n = boxes.length;
     if (n === 0) continue;
 
@@ -312,7 +639,7 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
       topElements.push({
         kind: "boundary",
         layer: cfg.layer,
-        datatype: 20,
+        datatype: cfg.datatype,
         xy: [
           { x: x0, y: y0 },
           { x: x1, y: y0 },
@@ -345,6 +672,7 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
 
     const clearForBox = (compRoot: number, cx0: number, cy0: number, cx1: number, cy1: number): boolean => {
       const sp = cfg.minSpace;
+      const spSq = sp * sp;
       const gx0 = Math.floor((cx0 - sp) / bucketSize);
       const gx1 = Math.floor((cx1 + sp) / bucketSize);
       const gy0 = Math.floor((cy0 - sp) / bucketSize);
@@ -357,7 +685,7 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
             const j = arr[k]!;
             if (find(j) === compRoot) continue;
             const o = boxes[j]!;
-            if (cx0 - sp < o.x1 && cx1 + sp > o.x0 && cy0 - sp < o.y1 && cy1 + sp > o.y0) {
+            if (boxDistSq2D(cx0, cy0, cx1, cy1, o.x0, o.y0, o.x1, o.y1) < spSq) {
               return false;
             }
           }
@@ -409,26 +737,171 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
             return true;
           }
         }
+        // Probe exact asymmetric extensions in -X/+X and -Y/+Y so tight channels still reach minArea
+        const maxClearExtForBand = (
+          dir: "l" | "r" | "d" | "u",
+          band0: number,
+          band1: number,
+          maxProbe: number,
+          overlap = 5,
+        ): number => {
+          let lo = 0;
+          let hi = maxProbe;
+          while (lo + 5 <= hi) {
+            const step = Math.max(5, Math.floor(((hi - lo) * 0.5) / 5) * 5);
+            const mid = Math.min(hi, lo + step);
+            const ok =
+              dir === "l"
+                ? clearForBox(compRoot, b.x0 - mid, band0, b.x0 + overlap, band1)
+                : dir === "r"
+                  ? clearForBox(compRoot, b.x1 - overlap, band0, b.x1 + mid, band1)
+                  : dir === "d"
+                    ? clearForBox(compRoot, band0, b.y0 - mid, band1, b.y0 + overlap)
+                    : clearForBox(compRoot, band0, b.y1 - overlap, band1, b.y1 + mid);
+            if (ok) lo = mid;
+            else hi = mid - 5;
+          }
+          return lo;
+        };
+        const extL = maxClearExtForBand("l", b.y0, b.y1, needX);
+        const extR = maxClearExtForBand("r", b.y0, b.y1, needX);
+        if (extL + extR >= needX) {
+          const takeL = Math.min(extL, Math.ceil((needX - Math.min(extR, halfX)) / 5) * 5);
+          const takeR = Math.min(extR, Math.ceil((needX - takeL) / 5) * 5);
+          if (takeL + takeR >= needX) {
+            if (takeL > 0 && clearForBox(compRoot, b.x0 - takeL, b.y0, b.x0 + 5, b.y1)) {
+              emitBox(b.x0 - takeL, b.y0, b.x0 + 5, b.y1, compRoot);
+            }
+            if (takeR > 0 && clearForBox(compRoot, b.x1 - 5, b.y0, b.x1 + takeR, b.y1)) {
+              emitBox(b.x1 - 5, b.y0, b.x1 + takeR, b.y1, compRoot);
+            }
+            return true;
+          }
+        }
+        const extD = maxClearExtForBand("d", b.x0, b.x1, needY);
+        const extU = maxClearExtForBand("u", b.x0, b.x1, needY);
+        if (extD + extU >= needY) {
+          const takeD = Math.min(extD, Math.ceil((needY - Math.min(extU, halfY)) / 5) * 5);
+          const takeU = Math.min(extU, Math.ceil((needY - takeD) / 5) * 5);
+          if (takeD + takeU >= needY) {
+            if (takeD > 0 && clearForBox(compRoot, b.x0, b.y0 - takeD, b.x1, b.y0 + 5)) {
+              emitBox(b.x0, b.y0 - takeD, b.x1, b.y0 + 5, compRoot);
+            }
+            if (takeU > 0 && clearForBox(compRoot, b.x0, b.y1 - 5, b.x1, b.y1 + takeU)) {
+              emitBox(b.x0, b.y1 - 5, b.x1, b.y1 + takeU, compRoot);
+            }
+            return true;
+          }
+        }
+        if (clearForBox(compRoot, b.x0 - extL, b.y0 - extD, b.x1 + extR, b.y1 + extU)) {
+          const nw = b.x1 + extR - (b.x0 - extL);
+          const nh = b.y1 + extU - (b.y0 - extD);
+          if (nw * nh >= w * h + deficit) {
+            emitBox(b.x0 - extL, b.y0 - extD, b.x1 + extR, b.y1 + extU, compRoot);
+            return true;
+          }
+        }
+
+        // Try narrow `cfg.width`-wide centered wing stubs (e.g., 280nm on GF180 / 300nm on Sky130 M3-M4)
+        // when the full via-pad width is blocked by adjacent tracks.
+        const tryHorizStub = (): boolean => {
+          if (cfg.width <= 0 || h < cfg.width) return false;
+          const cy = Math.round(((b.y0 + b.y1) * 0.5) / 5) * 5;
+          let sy0 = Math.max(b.y0, Math.round((cy - cfg.width * 0.5) / 5) * 5);
+          let sy1 = sy0 + cfg.width;
+          if (sy1 > b.y1) {
+            sy1 = b.y1;
+            sy0 = b.y1 - cfg.width;
+          }
+          const sh = sy1 - sy0;
+          if (sh <= 0) return false;
+          const needStubX = Math.ceil(deficit / sh / 5) * 5;
+          const halfStubX = Math.ceil((needStubX * 0.5) / 5) * 5;
+          const sExtL = maxClearExtForBand("l", sy0, sy1, needStubX, 0);
+          const sExtR = maxClearExtForBand("r", sy0, sy1, needStubX, 0);
+          if (sExtR >= needStubX && clearForBox(compRoot, b.x1, sy0, b.x1 + needStubX, sy1)) {
+            emitBox(b.x1, sy0, b.x1 + needStubX, sy1, compRoot);
+            return true;
+          }
+          if (sExtL >= needStubX && clearForBox(compRoot, b.x0 - needStubX, sy0, b.x0, sy1)) {
+            emitBox(b.x0 - needStubX, sy0, b.x0, sy1, compRoot);
+            return true;
+          }
+          if (sExtL + sExtR >= needStubX) {
+            const takeL = Math.min(sExtL, Math.ceil((needStubX - Math.min(sExtR, halfStubX)) / 5) * 5);
+            const takeR = Math.min(sExtR, Math.ceil((needStubX - takeL) / 5) * 5);
+            if (
+              takeL + takeR >= needStubX &&
+              (takeL === 0 || clearForBox(compRoot, b.x0 - takeL, sy0, b.x0, sy1)) &&
+              (takeR === 0 || clearForBox(compRoot, b.x1, sy0, b.x1 + takeR, sy1))
+            ) {
+              if (takeL > 0) emitBox(b.x0 - takeL, sy0, b.x0, sy1, compRoot);
+              if (takeR > 0) emitBox(b.x1, sy0, b.x1 + takeR, sy1, compRoot);
+              return true;
+            }
+          }
+          return false;
+        };
+
+        const tryVertStub = (): boolean => {
+          if (cfg.width <= 0 || w < cfg.width) return false;
+          const cx = Math.round(((b.x0 + b.x1) * 0.5) / 5) * 5;
+          let sx0 = Math.max(b.x0, Math.round((cx - cfg.width * 0.5) / 5) * 5);
+          let sx1 = sx0 + cfg.width;
+          if (sx1 > b.x1) {
+            sx1 = b.x1;
+            sx0 = b.x1 - cfg.width;
+          }
+          const sw = sx1 - sx0;
+          if (sw <= 0) return false;
+          const needStubY = Math.ceil(deficit / sw / 5) * 5;
+          const halfStubY = Math.ceil((needStubY * 0.5) / 5) * 5;
+          const sExtD = maxClearExtForBand("d", sx0, sx1, needStubY, 0);
+          const sExtU = maxClearExtForBand("u", sx0, sx1, needStubY, 0);
+          if (sExtU >= needStubY && clearForBox(compRoot, sx0, b.y1, sx1, b.y1 + needStubY)) {
+            emitBox(sx0, b.y1, sx1, b.y1 + needStubY, compRoot);
+            return true;
+          }
+          if (sExtD >= needStubY && clearForBox(compRoot, sx0, b.y0 - needStubY, sx1, b.y0)) {
+            emitBox(sx0, b.y0 - needStubY, sx1, b.y0, compRoot);
+            return true;
+          }
+          if (sExtD + sExtU >= needStubY) {
+            const takeD = Math.min(sExtD, Math.ceil((needStubY - Math.min(sExtU, halfStubY)) / 5) * 5);
+            const takeU = Math.min(sExtU, Math.ceil((needStubY - takeD) / 5) * 5);
+            if (
+              takeD + takeU >= needStubY &&
+              (takeD === 0 || clearForBox(compRoot, sx0, b.y0 - takeD, sx1, b.y0)) &&
+              (takeU === 0 || clearForBox(compRoot, sx0, b.y1, sx1, b.y1 + takeU))
+            ) {
+              if (takeD > 0) emitBox(sx0, b.y0 - takeD, sx1, b.y0, compRoot);
+              if (takeU > 0) emitBox(sx0, b.y1, sx1, b.y1 + takeU, compRoot);
+              return true;
+            }
+          }
+          return false;
+        };
+
+        if (cfg.preferHorizontal) {
+          if (tryHorizStub() || tryVertStub()) return true;
+        } else {
+          if (tryVertStub() || tryHorizStub()) return true;
+        }
       }
       return false;
     };
 
-    for (const [compRoot, idxs] of comps) {
-      if (idxs.length === 1) {
-        const b = boxes[idxs[0]!]!;
-        const area = (b.x1 - b.x0) * (b.y1 - b.y0);
-        if (area < cfg.minArea) {
-          tryPadIslandToMinArea(compRoot, [b], cfg.minArea - area);
-        }
-        continue;
-      }
-
-      if (idxs.length > 2500) continue; // Guard against massive PDN rail polygon explosion
-
+    const fillSmallHolesInWindow = (
+      winBoxes: ReadonlyArray<Box2D>,
+      coreX0?: number,
+      coreY0?: number,
+      coreX1?: number,
+      coreY1?: number,
+    ): number => {
       const xsRaw: number[] = [];
       const ysRaw: number[] = [];
-      for (let i = 0; i < idxs.length; i++) {
-        const b = boxes[idxs[i]!]!;
+      for (let i = 0; i < winBoxes.length; i++) {
+        const b = winBoxes[i]!;
         xsRaw.push(b.x0, b.x1);
         ysRaw.push(b.y0, b.y1);
       }
@@ -444,7 +917,7 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
       }
       const nx = xs.length - 1;
       const ny = ys.length - 1;
-      if (nx <= 0 || ny <= 0) continue;
+      if (nx <= 0 || ny <= 0) return 0;
 
       // Pad by 1 empty cell on all 4 sides so outside flood fill reaches all exterior holes
       const gw = nx + 2;
@@ -455,8 +928,8 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
       const yMap = new Map<number, number>();
       for (let i = 0; i < ys.length; i++) yMap.set(ys[i]!, i);
 
-      for (let k = 0; k < idxs.length; k++) {
-        const b = boxes[idxs[k]!]!;
+      for (let k = 0; k < winBoxes.length; k++) {
+        const b = winBoxes[k]!;
         const ix0 = xMap.get(b.x0)!;
         const ix1 = xMap.get(b.x1)!;
         const iy0 = yMap.get(b.y0)!;
@@ -479,13 +952,8 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
           }
         }
       }
-      if (unionArea < cfg.minArea) {
-        const islandBoxes: Box2D[] = [];
-        for (let i = 0; i < idxs.length; i++) islandBoxes.push(boxes[idxs[i]!]!);
-        tryPadIslandToMinArea(compRoot, islandBoxes, cfg.minArea - unionArea);
-      }
 
-      if (cfg.minHoleArea <= 0 || idxs.length < 3) continue;
+      if (cfg.minHoleArea <= 0 || winBoxes.length < 3) return unionArea;
 
       const vis = new Uint8Array(gw * gh);
       const q = new Int32Array(gw * gh);
@@ -537,11 +1005,17 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
           vis[start] = 1;
           q[hTail++] = start;
           let holeArea = 0;
+          let hx0 = Infinity;
+          let hy0 = Infinity;
           while (hHead < hTail) {
             const cur = q[hHead++]!;
             const cx = cur % gw;
             const cy = (cur / gw) | 0;
-            holeArea += (xs[cx]! - xs[cx - 1]!) * (ys[cy]! - ys[cy - 1]!);
+            const cellX0 = xs[cx - 1]!;
+            const cellY0 = ys[cy - 1]!;
+            if (cellX0 < hx0) hx0 = cellX0;
+            if (cellY0 < hy0) hy0 = cellY0;
+            holeArea += (xs[cx]! - cellX0) * (ys[cy]! - cellY0);
             const nbrs = [cur - 1, cur + 1, cur - gw, cur + gw];
             for (const ni of nbrs) {
               if (occ[ni] === 0 && vis[ni] === 0) {
@@ -550,7 +1024,10 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
               }
             }
           }
-          if (holeArea < cfg.minHoleArea) {
+          if (
+            holeArea < cfg.minHoleArea &&
+            (coreX0 === undefined || (hx0 >= coreX0 && hx0 < coreX1! && hy0 >= coreY0! && hy0 < coreY1!))
+          ) {
             for (let hi = 0; hi < hTail; hi++) {
               const cur = q[hi]!;
               const cx = cur % gw;
@@ -559,6 +1036,83 @@ function repairSky130TopMetalHolesAndArea(topElements: GdsiiElement[]): void {
             }
           }
         }
+      }
+      return unionArea;
+    };
+
+    for (const [compRoot, idxs] of comps) {
+      if (idxs.some((idx) => boxes[idx]!.isStatic)) continue;
+
+      if (idxs.length === 1) {
+        const b = boxes[idxs[0]!]!;
+        const area = (b.x1 - b.x0) * (b.y1 - b.y0);
+        if (area < cfg.minArea) {
+          tryPadIslandToMinArea(compRoot, [b], cfg.minArea - area);
+        }
+        continue;
+      }
+
+      if (idxs.length > 2500) {
+        if (cfg.minHoleArea <= 0) continue;
+        // Tiled enclosed-hole repair for large multi-thousand-polygon nets (e.g. clock H-trees)
+        const tileStride = 8000;
+        const tilePad = 2000;
+        const activeTiles = new Set<string>();
+        const tileGrid = new Map<string, Box2D[]>();
+        for (let i = 0; i < idxs.length; i++) {
+          const b = boxes[idxs[i]!]!;
+          const tx0 = Math.floor((b.x0 - tilePad) / tileStride);
+          const tx1 = Math.floor((b.x1 + tilePad) / tileStride);
+          const ty0 = Math.floor((b.y0 - tilePad) / tileStride);
+          const ty1 = Math.floor((b.y1 + tilePad) / tileStride);
+          for (let ty = ty0; ty <= ty1; ty++) {
+            for (let tx = tx0; tx <= tx1; tx++) {
+              const tKey = `${tx},${ty}`;
+              let tArr = tileGrid.get(tKey);
+              if (!tArr) {
+                tArr = [];
+                tileGrid.set(tKey, tArr);
+                activeTiles.add(tKey);
+              }
+              tArr.push(b);
+            }
+          }
+        }
+        for (const tKey of activeTiles) {
+          const tBoxes = tileGrid.get(tKey)!;
+          if (tBoxes.length < 3) continue;
+          const comma = tKey.indexOf(",");
+          const tx = Number(tKey.slice(0, comma));
+          const ty = Number(tKey.slice(comma + 1));
+          const cx0 = tx * tileStride;
+          const cy0 = ty * tileStride;
+          const cx1 = cx0 + tileStride;
+          const cy1 = cy0 + tileStride;
+          const wx0 = cx0 - tilePad;
+          const wy0 = cy0 - tilePad;
+          const wx1 = cx1 + tilePad;
+          const wy1 = cy1 + tilePad;
+          const clipped: Box2D[] = [];
+          for (let bi = 0; bi < tBoxes.length; bi++) {
+            const b = tBoxes[bi]!;
+            const rx0 = Math.max(wx0, b.x0);
+            const ry0 = Math.max(wy0, b.y0);
+            const rx1 = Math.min(wx1, b.x1);
+            const ry1 = Math.min(wy1, b.y1);
+            if (rx1 > rx0 && ry1 > ry0) clipped.push({ x0: rx0, y0: ry0, x1: rx1, y1: ry1 });
+          }
+          if (clipped.length >= 3) {
+            fillSmallHolesInWindow(clipped, cx0, cy0, cx1, cy1);
+          }
+        }
+        continue;
+      }
+
+      const islandBoxes: Box2D[] = [];
+      for (let i = 0; i < idxs.length; i++) islandBoxes.push(boxes[idxs[i]!]!);
+      const unionArea = fillSmallHolesInWindow(islandBoxes);
+      if (unionArea < cfg.minArea) {
+        tryPadIslandToMinArea(compRoot, islandBoxes, cfg.minArea - unionArea);
       }
     }
   }
@@ -589,6 +1143,8 @@ export interface AssembleTapeoutOptions {
   insertAntennaDiodes?: boolean | undefined;
   /** Override antenna diode cell macro name (default: `"sky130_fd_sc_hd__diode_2"`). */
   antennaDiodeName?: string | undefined;
+  /** Optional PDK BEOL rule table controlling min-area and enclosed-hole metal repair. */
+  beolRules?: PdkBeolRules | undefined;
   renderPng?: boolean | undefined;
   dieStyle?: GdsiiDieStyle | undefined;
   dieImageSize?: number | undefined;
@@ -670,6 +1226,55 @@ export function assembleTapeoutFromPlacement(
   };
 
   const topElements: GdsiiElement[] = [];
+  const pitchSnap = placement.siteWidthDb ?? SITE_WIDTH_DB;
+  const rowH = placement.rowHeightDb ?? ROW_HEIGHT_DB;
+  const isSky130Native = mapLayer(5).layer === 68;
+  const activeBeolRules = options?.beolRules ?? (isSky130Native ? SKY130A_BEOL_RULES : undefined);
+  const netMetalBoxes: NetMetalBox[] | null = activeBeolRules ? [] : null;
+  const recordNetMetalBox = (
+    layer: number,
+    datatype: number,
+    net: string,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): void => {
+    if (!netMetalBoxes || x1 <= x0 || y1 <= y0) return;
+    netMetalBoxes.push({ layer, datatype, net, x0, y0, x1, y1 });
+  };
+  const recordNetPathBoxes = (
+    layer: number,
+    datatype: number,
+    net: string,
+    width: number,
+    pathtype: number,
+    pts: ReadonlyArray<{ x: number; y: number }>,
+  ): void => {
+    if (!netMetalBoxes || pts.length < 2) return;
+    const hw = Math.round(width * 0.5);
+    const ext = pathtype === 2 ? hw : 0;
+    for (let pi = 1; pi < pts.length; pi++) {
+      const a = pts[pi - 1]!;
+      const b = pts[pi]!;
+      if (a.x === b.x) {
+        recordNetMetalBox(layer, datatype, net, a.x - hw, Math.min(a.y, b.y) - ext, a.x + hw, Math.max(a.y, b.y) + ext);
+      } else if (a.y === b.y) {
+        recordNetMetalBox(layer, datatype, net, Math.min(a.x, b.x) - ext, a.y - hw, Math.max(a.x, b.x) + ext, a.y + hw);
+      }
+    }
+  };
+  const recordViaMetalEnclosure = (
+    canonMetalLayer: number,
+    net: string,
+    cx: number,
+    cy: number,
+    hx: number,
+    hy: number,
+  ): void => {
+    const mm = mapLayer(canonMetalLayer);
+    recordNetMetalBox(mm.layer, mm.datatype, net, cx - hx, cy - hy, cx + hx, cy + hy);
+  };
 
   // 1. Seal ring around die perimeter (Metal4, 4 clean 2-point orthogonal segments; omitted in padlessMacro mode)
   const m4Mapped = mapLayer(11);
@@ -706,15 +1311,18 @@ export function assembleTapeoutFromPlacement(
         width: 600,
         xy: [p0, p1],
       });
+      recordNetPathBoxes(m4Mapped.layer, m4Mapped.datatype, "__PDN__", 600, 2, [p0, p1]);
     }
   }
 
   // 2. Sparse vertical VDD/GND Metal4 power straps across core (aligned to reserved track columns).
   // In `"classic"` / `"vintage-nmos"` tech profiles, emit only the two perimeter rails so PLA & datapath remain unobstructed.
-  const pitchSnap = placement.siteWidthDb ?? SITE_WIDTH_DB;
-  const rowH = placement.rowHeightDb ?? ROW_HEIGHT_DB;
-  const isSky130Native = mapLayer(5).layer === 68;
-  const strapSnap = isSky130Native ? pitchSnap * 2 : pitchSnap;
+  const m4NativePitch = options?.beolRules?.metals[3]?.nativePitchDb;
+  const strapSnap = isSky130Native
+    ? m4NativePitch && m4NativePitch > pitchSnap
+      ? m4NativePitch
+      : pitchSnap * 2
+    : pitchSnap;
   const numStraps =
     options?.techProfile === "classic" || options?.techProfile === "vintage-nmos"
       ? 2
@@ -728,17 +1336,19 @@ export function assembleTapeoutFromPlacement(
   for (let s = 0; s < numStraps; s++) {
     const rawSx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
     const sx = Math.max(minStrapX, Math.min(maxStrapX, Math.round(rawSx / strapSnap) * strapSnap));
+    const strapPts = [
+      { x: sx, y: placement.coreY0Db },
+      { x: sx, y: placement.coreY0Db + placement.coreHeightDb },
+    ];
     topElements.push({
       kind: "path",
       layer: m4Mapped.layer,
       datatype: m4Mapped.datatype,
       pathtype: 2,
       width: 400,
-      xy: [
-        { x: sx, y: placement.coreY0Db },
-        { x: sx, y: placement.coreY0Db + placement.coreHeightDb },
-      ],
+      xy: strapPts,
     });
+    recordNetPathBoxes(m4Mapped.layer, m4Mapped.datatype, "__PDN__", 400, 2, strapPts);
     // In native Sky130 mode, alternate VGND/VPWR strap polarity & emit PDN via stacks only on matching-polarity rows
     if (isSky130Native) {
       const strapTopY = placement.coreY0Db + placement.coreHeightDb;
@@ -756,6 +1366,11 @@ export function assembleTapeoutFromPlacement(
         emitSky130ViaWithEnclosures(topElements, 6, sx, ry, true);
         emitSky130ViaWithEnclosures(topElements, 8, sx, ry, true);
         emitSky130ViaWithEnclosures(topElements, 10, sx, ry, true);
+        recordViaMetalEnclosure(5, "__PDN__", sx, ry, 130, 160);
+        recordViaMetalEnclosure(7, "__PDN__", sx, ry, 130, 160);
+        recordViaMetalEnclosure(7, "__PDN__", sx, ry, 185, 145);
+        recordViaMetalEnclosure(9, "__PDN__", sx, ry, 200, 310);
+        recordViaMetalEnclosure(11, "__PDN__", sx, ry, 200, 310);
       }
     }
   }
@@ -780,6 +1395,7 @@ export function assembleTapeoutFromPlacement(
     }
     if (isSky130Native) {
       topElements.push(rectCenterBoundary(69, io.xDb, io.yDb, 135, 160, 20));
+      recordNetMetalBox(69, 20, io.name, io.xDb - 135, io.yDb - 160, io.xDb + 135, io.yDb + 160);
       topElements.push(rectCenterBoundary(69, io.xDb, io.yDb, 80, 80, 16));
       topElements.push({
         kind: "text",
@@ -803,8 +1419,8 @@ export function assembleTapeoutFromPlacement(
   for (let wi = 0; wi < routing.wires.length; wi++) {
     const wire = routing.wires[wi]!;
     if (wire.points.length < 2) continue;
+    const m = mapLayer(wire.layer);
     if (layerMap) {
-      const m = mapLayer(wire.layer);
       topElements.push({
         kind: "path",
         layer: m.layer,
@@ -828,6 +1444,7 @@ export function assembleTapeoutFromPlacement(
       }
       topElements.push(el);
     }
+    recordNetPathBoxes(m.layer, m.datatype, wire.net, wire.widthDb, 2, wire.points);
   }
   const via2Coords = isSky130Native ? new Set<string>() : null;
   const via3Coords = isSky130Native ? new Set<string>() : null;
@@ -838,8 +1455,7 @@ export function assembleTapeoutFromPlacement(
       else if (via.viaLayer === 10) via3Coords.add(`${via.xDb},${via.yDb}`);
     }
   }
-  const emittedViaKeys = isSky130Native ? new Set<string>() : null;
-  const sky130ViasByNetLayer = isSky130Native ? new Map<string, Array<{ x: number; y: number }>>() : null;
+  const emittedViaKeys = isSky130Native || activeBeolRules ? new Set<string>() : null;
   for (let vi = 0; vi < routing.vias.length; vi++) {
     const via = routing.vias[vi]!;
     if (isSky130Native) {
@@ -849,13 +1465,44 @@ export function assembleTapeoutFromPlacement(
       const coordKey = `${via.xDb},${via.yDb}`;
       const isStackedM3 = via2Coords!.has(coordKey) && via3Coords!.has(coordKey);
       emitSky130ViaWithEnclosures(topElements, via.viaLayer, via.xDb, via.yDb, false, isStackedM3);
-      const nlKey = `${via.net}:${via.viaLayer}`;
-      let arr = sky130ViasByNetLayer!.get(nlKey);
-      if (!arr) {
-        arr = [];
-        sky130ViasByNetLayer!.set(nlKey, arr);
+      if (via.viaLayer === 6) {
+        recordViaMetalEnclosure(5, via.net, via.xDb, via.yDb, 130, 160);
+        recordViaMetalEnclosure(7, via.net, via.xDb, via.yDb, 130, 160);
+      } else if (via.viaLayer === 8) {
+        recordViaMetalEnclosure(7, via.net, via.xDb, via.yDb, 185, 145);
+        recordViaMetalEnclosure(9, via.net, via.xDb, via.yDb, 190, 190);
+      } else if (via.viaLayer === 14) {
+        recordViaMetalEnclosure(11, via.net, via.xDb, via.yDb, 590, 590);
+        recordViaMetalEnclosure(13, via.net, via.xDb, via.yDb, 800, 800);
+      } else {
+        if (!isStackedM3) {
+          recordViaMetalEnclosure(9, via.net, via.xDb, via.yDb, 190, 190);
+        }
+        recordViaMetalEnclosure(11, via.net, via.xDb, via.yDb, 190, 190);
       }
-      arr.push({ x: via.xDb, y: via.yDb });
+    } else if (activeBeolRules) {
+      const vKey = `${via.viaLayer}:${via.xDb}:${via.yDb}`;
+      if (emittedViaKeys!.has(vKey)) continue;
+      emittedViaKeys!.add(vKey);
+      emitBeolViaWithEnclosures(topElements, via.viaLayer, via.xDb, via.yDb, activeBeolRules, mapLayer);
+      const viaRuleIndex: 0 | 1 | 2 | 3 = via.viaLayer === 6 ? 0 : via.viaLayer === 8 ? 1 : via.viaLayer === 10 ? 2 : 3;
+      const vr = activeBeolRules.vias[viaRuleIndex];
+      recordViaMetalEnclosure(
+        CANONICAL_BEOL_METALS[viaRuleIndex]!,
+        via.net,
+        via.xDb,
+        via.yDb,
+        vr.gdsLowerHalfXDb ?? vr.lowerHalfXDb,
+        vr.gdsLowerHalfYDb ?? vr.lowerHalfYDb,
+      );
+      recordViaMetalEnclosure(
+        CANONICAL_BEOL_METALS[viaRuleIndex + 1]!,
+        via.net,
+        via.xDb,
+        via.yDb,
+        vr.gdsUpperHalfXDb ?? vr.upperHalfXDb,
+        vr.gdsUpperHalfYDb ?? vr.upperHalfYDb,
+      );
     } else if (layerMap) {
       const m = mapLayer(via.viaLayer);
       topElements.push(viaCutBoundary(m.layer, via.xDb, via.yDb, 100, m.datatype));
@@ -869,67 +1516,10 @@ export function assembleTapeoutFromPlacement(
     }
   }
 
-  // Bridge same-net adjacent Sky130 via pads (<= 680nm) to prevent 80nm/90nm notches (m1.2/m2.2/m3.2/m4.2)
-  if (sky130ViasByNetLayer) {
-    const pushMetalRect = (layer: number, x0: number, y0: number, x1: number, y1: number): void => {
-      topElements.push({
-        kind: "boundary",
-        layer,
-        datatype: 20,
-        xy: [
-          { x: x0, y: y0 },
-          { x: x1, y: y0 },
-          { x: x1, y: y1 },
-          { x: x0, y: y1 },
-          { x: x0, y: y0 },
-        ],
-      });
-    };
-    for (const [nlKey, pts] of sky130ViasByNetLayer) {
-      if (pts.length < 2) continue;
-      const viaLayer = Number(nlKey.slice(nlKey.lastIndexOf(":") + 1));
-      const bridges: Array<{ layer: number; hx: number; hy: number }> =
-        viaLayer === 6
-          ? [
-              { layer: 68, hx: 130, hy: 160 },
-              { layer: 69, hx: 130, hy: 160 },
-            ]
-          : viaLayer === 8
-            ? [
-                { layer: 69, hx: 185, hy: 145 },
-                { layer: 70, hx: 190, hy: 190 },
-              ]
-            : viaLayer === 14
-              ? [{ layer: 72, hx: 800, hy: 800 }]
-              : [
-                  { layer: 70, hx: 190, hy: 190 },
-                  { layer: 71, hx: 190, hy: 190 },
-                ];
-      const maxBridgeDist = viaLayer === 14 ? 1840 : 680;
-      for (let i = 0; i < pts.length; i++) {
-        const a = pts[i]!;
-        for (let j = i + 1; j < pts.length; j++) {
-          const b = pts[j]!;
-          const dx = Math.abs(a.x - b.x);
-          const dy = Math.abs(a.y - b.y);
-          if ((dx === 0 && dy > 0 && dy <= maxBridgeDist) || (dy === 0 && dx > 0 && dx <= maxBridgeDist)) {
-            for (const br of bridges) {
-              pushMetalRect(
-                br.layer,
-                Math.min(a.x, b.x) - br.hx,
-                Math.min(a.y, b.y) - br.hy,
-                Math.max(a.x, b.x) + br.hx,
-                Math.max(a.y, b.y) + br.hy,
-              );
-            }
-          }
-        }
-      }
-    }
-  }
-
   // 5. Standard-cell SREF instances, Sky130 mcon pin-landing vias (with ct.2 spacing guard & met1 enclosure), well-tap cells & fillers
-  const sky130PinAccess = isSky130Native ? computeSky130PinAccessMap(placement, pitchSnap) : null;
+  const sky130PinAccess = isSky130Native
+    ? (routing.sky130PinAccess ?? computeSky130PinAccessMap(placement, pitchSnap))
+    : null;
   const netEndpointCount = isSky130Native ? new Map<string, number>() : null;
   if (netEndpointCount) {
     for (const io of placement.ioPins) {
@@ -1007,6 +1597,7 @@ export function assembleTapeoutFromPlacement(
     viaX: number,
     viaY: number,
     skipMcon: boolean,
+    net: string,
     verticalFirstHint?: boolean,
   ): void => {
     if (skipMcon) return;
@@ -1030,6 +1621,7 @@ export function assembleTapeoutFromPlacement(
           { x: x0, y: y0 },
         ],
       });
+      recordNetMetalBox(68, 20, net, x0, y0, x1, y1);
     };
     const adx = Math.abs(cx - tx);
     const ady = Math.abs(cy - ty);
@@ -1051,33 +1643,37 @@ export function assembleTapeoutFromPlacement(
       if (useVertFirst) {
         // Vertical first: widen mcon pad vertically toward ty so the vertical path enters with zero corner notch
         pushM1Box(cx - 115, Math.min(cy - 145, ty - 80), cx + 115, Math.max(cy + 145, ty + 80));
+        const pts = [
+          { x: cx, y: cy },
+          { x: cx, y: ty },
+          { x: tx, y: ty },
+        ];
         topElements.push({
           kind: "path",
           layer: 68,
           datatype: 20,
           pathtype: 2,
           width: 160,
-          xy: [
-            { x: cx, y: cy },
-            { x: cx, y: ty },
-            { x: tx, y: ty },
-          ],
+          xy: pts,
         });
+        recordNetPathBoxes(68, 20, net, 160, 2, pts);
       } else {
         // Horizontal first: widen mcon pad horizontally to tx+-80 so the vertical turn at tx forms zero notch
         pushM1Box(Math.min(cx - 115, tx - 80), cy - 145, Math.max(cx + 115, tx + 80), cy + 145);
+        const pts = [
+          { x: cx, y: cy },
+          { x: tx, y: cy },
+          { x: tx, y: ty },
+        ];
         topElements.push({
           kind: "path",
           layer: 68,
           datatype: 20,
           pathtype: 2,
           width: 160,
-          xy: [
-            { x: cx, y: cy },
-            { x: tx, y: cy },
-            { x: tx, y: ty },
-          ],
+          xy: pts,
         });
+        recordNetPathBoxes(68, 20, net, 160, 2, pts);
       }
     }
   };
@@ -1099,6 +1695,7 @@ export function assembleTapeoutFromPlacement(
             access.viaXDb,
             access.viaYDb,
             access.skipMcon,
+            net,
             access.verticalFirst,
           );
         } else {
@@ -1109,9 +1706,9 @@ export function assembleTapeoutFromPlacement(
             Math.round(pos.xDb / pitchSnap) * pitchSnap,
             Math.round(pos.yDb / pitchSnap) * pitchSnap,
             false,
+            net,
           );
         }
-        void net;
       }
       for (const pin in cell.outputs) {
         const net = cell.outputs[pin]!;
@@ -1124,6 +1721,7 @@ export function assembleTapeoutFromPlacement(
             access.viaXDb,
             access.viaYDb,
             access.skipMcon,
+            net,
             access.verticalFirst,
           );
         } else {
@@ -1134,6 +1732,7 @@ export function assembleTapeoutFromPlacement(
             Math.round(pos.xDb / pitchSnap) * pitchSnap,
             Math.round(pos.yDb / pitchSnap) * pitchSnap,
             false,
+            net,
           );
         }
       }
@@ -1294,8 +1893,44 @@ export function assembleTapeoutFromPlacement(
     }
   }
 
-  if (isSky130Native) {
-    repairSky130TopMetalHolesAndArea(topElements);
+  if (activeBeolRules) {
+    let staticObstacles: Map<string, Array<{ x0: number; y0: number; x1: number; y1: number }>> | undefined;
+    if (isSky130Native && netMetalBoxes) {
+      const m1Obs: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+      for (let r = 0; r <= placement.numRows; r++) {
+        const ry = placement.coreY0Db + r * rowH;
+        const rb = {
+          x0: placement.coreX0Db,
+          y0: ry - 245,
+          x1: placement.coreX0Db + placement.coreWidthDb,
+          y1: ry + 245,
+        };
+        m1Obs.push(rb);
+        recordNetMetalBox(68, 20, "__PDN__", rb.x0, rb.y0, rb.x1, rb.y1);
+      }
+      const intM1Cache = new Map<string, Array<{ x0: number; y0: number; x1: number; y1: number }>>();
+      for (const cell of placement.cells) {
+        let localBoxes = intM1Cache.get(cell.macro.name);
+        if (!localBoxes) {
+          const struct = usedCellMacros.get(cell.macro.name) ?? cell.macro.structure;
+          localBoxes = getCellInteriorM1Boxes(cell.macro.name, struct.elements, rowH);
+          intM1Cache.set(cell.macro.name, localBoxes);
+        }
+        for (const b of localBoxes) {
+          const wx0 = cell.xDb + b.x0;
+          const wx1 = cell.xDb + b.x1;
+          const wy0 = cell.reflectX ? cell.yDb - b.y1 : cell.yDb + b.y0;
+          const wy1 = cell.reflectX ? cell.yDb - b.y0 : cell.yDb + b.y1;
+          m1Obs.push({ x0: wx0, y0: wy0, x1: wx1, y1: wy1 });
+          recordNetMetalBox(68, 20, "__PDN__", wx0, wy0, wx1, wy1);
+        }
+      }
+      staticObstacles = new Map([["68:20", m1Obs]]);
+    }
+    if (netMetalBoxes) {
+      bridgeSameNetMetalNotches(topElements, netMetalBoxes, activeBeolRules, mapLayer);
+    }
+    repairTopMetalHolesAndArea(topElements, activeBeolRules, mapLayer, staticObstacles);
   }
 
   const dbUnitInMeters = options?.dbUnitInMeters ?? 1e-9;

@@ -170,7 +170,7 @@ export function isBindingValueLiteral(
   db: CodeGraph,
   lit: u32,
   declNode: u32,
-  isString: boolean,
+  _isString: boolean,
   $: ModelicaGrammarSymbols,
 ): boolean {
   for (const anc of db.ast.getAncestors(lit)) {
@@ -179,20 +179,19 @@ export function isBindingValueLiteral(
     if (
       ($.description != 0 && t == $.description) ||
       ($.description_string != 0 && t == $.description_string) ||
-      ($.annotation_clause != 0 && t == $.annotation_clause)
+      ($.annotation_clause != 0 && t == $.annotation_clause) ||
+      ($.class_modification != 0 && t == $.class_modification) ||
+      ($.element_modification != 0 && t == $.element_modification)
     ) {
       return false;
     }
-    if (isString && t == $.element_modification) {
-      for (const id of db.ast.getDescendants(anc, $.identifier)) {
-        if (
-          db.ast.textEquals(id, "unit") ||
-          db.ast.textEquals(id, "displayUnit") ||
-          db.ast.textEquals(id, "quantity")
-        ) {
+    if (_isString) {
+      let ch = db.ast.getFirstChild(anc);
+      while (ch != 0) {
+        if (db.ast.textEquals(ch, ":")) {
           return false;
         }
-        break;
+        ch = db.ast.getNextSibling(ch);
       }
     }
   }

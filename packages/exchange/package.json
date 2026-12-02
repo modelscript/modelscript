@@ -78,6 +78,18 @@
       "types": "./dist/telemetry/index.d.ts",
       "default": "./dist/telemetry/index.js"
     },
+    "./hil": {
+      "types": "./dist/hil/index.d.ts",
+      "default": "./dist/hil/index.js"
+    },
+    "./hil/*": {
+      "types": "./dist/hil/*.d.ts",
+      "default": "./dist/hil/*.js"
+    },
+    "./compliance": {
+      "types": "./dist/compliance/index.d.ts",
+      "default": "./dist/compliance/index.js"
+    },
     "./fmu/*": {
       "types": "./dist/fmu/*.d.ts",
       "default": "./dist/fmu/*.js"
@@ -104,6 +116,7 @@
     "validate": "tsx validation/fmi/scripts/validate.ts"
   },
   "dependencies": {
+    "@modelscript/asam-osi": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/epanet": "workspace:*",
     "@modelscript/fortran": "workspace:*",

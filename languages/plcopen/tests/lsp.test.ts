@@ -61,4 +61,65 @@ describe("PLCopen LSP Services", () => {
     });
     assert.strictEqual(scanRes.cycles, 3);
   });
+
+  it("surfaces formal KnownBits, interlock, CEGAR, and contract diagnostics cleanly via validatePlcopen", () => {
+    const safeSt = `
+      (*@ requires x >= 0 AND x <= 100; ensures y >= 1; *)
+      PROGRAM SafeLspCell
+        VAR_INPUT
+          raw : BYTE;
+          x : INT;
+          Interlock : BOOL;
+          ESTOP : BOOL;
+        END_VAR
+        VAR_OUTPUT
+          y : INT;
+          MOTOR_CMD : BOOL := FALSE;
+        END_VAR
+        VAR
+          arr : ARRAY[0..7] OF INT;
+          idx : INT := 0;
+          val : INT := 0;
+        END_VAR
+        idx := raw AND 7;
+        val := arr[idx];
+        y := x + 1;
+        IF Interlock AND NOT ESTOP THEN
+          MOTOR_CMD := TRUE;
+        ELSE
+          MOTOR_CMD := FALSE;
+        END_IF;
+      END_PROGRAM
+    `;
+    const safeDiags = validatePlcopen(safeSt);
+    assert.strictEqual(safeDiags.length, 0, `Expected 0 LSP diagnostics, got: ${JSON.stringify(safeDiags)}`);
+
+    const unsafeSt = `
+      (*@ requires x >= 0 AND x <= 50; ensures y >= 100; *)
+      PROGRAM UnsafeLspCell
+        VAR_INPUT
+          raw : BYTE;
+          x : INT;
+          ESTOP : BOOL;
+        END_VAR
+        VAR_OUTPUT
+          y : INT;
+          MOTOR_CMD : BOOL := FALSE;
+        END_VAR
+        VAR
+          arr : ARRAY[0..7] OF INT;
+          idx : INT := 0;
+          val : INT := 0;
+        END_VAR
+        idx := raw AND 15;
+        val := arr[idx];
+        MOTOR_CMD := TRUE;
+        y := x + 1;
+      END_PROGRAM
+    `;
+    const unsafeDiags = validatePlcopen(unsafeSt);
+    assert.ok(unsafeDiags.some((d) => d.code === "PLC_ARRAY_OOB" && d.source === "plcopen-verifier"));
+    assert.ok(unsafeDiags.some((d) => d.code === "PLC_INTERLOCK_VIOLATION" && d.source === "plcopen-verifier"));
+    assert.ok(unsafeDiags.some((d) => d.code === "PLC_CONTRACT_VIOLATION" && d.source === "plcopen-verifier"));
+  });
 });

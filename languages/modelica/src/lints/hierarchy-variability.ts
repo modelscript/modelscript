@@ -320,6 +320,13 @@ export const modelicaHierarchyLints: Record<string, CompilerLint> = {
       }
 
       const missingIdent = findUnresolvedComponentIdent(db, enclosingClass, node, $);
+      if (!isOldFrontendActive(db, $) && missingIdent != 0 && missingIdent != rootId) {
+        const compType = findComponentTypeInClass(db, enclosingClass, rootId, $);
+        if (compType != 0 && resolveBasePrimitiveType(db, compType, $) != TYPE_UNKNOWN) {
+          db.diagnostic(missingIdent, rootId, missingIdent);
+          return;
+        }
+      }
       db.diagnostic(missingIdent, classNameNode, node);
     },
   },

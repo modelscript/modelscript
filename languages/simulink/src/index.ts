@@ -9,6 +9,7 @@ export * from "./dae/index.js";
 export * from "./diagram-backend.js";
 export * from "./diagram/index.js";
 export * from "./drop-edits.js";
+export * from "./formal/simulink-verifier.js";
 export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";

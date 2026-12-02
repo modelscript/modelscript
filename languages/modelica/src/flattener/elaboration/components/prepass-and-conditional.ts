@@ -691,10 +691,15 @@ export function evaluateInnerOuterAndCondition(
       clauseNode = clauseNode.parent;
     }
     const rangeNode = clauseNode ?? elemCst;
+    const formattedExpr = d.exprText.replace(/,(\S)/g, ", $1");
     dae.diagnostics.push({
       severity: "error",
       code: ModelicaErrorCode.CYCLIC_DIMENSION_DEPENDENCY.code,
-      message: ModelicaErrorCode.CYCLIC_DIMENSION_DEPENDENCY.message(String(d.dimIndex + 1), compInst.name, d.exprText),
+      message: ModelicaErrorCode.CYCLIC_DIMENSION_DEPENDENCY.message(
+        String(d.dimIndex + 1),
+        compInst.name,
+        formattedExpr,
+      ),
       range: rangeNode
         ? {
             startOffset: rangeNode.startIndex ?? rangeNode.startOffset,

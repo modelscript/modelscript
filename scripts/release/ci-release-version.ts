@@ -188,6 +188,7 @@ export function extractChangelogSection(changelogContent: string, version: strin
 
 function run(): void {
   const dryRun = process.argv.includes("--dry-run");
+  const noTag = process.argv.includes("--no-tag");
   const bumpArg =
     process.argv
       .find((a) => a.startsWith("--bump="))
@@ -263,12 +264,18 @@ function run(): void {
         git(["add", "-A"]);
         git(["commit", "-m", `chore(release): publish ${targetVersion}`]);
       }
-      git(["tag", "-f", "-a", `v${targetVersion}`, "-m", `v${targetVersion}`]);
+      if (!noTag) {
+        git(["tag", "-f", "-a", `v${targetVersion}`, "-m", `v${targetVersion}`]);
+      }
     } else {
       syncVersions({ checkOnly: true, explicitVersion: targetVersion });
-      console.log(`    [dry-run] Would ensure all manifests are at ${targetVersion} and tag v${targetVersion}.`);
+      console.log(
+        `    [dry-run] Would ensure all manifests are at ${targetVersion}${noTag ? "" : ` and tag v${targetVersion}`}.`,
+      );
     }
   } else {
+    const preExistingTagSha =
+      targetVersion && noTag ? git(["rev-parse", "--verify", `refs/tags/v${targetVersion}`], true) : "";
     const nxArgs = ["nx", "release", "--skip-publish"];
     if (targetVersion) {
       nxArgs.push(targetVersion);
@@ -306,7 +313,11 @@ function run(): void {
           git(["commit", "-m", `chore(release): publish ${targetVersion}`]);
         }
       }
-      git(["tag", "-f", "-a", `v${targetVersion}`, "-m", `v${targetVersion}`]);
+      if (!noTag) {
+        git(["tag", "-f", "-a", `v${targetVersion}`, "-m", `v${targetVersion}`]);
+      } else if (!preExistingTagSha) {
+        git(["tag", "-d", `v${targetVersion}`], true);
+      }
     } else {
       targetVersion = targetVersion ?? diskVersion;
     }

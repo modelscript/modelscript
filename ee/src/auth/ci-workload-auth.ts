@@ -15,6 +15,7 @@ export const ALL_CI_SCOPES: readonly CiScope[] = [
 const VALID_CI_SCOPES = new Set<string>(ALL_CI_SCOPES);
 const CI_TOKEN_PREFIX = "msx_ci_";
 const DEFAULT_CI_TOKEN_TTL_SECONDS = 3600;
+const MAX_OIDC_EXCHANGE_TTL_SECONDS = 3600;
 
 export interface MintCiServiceTokenPayload {
   sub: string;
@@ -58,6 +59,44 @@ export interface NormalizedCiOidcClaims {
 }
 
 export type CiOidcValidationResult = { valid: true; claims: NormalizedCiOidcClaims } | { valid: false; reason: string };
+
+export interface JwkRsaPublicKey {
+  kty: "RSA";
+  kid?: string | undefined;
+  n: string;
+  e: string;
+  alg?: string | undefined;
+  use?: string | undefined;
+}
+
+export interface CiOidcJwksDocument {
+  keys: JwkRsaPublicKey[];
+}
+
+export type VerifyCiOidcJwtResult =
+  { valid: true; claims: Record<string, unknown>; kid?: string | undefined } | { valid: false; reason: string };
+
+export interface ExchangeCiOidcJwtOptions {
+  jwt: string;
+  jwks: CiOidcJwksDocument;
+  policy: CiOidcPolicy;
+  secret: string;
+  scopes: CiScope[];
+  ttlSeconds?: number | undefined;
+}
+
+export type CiOidcExchangeResult =
+  | {
+      valid: true;
+      token: string;
+      claims: CiServiceTokenClaims;
+      oidcClaims: NormalizedCiOidcClaims;
+    }
+  | {
+      valid: false;
+      reason: string;
+      statusCode: 401 | 403;
+    };
 
 export interface CiWorkloadAuthMiddlewareOptions {
   getSecret: () => string;
@@ -332,6 +371,188 @@ export function validateCiOidcClaims(claims: Record<string, unknown>, policy: Ci
       exp: rawExp,
       ...(typeof rawNbf === "number" ? { nbf: rawNbf } : {}),
     },
+  };
+}
+
+function decodeBase64UrlJsonObject(segment: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(segment, "base64url").toString("utf-8")) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function selectJwksRsaKey(
+  jwks: CiOidcJwksDocument,
+  rawKid: unknown,
+): { ok: true; key: JwkRsaPublicKey; kid?: string | undefined } | { ok: false; reason: string } {
+  if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
+    return { ok: false, reason: "OIDC JWKS document contains no keys." };
+  }
+
+  let matched: JwkRsaPublicKey | undefined;
+  if (rawKid !== undefined) {
+    if (typeof rawKid !== "string" || !rawKid.trim()) {
+      return { ok: false, reason: "OIDC JWT header 'kid' must be a non-empty string." };
+    }
+    matched = jwks.keys.find((entry) => entry && entry.kid === rawKid);
+    if (!matched) {
+      return { ok: false, reason: `No matching JWK found for kid '${rawKid}'.` };
+    }
+  } else if (jwks.keys.length === 1) {
+    matched = jwks.keys[0];
+  } else {
+    return { ok: false, reason: "OIDC JWT header is missing 'kid' and JWKS contains multiple keys." };
+  }
+
+  if (
+    !matched ||
+    matched.kty !== "RSA" ||
+    typeof matched.n !== "string" ||
+    !matched.n ||
+    typeof matched.e !== "string" ||
+    !matched.e
+  ) {
+    return { ok: false, reason: "Selected JWK is not a valid RSA public key." };
+  }
+  if (matched.alg !== undefined && matched.alg !== "RS256") {
+    return { ok: false, reason: `Selected JWK algorithm '${matched.alg}' is not RS256.` };
+  }
+  if (matched.use !== undefined && matched.use !== "sig") {
+    return { ok: false, reason: `Selected JWK use '${matched.use}' is not 'sig'.` };
+  }
+
+  const resolvedKid = typeof matched.kid === "string" ? matched.kid : typeof rawKid === "string" ? rawKid : undefined;
+  return { ok: true, key: matched, ...(resolvedKid !== undefined ? { kid: resolvedKid } : {}) };
+}
+
+/**
+ * Verifies an RS256-signed OIDC workload JWT against a local JWKS public key set
+ * using Node's built-in `node:crypto` RSA-SHA256 verification.
+ */
+export function verifyCiOidcJwtSignature(jwtToken: string, jwks: CiOidcJwksDocument): VerifyCiOidcJwtResult {
+  if (!jwtToken || typeof jwtToken !== "string") {
+    return { valid: false, reason: "Missing OIDC JWT." };
+  }
+
+  const parts = jwtToken.trim().split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return { valid: false, reason: "Malformed OIDC JWT structure." };
+  }
+  const [headerB64, payloadB64, sigB64] = parts as [string, string, string];
+
+  const header = decodeBase64UrlJsonObject(headerB64);
+  if (!header) {
+    return { valid: false, reason: "Failed to parse OIDC JWT header." };
+  }
+
+  if (header["alg"] !== "RS256") {
+    return {
+      valid: false,
+      reason: `Unsupported OIDC JWT algorithm '${String(header["alg"] ?? "")}'; only RS256 is permitted.`,
+    };
+  }
+
+  const keySelection = selectJwksRsaKey(jwks, header["kid"]);
+  if (!keySelection.ok) {
+    return { valid: false, reason: keySelection.reason };
+  }
+
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: {
+        kty: keySelection.key.kty,
+        n: keySelection.key.n,
+        e: keySelection.key.e,
+      },
+      format: "jwk",
+    });
+    const signingInput = `${headerB64}.${payloadB64}`;
+    const signatureBytes = Buffer.from(sigB64, "base64url");
+    if (signatureBytes.length === 0) {
+      return { valid: false, reason: "OIDC JWT signature is empty." };
+    }
+    const verified = crypto.verify("RSA-SHA256", Buffer.from(signingInput, "utf-8"), publicKey, signatureBytes);
+    if (!verified) {
+      return { valid: false, reason: "OIDC JWT RS256 signature verification failed." };
+    }
+  } catch (err) {
+    return {
+      valid: false,
+      reason: err instanceof Error ? err.message : "Failed to verify OIDC JWT signature.",
+    };
+  }
+
+  const claims = decodeBase64UrlJsonObject(payloadB64);
+  if (!claims) {
+    return { valid: false, reason: "Failed to parse OIDC JWT payload." };
+  }
+
+  return {
+    valid: true,
+    claims,
+    ...(keySelection.kid !== undefined ? { kid: keySelection.kid } : {}),
+  };
+}
+
+function isOidcPolicyForbiddenReason(reason: string): boolean {
+  return (
+    reason.includes("Untrusted OIDC issuer") ||
+    reason.includes("allowedRepositories") ||
+    reason.includes("missing 'repository'") ||
+    reason.includes("not protected") ||
+    reason.includes("not a protected branch") ||
+    reason.includes("protected branch enforcement")
+  );
+}
+
+/**
+ * Verifies an RS256 OIDC workload JWT against JWKS and policy, then exchanges it for
+ * a short-lived scoped `msx_ci_...` service token bound to the workload repository.
+ */
+export function exchangeCiOidcJwtForServiceToken(options: ExchangeCiOidcJwtOptions): CiOidcExchangeResult {
+  const sigResult = verifyCiOidcJwtSignature(options.jwt, options.jwks);
+  if (!sigResult.valid) {
+    return { valid: false, reason: sigResult.reason, statusCode: 401 };
+  }
+
+  const claimsResult = validateCiOidcClaims(sigResult.claims, options.policy);
+  if (!claimsResult.valid) {
+    return {
+      valid: false,
+      reason: claimsResult.reason,
+      statusCode: isOidcPolicyForbiddenReason(claimsResult.reason) ? 403 : 401,
+    };
+  }
+
+  const oidcClaims = claimsResult.claims;
+  const sub =
+    oidcClaims.sub?.trim() || (oidcClaims.repository ? `oidc:${oidcClaims.repository}` : `oidc:${oidcClaims.iss}`);
+  const requestedTtl = options.ttlSeconds ?? DEFAULT_CI_TOKEN_TTL_SECONDS;
+  const boundedTtl = Math.min(requestedTtl, MAX_OIDC_EXCHANGE_TTL_SECONDS);
+
+  const token = mintCiServiceToken(
+    {
+      sub,
+      scopes: options.scopes,
+      ...(oidcClaims.repository ? { repoAllowlist: [oidcClaims.repository] } : {}),
+      ttlSeconds: boundedTtl,
+    },
+    options.secret,
+  );
+
+  const payloadB64 = token.slice(CI_TOKEN_PREFIX.length).split(".")[0] ?? "";
+  const claims = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8")) as CiServiceTokenClaims;
+
+  return {
+    valid: true,
+    token,
+    claims,
+    oidcClaims,
   };
 }
 

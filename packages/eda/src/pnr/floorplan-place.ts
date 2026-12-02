@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { GdsiiElement } from "@modelscript/gdsii";
+import { edaHpwlAndForceStepWasm } from "@modelscript/runtime";
 import type { MappedGateCell, MappedGateNetlist } from "../synth/synthesize.js";
 import { runElectrostaticGlobalPlacement, type CellRegionBox } from "./electrostatic-place.js";
 import {
@@ -758,7 +759,104 @@ function legalizeWithMultiRowMacros(
     commitStdCell(idx, slot.bestR, slot.bestS);
   }
 
-  // Emit FILL_X1 fillers strictly across maximal free contiguous gaps in each row
+  // On dense large designs (> 1200 cells), distribute single-row cells across local free sites
+  // between fixed obstacles (tap cells, multi-row macros, routing channels) to relieve M1/M2 pin congestion.
+  if (netlist.cells.length > 1200 && legalizeOpts?.tapMacro) {
+    const fixedSite = new Uint8Array(sitesPerRow);
+    const tapSites = legalizeOpts?.tapMacro ? Math.max(1, Math.ceil(legalizeOpts.tapMacro.widthDb / siteWidthDb)) : 0;
+    const rowSingleCells = Array.from({ length: numRows }, () => [] as PlacedCellInstance[]);
+    const rowFixedSpans = Array.from({ length: numRows }, () => [] as Array<{ s0: number; s1: number }>);
+    for (const tap of tapCells) {
+      const s0 = Math.max(0, Math.round((tap.xDb - coreX0Db) / siteWidthDb));
+      const s1 = Math.min(sitesPerRow, s0 + tapSites);
+      const tapRow = Math.round((tap.yDb - (tap.reflectX ? rowHeightDb : 0) - coreY0Db) / rowHeightDb);
+      if (tapRow >= 0 && tapRow < numRows) rowFixedSpans[tapRow]!.push({ s0, s1 });
+    }
+    for (const pc of placedCells) {
+      if (pc.macro.heightDb > rowHeightDb) {
+        const rowsSpan = Math.max(1, Math.ceil(pc.macro.heightDb / rowHeightDb));
+        const s0 = Math.max(0, Math.round((pc.xDb - coreX0Db) / siteWidthDb));
+        const s1 = Math.min(sitesPerRow, s0 + Math.max(1, Math.ceil(pc.macro.widthDb / siteWidthDb)));
+        for (let rr = pc.rowIndex; rr < Math.min(numRows, pc.rowIndex + rowsSpan); rr++) {
+          rowFixedSpans[rr]!.push({ s0, s1 });
+        }
+      } else if (pc.rowIndex >= 0 && pc.rowIndex < numRows) {
+        rowSingleCells[pc.rowIndex]!.push(pc);
+      }
+    }
+    for (let r = 0; r < numRows; r++) {
+      const cellsInRow = rowSingleCells[r]!;
+      if (cellsInRow.length < 2) continue;
+      cellsInRow.sort((a, b) => a.xDb - b.xDb);
+      const rowBase = r * sitesPerRow;
+      fixedSite.fill(0);
+      for (let s = 0; s < sitesPerRow; s++) {
+        if (rowSiteOcc[rowBase + s] === 2) fixedSite[s] = 1;
+      }
+      for (const sp of rowFixedSpans[r]!) {
+        for (let s = sp.s0; s < sp.s1; s++) fixedSite[s] = 1;
+      }
+      let segStart = 0;
+      let ci = 0;
+      while (segStart < sitesPerRow) {
+        while (segStart < sitesPerRow && fixedSite[segStart] === 1) segStart++;
+        if (segStart >= sitesPerRow) break;
+        let segEnd = segStart;
+        while (segEnd < sitesPerRow && fixedSite[segEnd] === 0) segEnd++;
+        const segCells: PlacedCellInstance[] = [];
+        while (ci < cellsInRow.length) {
+          const c = cellsInRow[ci]!;
+          const cSite = Math.round((c.xDb - coreX0Db) / siteWidthDb);
+          if (cSite < segStart) {
+            ci++;
+            continue;
+          }
+          if (cSite >= segEnd) break;
+          const cw = Math.max(1, Math.ceil(c.macro.widthDb / siteWidthDb));
+          if (cSite + cw <= segEnd) segCells.push(c);
+          ci++;
+        }
+        if (segCells.length >= 2) {
+          let totalW = 0;
+          for (const c of segCells) totalW += Math.max(1, Math.ceil(c.macro.widthDb / siteWidthDb));
+          const avail = segEnd - segStart - totalW;
+          if (avail >= 1) {
+            const firstOldS = Math.round((segCells[0]!.xDb - coreX0Db) / siteWidthDb);
+            const lastCell = segCells[segCells.length - 1]!;
+            const lastOldEnd =
+              Math.round((lastCell.xDb - coreX0Db) / siteWidthDb) +
+              Math.max(1, Math.ceil(lastCell.macro.widthDb / siteWidthDb));
+            const oldCenter = (firstOldS + lastOldEnd) * 0.5;
+            const numGaps = segCells.length - 1;
+            const totalGapSites = Math.min(avail, numGaps * 2);
+            const newSpan = totalW + totalGapSites;
+            let cursor = Math.max(segStart, Math.min(segEnd - newSpan, Math.round(oldCenter - newSpan * 0.5)));
+            for (const c of segCells) {
+              const oldS = Math.round((c.xDb - coreX0Db) / siteWidthDb);
+              const cw = Math.max(1, Math.ceil(c.macro.widthDb / siteWidthDb));
+              for (let k = 0; k < cw && oldS + k < sitesPerRow; k++) {
+                if (!fixedSite[oldS + k]) rowSiteOcc[rowBase + oldS + k] = 0;
+              }
+            }
+            for (let k = 0; k < segCells.length; k++) {
+              const c = segCells[k]!;
+              const cw = Math.max(1, Math.ceil(c.macro.widthDb / siteWidthDb));
+              c.xDb = coreX0Db + cursor * siteWidthDb;
+              for (let j = 0; j < cw && cursor + j < segEnd; j++) rowSiteOcc[rowBase + cursor + j] = 1;
+              const gapHere =
+                k < numGaps
+                  ? Math.floor(((k + 1) * totalGapSites) / numGaps) - Math.floor((k * totalGapSites) / numGaps)
+                  : 0;
+              cursor += cw + gapHere;
+            }
+          }
+        }
+        segStart = segEnd;
+      }
+    }
+  }
+
+  // Emit FILL_X1 fillers across all non-cell gaps in each row (including routing gutters so N-well stays continuous)
   const fillers: Array<{ xDb: number; yDb: number; reflectX: boolean }> = [];
   const fillerSites = Math.max(1, Math.round(fillerW / siteWidthDb));
   for (let r = 0; r < numRows; r++) {
@@ -767,12 +865,12 @@ function legalizeWithMultiRowMacros(
     const rowBase = r * sitesPerRow;
     let s = 0;
     while (s < sitesPerRow) {
-      if (rowSiteOcc[rowBase + s] !== 0) {
+      if (rowSiteOcc[rowBase + s] === 1) {
         s += 1;
         continue;
       }
       let gapEnd = s + 1;
-      while (gapEnd < sitesPerRow && rowSiteOcc[rowBase + gapEnd] === 0) {
+      while (gapEnd < sitesPerRow && rowSiteOcc[rowBase + gapEnd] !== 1) {
         gapEnd += 1;
       }
       for (let fs = s; fs + fillerSites <= gapEnd; fs += fillerSites) {
@@ -1764,45 +1862,73 @@ export function placeGateNetlist(netlist: MappedGateNetlist, options?: PlaceGate
 
       // Quadratic barycenter relaxation iterations (6 polish passes when warm-started, 25 cold)
       const forceIters = hasWarmStart ? 6 : 25;
-      for (let iter = 0; iter < forceIters; iter++) {
+      const WASM_FORCE_CELL_THRESHOLD = 32;
+      if (numCells >= WASM_FORCE_CELL_THRESHOLD) {
         options?.checkCancelled?.();
-        netSumX.set(netIoSumX);
-        netSumY.set(netIoSumY);
-        netWeight.set(netIoWeight);
+        const cellW = new Float64Array(numCells);
         for (let i = 0; i < numCells; i++) {
-          const pStart = cellNetStart[i]!;
-          const pEnd = cellNetStart[i + 1]!;
-          const x = cx[i]!;
-          const y = cy[i]!;
-          for (let p = pStart; p < pEnd; p++) {
-            const nid = cellNetIds[p]!;
-            netSumX[nid] = netSumX[nid]! + x;
-            netSumY[nid] = netSumY[nid]! + y;
-            netWeight[nid] = netWeight[nid]! + 1;
-          }
+          cellW[i] = macros[i]!.widthDb;
         }
-
-        for (let i = 0; i < numCells; i++) {
-          const pStart = cellNetStart[i]!;
-          const pEnd = cellNetStart[i + 1]!;
-          const curX = cx[i]!;
-          const curY = cy[i]!;
-          let sumX = 0;
-          let sumY = 0;
-          let netCount = 0;
-          for (let p = pStart; p < pEnd; p++) {
-            const nid = cellNetIds[p]!;
-            const pw = netWeight[nid]! - 1;
-            if (pw > 0) {
-              sumX += (netSumX[nid]! - curX) / pw;
-              sumY += (netSumY[nid]! - curY) / pw;
-              netCount += 1;
+        edaHpwlAndForceStepWasm({
+          numCells,
+          numNets,
+          cx,
+          cy,
+          cellW,
+          cellNetStart,
+          cellNetIds,
+          netIoSumX,
+          netIoSumY,
+          netIoWeight,
+          coreX0: coreX0Db,
+          coreY0: coreY0Db,
+          coreW: coreWidthDb,
+          coreH: coreHeightDb,
+          rowH: rowHeightDb,
+          iters: forceIters,
+        });
+        options?.checkCancelled?.();
+      } else {
+        for (let iter = 0; iter < forceIters; iter++) {
+          options?.checkCancelled?.();
+          netSumX.set(netIoSumX);
+          netSumY.set(netIoSumY);
+          netWeight.set(netIoWeight);
+          for (let i = 0; i < numCells; i++) {
+            const pStart = cellNetStart[i]!;
+            const pEnd = cellNetStart[i + 1]!;
+            const x = cx[i]!;
+            const y = cy[i]!;
+            for (let p = pStart; p < pEnd; p++) {
+              const nid = cellNetIds[p]!;
+              netSumX[nid] = netSumX[nid]! + x;
+              netSumY[nid] = netSumY[nid]! + y;
+              netWeight[nid] = netWeight[nid]! + 1;
             }
           }
-          if (netCount > 0) {
-            const wCell = macros[i]!.widthDb;
-            cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, sumX / netCount));
-            cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - rowHeightDb, sumY / netCount));
+
+          for (let i = 0; i < numCells; i++) {
+            const pStart = cellNetStart[i]!;
+            const pEnd = cellNetStart[i + 1]!;
+            const curX = cx[i]!;
+            const curY = cy[i]!;
+            let sumX = 0;
+            let sumY = 0;
+            let netCount = 0;
+            for (let p = pStart; p < pEnd; p++) {
+              const nid = cellNetIds[p]!;
+              const pw = netWeight[nid]! - 1;
+              if (pw > 0) {
+                sumX += (netSumX[nid]! - curX) / pw;
+                sumY += (netSumY[nid]! - curY) / pw;
+                netCount += 1;
+              }
+            }
+            if (netCount > 0) {
+              const wCell = macros[i]!.widthDb;
+              cx[i] = Math.max(coreX0Db + wCell * 0.5, Math.min(coreX0Db + coreWidthDb - wCell * 0.5, sumX / netCount));
+              cy[i] = Math.max(coreY0Db, Math.min(coreY0Db + coreHeightDb - rowHeightDb, sumY / netCount));
+            }
           }
         }
       }

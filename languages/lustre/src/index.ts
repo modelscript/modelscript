@@ -8,6 +8,14 @@ export {
   type LustreDaeLoweringResult,
 } from "./dae/index.js";
 export { LustreErrorCode, type LustreDiagnostic } from "./errors.js";
+export {
+  extractLustreKernelSpec,
+  verifyLustreModule,
+  type LustreFormalDiagnostic,
+  type LustreFormalDiagnosticCode,
+  type LustreKernelSpec,
+  type LustreVerificationResult,
+} from "./formal/lustre-verifier.js";
 export * from "./indexing.js";
 export { lustreLanguage } from "./language.js";
 export { formatClock, lintLustre, lintLustreSource } from "./lints/index.js";

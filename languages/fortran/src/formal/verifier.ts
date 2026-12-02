@@ -18,9 +18,12 @@ import {
   DaeBltReachabilityEngine,
   DAEBuilder,
   FixpointSolver,
+  FunctionSummaryRegistry,
   GenericCFG,
+  MemoryStoreState,
   NumericalInterval,
   performBltTransformationArena,
+  ptrTo,
   ReducedProductDomain,
   ReducedProductState,
   type CFGEdge,
@@ -50,6 +53,16 @@ export interface FortranVerificationOptions {
   numRealStates?: number | undefined;
   /** Allocated STORI size (defaults to preprocessed #STORAGE INTEGER or 16) */
   numIntStates?: number | undefined;
+  /** Optional interprocedural function/subroutine summary registry for cross-file callees */
+  summaries?: FunctionSummaryRegistry | undefined;
+  /** Optional cross-file Fortran AST units keyed by uppercase routine name */
+  externalUnits?: Map<string, FortranUnitAst> | undefined;
+  /** Optional cross-file subroutine output-argument intervals (routineUpper -> argIndex -> interval) */
+  subroutineOutputIntervals?: Map<string, Map<number, NumericalInterval>> | undefined;
+  /** Optional extra module constants inherited from enclosing MODULE */
+  moduleConstants?: Record<string, number> | undefined;
+  /** Optional observer invoked at routine call sites with evaluated argument intervals */
+  onCallSite?: ((calleeUpper: string, argIntervals: NumericalInterval[]) => void) | undefined;
 }
 
 export interface FortranVerificationReport {
@@ -173,6 +186,11 @@ interface VerificationContext {
   numRealStates: number;
   numIntStates: number;
   moduleAst?: FortranModuleAst | undefined;
+  externalUnits?: Map<string, FortranUnitAst> | undefined;
+  summaries?: FunctionSummaryRegistry | undefined;
+  subroutineOutputIntervals?: Map<string, Map<number, NumericalInterval>> | undefined;
+  onCallSite?: ((calleeUpper: string, argIntervals: NumericalInterval[]) => void) | undefined;
+  arrayBounds?: Map<string, { lower: number; upper: number }[]> | undefined;
   callStack: Set<string>;
 }
 
@@ -235,13 +253,19 @@ function verifyArraySubscripts(
       sub.lowIv && sub.highIv
         ? new NumericalInterval(sub.lowIv.low, sub.highIv.high)
         : (sub.lowIv ?? sub.highIv ?? NumericalInterval.const(1));
-    const check = seg.checkInBounds(combinedIv, d);
+    const lowerBound = ctx.arrayBounds?.get(arrUpper)?.[d]?.lower ?? 1;
+    const shiftedIv =
+      lowerBound !== 1
+        ? new NumericalInterval(combinedIv.low + (1 - lowerBound), combinedIv.high + (1 - lowerBound))
+        : combinedIv;
+    const check = seg.checkInBounds(shiftedIv, d);
+    const upperBound = lowerBound + check.validRange.high - 1;
     if (check.inBounds === "out_of_bounds") {
       collector({
         instId: inst.id,
         category: "array_out_of_bounds",
         verdict: "definite_bug",
-        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] is out of bounds [1, ${check.validRange.high}].`,
+        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] is out of bounds [${lowerBound}, ${upperBound}].`,
         astNodeId: inst.astNodeId,
       });
     } else if (check.inBounds === "potential_out_of_bounds") {
@@ -249,7 +273,7 @@ function verifyArraySubscripts(
         instId: inst.id,
         category: "array_out_of_bounds",
         verdict: "potential_bug",
-        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] may exceed bounds [1, ${check.validRange.high}].`,
+        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] may exceed bounds [${lowerBound}, ${upperBound}].`,
         astNodeId: inst.astNodeId,
       });
     } else {
@@ -257,7 +281,7 @@ function verifyArraySubscripts(
         instId: inst.id,
         category: "array_out_of_bounds",
         verdict: "proven_safe",
-        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] proven within [1, ${check.validRange.high}].`,
+        description: `Array '${arrName}' dimension ${d + 1} ${accessMode} index [${combinedIv.low}, ${combinedIv.high}] proven within [${lowerBound}, ${upperBound}].`,
         astNodeId: inst.astNodeId,
       });
     }
@@ -284,8 +308,15 @@ function verifyUserUnitCall(
 
   const nextStack = new Set(ctx.callStack);
   nextStack.add(unitUpper);
+  const subArrayBounds = new Map<string, { lower: number; upper: number }[]>();
+  if (unit.signature.arrays) {
+    for (const [k, spec] of Object.entries(unit.signature.arrays)) {
+      subArrayBounds.set(k.toUpperCase(), spec.dims);
+    }
+  }
   const subCtx: VerificationContext = {
     ...ctx,
+    arrayBounds: subArrayBounds,
     callStack: nextStack,
   };
 
@@ -376,14 +407,31 @@ function evalAbstractExpr(
     }
     case "arrayAccess": {
       const upperName = expr.name.toUpperCase();
-      // Check if this is a user-defined FUNCTION call first
-      if (!state.arraySegments.has(upperName) && ctx.moduleAst?.units.has(upperName)) {
-        const callee = ctx.moduleAst.units.get(upperName)!;
-        const callArgs: FortranExpr[] = expr.subscripts.map((s) =>
-          s.kind === "index" ? s.expr : (s.start ?? s.end ?? { kind: "number", value: 1 }),
-        );
-        const { returnInterval } = verifyUserUnitCall(callee, callArgs, state, inst, collector, ctx);
-        return returnInterval;
+      // Check if this is a user-defined FUNCTION call first (same-file or cross-file)
+      if (!state.arraySegments.has(upperName)) {
+        const sameFileCallee = ctx.moduleAst?.units.get(upperName);
+        const externalCallee = ctx.externalUnits?.get(upperName);
+        const summary = ctx.summaries?.get(upperName) ?? ctx.summaries?.get(expr.name);
+        if (sameFileCallee || externalCallee || summary) {
+          const callArgs: FortranExpr[] = expr.subscripts.map((s) =>
+            s.kind === "index" ? s.expr : (s.start ?? s.end ?? { kind: "number", value: 1 }),
+          );
+          if (ctx.onCallSite) {
+            const argIvs = callArgs.map((a) => evalAbstractExpr(a, state, inst, () => {}, ctx));
+            ctx.onCallSite(upperName, argIvs);
+          }
+          if (!sameFileCallee && summary?.returnInterval) {
+            for (const a of callArgs) {
+              evalAbstractExpr(a, state, inst, collector, ctx);
+            }
+            return summary.returnInterval;
+          }
+          const callee = sameFileCallee ?? externalCallee;
+          if (callee) {
+            const { returnInterval } = verifyUserUnitCall(callee, callArgs, state, inst, collector, ctx);
+            return returnInterval;
+          }
+        }
       }
 
       const seg = verifyArraySubscripts(expr.name, expr.subscripts, state, inst, collector, ctx, "read");
@@ -896,16 +944,61 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
     } else if (inst.op === "call" && inst.operands) {
       const subUpper = (inst.targetVar ?? "").toUpperCase();
       const args = inst.operands as FortranExpr[];
-      const callee = ctx.moduleAst?.units.get(subUpper);
-      if (callee) {
-        const { exitState } = verifyUserUnitCall(callee, args, next, inst, collector, ctx);
+      if (ctx.onCallSite) {
+        const argIvs = args.map((a) => evalAbstractExpr(a, next, inst, () => {}, ctx));
+        ctx.onCallSite(subUpper, argIvs);
+      }
+      const sameFileCallee = ctx.moduleAst?.units.get(subUpper);
+      const extCallee = sameFileCallee ? undefined : ctx.externalUnits?.get(subUpper);
+      const outMap = ctx.subroutineOutputIntervals?.get(subUpper);
+      if (sameFileCallee) {
+        const { exitState } = verifyUserUnitCall(sameFileCallee, args, next, inst, collector, ctx);
         // Copy back intent(out) / intent(inout) intervals and array segments to caller variables
-        callee.signature.args.forEach((paramName, idx) => {
+        sameFileCallee.signature.args.forEach((paramName, idx) => {
           const argExpr = args[idx];
           if (!argExpr || argExpr.kind !== "var") return;
           const isOutputOrUnspecified =
-            callee.signature.outputs.some((o) => o.toLowerCase() === paramName.toLowerCase()) ||
-            !callee.signature.inputs.some((i) => i.toLowerCase() === paramName.toLowerCase());
+            sameFileCallee.signature.outputs.some((o) => o.toLowerCase() === paramName.toLowerCase()) ||
+            !sameFileCallee.signature.inputs.some((i) => i.toLowerCase() === paramName.toLowerCase());
+          if (isOutputOrUnspecified) {
+            const outIv = getStateInterval(exitState, paramName);
+            if (outIv) {
+              next = setStateInterval(next, argExpr.name, outIv);
+            }
+            const outSeg = exitState.arraySegments.get(paramName.toUpperCase());
+            if (outSeg) {
+              next = setArraySegment(next, argExpr.name, outSeg);
+            }
+          }
+        });
+      } else if (outMap) {
+        for (const arg of args) {
+          evalAbstractExpr(arg, next, inst, collector, ctx);
+        }
+        const sig = extCallee?.signature;
+        args.forEach((argExpr, idx) => {
+          if (argExpr.kind !== "var") return;
+          const outIv = outMap.get(idx);
+          if (!outIv || outIv.isBottom() || outIv.isTop()) return;
+          if (sig) {
+            const paramName = sig.args[idx];
+            if (paramName) {
+              const isOutputOrUnspecified =
+                sig.outputs.some((o) => o.toLowerCase() === paramName.toLowerCase()) ||
+                !sig.inputs.some((i) => i.toLowerCase() === paramName.toLowerCase());
+              if (!isOutputOrUnspecified) return;
+            }
+          }
+          next = setStateInterval(next, argExpr.name, outIv);
+        });
+      } else if (extCallee) {
+        const { exitState } = verifyUserUnitCall(extCallee, args, next, inst, collector, ctx);
+        extCallee.signature.args.forEach((paramName, idx) => {
+          const argExpr = args[idx];
+          if (!argExpr || argExpr.kind !== "var") return;
+          const isOutputOrUnspecified =
+            extCallee.signature.outputs.some((o) => o.toLowerCase() === paramName.toLowerCase()) ||
+            !extCallee.signature.inputs.some((i) => i.toLowerCase() === paramName.toLowerCase());
           if (isOutputOrUnspecified) {
             const outIv = getStateInterval(exitState, paramName);
             if (outIv) {
@@ -988,6 +1081,11 @@ export function verifyFortranSource(
   let initialState = ReducedProductState.top(32);
 
   // Seed module constants & main signature constants
+  if (options.moduleConstants) {
+    for (const [k, v] of Object.entries(options.moduleConstants)) {
+      initialState = setStateInterval(initialState, k, NumericalInterval.const(v));
+    }
+  }
   for (const [k, v] of Object.entries(moduleAst.moduleConstants)) {
     initialState = setStateInterval(initialState, k, NumericalInterval.const(v));
   }
@@ -998,7 +1096,7 @@ export function verifyFortranSource(
   // Seed array segments from unit declarations
   initialState = seedArraysFromSignature(initialState, sig);
 
-  // Seed inputs
+  // Seed inputs (and any dummy args explicitly bounded by options.inputBounds)
   for (const inp of sig.inputs) {
     const custom =
       options.inputBounds?.[inp] ??
@@ -1010,6 +1108,16 @@ export function verifyFortranSource(
       initialState = setStateInterval(initialState, inp, defaultInputInterval(inp));
     }
   }
+  if (options.inputBounds) {
+    for (const arg of sig.args) {
+      if (sig.inputs.some((i) => i.toLowerCase() === arg.toLowerCase())) continue;
+      const custom =
+        options.inputBounds[arg] ?? options.inputBounds[arg.toLowerCase()] ?? options.inputBounds[arg.toUpperCase()];
+      if (custom) {
+        initialState = setStateInterval(initialState, arg, new NumericalInterval(custom[0], custom[1]));
+      }
+    }
+  }
 
   // Seed referenced ports
   for (const port of prep.referencedPorts) {
@@ -1019,10 +1127,22 @@ export function verifyFortranSource(
     initialState = setStateInterval(initialState, port, iv);
   }
 
+  const arrayBounds = new Map<string, { lower: number; upper: number }[]>();
+  if (sig.arrays) {
+    for (const [k, spec] of Object.entries(sig.arrays)) {
+      arrayBounds.set(k.toUpperCase(), spec.dims);
+    }
+  }
+
   const ctx: VerificationContext = {
     numRealStates,
     numIntStates,
     moduleAst,
+    externalUnits: options.externalUnits,
+    summaries: options.summaries,
+    subroutineOutputIntervals: options.subroutineOutputIntervals,
+    onCallSite: options.onCallSite,
+    arrayBounds,
     callStack: new Set([sig.name.toUpperCase()]),
   };
 
@@ -1083,9 +1203,21 @@ export function verifyFortranSource(
     // Non-DAE procedural construct; skip DAE reachability summary
   }
 
+  // Stage 1b: Fortran MemoryStoreState checks (ALLOCATABLE lifecycle, INTENT(INOUT) aliasing, implicit SAVE, INTENT(OUT))
+  const memoryChecks = analyzeFortranMemoryAndContracts(source);
+  const allChecks: RTECheckResult[] = [...summary.checks, ...memoryChecks];
+  let extraDefinite = 0;
+  let extraPotential = 0;
+  for (const c of memoryChecks) {
+    if (c.verdict === "definite_bug") extraDefinite++;
+    else if (c.verdict === "potential_bug") extraPotential++;
+  }
+  const definiteBugCount = summary.definiteBugCount + extraDefinite;
+  const potentialBugCount = summary.potentialBugCount + extraPotential;
+
   const isCertifiedSafe =
-    summary.definiteBugCount === 0 &&
-    summary.potentialBugCount === 0 &&
+    definiteBugCount === 0 &&
+    potentialBugCount === 0 &&
     (daeReachability ? daeReachability.singularLoopsCount === 0 : true);
 
   const intervalLines = Object.entries(variableIntervals)
@@ -1094,7 +1226,7 @@ export function verifyFortranSource(
 
   const formattedSummary = [
     `Fortran Verification [${sig.name}]: ${isCertifiedSafe ? "CERTIFIED SAFE" : "ISSUES DETECTED"}`,
-    `Checks: ${summary.provenSafeCount} proven safe, ${summary.definiteBugCount} definite bugs, ${summary.potentialBugCount} potential bugs`,
+    `Checks: ${summary.provenSafeCount} proven safe, ${definiteBugCount} definite bugs, ${potentialBugCount} potential bugs`,
     intervalLines ? `Enclosures: ${intervalLines}` : "",
     daeReachability
       ? `DAE BLT: ${daeReachability.equationCount} eqs, ${daeReachability.stateCount} states, ${daeReachability.algebraicLoopsCount} loops`
@@ -1107,13 +1239,420 @@ export function verifyFortranSource(
     routineName: sig.name,
     isCertifiedSafe,
     provenSafeCount: summary.provenSafeCount,
-    definiteBugCount: summary.definiteBugCount,
-    potentialBugCount: summary.potentialBugCount,
+    definiteBugCount,
+    potentialBugCount,
     deadCodeBlockCount: summary.deadCodeBlockCount,
-    checks: summary.checks,
+    checks: allChecks,
     variableIntervals,
     arraySummaries,
     daeReachability,
     formattedSummary,
   };
+}
+
+/**
+ * Analyzes Fortran source using `MemoryStoreState` for:
+ *   - `ALLOCATABLE` / `POINTER` use-before-allocate, use-after-deallocate, and double-deallocate
+ *   - Illegal actual-argument aliasing in `CALL sub(x, x)` via `MemoryStoreState.findAliasOverlap`
+ *   - Implicit `SAVE` hazard on initialized local variables (`REAL :: x = 0.0`)
+ *   - Unassigned `INTENT(OUT)` dummy arguments
+ */
+export function analyzeFortranMemoryAndContracts(source: string): RTECheckResult[] {
+  const checks: RTECheckResult[] = [];
+  let nextInstId = 10000;
+
+  const lines = source.split(/\r?\n/);
+
+  // Pre-scan same-file subroutine/function parameter intents for alias & assignment precision
+  const sameFileIntents = new Map<string, ("in" | "out" | "inout" | undefined)[]>();
+  {
+    let scanName: string | null = null;
+    let scanParams: string[] = [];
+    let scanMap = new Map<string, "in" | "out" | "inout">();
+    for (const raw of lines) {
+      const stripped = raw.replace(/!.*$/, "").trim();
+      if (!stripped) continue;
+      const hdr =
+        /^\s*(?:(?:PURE|ELEMENTAL|RECURSIVE|REAL(?:\([^)]*\))?|INTEGER(?:\([^)]*\))?|DOUBLE\s+PRECISION|LOGICAL)\s+)*(?:SUBROUTINE|FUNCTION)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?/i.exec(
+          stripped,
+        );
+      if (hdr && !/^\s*END\b/i.test(stripped)) {
+        scanName = hdr[1]!.toUpperCase();
+        scanParams = (hdr[2] ?? "")
+          .split(",")
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean);
+        scanMap = new Map();
+        continue;
+      }
+      if (/^\s*END(?:\s+(?:SUBROUTINE|FUNCTION))?\b/i.test(stripped)) {
+        if (scanName) {
+          sameFileIntents.set(
+            scanName,
+            scanParams.map((p) => scanMap.get(p)),
+          );
+          scanName = null;
+        }
+        continue;
+      }
+      if (scanName && /::/.test(stripped)) {
+        const [attrPart, rhsPart] = stripped.split("::");
+        let intent: "in" | "out" | "inout" | undefined;
+        if (/\bINTENT\s*\(\s*IN\s*OUT\s*\)/i.test(attrPart ?? "")) intent = "inout";
+        else if (/\bINTENT\s*\(\s*OUT\s*\)/i.test(attrPart ?? "")) intent = "out";
+        else if (/\bINTENT\s*\(\s*IN\s*\)/i.test(attrPart ?? "")) intent = "in";
+        if (intent && rhsPart) {
+          for (const part of rhsPart.split(",")) {
+            const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+            if (m) scanMap.set(m[1]!.toUpperCase(), intent);
+          }
+        }
+      }
+    }
+  }
+
+  let mem = MemoryStoreState.top();
+  const allocatables = new Set<string>();
+  const intentInVars = new Set<string>();
+  const intentOutVars = new Set<string>();
+  const assignedVars = new Set<string>();
+  const implicitSaveCandidates: { name: string; line: number }[] = [];
+  let insideRoutine = false;
+
+  interface AllocIfFrame {
+    guardVar?: string | undefined;
+    negated: boolean;
+    savedState: MemoryStoreState;
+    thenExitState?: MemoryStoreState | undefined;
+    inElse: boolean;
+  }
+  const ifStack: AllocIfFrame[] = [];
+
+  const flushUnitChecks = (): void => {
+    for (const cand of implicitSaveCandidates) {
+      if (assignedVars.has(cand.name.toUpperCase())) {
+        checks.push({
+          instId: nextInstId++,
+          category: "uninitialized_read",
+          verdict: "potential_bug",
+          description: `Implicit SAVE hazard on line ${cand.line}: local variable '${cand.name}' is initialized in its declaration and mutated, creating persistent non-reentrant SAVE state across calls.`,
+        });
+      }
+    }
+    for (const outVar of intentOutVars) {
+      if (!assignedVars.has(outVar)) {
+        checks.push({
+          instId: nextInstId++,
+          category: "uninitialized_read",
+          verdict: "definite_bug",
+          description: `INTENT(OUT) dummy argument '${outVar}' is never assigned in the subroutine.`,
+        });
+      }
+    }
+    mem = MemoryStoreState.top();
+    allocatables.clear();
+    intentInVars.clear();
+    intentOutVars.clear();
+    assignedVars.clear();
+    implicitSaveCandidates.length = 0;
+    ifStack.length = 0;
+  };
+
+  const processAllocStatement = (stmt: string, lineNo: number, tempAliveVar?: string): void => {
+    const prevAlive = tempAliveVar ? mem.locations.get(`alloc:${tempAliveVar}`)?.liveness : undefined;
+    if (tempAliveVar && allocatables.has(tempAliveVar)) {
+      mem = mem.allocLocation(`alloc:${tempAliveVar}`, "heap", { liveness: "alive" });
+    }
+
+    const allocMatch = /^\s*ALLOCATE\s*\((.+)\)\s*$/i.exec(stmt);
+    if (allocMatch) {
+      const argList = allocMatch[1]!;
+      const nameMatches = argList.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g);
+      for (const m of nameMatches) {
+        const v = m[1]!.toUpperCase();
+        if (allocatables.has(v)) {
+          mem = mem.allocLocation(`alloc:${v}`, "heap", { liveness: "alive" });
+          assignedVars.add(v);
+        }
+      }
+      return;
+    }
+
+    const deallocMatch = /^\s*DEALLOCATE\s*\((.+)\)\s*$/i.exec(stmt);
+    if (deallocMatch) {
+      const argList = deallocMatch[1]!;
+      for (const part of argList.split(",")) {
+        const nameMatch = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+        if (nameMatch) {
+          const v = nameMatch[1]!.toUpperCase();
+          if (allocatables.has(v)) {
+            const loc = mem.locations.get(`alloc:${v}`);
+            if (loc?.liveness === "unallocated" || loc?.liveness === "freed") {
+              checks.push({
+                instId: nextInstId++,
+                category: "double_free",
+                verdict: "definite_bug",
+                description: `Invalid/double DEALLOCATE of '${v}' on line ${lineNo} (current state: ${loc.liveness}).`,
+              });
+            } else {
+              const ptr = mem.readSlot(`stack:${v}`);
+              mem = mem.freePointer(ptr).state;
+            }
+          }
+        }
+      }
+      if (tempAliveVar && prevAlive && tempAliveVar !== deallocMatch[1]!.trim().toUpperCase()) {
+        mem = mem.allocLocation(`alloc:${tempAliveVar}`, "heap", { liveness: prevAlive });
+      }
+      return;
+    }
+
+    const upperStmt = stmt.toUpperCase();
+    const assignMatch = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s*=(?!=)/.exec(stmt);
+    if (assignMatch) {
+      assignedVars.add(assignMatch[1]!.toUpperCase());
+    }
+
+    const callMatch = /^\s*CALL\s+([A-Za-z_][A-Za-z0-9_]*)\s*\((.+)\)\s*$/i.exec(stmt);
+    if (callMatch) {
+      const callee = callMatch[1]!;
+      const calleeUpper = callee.toUpperCase();
+      const args = callMatch[2]!.split(",").map((a) => a.trim().toUpperCase());
+
+      if (calleeUpper === "MOVE_ALLOC" && args.length >= 2) {
+        const fromV = args[0]!;
+        const toV = args[1]!;
+        if (allocatables.has(fromV)) {
+          const ptr = mem.readSlot(`stack:${fromV}`);
+          mem = mem.freePointer(ptr).state;
+        }
+        if (allocatables.has(toV)) {
+          mem = mem.allocLocation(`alloc:${toV}`, "heap", { liveness: "alive" });
+        }
+        assignedVars.add(toV);
+        return;
+      }
+
+      const calleeParamIntents = sameFileIntents.get(calleeUpper);
+      for (let idx = 0; idx < args.length; idx++) {
+        const a = args[idx]!;
+        if (/^[A-Z_][A-Z0-9_]*$/.test(a)) {
+          const pIntent = calleeParamIntents?.[idx];
+          if (pIntent !== "in") {
+            assignedVars.add(a);
+          }
+        }
+      }
+
+      const argPtrs = args.map((a) => (/^[A-Z_][A-Z0-9_]*$/.test(a) ? ptrTo(`arg:${a}`) : null));
+      for (let aIdx = 0; aIdx < argPtrs.length; aIdx++) {
+        for (let bIdx = aIdx + 1; bIdx < argPtrs.length; bIdx++) {
+          const argName = args[aIdx]!;
+          const pA = argPtrs[aIdx];
+          const pB = argPtrs[bIdx];
+          if (!pA || !pB || mem.findAliasOverlap(pA, pB).length === 0) continue;
+          // Legal in Fortran when actual arg is INTENT(IN) or both formal positions are INTENT(IN)
+          if (intentInVars.has(argName)) continue;
+          if (calleeParamIntents && calleeParamIntents[aIdx] === "in" && calleeParamIntents[bIdx] === "in") {
+            continue;
+          }
+          checks.push({
+            instId: nextInstId++,
+            category: "alias_violation",
+            verdict: "potential_bug",
+            description: `Potential Fortran dummy-argument aliasing in CALL ${callee}(...) on line ${lineNo}: actual argument '${argName}' passed to multiple positions.`,
+          });
+        }
+      }
+      return;
+    }
+
+    // Strip inquiry intrinsics (ALLOCATED(v), SIZE(v), LBOUND(v), UBOUND(v), SHAPE(v)) before deref checks
+    const strippedInquiries = upperStmt.replace(
+      /\b(?:ALLOCATED|SIZE|LBOUND|UBOUND|SHAPE|ASSOCIATED)\s*\([^)]*\)/g,
+      " ",
+    );
+    for (const v of allocatables) {
+      const re = new RegExp(`\\b${v}\\b`, "i");
+      if (re.test(strippedInquiries)) {
+        const ptr = mem.readSlot(`stack:${v}`);
+        const check = mem.derefRead(ptr);
+        if (check.mayBeFreed || check.mayBeUnallocated) {
+          checks.push({
+            instId: nextInstId++,
+            category: "use_after_free",
+            verdict: "definite_bug",
+            description: `Access to ${check.mayBeFreed ? "deallocated" : "unallocated"} ALLOCATABLE/POINTER '${v}' on line ${lineNo}.`,
+          });
+        }
+      }
+    }
+
+    if (tempAliveVar && prevAlive && allocatables.has(tempAliveVar)) {
+      const curLiveness = mem.locations.get(`alloc:${tempAliveVar}`)?.liveness;
+      if (curLiveness === "alive") {
+        mem = mem.allocLocation(`alloc:${tempAliveVar}`, "heap", { liveness: prevAlive });
+      }
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]!;
+    const stripped = raw.replace(/!.*$/, "").trim();
+    if (!stripped) continue;
+
+    if (
+      /^\s*(?:(?:PURE|ELEMENTAL|RECURSIVE|REAL(?:\([^)]*\))?|INTEGER(?:\([^)]*\))?|DOUBLE\s+PRECISION|LOGICAL)\s+)*(?:SUBROUTINE|FUNCTION|PROGRAM)\b/i.test(
+        stripped,
+      )
+    ) {
+      if (insideRoutine) flushUnitChecks();
+      insideRoutine = true;
+      continue;
+    }
+    if (/^\s*END\s*(?:SUBROUTINE|FUNCTION|PROGRAM)\b/i.test(stripped)) {
+      flushUnitChecks();
+      insideRoutine = false;
+      continue;
+    }
+    if (/^\s*END\s+MODULE\b/i.test(stripped) || /^\s*CONTAINS\b/i.test(stripped)) {
+      if (insideRoutine) flushUnitChecks();
+      insideRoutine = false;
+      continue;
+    }
+
+    // 1. Track ALLOCATABLE / POINTER declarations
+    if (/::/.test(stripped) && /\b(?:ALLOCATABLE|POINTER)\b/i.test(stripped)) {
+      const [attrPart, rhs = ""] = stripped.split("::");
+      const isIntentOut = /\bINTENT\s*\(\s*OUT\s*\)/i.test(attrPart ?? "");
+      const isIntentIn = /\bINTENT\s*\(\s*IN\s*\)/i.test(attrPart ?? "");
+      for (const part of rhs.split(",")) {
+        const nameMatch = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+        if (nameMatch) {
+          const v = nameMatch[1]!.toUpperCase();
+          allocatables.add(v);
+          if (isIntentOut) intentOutVars.add(v);
+          if (isIntentIn) intentInVars.add(v);
+          mem = mem
+            .allocLocation(`alloc:${v}`, "heap", { liveness: isIntentIn ? "alive" : "unallocated" })
+            .writeSlot(`stack:${v}`, ptrTo(`alloc:${v}`, undefined, NumericalInterval.ZERO, false));
+        }
+      }
+      continue;
+    }
+
+    // 2. Track INTENT(IN) / INTENT(OUT) / PARAMETER declarations
+    if (/::/.test(stripped) && /\b(?:INTENT|PARAMETER)\b/i.test(stripped)) {
+      const [attrPart = "", rhs = ""] = stripped.split("::");
+      const isIntentOut = /\bINTENT\s*\(\s*OUT\s*\)/i.test(attrPart);
+      const isIntentIn = /\bINTENT\s*\(\s*IN\s*\)/i.test(attrPart) || /\bPARAMETER\b/i.test(attrPart);
+      if (isIntentOut || isIntentIn) {
+        for (const part of rhs.split(",")) {
+          const nameMatch = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+          if (nameMatch) {
+            const v = nameMatch[1]!.toUpperCase();
+            if (isIntentOut) intentOutVars.add(v);
+            if (isIntentIn) intentInVars.add(v);
+          }
+        }
+        continue;
+      }
+    }
+
+    // 3. Implicit SAVE hazard: local variable initialized in declaration without PARAMETER or SAVE
+    if (
+      insideRoutine &&
+      /::/.test(stripped) &&
+      !/\b(?:PARAMETER|SAVE|INTENT)\b/i.test(stripped) &&
+      /^\s*(?:REAL|DOUBLE\s+PRECISION|INTEGER|LOGICAL|COMPLEX|CHARACTER)\b/i.test(stripped)
+    ) {
+      const rhs = stripped.split("::")[1] ?? "";
+      for (const initMatch of rhs.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)/g)) {
+        implicitSaveCandidates.push({ name: initMatch[1]!, line: i + 1 });
+      }
+      continue;
+    }
+
+    // 4. Track IF (ALLOCATED(x)) / IF (.NOT. ALLOCATED(x)) block & inline guards
+    const blockIfMatch = /^\s*IF\s*\((.*)\)\s*THEN\s*$/i.exec(stripped);
+    if (blockIfMatch) {
+      const cond = blockIfMatch[1]!;
+      const notAlloc = /^\s*\.NOT\.\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const posAlloc = /^\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const savedState = mem;
+      if (posAlloc) {
+        const gv = posAlloc[1]!.toUpperCase();
+        if (allocatables.has(gv)) {
+          mem = mem.allocLocation(`alloc:${gv}`, "heap", { liveness: "alive" });
+        }
+        ifStack.push({ guardVar: gv, negated: false, savedState, inElse: false });
+      } else if (notAlloc) {
+        const gv = notAlloc[1]!.toUpperCase();
+        if (allocatables.has(gv)) {
+          mem = mem.allocLocation(`alloc:${gv}`, "heap", { liveness: "unallocated" });
+        }
+        ifStack.push({ guardVar: gv, negated: true, savedState, inElse: false });
+      } else {
+        ifStack.push({ negated: false, savedState, inElse: false });
+      }
+      continue;
+    }
+
+    if (/^\s*ELSE\b/i.test(stripped)) {
+      const top = ifStack[ifStack.length - 1];
+      if (top) {
+        top.thenExitState = mem;
+        top.inElse = true;
+        mem = top.savedState;
+        if (top.guardVar && allocatables.has(top.guardVar)) {
+          mem = mem.allocLocation(`alloc:${top.guardVar}`, "heap", {
+            liveness: top.negated ? "alive" : "unallocated",
+          });
+        }
+      }
+      continue;
+    }
+
+    if (/^\s*(?:END\s*IF|ENDIF)\b/i.test(stripped)) {
+      const top = ifStack.pop();
+      if (top) {
+        const thenState = top.inElse ? (top.thenExitState ?? top.savedState) : mem;
+        const elseState = top.inElse ? mem : top.savedState;
+        // Merge liveness conservatively for guarded allocatables
+        for (const v of allocatables) {
+          const l1 = thenState.locations.get(`alloc:${v}`)?.liveness;
+          const l2 = elseState.locations.get(`alloc:${v}`)?.liveness;
+          if (l1 === "alive" || l2 === "alive") {
+            mem = mem.allocLocation(`alloc:${v}`, "heap", { liveness: "alive" });
+          }
+        }
+      }
+      continue;
+    }
+
+    // Inline IF (ALLOCATED(x)) <stmt> or IF (.NOT. ALLOCATED(x)) <stmt>
+    const inlineIfMatch = /^\s*IF\s*\(([^)]*(?:\([^)]*\)[^)]*)?)\)\s*(.+)$/i.exec(stripped);
+    if (inlineIfMatch) {
+      const cond = inlineIfMatch[1]!;
+      const action = inlineIfMatch[2]!;
+      const posAlloc = /^\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      const notAlloc = /^\s*\.NOT\.\s*ALLOCATED\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*$/i.exec(cond);
+      if (posAlloc) {
+        const gv = posAlloc[1]!.toUpperCase();
+        processAllocStatement(action, i + 1, gv);
+        continue;
+      }
+      if (notAlloc) {
+        processAllocStatement(action, i + 1);
+        continue;
+      }
+      processAllocStatement(action, i + 1);
+      continue;
+    }
+
+    processAllocStatement(stripped, i + 1);
+  }
+
+  flushUnitChecks();
+  return checks;
 }

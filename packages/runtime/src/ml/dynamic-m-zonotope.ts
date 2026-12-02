@@ -23,12 +23,36 @@
  *      Test-Time Compute Dial and Δ_t > τ DiskANN retrieval trigger.
  */
 
+import { getDefaultWasmExports, type WasmRuntimeExports } from "../dae/wasm_loader.js";
 import {
   DEFAULT_DYNAMIC_M_CONFIG,
   type DynamicMConfig,
   type MemoryChunkResult,
   type RelationalHypergraphRecord,
 } from "./schemas.js";
+
+interface DynamicZonotopeWasmExports extends WasmRuntimeExports {
+  dzono_affineLinearForward?: (
+    inCenterPtr: number,
+    inGenPtr: number,
+    wPtr: number,
+    bPtr: number,
+    seqLen: number,
+    inDim: number,
+    outDim: number,
+    m: number,
+    outCenterPtr: number,
+    outGenPtr: number,
+  ) => void;
+  dzono_radiusL1?: (genPtr: number, m: number, totalElems: number, outRadPtr: number) => void;
+  dzono_genNormsSq?: (genPtr: number, m: number, sliceLen: number, outNormsSqPtr: number) => void;
+}
+
+function getDynamicZonotopeWasm(): DynamicZonotopeWasmExports | null {
+  const w = getDefaultWasmExports() as DynamicZonotopeWasmExports | null;
+  if (!w || typeof w.alloc !== "function" || typeof w.free !== "function") return null;
+  return w;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Core Data-Oriented Elastic Zonotope Tensor
@@ -117,10 +141,29 @@ export function computeZonotopeBounds(z: ZonotopeTensor): {
 } {
   const ld = z.seqLen * z.dim;
   const radius = new Float64Array(ld);
-  for (let k = 0; k < z.m; k++) {
-    const base = k * ld;
-    for (let idx = 0; idx < ld; idx++) {
-      radius[idx] = radius[idx]! + Math.abs(z.generators[base + idx]!);
+  let computedInWasm = false;
+  if (z.m > 0 && z.m * ld >= 256) {
+    const w = getDynamicZonotopeWasm();
+    if (w && typeof w.dzono_radiusL1 === "function") {
+      const genPtr = w.alloc!(z.m * ld * 8);
+      const radPtr = w.alloc!(ld * 8);
+      try {
+        new Float64Array(w.memory.buffer, genPtr, z.m * ld).set(z.generators.subarray(0, z.m * ld));
+        w.dzono_radiusL1(genPtr, z.m, ld, radPtr);
+        radius.set(new Float64Array(w.memory.buffer, radPtr, ld));
+        computedInWasm = true;
+      } finally {
+        w.free!(genPtr);
+        w.free!(radPtr);
+      }
+    }
+  }
+  if (!computedInWasm) {
+    for (let k = 0; k < z.m; k++) {
+      const base = k * ld;
+      for (let idx = 0; idx < ld; idx++) {
+        radius[idx] = radius[idx]! + Math.abs(z.generators[base + idx]!);
+      }
     }
   }
   const lo = new Float64Array(ld);
@@ -324,6 +367,59 @@ export class DynamicMLoraLinearLayer {
     const eff = this.effectiveWeight();
     const outCenter = new Float64Array(L * this.outDim);
     const outGen = new Float64Array(m * L * this.outDim);
+
+    if ((m + 1) * L * this.inDim * this.outDim >= 512 && L > 0 && this.inDim > 0 && this.outDim > 0) {
+      const w = getDynamicZonotopeWasm();
+      if (w && typeof w.dzono_affineLinearForward === "function") {
+        const inCenPtr = w.alloc!(L * this.inDim * 8);
+        const inGenPtr = m > 0 ? w.alloc!(m * L * this.inDim * 8) : 0;
+        const wPtr = w.alloc!(this.outDim * this.inDim * 8);
+        const bPtr = w.alloc!(this.outDim * 8);
+        const outCenPtr = w.alloc!(L * this.outDim * 8);
+        const outGenPtr = m > 0 ? w.alloc!(m * L * this.outDim * 8) : 0;
+        try {
+          const buf = w.memory.buffer;
+          new Float64Array(buf, inCenPtr, L * this.inDim).set(x.center.subarray(0, L * this.inDim));
+          if (m > 0) {
+            new Float64Array(buf, inGenPtr, m * L * this.inDim).set(x.generators.subarray(0, m * L * this.inDim));
+          }
+          new Float64Array(buf, wPtr, this.outDim * this.inDim).set(eff);
+          new Float64Array(buf, bPtr, this.outDim).set(this.bias);
+          w.dzono_affineLinearForward(
+            inCenPtr,
+            inGenPtr,
+            wPtr,
+            bPtr,
+            L,
+            this.inDim,
+            this.outDim,
+            m,
+            outCenPtr,
+            outGenPtr,
+          );
+          const outBuf = w.memory.buffer;
+          outCenter.set(new Float64Array(outBuf, outCenPtr, L * this.outDim));
+          if (m > 0) {
+            outGen.set(new Float64Array(outBuf, outGenPtr, m * L * this.outDim));
+          }
+          return {
+            seqLen: L,
+            dim: this.outDim,
+            m,
+            center: outCenter,
+            generators: outGen,
+            groupIds: new Int32Array(x.groupIds),
+          };
+        } finally {
+          w.free!(inCenPtr);
+          if (inGenPtr) w.free!(inGenPtr);
+          w.free!(wPtr);
+          w.free!(bPtr);
+          w.free!(outCenPtr);
+          if (outGenPtr) w.free!(outGenPtr);
+        }
+      }
+    }
 
     for (let t = 0; t < L; t++) {
       const inBase = t * this.inDim;
@@ -636,9 +732,28 @@ export function contractZonotopeGenerators(
   const keptSlices: { vec: Float64Array; groupId: number; norm: number }[] = [];
 
   // Stage 1: Vanishing-norm pruning
+  let sliceNorms: Float64Array | null = null;
+  if (z.m * ld >= 256) {
+    const w = getDynamicZonotopeWasm();
+    if (w && typeof w.dzono_genNormsSq === "function") {
+      const genPtr = w.alloc!(z.m * ld * 8);
+      const outPtr = w.alloc!(z.m * 8);
+      try {
+        new Float64Array(w.memory.buffer, genPtr, z.m * ld).set(z.generators.subarray(0, z.m * ld));
+        w.dzono_genNormsSq(genPtr, z.m, ld, outPtr);
+        sliceNorms = new Float64Array(z.m);
+        const sq = new Float64Array(w.memory.buffer, outPtr, z.m);
+        for (let k = 0; k < z.m; k++) sliceNorms[k] = Math.sqrt(sq[k]!);
+      } finally {
+        w.free!(genPtr);
+        w.free!(outPtr);
+      }
+    }
+  }
+
   let curM = z.m;
   for (let k = 0; k < z.m; k++) {
-    const norm = sliceNorm(z.generators, k, ld);
+    const norm = sliceNorms ? sliceNorms[k]! : sliceNorm(z.generators, k, ld);
     const gid = z.groupIds[k]!;
     if (norm < config.pruneEps) {
       events.push({

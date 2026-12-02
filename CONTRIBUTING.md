@@ -1,6 +1,18 @@
 # Contributing to ModelScript
 
-Thank you for your interest in contributing to **ModelScript**! This document covers local development setup, architectural guidelines, testing workflows, adding linter rules and domain languages, and release procedures.
+Thank you for your interest in contributing to **ModelScript**! This document covers our project scope policy, local development setup, architectural guidelines, testing workflows, adding linter rules and domain languages, and release procedures.
+
+Please also review our [Code of Conduct](./CODE_OF_CONDUCT.md), [Contributor License Agreement (CLA)](./CLA.md), and [Security Policy](./SECURITY.md).
+
+---
+
+## Civilian-Only Scope Policy
+
+ModelScript is strictly a **civilian engineering, scientific, and industrial simulation platform**. Upstream contributions (including new languages, protocols, solvers, algorithms, schemas, fixtures, documentation, or test cases) are accepted **only for civilian, commercial, academic, or safety-certification use cases**.
+
+Contributions implementing pure military, weapons, warfare, combat, tactical, targeting, or intelligence (`SIGINT`/`ELINT`) standards or capabilities will not be accepted into the repository. Dual-use engineering standards (such as commercial aviation, civilian drones/eVTOLs, spaceflight, maritime, or general distributed co-simulation) must remain scoped and documented strictly for civilian applications.
+
+_(Note: This is an upstream contribution and roadmap policy for the ModelScript repository and does not alter or restrict the open-source `AGPL-3.0-or-later` license terms.)_
 
 ---
 
@@ -18,51 +30,51 @@ Thank you for your interest in contributing to **ModelScript**! This document co
 ```bash
 git clone https://github.com/modelscript/modelscript.git
 cd modelscript
-npm install
-npm run build
+pnpm install
+pnpm run build
 ```
 
 ### Common Commands
 
-| Command                          | Description                                                                 |
-| :------------------------------- | :-------------------------------------------------------------------------- |
-| `npm run doctor:dev`             | Inspect local toolchains, memory, and database readiness across all tracks  |
-| `npm run dev:modelscript`        | Start ModelScript Network full-stack platform (API backend + Web frontend)  |
-| `npm run dev:compiler`           | Watch and recompile core compiler & language packages                       |
-| `npm run dev:cli`                | Start interactive ModelScript CLI (`msx`) development sandbox               |
-| `npm run dev:docs`               | Start VitePress documentation portal on `localhost:5173`                    |
-| `npm run build`                  | Build all workspace packages in topological dependency order via Nx         |
-| `npm run build:affected`         | Build only packages affected by current branch changes                      |
-| `npm test`                       | Run tests for affected packages via the RAM/CPU-aware `test-coordinator.js` |
-| `npm run test:fast`              | Fast unit-test runner across affected packages                              |
-| `npm run test:all`               | Run all unit and integration test suites across the monorepo                |
-| `npm run lint`                   | Run ESLint and repository policy linters on affected packages               |
-| `npm run lint:all`               | Run ESLint, manifest, header, cycle, and type-safety ratchet checks         |
-| `npm run typecheck`              | Run TypeScript `tsc --noEmit` across affected packages                      |
-| `npm run verify:dist`            | Verify `package.json#exports` and `.wasm` asset parity in `dist/`           |
-| `npm run verify:pack`            | Verify `npm pack` tarball completeness and isolated ESM consumer imports    |
-| `npm run bench:languages`        | Run unified parse/conformance benchmarks across all 93 languages            |
-| `npm run bench:languages:record` | Record benchmark baseline and automatically update docs & `llms-full.txt`   |
-| `npm run version:bump`           | Bump and synchronize all 73+ workspace manifests, Tauri, and source pins    |
-| `npm run release:dry-run`        | Preview the Smart Hybrid release version, changelog, and tag plan locally   |
-| `npm run clean:scratch`          | Remove untracked `scratch*` directories and ephemeral debug logs            |
-| `npm run format`                 | Format code, JSON, and Markdown files with Prettier                         |
+| Command                           | Description                                                                 |
+| :-------------------------------- | :-------------------------------------------------------------------------- |
+| `pnpm run doctor:dev`             | Inspect local toolchains, memory, and database readiness across all tracks  |
+| `pnpm run dev`                    | Start ModelScript Network full-stack platform (API backend + Web frontend)  |
+| `pnpm run dev:compiler`           | Watch and recompile core compiler & language packages                       |
+| `pnpm run dev:cli`                | Start interactive ModelScript CLI (`msx`) development sandbox               |
+| `pnpm run dev:docs`               | Start VitePress documentation portal on `localhost:5173`                    |
+| `pnpm run build`                  | Build all workspace packages in topological dependency order via Nx         |
+| `pnpm run build:affected`         | Build only packages affected by current branch changes                      |
+| `pnpm test`                       | Run tests for affected packages via the RAM/CPU-aware `test-coordinator.js` |
+| `pnpm run test:fast`              | Fast unit-test runner across affected packages                              |
+| `pnpm run test:all`               | Run all unit and integration test suites across the monorepo                |
+| `pnpm run lint`                   | Run ESLint and repository policy linters on affected packages               |
+| `pnpm run lint:all`               | Run ESLint, manifest, header, cycle, and type-safety ratchet checks         |
+| `pnpm run typecheck`              | Run TypeScript `tsc --noEmit` across affected packages                      |
+| `pnpm run verify:dist`            | Verify `package.json#exports` and `.wasm` asset parity in `dist/`           |
+| `pnpm run verify:pack`            | Verify `npm pack` tarball completeness and isolated ESM consumer imports    |
+| `pnpm run bench:languages`        | Run unified parse/conformance benchmarks across all 174 languages           |
+| `pnpm run bench:languages:record` | Record benchmark baseline and automatically update docs & `llms-full.txt`   |
+| `pnpm run version:bump`           | Bump and synchronize all 210+ workspace manifests, Tauri, and source pins   |
+| `pnpm run release:dry-run`        | Preview the Smart Hybrid release version, changelog, and tag plan locally   |
+| `pnpm run clean:scratch`          | Remove untracked `scratch*` directories and ephemeral debug logs            |
+| `pnpm run format`                 | Format code, JSON, and Markdown files with Prettier                         |
 
 ### Choose Your Development Track
 
 The repository unifies compiler engineering with cloud and web platforms. Choose the track matching your focus:
 
 - **Track A: Compiler & Domain Languages** (`languages/*`, `packages/dsl`, `packages/runtime`, `packages/simulate`)
-  - Run `npm run dev:compiler` for incremental TypeScript watching.
-  - Test individual models: `npm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo`.
-  - Conformance verification: `npm run test:modelica` or `npm run test:msl`.
+  - Run `pnpm run dev:compiler` for incremental TypeScript watching.
+  - Test individual models: `pnpm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo`.
+  - Conformance verification: `pnpm run test:modelica` or `pnpm run test:msl`.
 - **Track B: ModelScript Network & Web Applications** (`apps/web`, `apps/api`, `packages/embed`, `packages/react`)
-  - Run `npm run dev:modelscript` (or `npm run dev`) to boot the API (port 3001) and Web App (port 3000).
+  - Run `pnpm run dev` (or `pnpm run dev:api` / `pnpm run dev:web`) to boot the API (port 3001) and Web App (port 3000).
   - Local database is automatically provisioned under `data/`.
-  - Test platform services: `npm run test:platform`.
+  - Test platform services: `pnpm run test:platform`.
 - **Track C: Documentation & Engineering Models** (`apps/docs`, `packages/examples/*`)
-  - Run `npm run dev:docs` to preview the VitePress portal and interactive reference manual.
-  - Validate documentation links: `npm run check --workspace=@modelscript/docs`.
+  - Run `pnpm run dev:docs` to preview the VitePress portal and interactive reference manual.
+  - Validate documentation links: `pnpm --filter @modelscript/docs run check`.
 
 ---
 
@@ -88,7 +100,7 @@ Source (.mo / domain file)
 
 1. **Zero Intermediate AST Wrappers:** The compiler operates on a Struct-of-Arrays (SoA) architecture in WebAssembly linear memory (`DAEBuilder`, linear CST pointers). Do not allocate heavy intermediate TypeScript AST wrapper classes for expressions, equations, or flattening logic.
 2. **Direct Lowering to DAE Arena:** Equations, expressions, and statements are lowered directly from linear memory parser nodes (`db.cstNode(symbolId)`) into `DAEBuilder` integer handles (`ExprId`, `EqId`, `StmtId`).
-3. **Native WASM GLR Parsers:** All 44 domain languages use native WebAssembly GLR parsers (`parser.wasm`) compiled by `@modelscript/dsl` (`buildParser`). Never introduce external C/C++ parser bindings such as `tree-sitter`.
+3. **Native WASM GLR Parsers:** All 174 domain languages use native WebAssembly GLR parsers (`parser.wasm`) compiled by `@modelscript/dsl` (`buildParser`). Never introduce external C/C++ parser bindings such as `tree-sitter`.
 4. **Linter and Flattener Synchronization:** Keep frontend semantic diagnostics in the linter (`languages/*/src/lints/` or `queries.ts`) rather than moving checks into the flattener as a workaround.
 
 ### 4-Layer Architectural Taxonomy
@@ -100,7 +112,7 @@ The monorepo is organized into four distinct architectural layers to ensure clea
 | **Layer 4: Enterprise**              | [`ee/`](./ee/)                                                                                                                         | Commercial enterprise edition, offline Ed25519 licensing, NERC CIP / isolated air-gap, FDA 21 CFR Part 11 |
 | **Layer 3: ModelScript Network**     | [`apps/web/`](./apps/web/), [`apps/api/`](./apps/api/), [`packages/embed/`](./packages/embed/), [`packages/react/`](./packages/react/) | Flagship web platform (`modelscript.net`), ActivityPub federation, package registry, Slurm HPC, billing   |
 | **Layer 2: Developer Tooling**       | [`apps/cli/`](./apps/cli/), [`apps/ide/`](./apps/ide/), [`apps/docs/`](./apps/docs/)                                                   | Unified CLI (`msx`), VS Code Web extension, VitePress documentation portal                                |
-| **Layer 1: Core Engine & Languages** | [`languages/*`](./languages/), [`packages/{dsl,runtime,simulate,cad,diagram,exchange,lsp,mcp}`](./packages/)                           | 44 domain languages, WASM GLR parsers, linear DAE arena, numerical solvers, TGG graph rewriting, FMI/SSP  |
+| **Layer 1: Core Engine & Languages** | [`languages/*`](./languages/), [`packages/{dsl,runtime,simulate,cad,diagram,exchange,lsp,mcp}`](./packages/)                           | 174 domain languages, WASM GLR parsers, linear DAE arena, numerical solvers, TGG graph rewriting, FMI/SSP |
 
 ### Core Engine Workspaces
 
@@ -109,11 +121,11 @@ The monorepo is organized into four distinct architectural layers to ensure clea
 | `packages/dsl/`      | Grammar DSL combinators, WASM GLR parser compiler (`buildParser`), Triple Graph Grammars (TGG), Critical Pair Analysis (CPA), E-graph rewriting |
 | `packages/runtime/`  | Linear-memory WebAssembly DAE arena (`DAEBuilder`), Salsa `QueryEngine`, `WorkspaceIndex`, BLT solver, Nelson-Oppen `TheoryCoordinator`         |
 | `packages/simulate/` | Numerical integrators (SUNDIALS CVODE/IDA, BDF, DOPRI5), WebGPU batched solver, 3D FEA/CFD, surrogate ROMs, Monte Carlo                         |
-| `packages/lsp/`      | Polyglot Language Server Protocol engine across all 44 languages and background worker pool                                                     |
+| `packages/lsp/`      | Polyglot Language Server Protocol engine across all 174 languages and background worker pool                                                    |
 | `packages/exchange/` | FMI 2.0/3.0 FMU export/import, SSP 1.0 container toolkit, `CoSimMaster`, AASX/DDP/OKH packaging                                                 |
 | `packages/diagram/`  | Polyglot schematic layout (Sugiyama/TSM), Manhattan port routing, dark-mode SVG rendering                                                       |
 | `packages/cad/`      | Constructive Solid Geometry (CSG), OpenCascade/Manifold B-Rep, STEP AP242 I/O, Gerber ECAD DRC                                                  |
-| `languages/*`        | 44 engineering domain languages (Modelica, SysML v2, STEP, PSCAD, GENSYS, OLGA, SPICE, etc.)                                                    |
+| `languages/*`        | 174 engineering domain languages (Modelica, SysML v2, STEP, PSCAD, GENSYS, OLGA, SPICE, etc.)                                                   |
 
 ---
 
@@ -121,14 +133,14 @@ The monorepo is organized into four distinct architectural layers to ensure clea
 
 ### Monorepo Unit & Integration Tests (`test-coordinator.js`)
 
-`npm test` invokes [`scripts/ci/test-coordinator.js`](./scripts/ci/test-coordinator.js), which inspects available CPU cores and free RAM to dynamically factorize task parallelism ($P$ concurrent Nx package targets $\times$ $W$ `node:test` workers per package) so WASM/V8 workers never exhaust system memory:
+`pnpm test` invokes [`scripts/ci/test-coordinator.js`](./scripts/ci/test-coordinator.js), which inspects available CPU cores and free RAM to dynamically factorize task parallelism ($P$ concurrent Nx package targets $\times$ $W$ `node:test` workers per package) so WASM/V8 workers never exhaust system memory:
 
 ```bash
 # Run tests for affected packages
-npm test
+pnpm test
 
 # Run tests across all packages
-npm run test:all
+pnpm run test:all
 
 # Preview resource allocation and shard partitioning
 node scripts/ci/test-coordinator.js run-many --dry-run
@@ -140,16 +152,16 @@ The Modelica test runner ([`languages/modelica/tests/testsuite-runner.ts`](./lan
 
 ```bash
 # Run a single .mo conformance test
-npm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
+pnpm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
 
 # Run an entire conformance subdirectory
-npm run test:modelica -- OpenModelica/flattening/modelica/types
+pnpm run test:modelica -- OpenModelica/flattening/modelica/types
 
 # Run dual differential verification (WASM vs JS flattener)
-npm run test:modelica:both:allow-wasm
+pnpm run test:modelica:both:allow-wasm
 
 # Update expected output against local OpenModelica (omc) ground truth
-npm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
+pnpm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
 ```
 
 ### Modelica Standard Library (MSL 4.1.0) Benchmark Runner
@@ -157,27 +169,27 @@ npm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerTo
 The on-the-fly MSL verification suite ([`languages/modelica/tests/msl-comparison-runner.ts`](./languages/modelica/tests/msl-comparison-runner.ts)) validates DAE variable/equation parity, numerical trajectory RMSE, schematic layout, and icon rendering against `omc`:
 
 ```bash
-npm run test:msl:flatten
-npm run test:msl:sim -- --model=Modelica.Electrical.Analog.Examples.ChuaCircuit
-npm run test:msl:diagram
-npm run test:msl:icon -- --package=Modelica.Electrical.Analog.Basic
+pnpm run test:msl:flatten
+pnpm run test:msl:sim -- --model=Modelica.Electrical.Analog.Examples.ChuaCircuit
+pnpm run test:msl:diagram
+pnpm run test:msl:icon -- --package=Modelica.Electrical.Analog.Basic
 ```
 
 ### Polyglot Language Benchmarks & Documentation Sync
 
-The unified polyglot benchmark runner ([`scripts/bench/benchmark-languages.ts`](./scripts/bench/benchmark-languages.ts)) evaluates all 93 language packages across parser throughput/recovery, static diagnostics, and domain-specific reference parity adapters (`LanguageBenchmarkAdapter`):
+The unified polyglot benchmark runner ([`scripts/bench/benchmark-languages.ts`](./scripts/bench/benchmark-languages.ts)) evaluates all 174 language packages across parser throughput/recovery, static diagnostics, and domain-specific reference parity adapters (`LanguageBenchmarkAdapter`):
 
 ```bash
 # Run benchmarks for all languages (or filter to specific slugs)
-npm run bench:languages
-npm run bench:languages -- --lang=epanet,sbml
+pnpm run bench:languages
+pnpm run bench:languages -- --lang=epanet,sbml
 
 # Record baseline, update docs benchmark data, and refresh llms-full.txt in one command
-npm run bench:languages:record
-npm run bench:languages:record -- --lang=epanet,sbml
+pnpm run bench:languages:record
+pnpm run bench:languages:record -- --lang=epanet,sbml
 
 # Verify all docs generators and content checks pass
-npm run check --workspace=@modelscript/docs
+pnpm --filter @modelscript/docs run check
 ```
 
 To wire a language's custom parity runner into the unified suite, export a `LanguageBenchmarkAdapter` from `languages/<slug>/tests/<slug>-benchmark-runner.ts` (see [`epanet-benchmark-runner.ts`](./languages/epanet/tests/epanet-benchmark-runner.ts) for an example).
@@ -201,10 +213,10 @@ Every workspace package under `apps/`, `packages/`, `languages/`, and `ee/` is v
 
 - **SPDX License Header:** Open-core source files (`apps/`, `packages/`, `languages/`, `scripts/`) must begin with `// SPDX-License-Identifier: AGPL-3.0-or-later`. Enterprise Edition files (`ee/**`) must begin with `// SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise`.
 - **One-Way Open-Core Boundary:** Open-core libraries (`packages/*`, `languages/*`) must never import from `@modelscript/ee` or `ee/*` (enforced via ESLint `no-restricted-imports`).
-- **Manifest Metadata:** Publishable open-core packages must declare `"license": "AGPL-3.0-or-later"`, a non-empty `"files"` whitelist, `"exports"` (or `"bin"` / `"main"`), and a `"modelscript"` maturity descriptor (`"tier": "stable" | "beta" | "preview"`). The private `@modelscript/ee` workspace declares `"license": "LicenseRef-ModelScript-Enterprise"` and `"private": true`.
+- **Manifest Metadata:** Publishable open-core packages must declare `"license": "AGPL-3.0-or-later"`, a non-empty `"files"` whitelist, `"exports"` (or `"bin"` / `"main"`), and a `"modelscript"` maturity descriptor (`"tier": "beta" | "alpha" | "pre-alpha"`). The private `@modelscript/ee` workspace declares `"license": "LicenseRef-ModelScript-Enterprise"` and `"private": true`.
 - **No Private Dependencies:** Publishable packages must never depend on `"private": true` workspace packages in `"dependencies"`.
 - **Dockerfile & README Parity:** Every workspace `package.json` must have a matching `COPY` entry in the root [`Dockerfile`](./Dockerfile), a non-empty workspace `README.md` with the standard 2-line UTF-8 header, and a link in the root [`README.md`](./README.md).
-- **Type-Safety Ratchet:** Explicit `any` and `@ts-expect-error` counts in `src/` are governed by `npm run lint:types-ratchet` ([`config/type-safety-baseline.json`](./config/type-safety-baseline.json)) and must never increase.
+- **Type-Safety Ratchet:** Explicit `any` and `@ts-expect-error` counts in `src/` are governed by `pnpm run lint:types-ratchet` ([`config/type-safety-baseline.json`](./config/type-safety-baseline.json)) and must never increase.
 
 ---
 
@@ -222,17 +234,17 @@ refactor: simplify DAE printer ordering
 Before opening a pull request, sign off your commits (`git commit -s`) in accordance with the [Contributor License Agreement (`CLA.md`)](./CLA.md) and run the local pre-flight checks:
 
 ```bash
-npm run lint:all
-npm run verify:dist
-npm run verify:pack
-npm test
+pnpm run lint:all
+pnpm run verify:dist
+pnpm run verify:pack
+pnpm test
 ```
 
 ---
 
 ## 6. Versioning & Making a Release
 
-ModelScript uses a **fixed-version monorepo** strategy where all workspace packages (`packages/*`, `languages/*`, `apps/*`, `ee/`), the VS Code extension, Tauri desktop bundles (`tauri.conf.json`, `Cargo.toml`), VitePress documentation metadata, and runtime version constants share a single canonical `major.minor.patch` version synchronized by [`scripts/release/sync-versions.ts`](./scripts/release/sync-versions.ts) (enforced in CI via `npm run lint:versions` / `npm run lint:repo`).
+ModelScript uses a **fixed-version monorepo** strategy where all workspace packages (`packages/*`, `languages/*`, `apps/*`, `ee/`), the VS Code extension, Tauri desktop bundles (`tauri.conf.json`, `Cargo.toml`), VitePress documentation metadata, and runtime version constants share a single canonical `major.minor.patch` version synchronized by [`scripts/release/sync-versions.ts`](./scripts/release/sync-versions.ts) (enforced in CI via `pnpm run lint:versions` / `pnpm run lint:repo`).
 
 > **Strict `X.Y.Z` Numeric SemVer Requirement:** Always use clean numeric `major.minor.patch` versions (e.g., `0.1.0`, `0.2.0`, `1.0.0`) without pre-release suffixes (`-alpha`, `-beta`, `-rc`). Both the Visual Studio Marketplace (`@vscode/vsce`) and native desktop bundlers (Windows MSI/NSIS and macOS `CFBundleShortVersionString` in Tauri) strictly reject hyphenated version strings.
 
@@ -247,9 +259,9 @@ If you want `main` to reflect the upcoming version (`0.1.0`) while you land comm
 1. **Bump all workspace manifests early on `main`:**
    ```bash
    # Pass an explicit X.Y.Z version or a relative bump (patch | minor | major):
-   npm run version:bump -- 0.1.0
+   pnpm run version:bump -- 0.1.0
    ```
-   This updates all 73+ `package.json` manifests, `package-lock.json`, `Cargo.toml`, `tauri.conf.json`, VitePress language metadata, and embedded version constants (`MODELSCRIPT_VERSION`, `SERVER_VERSION`, `workspaceVersion`).
+   This updates all 210+ `package.json` manifests, `pnpm-lock.yaml`, `Cargo.toml`, `tauri.conf.json`, VitePress language metadata, and embedded version constants (`MODELSCRIPT_VERSION`, `SERVER_VERSION`, `workspaceVersion`).
 2. **Commit and continue landing PRs/commits on `main`:**
    You can make as many additional commits as needed before tagging the release.
 3. **Cut the release when ready:**
@@ -288,7 +300,7 @@ If a release workflow run fails mid-flight (for example, due to a transient regi
 
 1. Preview the version resolution and changelog locally if desired:
    ```bash
-   npm run release:dry-run
+   pnpm run release:dry-run
    ```
 2. Navigate to **Actions → Release → Run workflow** on GitHub and choose the version strategy (`auto`, `current`, `patch`, `minor`, `major`).
 

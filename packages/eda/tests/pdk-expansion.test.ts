@@ -14,6 +14,14 @@ import {
   type MemoryPdkProvider,
   type PdkManifest,
 } from "../src/pdk/index.js";
+import {
+  GF180MCU_BEOL_RULES,
+  IHP_SG13G2_BEOL_RULES,
+  SKY130A_BEOL_RULES,
+  deriveBeolRulesFromPdk,
+  legalizeBeolDetailedRouting,
+  type PlacementResult,
+} from "../src/pnr/index.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = path.resolve(HERE, "../..");
@@ -394,5 +402,116 @@ describe("Multi-PDK & OpenRAM Expansion", () => {
     assert.equal(res.tapeout.placement.rowHeightDb, 3780);
     assert.ok(res.tapeout.library.structures.some((s) => s.name.startsWith("sg13g2_")));
     assert.ok(res.sta.wnsNs > 0);
+  });
+
+  it("derives generalized BEOL rules and legalizes routing conflicts across sky130A, gf180mcuD, ihp-sg13g2, and custom PDKs", () => {
+    const sky = deriveBeolRulesFromPdk("sky130A", 460);
+    assert.equal(sky.hasLocalInterconnectPins, true);
+    assert.equal(sky.blockM1PowerRails, true);
+    assert.deepEqual(
+      sky.metals.map((m) => m.trackStride),
+      [1, 1, 2, 2, 7],
+    );
+    assert.deepEqual(
+      sky.metals.map((m) => m.gdsLayer),
+      [68, 69, 70, 71, 72],
+    );
+
+    const gf = deriveBeolRulesFromPdk("gf180mcuD", 560);
+    assert.equal(gf.hasLocalInterconnectPins, false);
+    assert.equal(gf.blockM1PowerRails, false);
+    assert.equal(gf.metals[0].minSpaceDb, 280);
+    assert.deepEqual(
+      gf.metals.map((m) => m.trackStride),
+      [1, 1, 1, 1, 2],
+    );
+
+    const ihp = deriveBeolRulesFromPdk("ihp-sg13g2", 480);
+    assert.equal(ihp.hasLocalInterconnectPins, false);
+    assert.equal(ihp.blockM1PowerRails, false);
+    assert.deepEqual(
+      ihp.metals.map((m) => m.trackStride),
+      [1, 1, 1, 1, 2],
+    );
+
+    const custom = deriveBeolRulesFromPdk("custom-28nm", 500, [
+      { name: "met1", gdsLayer: 31, gdsDatatype: 1 },
+      { name: "met2", gdsLayer: 32, gdsDatatype: 2 },
+      { name: "met3", gdsLayer: 33, gdsDatatype: 3 },
+      { name: "met4", gdsLayer: 34, gdsDatatype: 4 },
+      { name: "met5", gdsLayer: 35, gdsDatatype: 5 },
+    ]);
+    assert.equal(custom.pdkId, "custom-28nm");
+    assert.equal(custom.hasLocalInterconnectPins, false);
+    assert.equal(custom.blockM1PowerRails, false);
+    assert.deepEqual(
+      custom.metals.map((m) => m.gdsLayer),
+      [31, 32, 33, 34, 35],
+    );
+    assert.deepEqual(
+      custom.metals.map((m) => m.trackStride),
+      [1, 1, 1, 1, 2],
+    );
+
+    for (const [beolRules, pitch] of [
+      [SKY130A_BEOL_RULES, 460],
+      [GF180MCU_BEOL_RULES, 560],
+      [IHP_SG13G2_BEOL_RULES, 480],
+    ] as const) {
+      const dummyPlacement: PlacementResult = {
+        netlist: {
+          moduleName: `beol_${beolRules.pdkId}`,
+          inputs: ["a", "b"],
+          outputs: ["y"],
+          cells: [],
+          totalAreaUnits: 0,
+        },
+        coreX0Db: pitch * 2,
+        coreY0Db: pitch * 2,
+        coreWidthDb: pitch * 14,
+        coreHeightDb: pitch * 10,
+        dieWidthDb: pitch * 18,
+        dieHeightDb: pitch * 14,
+        numRows: 2,
+        siteWidthDb: pitch,
+        rowHeightDb: pitch * 5,
+        utilization: 0.5,
+        cells: [],
+        fillers: [],
+        ioPins: [],
+        hpwlUm: 0,
+      };
+      const conflictWires = [
+        {
+          net: "net_a",
+          layer: 9,
+          widthDb: beolRules.metals[2].widthDb,
+          points: [
+            { x: pitch * 4, y: pitch * 6 },
+            { x: pitch * 12, y: pitch * 6 },
+          ],
+        },
+        {
+          net: "net_b",
+          layer: 9,
+          widthDb: beolRules.metals[2].widthDb,
+          points: [
+            { x: pitch * 6, y: pitch * 4 },
+            { x: pitch * 6, y: pitch * 6 },
+            { x: pitch * 10, y: pitch * 6 },
+            { x: pitch * 10, y: pitch * 8 },
+          ],
+        },
+      ];
+      const legalized = legalizeBeolDetailedRouting(dummyPlacement, conflictWires, [], {
+        trackPitchDb: pitch,
+        beolRules,
+        padlessMacro: true,
+        layerStrides: [...beolRules.metals.map((m) => m.trackStride)],
+      });
+      assert.equal(legalized.remainingBeolShorts, 0, `${beolRules.pdkId} remainingBeolShorts`);
+      assert.equal(legalized.remainingBeolSpacings, 0, `${beolRules.pdkId} remainingBeolSpacings`);
+      assert.ok(legalized.reroutedNets >= 1, `${beolRules.pdkId} expected >= 1 rerouted net`);
+    }
   });
 });

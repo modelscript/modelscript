@@ -18,6 +18,14 @@ inputs:
     description: Prefix for the Nx cache key (set empty to skip Nx cache)
     required: false
     default: ""
+  nx-cache-save:
+    description: Whether to save the Nx cache after the job (set false for read-only shards)
+    required: false
+    default: "true"
+  install-binaryen:
+    description: Whether to install native binaryen (wasm-opt) on Linux runners
+    required: false
+    default: "true"
   cache-wasm:
     description: Whether to restore/save the WASM parser cache
     required: false
@@ -52,13 +60,21 @@ runs:
           pnpm install --frozen-lockfile
         fi
 
+    - name: Install Native Binaryen (wasm-opt)
+      if: inputs.install-binaryen == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        if ! command -v wasm-opt >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends binaryen || true
+        fi
+
     - name: Build DSL Templates
       if: inputs.build-dsl-templates == 'true'
       shell: bash
       run: pnpm --filter @modelscript/dsl run build:templates
 
-    - name: Cache Nx
-      if: inputs.nx-cache-prefix != ''
+    - name: Cache Nx (Read/Write)
+      if: inputs.nx-cache-prefix != '' && inputs.nx-cache-save == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .nx/cache
@@ -67,6 +83,18 @@ runs:
         restore-keys: |
           ${{ runner.os }}-nx-${{ inputs.nx-cache-prefix }}-
           ${{ runner.os }}-nx-build-${{ github.sha }}
+          ${{ runner.os }}-nx-build-
+          ${{ runner.os }}-nx-
+
+    - name: Restore Nx Cache (Read-Only)
+      if: inputs.nx-cache-prefix != '' && inputs.nx-cache-save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .nx/cache
+        key: ${{ runner.os }}-nx-${{ inputs.nx-cache-prefix }}-${{ github.sha }}
+        restore-keys: |
+          ${{ runner.os }}-nx-build-${{ github.sha }}
+          ${{ runner.os }}-nx-prereqs-${{ github.sha }}
           ${{ runner.os }}-nx-build-
           ${{ runner.os }}-nx-
 

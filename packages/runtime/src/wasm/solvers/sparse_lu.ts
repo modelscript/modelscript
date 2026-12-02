@@ -2,6 +2,7 @@
 
 import { CCSMatrix } from "../autodiff/coloring";
 import { ChunkedInt32Array, createChunkedInt32Array, UnmanagedFloat64Array, UnmanagedInt32Array } from "../core/array";
+import { growHeapI32Buf as growI32Buf, growHeapF64Buf as growF64Buf } from "../core/buffer";
 import { atomicChunkAlloc } from "../arena";
 
 /**
@@ -342,21 +343,6 @@ export class FlatSparseLU {
 }
 
 @inline
-function growI32Buf(ptr: usize, oldLen: u32, newCap: u32): usize {
-  let newPtr = heap.alloc((newCap as usize) << 2);
-  memory.copy(newPtr, ptr, (oldLen as usize) << 2);
-  heap.free(ptr);
-  return newPtr;
-}
-
-@inline
-function growF64Buf(ptr: usize, oldLen: u32, newCap: u32): usize {
-  let newPtr = heap.alloc((newCap as usize) << 3);
-  memory.copy(newPtr, ptr, (oldLen as usize) << 3);
-  heap.free(ptr);
-  return newPtr;
-}
-
 export function flatSparseLuFree(luPtr: u32): void {
   if (luPtr == 0) return;
   let lu = changetype<FlatSparseLU>(luPtr as usize);

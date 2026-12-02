@@ -8,7 +8,7 @@ import { AssemblyInspectorPanel } from "./AssemblyInspectorPanel";
 import type { CadComponent } from "./CadViewer";
 import { formatCadPartDisplayName } from "./scad-feature-tree";
 
-export type CadDrawerTab = "parts" | "subsystems" | "cae" | "physics" | "advanced";
+export type CadDrawerTab = "parts" | "subsystems" | "parameters" | "cae" | "physics" | "advanced";
 
 export interface PartAppearanceOverride {
   visible?: boolean;
@@ -33,6 +33,7 @@ export interface CadInspectorDrawerProps {
   assemblyVisibility: AssemblyVisibilityState;
   onChangeAssemblyVisibility: (next: AssemblyVisibilityState) => void;
   hasCaeContext: boolean;
+  parametricSlot?: React.ReactNode | undefined;
   caeTreeSlot?: React.ReactNode | undefined;
   physicsSlot?: React.ReactNode | undefined;
   advancedSlot?: React.ReactNode | undefined;
@@ -58,6 +59,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
   assemblyVisibility,
   onChangeAssemblyVisibility,
   hasCaeContext,
+  parametricSlot,
   caeTreeSlot,
   physicsSlot,
   advancedSlot,
@@ -67,6 +69,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
   const availableTabs: Array<{ id: CadDrawerTab; label: string }> = [
     ...(components.length > 0 ? [{ id: "parts" as const, label: `Parts (${components.length})` }] : []),
     ...(showSubsystemsTab ? [{ id: "subsystems" as const, label: "Subsystems" }] : []),
+    ...(parametricSlot ? [{ id: "parameters" as const, label: "Parameters" }] : []),
     ...(hasCaeContext ? [{ id: "cae" as const, label: "CAE Tree" }] : []),
     ...(hasCaeContext && physicsSlot ? [{ id: "physics" as const, label: "Physics" }] : []),
     ...(hasCaeContext && advancedSlot ? [{ id: "advanced" as const, label: "Adjoint & V&V" }] : []),
@@ -81,15 +84,17 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
   const activeBg = "var(--ms-brand-soft, rgba(8, 145, 178, 0.12))";
   const activeFg = "var(--ms-brand, #0e7490)";
 
-  // If CAE, Physics 2030, or Adjoint & V&V tab is active, wrap cleanly with a compact tab header
+  // If Parameters, CAE, Physics 2030, or Adjoint & V&V tab is active, wrap cleanly with a compact tab header
   const activeCustomSlot =
-    effectiveTab === "cae"
-      ? caeTreeSlot
-      : effectiveTab === "physics"
-        ? physicsSlot
-        : effectiveTab === "advanced"
-          ? advancedSlot
-          : null;
+    effectiveTab === "parameters"
+      ? parametricSlot
+      : effectiveTab === "cae"
+        ? caeTreeSlot
+        : effectiveTab === "physics"
+          ? physicsSlot
+          : effectiveTab === "advanced"
+            ? advancedSlot
+            : null;
 
   if (activeCustomSlot) {
     return (

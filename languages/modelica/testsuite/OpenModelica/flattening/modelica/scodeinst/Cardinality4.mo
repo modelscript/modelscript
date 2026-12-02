@@ -1,7 +1,6 @@
 // name: Cardinality4
 // keywords: cardinality
 // status: correct
-// xfail:    true
 //
 // Tests the builtin cardinality operator.
 //

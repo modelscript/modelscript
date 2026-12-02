@@ -3,6 +3,7 @@
 export * from "./catalog/index.js";
 export * from "./dae/index.js";
 export * from "./errors.js";
+export * from "./formal/hdl-verifier.js";
 export * from "./indexing.js";
 export * from "./language.js";
 export * from "./lints/index.js";

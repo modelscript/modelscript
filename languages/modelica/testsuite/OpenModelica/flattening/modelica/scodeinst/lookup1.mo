@@ -1,7 +1,6 @@
 // name: lookup1.mo
 // keywords:
 // status: incorrect
-// xfail:    true
 //
 
 model A

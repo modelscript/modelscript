@@ -29,6 +29,9 @@
       "path": "../../languages/arinc429"
     },
     {
+      "path": "../../languages/asam-osi"
+    },
+    {
       "path": "../../languages/asm"
     },
     {
@@ -63,6 +66,9 @@
     },
     {
       "path": "../cad"
+    },
+    {
+      "path": "../../languages/can-dbc"
     },
     {
       "path": "../../languages/cantera"
@@ -284,7 +290,13 @@
       "path": "../../languages/matpower"
     },
     {
+      "path": "../../languages/mcap"
+    },
+    {
       "path": "../../languages/mcnp"
+    },
+    {
+      "path": "../../languages/mdf4"
     },
     {
       "path": "../../languages/melcor"

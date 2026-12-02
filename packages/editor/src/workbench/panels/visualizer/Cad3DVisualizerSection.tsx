@@ -18,13 +18,17 @@ import type {
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
+import type { SpatialSourceDiffPayload } from "@modelscript/rotunda/spatial-authoring";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
 import type { editor } from "monaco-editor";
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useCallback, useMemo, useState } from "react";
 import Spinner from "../../../internal/Spinner";
 import type { DiagramDataProp } from "../../Diagram";
 import type { EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import { EditorView } from "../types";
+import { cadComponentsToRotundaParts, PcbVrFootprintEditorOverlay } from "./PcbVrFootprintEditorOverlay";
+import { createSpatialAuthoringHostForDialect } from "./spatial-authoring-adapters";
+import { UniversalVrAuthoringOverlay } from "./UniversalVrAuthoringOverlay";
 import { UrdfJointSlidersOverlay } from "./UrdfJointSlidersOverlay";
 import { UsdTimelineOverlay } from "./UsdTimelineOverlay";
 
@@ -98,6 +102,32 @@ class VrRotundaErrorBoundary extends React.Component<
 }
 
 const isSplitView = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
+
+const WORKSPACE_EXTENSION_TO_LANGUAGE: ReadonlyArray<readonly [string, string]> = [
+  [".sysml", "sysml2"],
+  [".cir", "spice"],
+  [".sp", "spice"],
+  [".spice", "spice"],
+  [".scad", "scad"],
+  [".urdf", "urdf"],
+  [".pscx", "pscad"],
+  [".raw", "psse"],
+  [".mod", "ampl"],
+  [".mo", "modelica"],
+  [".kicad_pcb", "kicad"],
+  [".kicad_sch", "kicad"],
+  [".ato", "atopile"],
+  [".gbr", "gerber"],
+  [".gerber", "gerber"],
+];
+
+function resolveWorkspaceFileLanguage(filePath: string, fallbackDialect?: string): string {
+  const lower = filePath.toLowerCase();
+  for (const [ext, lang] of WORKSPACE_EXTENSION_TO_LANGUAGE) {
+    if (lower.endsWith(ext)) return lang;
+  }
+  return fallbackDialect || "modelica";
+}
 
 export interface Cad3DVisualizerSectionProps {
   embed?: boolean | undefined;
@@ -212,6 +242,10 @@ export interface Cad3DVisualizerSectionProps {
   diagramData: DiagramDataProp;
   onAutoLayout?: (() => void) | undefined;
   onSimulate?: (() => void) | undefined;
+  scadSource?: string | undefined;
+  onScadParamChange?: ((name: string, value: number | string | boolean) => void) | undefined;
+  onScadExport?: React.ComponentProps<typeof CadViewerPanel>["onScadExport"];
+  onScadReset?: (() => void) | undefined;
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
@@ -306,18 +340,86 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   diagramData,
   onAutoLayout,
   onSimulate,
+  scadSource,
+  onScadParamChange,
+  onScadExport,
+  onScadReset,
 }) => {
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
   const [animatedUsdComponents, setAnimatedUsdComponents] = useState<CadComponent[] | null>(null);
+  const [pcbVrEditComponents, setPcbVrEditComponents] = useState<CadComponent[] | null>(null);
+  const [pcbVrEditCallouts, setPcbVrEditCallouts] = useState<CalloutPin3D[] | null>(null);
   const [is3dTourPlaying, setIs3dTourPlaying] = useState(false);
+
+  const isKiCadPcbSource = dialect === "kicad" && editorValue.trimStart().startsWith("(kicad_pcb");
+
+  const handlePcbVrPreviewChange = useCallback((components: CadComponent[] | null, callouts: CalloutPin3D[] | null) => {
+    setPcbVrEditComponents(components);
+    setPcbVrEditCallouts(callouts);
+  }, []);
+
+  const handleCommitPcbVrSource = useCallback(
+    (nextSource: string) => {
+      const targetEditor = editorRef.current ?? editor;
+      if (targetEditor && targetEditor.getValue() !== nextSource) {
+        targetEditor.setValue(nextSource);
+      }
+      if (onUpdateProjectFile && activeFileName) {
+        onUpdateProjectFile(activeFileName, nextSource);
+      }
+    },
+    [editorRef, editor, onUpdateProjectFile, activeFileName],
+  );
+
   const base3dComponents =
     cadComponents.length > 0 ? cadComponents : hasActiveCaeFile ? companionCadComponents : cadComponents;
   const effective3dComponents =
-    dialect === "urdf" && posedUrdfComponents && posedUrdfComponents.length > 0
-      ? posedUrdfComponents
-      : dialect === "usd" && animatedUsdComponents && animatedUsdComponents.length > 0
-        ? animatedUsdComponents
-        : base3dComponents;
+    isKiCadPcbSource && pcbVrEditComponents && pcbVrEditComponents.length > 0
+      ? pcbVrEditComponents
+      : dialect === "urdf" && posedUrdfComponents && posedUrdfComponents.length > 0
+        ? posedUrdfComponents
+        : dialect === "usd" && animatedUsdComponents && animatedUsdComponents.length > 0
+          ? animatedUsdComponents
+          : base3dComponents;
+  const effective3dCallouts = isKiCadPcbSource && pcbVrEditCallouts ? pcbVrEditCallouts : cadCallouts;
+  const effectiveRotundaModels = useMemo(() => {
+    if (!isKiCadPcbSource || !pcbVrEditComponents || pcbVrEditComponents.length === 0) {
+      return rotundaModels;
+    }
+    const nextParts = cadComponentsToRotundaParts(pcbVrEditComponents);
+    return rotundaModels.map((entry, idx) => (idx === 0 ? { ...entry, cadComponents: nextParts } : entry));
+  }, [isKiCadPcbSource, pcbVrEditComponents, rotundaModels]);
+
+  const rotundaSpatialAuthoringHost = useMemo(() => {
+    if (!showVrRotunda) return null;
+    return createSpatialAuthoringHostForDialect({
+      dialect: dialect || "modelica",
+      source: editorValue,
+      diagramNodes: diagramData?.nodes,
+      diagramEdges: diagramData?.edges,
+      cadComponents: base3dComponents,
+      diagnostics,
+    });
+  }, [showVrRotunda, dialect, editorValue, diagramData, base3dComponents, diagnostics]);
+
+  const universalVrAuthoringHost = isKiCadPcbSource ? null : rotundaSpatialAuthoringHost;
+
+  const handleUniversalVrDiffCommitted = useCallback(
+    (diff: SpatialSourceDiffPayload) => {
+      if (diff.diagramActions && diff.diagramActions.length > 0) {
+        for (const action of diff.diagramActions) {
+          enqueueDiagramAction(action as unknown as Record<string, unknown>);
+        }
+      }
+      if (diff.gizmoCommit) {
+        handleCommitCadGizmoDelta?.(diff.gizmoCommit);
+      }
+      if (diff.nextSource) {
+        handleCommitPcbVrSource(diff.nextSource);
+      }
+    },
+    [enqueueDiagramAction, handleCommitCadGizmoDelta, handleCommitPcbVrSource],
+  );
 
   return (
     <>
@@ -399,8 +501,12 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               zonotopeViolatingComponents={zonotopeViolatingComponents}
               onChangeCadToleranceFraction={onChangeCadToleranceFraction}
               cameraTour={cadCameraTour}
-              calloutPins={cadCallouts}
+              calloutPins={effective3dCallouts}
               onTourPlayingChange={setIs3dTourPlaying}
+              scadSource={scadSource}
+              onScadParamChange={onScadParamChange}
+              onScadExport={onScadExport}
+              onScadReset={onScadReset}
             />
           </Suspense>
           {(dialect === "kicad" || dialect === "atopile" || dialect === "gerber") && onChangePcbSolderMaskColor && (
@@ -588,6 +694,20 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onAnimatedComponentsChange={setAnimatedUsdComponents}
             />
           )}
+          {isKiCadPcbSource && (
+            <PcbVrFootprintEditorOverlay
+              editorValue={editorValue}
+              colorMode={colorMode}
+              isVrMode={false}
+              solderMaskColor={pcbSolderMaskColor}
+              detailLevel={pcbDetailLevel}
+              selectedComponent={selectedComponent}
+              leftOffset={cadFitInsets ? cadFitInsets.left : 12}
+              bottomOffset={14}
+              onPreviewChange={handlePcbVrPreviewChange}
+              onCommitSource={handleCommitPcbVrSource}
+            />
+          )}
         </div>
       )}
 
@@ -660,7 +780,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                 >
                   <EngineeringRotundaPanel
                     document={rotundaDocument}
-                    models={rotundaModels}
+                    models={effectiveRotundaModels}
                     mode="spatial-3d"
                     title={rotundaTitle}
                     languageId={dialect || "modelica"}
@@ -704,24 +824,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     workspaceFiles={Object.keys(projectFiles ?? {})
                       .filter((p) => !p.endsWith(".layout"))
                       .map((p) => {
-                        const lower = p.toLowerCase();
-                        const lang = lower.endsWith(".sysml")
-                          ? "sysml2"
-                          : lower.endsWith(".cir") || lower.endsWith(".sp") || lower.endsWith(".spice")
-                            ? "spice"
-                            : lower.endsWith(".scad")
-                              ? "scad"
-                              : lower.endsWith(".urdf")
-                                ? "urdf"
-                                : lower.endsWith(".pscx")
-                                  ? "pscad"
-                                  : lower.endsWith(".raw")
-                                    ? "psse"
-                                    : lower.endsWith(".mod")
-                                      ? "ampl"
-                                      : lower.endsWith(".mo")
-                                        ? "modelica"
-                                        : dialect || "modelica";
+                        const lang = resolveWorkspaceFileLanguage(p, dialect);
                         const name = p.split("/").pop() ?? p;
                         return { path: p, name, languageId: lang };
                       })}
@@ -785,11 +888,31 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     animationController={animationControllerRef.current}
                     cameraTour={cadCameraTour}
                     initialTourPlaying={is3dTourPlaying}
+                    spatialAuthoringHost={rotundaSpatialAuthoringHost}
+                    onSpatialAuthoringDiff={handleUniversalVrDiffCommitted}
                     topOverlayInset={isModelScriptEditorRoute || isFloatingLayout ? 72 : 12}
                     onExitTo2D={() => setShowVrRotunda(false)}
                   />
                 </Suspense>
               </VrRotundaErrorBoundary>
+              {isKiCadPcbSource ? (
+                <PcbVrFootprintEditorOverlay
+                  editorValue={editorValue}
+                  colorMode={colorMode}
+                  isVrMode={true}
+                  solderMaskColor={pcbSolderMaskColor}
+                  detailLevel={pcbDetailLevel}
+                  selectedComponent={selectedComponent}
+                  onPreviewChange={handlePcbVrPreviewChange}
+                  onCommitSource={handleCommitPcbVrSource}
+                />
+              ) : (
+                <UniversalVrAuthoringOverlay
+                  host={universalVrAuthoringHost}
+                  colorMode={colorMode}
+                  onDiffCommitted={handleUniversalVrDiffCommitted}
+                />
+              )}
             </div>
           );
         })()}

@@ -18,6 +18,26 @@ export {
   type RoutingResult,
 } from "./cts-route.js";
 export {
+  GF180MCU_BEOL_RULES,
+  IHP_SG13G2_BEOL_RULES,
+  SKY130A_BEOL_RULES,
+  SKY130_EXACT_MIN_SPACE_NM,
+  SpatialLayerIndex,
+  deriveBeolRulesFromPdk,
+  detectExactBeolDrcViolations,
+  legalizeBeolDetailedRouting,
+  legalizeSky130DetailedRouting,
+  type BeolDrcViolationReport,
+  type BeolMetalLayerRule,
+  type BeolViaLayerRule,
+  type DetailedRouteLegalizeResult,
+  type DetailedRouteLegalizerOptions,
+  type DetailedVia,
+  type DetailedWireSegment,
+  type PdkBeolRules,
+  type SpatialBox,
+} from "./detailed-route.js";
+export {
   runElectrostaticGlobalPlacement,
   type ElectrostaticPlacementContext,
   type ElectrostaticPlacementOutput,
@@ -34,6 +54,7 @@ export {
   type PlacementResult,
   type PlacementRoutingChannel,
 } from "./floorplan-place.js";
+export { computeSky130PinAccessMap, getCellInteriorM1Boxes, type Sky130PinAccessEntry } from "./pin-access.js";
 export {
   CLEANROOM_STDCELLS,
   DB_UNIT_TO_UM,

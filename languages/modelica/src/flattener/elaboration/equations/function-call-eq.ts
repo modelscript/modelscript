@@ -318,7 +318,30 @@ export function emitFunctionCallEquation(
       (callName === "Connections.root" || callName === "Connections.uniqueRoot" || callName === "uniqueRoot") &&
       argCount >= 1
     ) {
-      const aName = resolveOverconstrainedArgName(dae.getExprLeft(callId));
+      const arg0 = dae.getExprLeft(callId);
+      const aName = resolveOverconstrainedArgName(arg0);
+      if (callName === "Connections.root" && !dae.extensionMetadata?.["isOldFrontend"]) {
+        const rawArgText =
+          dae.getExprKind(arg0) === ExprKind.Name ? (dae.interner.resolve(dae.getExprData1(arg0)) ?? "") : "";
+        const checkName = aName || rawArgText;
+        const vIdx = checkName ? dae.getVarIdxByName(checkName) : -1;
+        if (checkName && (!checkName.includes(".") || vIdx >= 0)) {
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.CONNECTIONS_ROOT_INVALID_ARG.code,
+            message: ModelicaErrorCode.CONNECTIONS_ROOT_INVALID_ARG.message(checkName),
+            range: node
+              ? {
+                  startOffset: node.startIndex ?? node.startOffset,
+                  endOffset: node.endIndex ?? node.endOffset,
+                  startPosition: node.startPosition,
+                  endPosition: node.endPosition,
+                }
+              : undefined,
+          });
+          return;
+        }
+      }
       if (aName) {
         ensureOverconstrainedGraph().roots.add(aName);
       }

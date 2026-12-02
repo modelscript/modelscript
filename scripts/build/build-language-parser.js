@@ -1,10 +1,102 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+/**
+ * Resolve WebAssembly optimization profile:
+ * - Explicit CLI flags (--release / --dev) and MS_WASM_OPT=0|none|1|fast|2|o2|3|full
+ *   take precedence so CI can opt into "fast" (-O1) on PRs.
+ * - CI builds default to full optimization ("full": -O3s / wasm-opt -Os) when unset.
+ * - Local builds default to "fast" (-O1, shrinkLevel 0) to avoid Binaryen's
+ *   quadratic O3/shrink passes in single-threaded JS/WASM binaryen.js.
+ * @param {string[]} [argv]
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {"none" | "fast" | "o2" | "full"}
+ */
+export function resolveOptProfile(argv = process.argv, env = process.env) {
+  const isCI = env.CI === "true" || env.CI === "1" || env.GITHUB_ACTIONS === "true";
+  const envOpt = (env.MS_WASM_OPT || "").trim().toLowerCase();
+
+  if (argv.includes("--release") || envOpt === "full" || envOpt === "3" || envOpt === "s") {
+    return "full";
+  }
+  if (argv.includes("--dev") || envOpt === "0" || envOpt === "none") {
+    return "none";
+  }
+  if (envOpt === "2" || envOpt === "o2") {
+    return "o2";
+  }
+  if (envOpt === "1" || envOpt === "fast") {
+    return "fast";
+  }
+  if (isCI || env.NODE_ENV === "production") {
+    return "full";
+  }
+  return "fast";
+}
+
+/**
+ * @param {"none" | "fast" | "o2" | "full" | string} profile
+ * @returns {string[]}
+ */
+export function getAscOptFlags(profile) {
+  if (profile === "full") return ["--optimize"];
+  if (profile === "o2") return ["--optimizeLevel", "2", "--shrinkLevel", "0"];
+  if (profile === "fast") return ["--optimizeLevel", "1", "--shrinkLevel", "0"];
+  return [];
+}
+
+/**
+ * @param {"none" | "fast" | "o2" | "full" | string} profile
+ * @returns {string | null}
+ */
+export function getWasmOptFlag(profile) {
+  if (profile === "full") return "-Os";
+  if (profile === "o2") return "-O2";
+  if (profile === "fast") return "-O1";
+  return null;
+}
+
+/**
+ * Locate native Binaryen `wasm-opt` binary if installed on PATH (or via MS_WASM_OPT_BIN).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
+export function findNativeWasmOpt(env = process.env) {
+  if (env.MS_WASM_OPT_DISABLE_NATIVE === "1") return null;
+  const isWin = process.platform === "win32";
+  if (env.MS_WASM_OPT_BIN) {
+    const probe = spawnSync(env.MS_WASM_OPT_BIN, ["--version"], { stdio: "ignore", shell: isWin });
+    return probe.status === 0 ? env.MS_WASM_OPT_BIN : null;
+  }
+  const pathEnv = env.PATH || "";
+  const candidates = isWin ? ["wasm-opt.exe"] : ["wasm-opt"];
+  for (const dirEntry of pathEnv.split(path.delimiter)) {
+    if (!dirEntry || dirEntry.includes("node_modules")) continue;
+    for (const name of candidates) {
+      const fullPath = path.join(dirEntry, name);
+      if (!fs.existsSync(fullPath)) continue;
+      try {
+        const real = fs.realpathSync(fullPath);
+        if (real.includes("node_modules")) continue;
+        const fd = fs.openSync(real, "r");
+        const header = Buffer.alloc(2);
+        fs.readSync(fd, header, 0, 2, 0);
+        fs.closeSync(fd);
+        if (header[0] === 0x23 && header[1] === 0x21) continue;
+        const probe = spawnSync(real, ["--version"], { stdio: "ignore" });
+        if (probe.status === 0) return real;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return null;
+}
 
 /**
  * @typedef {Object} LanguageParserBuildOptions
@@ -24,38 +116,16 @@ export function runLanguageParserBuild(options) {
   const { langName, dir, languageModule, languageExportName, extraWatchFiles = [], extraAscFlags = [] } = options;
 
   const forceRebuild = process.argv.includes("--force");
-  const isCI = process.env.CI === "true" || process.env.CI === "1" || process.env.GITHUB_ACTIONS === "true";
-  const envOpt = (process.env.MS_WASM_OPT || "").trim().toLowerCase();
 
   /**
    * Resolve WebAssembly optimization profile:
-   * - CI builds ALWAYS perform full optimization ("full": -O3s / wasm-opt -Os).
+   * - CI builds default to full optimization ("full": -O3s / wasm-opt -Os) unless overridden by MS_WASM_OPT.
    * - Local builds default to "fast" (-O1, shrinkLevel 0) to avoid Binaryen's
    *   quadratic O3/shrink passes in single-threaded JS/WASM binaryen.js.
    * - Override locally via MS_WASM_OPT=0|none|1|fast|2|3|full or --dev / --release.
    * @returns {"none" | "fast" | "o2" | "full"}
    */
-  function resolveOptProfile() {
-    if (isCI) return "full";
-    if (
-      process.argv.includes("--release") ||
-      envOpt === "full" ||
-      envOpt === "3" ||
-      envOpt === "s" ||
-      process.env.NODE_ENV === "production"
-    ) {
-      return "full";
-    }
-    if (process.argv.includes("--dev") || envOpt === "0" || envOpt === "none") {
-      return "none";
-    }
-    if (envOpt === "2" || envOpt === "o2") {
-      return "o2";
-    }
-    return "fast";
-  }
-
-  const optProfile = resolveOptProfile();
+  const optProfile = resolveOptProfile(process.argv, process.env);
   const outWasm = path.join(dir, "dist", "parser.wasm");
   const bindingsJs = path.join(dir, "src-gen", "bindings.js");
   const bindingsDts = path.join(dir, "src-gen", "bindings.d.ts");

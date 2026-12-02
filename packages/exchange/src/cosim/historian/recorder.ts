@@ -17,6 +17,7 @@ interface TelemetryPoint {
   participantId: string;
   variableName: string;
   value: number;
+  quality?: string | undefined;
 }
 
 /** Recorder configuration. */
@@ -25,13 +26,19 @@ export interface RecorderOptions {
   batchSize?: number | undefined;
   /** Maximum time (ms) between flushes. */
   flushIntervalMs?: number | undefined;
+  /** Optional absolute deadband threshold to suppress insignificant updates. */
+  deadbandAbs?: number | undefined;
+  /** Use TimescaleDB-friendly PostgreSQL UNNEST array bulk inserts. */
+  useUnnestBulkInsert?: boolean | undefined;
+  /** Default VQT quality label attached to buffered points. */
+  defaultQuality?: string | undefined;
 }
 
 /**
  * Records MQTT telemetry data to TimescaleDB.
  *
  * Buffers incoming variable updates and writes them in batches
- * using PostgreSQL COPY for performance.
+ * using PostgreSQL UNNEST bulk array inserts or multi-row INSERTs.
  */
 export class HistorianRecorder {
   private readonly pool: Pool;
@@ -39,6 +46,10 @@ export class HistorianRecorder {
   private readonly buffer: TelemetryPoint[] = [];
   private readonly batchSize: number;
   private readonly flushIntervalMs: number;
+  private readonly deadbandAbs: number;
+  private readonly useUnnestBulkInsert: boolean;
+  private readonly defaultQuality: string;
+  private readonly lastRecorded = new Map<string, number>();
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private flushing = false;
 
@@ -47,6 +58,9 @@ export class HistorianRecorder {
     this.mqttClient = mqttClient;
     this.batchSize = options?.batchSize ?? 1000;
     this.flushIntervalMs = options?.flushIntervalMs ?? 100;
+    this.deadbandAbs = options?.deadbandAbs ?? 0;
+    this.useUnnestBulkInsert = options?.useUnnestBulkInsert ?? false;
+    this.defaultQuality = options?.defaultQuality ?? "GOOD";
   }
 
   /** Start recording a session's telemetry. */
@@ -54,12 +68,22 @@ export class HistorianRecorder {
     // Subscribe to all variable data in the session
     const topic = sessionDataWildcard(unsContext, sessionId);
     this.mqttClient.onVariable((participantId, variableName, value) => {
+      if (this.deadbandAbs > 0) {
+        const key = `${participantId}::${variableName}`;
+        const prev = this.lastRecorded.get(key);
+        if (prev !== undefined && Math.abs(value - prev) < this.deadbandAbs) {
+          return;
+        }
+        this.lastRecorded.set(key, value);
+      }
+
       this.buffer.push({
         time: new Date(),
         sessionId,
         participantId,
         variableName,
         value,
+        quality: this.defaultQuality,
       });
 
       if (this.buffer.length >= this.batchSize) {
@@ -94,22 +118,35 @@ export class HistorianRecorder {
     const batch = this.buffer.splice(0, this.buffer.length);
 
     try {
-      // Build a multi-row INSERT for the batch
-      const values: unknown[] = [];
-      const placeholders: string[] = [];
-      let paramIdx = 1;
+      if (this.useUnnestBulkInsert) {
+        const times = batch.map((p) => p.time);
+        const sessions = batch.map((p) => p.sessionId);
+        const participants = batch.map((p) => p.participantId);
+        const variables = batch.map((p) => p.variableName);
+        const vals = batch.map((p) => p.value);
+        await this.pool.query(
+          `INSERT INTO telemetry (time, session_id, participant_id, variable_name, value)
+           SELECT * FROM UNNEST($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::double precision[])`,
+          [times, sessions, participants, variables, vals],
+        );
+      } else {
+        // Build a multi-row INSERT for the batch
+        const values: unknown[] = [];
+        const placeholders: string[] = [];
+        let paramIdx = 1;
 
-      for (const point of batch) {
-        placeholders.push(`($${paramIdx}, $${paramIdx + 1}, $${paramIdx + 2}, $${paramIdx + 3}, $${paramIdx + 4})`);
-        values.push(point.time, point.sessionId, point.participantId, point.variableName, point.value);
-        paramIdx += 5;
+        for (const point of batch) {
+          placeholders.push(`($${paramIdx}, $${paramIdx + 1}, $${paramIdx + 2}, $${paramIdx + 3}, $${paramIdx + 4})`);
+          values.push(point.time, point.sessionId, point.participantId, point.variableName, point.value);
+          paramIdx += 5;
+        }
+
+        await this.pool.query(
+          `INSERT INTO telemetry (time, session_id, participant_id, variable_name, value)
+           VALUES ${placeholders.join(", ")}`,
+          values,
+        );
       }
-
-      await this.pool.query(
-        `INSERT INTO telemetry (time, session_id, participant_id, variable_name, value)
-         VALUES ${placeholders.join(", ")}`,
-        values,
-      );
     } catch (err) {
       console.error("[historian] Failed to flush telemetry batch:", err);
       // Re-enqueue on failure (with a cap to prevent memory exhaustion)

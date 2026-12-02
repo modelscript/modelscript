@@ -18,6 +18,7 @@ export {
 export * from "./grammar/index.js";
 export { rocetsLanguage } from "./language.js";
 export { RocetsErrorCode, lintRocets, type RocetsDiagnostic } from "./lints/index.js";
+export * from "./ml/rocets-rlvr-benchmark.js";
 
 export * from "./indexing.js";
 export * from "./lsp-actions.js";

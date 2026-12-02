@@ -486,6 +486,9 @@ export function getUnsupportedWasmReasons(
   if (cst && hasConnectionsOrEqualityConstraintCst(cst)) {
     reasons.push("overconstrained-connections");
   }
+  if (cst && cstHasKeywordToken(cst, "$overload")) {
+    reasons.push("overload-function");
+  }
 
   const children = ctx.db.childrenOf(classId);
   for (const child of children) {

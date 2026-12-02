@@ -107,10 +107,14 @@ export async function runPcbDialectPipeline(
     solderMaskColor?: PcbSolderMaskColor | undefined;
     detailLevel?: PcbDetailLevel | undefined;
     heatmapEnabled?: boolean | undefined;
+    layerPeelMm?: number | undefined;
+    includeVrSignoffOverlays?: boolean | undefined;
   },
 ): Promise<PcbDialectSceneAndTapeout> {
   const boardName = options?.activeFileName?.replace(/\.[^.]+$/, "") || "PCB_Board";
   const heatmapEnabled = Boolean(options?.heatmapEnabled);
+  const layerPeelMm = options?.layerPeelMm ?? 0;
+  const includeVrSignoffOverlays = options?.includeVrSignoffOverlays !== false;
   const tapeoutOpts: PcbTapeoutOptions = {
     boardName,
     drcPreset: options?.drcPreset ?? "standard",
@@ -127,12 +131,14 @@ export async function runPcbDialectPipeline(
       { extractSchematicNetlist },
       { extractHierarchicalNetlist, extractSheetRefs },
       { extractBoardParasitics },
+      { applyLayerPeelTo3dComponents, buildKiCadVrSignoffOverlays },
     ] = await Promise.all([
       import("@modelscript/kicad/parser"),
       import("@modelscript/kicad/cad-bridge"),
       import("@modelscript/kicad/schematic-netlist"),
       import("@modelscript/kicad/hierarchy"),
       import("@modelscript/kicad/parasitics"),
+      import("@modelscript/kicad/vr-overlays"),
     ]);
 
     const trimmed = source.trimStart();
@@ -193,8 +199,38 @@ export async function runPcbDialectPipeline(
       netHeatmap = Object.keys(rawScores).length > 0 ? normalizeHeatmapScores(rawScores) : computeLayoutHeatmap(layout);
     }
     const tapeout = runPcbTapeout(layout, { ...tapeoutOpts, netHeatmap, sourceFormat: "KiCad PCB" });
-    const { components, tour, callouts } = toCadScene(tapeout.scene3d);
-    return { dialect, components, tour, callouts, tapeout, gerberSummary: null };
+    const sceneConverted = toCadScene(tapeout.scene3d);
+    const peeledComponents =
+      layerPeelMm > 0
+        ? applyLayerPeelTo3dComponents(sceneConverted.components, layerPeelMm)
+        : sceneConverted.components;
+    let mergedCallouts = sceneConverted.callouts;
+    if (includeVrSignoffOverlays) {
+      try {
+        const vrOverlays = buildKiCadVrSignoffOverlays(board);
+        const overlayCallouts: CalloutPin3D[] = vrOverlays.pins.map((pin) => ({
+          id: pin.id,
+          code: pin.kind.toUpperCase(),
+          label: pin.title,
+          detail: pin.detail,
+          anchor: pin.position,
+          labelOffset: [0, 1.8, 0] as const,
+          accentColor: pin.color,
+          ...((pin.refDes ?? pin.netName) ? { subsystemId: pin.refDes ?? pin.netName } : {}),
+        }));
+        mergedCallouts = [...mergedCallouts, ...overlayCallouts];
+      } catch {
+        // Keep base scene callouts if signoff overlay synthesis throws on partial input
+      }
+    }
+    return {
+      dialect,
+      components: peeledComponents,
+      tour: sceneConverted.tour,
+      callouts: mergedCallouts,
+      tapeout,
+      gerberSummary: null,
+    };
   }
 
   if (dialect === "atopile") {

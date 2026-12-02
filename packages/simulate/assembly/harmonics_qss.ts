@@ -4,55 +4,7 @@
  * AssemblyScript Harmonics Sweep, QSS1 Linear Event Integrator, and Batched SDE Ensemble Kernels.
  */
 
-function solveRealBlock(aPtr: usize, bPtr: usize, n: i32, outXPtr: usize): bool {
-  for (let k: i32 = 0; k < n; k++) {
-    let pivotRow = k;
-    let pivotVal = Math.abs(load<f64>(aPtr + (<usize>(k * n + k) << 3)));
-    for (let i: i32 = k + 1; i < n; i++) {
-      const v = Math.abs(load<f64>(aPtr + (<usize>(i * n + k) << 3)));
-      if (v > pivotVal) {
-        pivotVal = v;
-        pivotRow = i;
-      }
-    }
-    if (pivotVal < 1e-14) return false;
-    if (pivotRow != k) {
-      for (let j: i32 = k; j < n; j++) {
-        const o1 = aPtr + (<usize>(k * n + j) << 3);
-        const o2 = aPtr + (<usize>(pivotRow * n + j) << 3);
-        const tmp = load<f64>(o1);
-        store<f64>(o1, load<f64>(o2));
-        store<f64>(o2, tmp);
-      }
-      const r1 = bPtr + (<usize>k << 3);
-      const r2 = bPtr + (<usize>pivotRow << 3);
-      const tr = load<f64>(r1);
-      store<f64>(r1, load<f64>(r2));
-      store<f64>(r2, tr);
-    }
-
-    const diag = load<f64>(aPtr + (<usize>(k * n + k) << 3));
-    for (let i: i32 = k + 1; i < n; i++) {
-      const factor = load<f64>(aPtr + (<usize>(i * n + k) << 3)) / diag;
-      store<f64>(aPtr + (<usize>(i * n + k) << 3), 0.0);
-      for (let j: i32 = k + 1; j < n; j++) {
-        const oij = aPtr + (<usize>(i * n + j) << 3);
-        store<f64>(oij, load<f64>(oij) - factor * load<f64>(aPtr + (<usize>(k * n + j) << 3)));
-      }
-      const ri = bPtr + (<usize>i << 3);
-      store<f64>(ri, load<f64>(ri) - factor * load<f64>(bPtr + (<usize>k << 3)));
-    }
-  }
-
-  for (let i: i32 = n - 1; i >= 0; i--) {
-    let sum = load<f64>(bPtr + (<usize>i << 3));
-    for (let j: i32 = i + 1; j < n; j++) {
-      sum -= load<f64>(aPtr + (<usize>(i * n + j) << 3)) * load<f64>(outXPtr + (<usize>j << 3));
-    }
-    store<f64>(outXPtr + (<usize>i << 3), sum / load<f64>(aPtr + (<usize>(i * n + i) << 3)));
-  }
-  return true;
-}
+import { solveDenseLinearInPlace as solveRealBlock } from "../../wasm-core/assembly/linalg/dense";
 
 /**
  * Solves complex harmonic nodal admittance system (G + jB)(V_re + jV_im) = (I_re + jI_im)

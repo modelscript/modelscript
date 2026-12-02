@@ -5,6 +5,12 @@
  * and Gas-Phase Batch Reactor ODE Solver.
  */
 
+import {
+  kineticsEvalArrheniusBatchWasm,
+  kineticsEvalFalloffTroeBatchWasm,
+  kineticsEvalNasa7BatchWasm,
+  solveDenseLinear,
+} from "@modelscript/runtime";
 import type { ArrheniusRate, CanteraDocument, Nasa7Polynomial, TroeFalloff } from "../types.js";
 
 /** Universal gas constant R [J/(mol*K)] */
@@ -351,52 +357,182 @@ export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReact
   const speciesCp = new Float64Array(nSpecies);
   const hasThermo = new Uint8Array(nSpecies);
 
+  // Prepack NASA-7 thermo batch buffers for species with thermo polynomials
+  const thermoSpeciesIndices: number[] = [];
+  for (let i = 0; i < nSpecies; i++) {
+    if (speciesThermos[i]) {
+      hasThermo[i] = 1;
+      thermoSpeciesIndices.push(i);
+    }
+  }
+  const nThermoSpecies = thermoSpeciesIndices.length;
+  const useThermoBatch = nThermoSpecies >= 4;
+  const thermoCoeffs = useThermoBatch ? new Float64Array(nThermoSpecies * 14) : null;
+  const thermoTMid = useThermoBatch ? new Float64Array(nThermoSpecies) : null;
+  if (useThermoBatch) {
+    for (let k = 0; k < nThermoSpecies; k++) {
+      const thDef = speciesThermos[thermoSpeciesIndices[k]!]!;
+      thermoTMid![k] = thDef.Tmid;
+      const base = k * 14;
+      for (let c = 0; c < 7; c++) {
+        thermoCoeffs![base + c] = thDef.lowCoeffs[c] ?? 0;
+        thermoCoeffs![base + 7 + c] = thDef.highCoeffs[c] ?? 0;
+      }
+    }
+  }
+
+  // Prepack Arrhenius & Falloff/Troe batch buffers
+  const nRxns = compiledRxns.length;
+  const useRxnBatch = nRxns >= 4;
+  const rxnA = useRxnBatch ? new Float64Array(nRxns) : null;
+  const rxnB = useRxnBatch ? new Float64Array(nRxns) : null;
+  const rxnEa = useRxnBatch ? new Float64Array(nRxns) : null;
+  const rxnKInf = useRxnBatch ? new Float64Array(nRxns) : null;
+  const rxnMEff = useRxnBatch ? new Float64Array(nRxns) : null;
+  const falloffRxnIndices: number[] = [];
+  if (useRxnBatch) {
+    for (let r = 0; r < nRxns; r++) {
+      const rxn = compiledRxns[r]!;
+      rxnA![r] = rxn.rateConstant.A;
+      rxnB![r] = rxn.rateConstant.b;
+      rxnEa![r] = rxn.rateConstant.Ea;
+      if (rxn.type === "falloff") {
+        falloffRxnIndices.push(r);
+      }
+    }
+  }
+  const nFalloff = falloffRxnIndices.length;
+  const useFalloffBatch = useRxnBatch && nFalloff >= 1;
+  const falloffKInf = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffALow = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffBLow = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffEaLow = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffTroeParams = useFalloffBatch ? new Float64Array(nFalloff * 4) : null;
+  const falloffMEff = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffHasTroe = useFalloffBatch ? new Uint8Array(nFalloff) : null;
+  const falloffKfOut = useFalloffBatch ? new Float64Array(nFalloff) : null;
+  const falloffSlotOfRxn = useFalloffBatch ? new Int32Array(nRxns).fill(-1) : null;
+  if (useFalloffBatch) {
+    for (let f = 0; f < nFalloff; f++) {
+      const rIdx = falloffRxnIndices[f]!;
+      falloffSlotOfRxn![rIdx] = f;
+      const rxn = compiledRxns[rIdx]!;
+      const lrc = rxn.lowRateConstant ?? rxn.rateConstant;
+      falloffALow![f] = lrc.A;
+      falloffBLow![f] = lrc.b;
+      falloffEaLow![f] = lrc.Ea;
+      if (rxn.troe) {
+        falloffHasTroe![f] = 1;
+        falloffTroeParams![4 * f] = rxn.troe.A;
+        falloffTroeParams![4 * f + 1] = rxn.troe.T3;
+        falloffTroeParams![4 * f + 2] = rxn.troe.T1;
+        falloffTroeParams![4 * f + 3] = rxn.troe.T2 ?? 0.0;
+      }
+    }
+  }
+
   const evalRhs = (stateVec: Float64Array, dydt: Float64Array): void => {
     const T = Math.max(100.0, Math.min(10000.0, isAdiabatic ? (stateVec[nSpecies] ?? T0) : T0));
     dydt.fill(0);
 
-    for (let i = 0; i < nSpecies; i++) {
-      const thDef = speciesThermos[i];
-      if (thDef) {
-        const th = evaluateNasa7Thermo(thDef, T);
-        speciesG0[i] = th.g_J_mol;
-        speciesH[i] = th.h_J_mol;
-        speciesCp[i] = th.cp_J_molK;
-        hasThermo[i] = 1;
-      } else {
-        hasThermo[i] = 0;
+    if (useThermoBatch) {
+      const thBatch = kineticsEvalNasa7BatchWasm(thermoCoeffs!, nThermoSpecies, T, thermoTMid!);
+      for (let k = 0; k < nThermoSpecies; k++) {
+        const i = thermoSpeciesIndices[k]!;
+        speciesG0[i] = thBatch.g[k]!;
+        speciesH[i] = thBatch.h[k]!;
+        speciesCp[i] = thBatch.cp[k]!;
+      }
+    } else {
+      for (let i = 0; i < nSpecies; i++) {
+        const thDef = speciesThermos[i];
+        if (thDef) {
+          const th = evaluateNasa7Thermo(thDef, T);
+          speciesG0[i] = th.g_J_mol;
+          speciesH[i] = th.h_J_mol;
+          speciesCp[i] = th.cp_J_molK;
+          hasThermo[i] = 1;
+        } else {
+          hasThermo[i] = 0;
+        }
       }
     }
 
     const invRT = 1.0 / (GAS_CONSTANT_R * T);
     const stdConc = STANDARD_PRESSURE_PA * invRT; // mol/m^3
 
+    if (useRxnBatch) {
+      kineticsEvalArrheniusBatchWasm(rxnA!, rxnB!, rxnEa!, T, rxnKInf!);
+      for (let rIdx = 0; rIdx < nRxns; rIdx++) {
+        const rxn = compiledRxns[rIdx]!;
+        let mEff = 1.0;
+        if (rxn.type === "three-body" || rxn.type === "falloff") {
+          mEff = 0.0;
+          const effArr = rxn.effArr;
+          for (let i = 0; i < nSpecies; i++) {
+            const ci = stateVec[i] ?? 0;
+            if (ci > 0) mEff += (effArr[i] ?? 1.0) * ci;
+          }
+        }
+        rxnMEff![rIdx] = mEff;
+        const fSlot = useFalloffBatch ? falloffSlotOfRxn![rIdx]! : -1;
+        if (fSlot >= 0) {
+          falloffKInf![fSlot] = rxnKInf![rIdx]!;
+          falloffMEff![fSlot] = mEff;
+        }
+      }
+      if (useFalloffBatch) {
+        kineticsEvalFalloffTroeBatchWasm(
+          falloffKInf!,
+          falloffALow!,
+          falloffBLow!,
+          falloffEaLow!,
+          falloffTroeParams!,
+          falloffMEff!,
+          falloffHasTroe!,
+          T,
+          falloffKfOut!,
+        );
+      }
+    }
+
     for (let rIdx = 0; rIdx < compiledRxns.length; rIdx++) {
       const rxn = compiledRxns[rIdx]!;
 
-      let mEff = 1.0;
-      if (rxn.type === "three-body" || rxn.type === "falloff") {
-        mEff = 0.0;
-        const effArr = rxn.effArr;
-        for (let i = 0; i < nSpecies; i++) {
-          const ci = stateVec[i] ?? 0;
-          if (ci > 0) mEff += (effArr[i] ?? 1.0) * ci;
+      let kf: number;
+      if (useRxnBatch) {
+        if (rxn.type === "falloff") {
+          kf = falloffKfOut![falloffSlotOfRxn![rIdx]!]!;
+        } else if (rxn.type === "three-body") {
+          kf = rxnKInf![rIdx]! * rxnMEff![rIdx]!;
+        } else {
+          kf = rxnKInf![rIdx]!;
         }
-      }
+      } else {
+        let mEff = 1.0;
+        if (rxn.type === "three-body" || rxn.type === "falloff") {
+          mEff = 0.0;
+          const effArr = rxn.effArr;
+          for (let i = 0; i < nSpecies; i++) {
+            const ci = stateVec[i] ?? 0;
+            if (ci > 0) mEff += (effArr[i] ?? 1.0) * ci;
+          }
+        }
 
-      const rc = rxn.rateConstant;
-      let kf = rc.A * Math.pow(T, rc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -rc.Ea * invRT)));
-      if (rxn.type === "three-body") {
-        kf *= mEff;
-      } else if (rxn.type === "falloff") {
-        const kInf = kf;
-        const lrc = rxn.lowRateConstant;
-        const k0 = lrc
-          ? lrc.A * Math.pow(T, lrc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -lrc.Ea * invRT)))
-          : kInf;
-        const Pr = kInf > 0 ? (k0 * mEff) / kInf : 0.0;
-        const fBroad = rxn.troe ? evaluateTroeBroadeningFactor(rxn.troe, T, Pr) : 1.0;
-        kf = kInf * (Pr / (1.0 + Pr)) * fBroad;
+        const rc = rxn.rateConstant;
+        kf = rc.A * Math.pow(T, rc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -rc.Ea * invRT)));
+        if (rxn.type === "three-body") {
+          kf *= mEff;
+        } else if (rxn.type === "falloff") {
+          const kInf = kf;
+          const lrc = rxn.lowRateConstant;
+          const k0 = lrc
+            ? lrc.A * Math.pow(T, lrc.b) * Math.exp(Math.max(-700.0, Math.min(700.0, -lrc.Ea * invRT)))
+            : kInf;
+          const Pr = kInf > 0 ? (k0 * mEff) / kInf : 0.0;
+          const fBroad = rxn.troe ? evaluateTroeBroadeningFactor(rxn.troe, T, Pr) : 1.0;
+          kf = kInf * (Pr / (1.0 + Pr)) * fBroad;
+        }
       }
 
       let ropFwd = kf;
@@ -572,11 +708,15 @@ export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReact
           rhs[i] = h * (f0[i] ?? 0);
         }
 
-        if (!luFactor(lu, piv, odeDim)) {
-          h *= 0.25;
-          continue;
+        if (odeDim >= 8) {
+          k1.set(solveDenseLinear(lu, rhs, odeDim));
+        } else {
+          if (!luFactor(lu, piv, odeDim)) {
+            h *= 0.25;
+            continue;
+          }
+          luSolve(lu, piv, rhs, k1, odeDim);
         }
-        luSolve(lu, piv, rhs, k1, odeDim);
 
         let stage1Bad = false;
         for (let i = 0; i < nSpecies; i++) {
@@ -604,7 +744,11 @@ export function solveCanteraReactor(doc: CanteraDocument, options?: CanteraReact
         for (let i = 0; i < odeDim; i++) {
           rhs[i] = h * (f1[i] ?? 0) - 2.0 * (k1[i] ?? 0);
         }
-        luSolve(lu, piv, rhs, k2, odeDim);
+        if (odeDim >= 8) {
+          k2.set(solveDenseLinear(lu, rhs, odeDim));
+        } else {
+          luSolve(lu, piv, rhs, k2, odeDim);
+        }
 
         let stage2Bad = false;
         let errSq = 0.0;

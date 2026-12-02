@@ -40,6 +40,9 @@
       "path": "../dsl"
     },
     {
+      "path": "../eda"
+    },
+    {
       "path": "../../languages/epanet"
     },
     {
@@ -107,6 +110,9 @@
     },
     {
       "path": "../runtime"
+    },
+    {
+      "path": "../scada"
     },
     {
       "path": "../../languages/scl"

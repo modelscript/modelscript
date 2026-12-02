@@ -16,6 +16,7 @@
  */
 
 import { dotFloat64 } from "@modelscript/runtime";
+import { wasmJacobiSmoothF64, wasmPcgJacobiSolve, wasmSpmvCsrF64 } from "../wasm/simulate-wasm.js";
 
 export interface CsrMatrix {
   readonly n: number;
@@ -89,6 +90,9 @@ interface AmgLevel {
 /** Sparse matrix-vector product y = A * x for square CSR matrix A. */
 export function spmvCsr(A: CsrMatrix, x: Float64Array, y: Float64Array): void {
   const { n, rowOffsets, colIndices, values } = A;
+  if (n >= 64 && wasmSpmvCsrF64(n, rowOffsets, colIndices, values, x, y)) {
+    return;
+  }
   for (let i = 0; i < n; i++) {
     let sum = 0.0;
     const start = rowOffsets[i]!;
@@ -687,6 +691,12 @@ export class SmoothedAggregationAmg {
 
     if (this.smootherType === "jacobi") {
       const omega = level.omegaSmooth;
+      if (
+        n >= 64 &&
+        wasmJacobiSmoothF64(n, A.rowOffsets, A.colIndices, A.values, invDiag, b, x, omega, this.smootherSweeps)
+      ) {
+        return;
+      }
       for (let s = 0; s < this.smootherSweeps; s++) {
         spmvCsr(A, x, res);
         for (let i = 0; i < n; i++) {
@@ -819,6 +829,13 @@ export function solvePcgJacobi(A: CsrMatrix, b: Float64Array, options: PcgOption
   for (let i = 0; i < A.n; i++) {
     const d = diag[i]!;
     invDiag[i] = Math.abs(d) > 1e-30 ? 1.0 / d : 1.0;
+  }
+  if (A.n >= 64) {
+    const x = options.x0 ? new Float64Array(options.x0) : new Float64Array(A.n);
+    const tol = options.tolerance ?? 1e-8;
+    const maxIter = options.maxIterations ?? 1000;
+    const wasmRes = wasmPcgJacobiSolve(A.n, A.rowOffsets, A.colIndices, A.values, invDiag, b, x, tol, maxIter);
+    if (wasmRes) return wasmRes;
   }
   return runPcg(
     A,

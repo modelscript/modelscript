@@ -90,6 +90,7 @@
     "@modelscript/rocets": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/sbml": "workspace:*",
+    "@modelscript/scada": "workspace:*",
     "@modelscript/sima": "workspace:*",
     "@modelscript/simpack": "workspace:*",
     "@modelscript/simulate": "workspace:*",

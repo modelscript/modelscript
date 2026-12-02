@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DAEBuilder, type DaeDiagnostic, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
+import {
+  DAEBuilder,
+  inferArenaExprVarType,
+  varTypeName,
+  type DaeDiagnostic,
+  type SymbolEntry,
+  type SymbolId,
+} from "@modelscript/runtime";
 import type { SyntaxNode } from "../../../../../src-gen/bindings.js";
 import { BUILTIN_FUNCTIONS } from "../../../../builtins.js";
 import { ModelicaErrorCode } from "../../../../errors.js";
@@ -574,6 +581,165 @@ export function resolveAndFlattenFunctionCall(
         fnName = targetCtorName ?? (ctorFn.name || cleanFnName);
       }
     } else if (matchingFnSym && flattener.isFunctionSym?.(matchingFnSym)) {
+      const getOverloadShortSpec = (sym: SymbolEntry): SyntaxNode | null => {
+        const cst = db.cstNode(sym.id) as SyntaxNode | null;
+        if (!cst) return null;
+        const spec =
+          cst.type === "short_class_specifier"
+            ? cst
+            : (cst.namedChildren?.find((c) => c.type === "short_class_specifier") ??
+              cst.namedChildren
+                ?.find((c) => c.type === "class_specifier")
+                ?.namedChildren?.find((c) => c.type === "short_class_specifier") ??
+              null);
+        if (spec?.children?.some((c) => c.text === "$overload")) return spec;
+        return null;
+      };
+      if (getOverloadShortSpec(matchingFnSym)) {
+        const collectedCands: SymbolEntry[] = [];
+        const visitedOv = new Set<SymbolId>();
+        const collectOvCands = (ovSym: SymbolEntry) => {
+          if (visitedOv.has(ovSym.id)) return;
+          visitedOv.add(ovSym.id);
+          const ovSpec = getOverloadShortSpec(ovSym);
+          if (!ovSpec) {
+            collectedCands.push(ovSym);
+            return;
+          }
+          const lookupScope = ovSym.parentId ?? enclosingScopeId;
+          for (const ch of ovSpec.namedChildren ?? []) {
+            if (ch.type !== "type_specifier") continue;
+            const targetName = ch.text.trim();
+            const resolved =
+              (lookupScope != null ? db.query<NameResolver | null>("resolveName", lookupScope)?.(targetName) : null) ??
+              db.byName(targetName.split(".").pop()!).find((e) => flattener.isFunctionSym?.(e)) ??
+              null;
+            if (resolved) collectOvCands(resolved);
+          }
+        };
+        collectOvCands(matchingFnSym);
+
+        const rawArgTexts: string[] = [];
+        const callArgsNode = node.namedChildren?.find(
+          (c) => c.type === "function_call_args" || c.type === "function_arguments",
+        );
+        if (callArgsNode) {
+          const collectArgTexts = (cn: SyntaxNode) => {
+            if (cn.type === "function_argument" || cn.type === "named_argument") {
+              rawArgTexts.push(cn.text.trim());
+              return;
+            }
+            for (const sub of cn.namedChildren ?? []) collectArgTexts(sub);
+          };
+          collectArgTexts(callArgsNode);
+        }
+        const argTypes = argExprIds.map((id) => {
+          const vt = inferArenaExprVarType(dae, id);
+          return vt !== null && vt !== undefined ? varTypeName(vt) : "Real";
+        });
+
+        type OvCand = {
+          sym: SymbolEntry;
+          sig: string;
+          inputs: { name: string; type: string; defaultVal?: string | undefined }[];
+        };
+        const candInfos: OvCand[] = collectedCands.map((candSym) => {
+          const inputs: { name: string; type: string; defaultVal?: string | undefined }[] = [];
+          const outputs: { name: string; type: string }[] = [];
+          for (const ch of db.childrenOf(candSym.id) ?? []) {
+            if (ch.kind !== "Component") continue;
+            const ci = db.query<ComponentInstanceData>("componentInstance", ch.id);
+            const chCst = db.cstNode(ch.id) as SyntaxNode | null;
+            let defaultVal = ci?.modification?.bindingExpression?.text?.trim();
+            if (!defaultVal && chCst) {
+              const eqIdx = chCst.text.indexOf("=");
+              if (eqIdx >= 0)
+                defaultVal = chCst.text
+                  .slice(eqIdx + 1)
+                  .replace(/;\s*$/, "")
+                  .trim();
+            }
+            const tName = ci?.typeSpecifier ?? "Real";
+            if (ci?.causality === "input") {
+              inputs.push({ name: ch.name, type: tName, ...(defaultVal ? { defaultVal } : {}) });
+            } else if (ci?.causality === "output") {
+              outputs.push({ name: ch.name, type: tName });
+            }
+          }
+          const qName = getSymbolQualifiedName(db, candSym.id);
+          const inStr = inputs.map((p) => `${p.type} ${p.name}${p.defaultVal ? ` = ${p.defaultVal}` : ""}`).join(", ");
+          const outStr =
+            outputs.length === 0
+              ? "()"
+              : outputs.length === 1
+                ? outputs[0]!.type
+                : `(${outputs.map((o) => o.type).join(", ")})`;
+          return { sym: candSym, sig: `${qName}(${inStr}) => ${outStr}`, inputs };
+        });
+
+        const exactMatches: OvCand[] = [];
+        const convertedMatches: OvCand[] = [];
+        for (const c of candInfos) {
+          if (argExprIds.length > c.inputs.length) continue;
+          let missingRequired = false;
+          for (let k = argExprIds.length; k < c.inputs.length; k++) {
+            if (!c.inputs[k]!.defaultVal) {
+              missingRequired = true;
+              break;
+            }
+          }
+          if (missingRequired) continue;
+          let exact = true;
+          let compatible = true;
+          for (let k = 0; k < argExprIds.length; k++) {
+            const gotT = argTypes[k]!;
+            const expT = c.inputs[k]!.type;
+            if (gotT === expT) continue;
+            if (gotT === "Integer" && expT === "Real") {
+              exact = false;
+              continue;
+            }
+            compatible = false;
+            break;
+          }
+          if (compatible) {
+            if (exact) exactMatches.push(c);
+            else convertedMatches.push(c);
+          }
+        }
+        const bestMatches = exactMatches.length > 0 ? exactMatches : convertedMatches;
+        const ovQual = getSymbolQualifiedName(db, matchingFnSym.id);
+        const formattedArgs = argTypes.map((t, idx) => `/*${t}*/ ${rawArgTexts[idx] ?? ""}`).join(", ");
+        if (bestMatches.length === 0) {
+          const callRange = getClauseOrCallDiagRange(node, true);
+          const candLines = candInfos.map((c) => `  ${c.sig}`).join("\n");
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.NO_MATCHING_OPERATOR_FUNCTION.code,
+            message: `No matching function found for ${ovQual}(${formattedArgs}).\nCandidates are:\n${candLines}`,
+            range: callRange,
+          });
+          return { handledExprId: -1 };
+        }
+        if (bestMatches.length > 1) {
+          const callRange = getClauseOrCallDiagRange(node, true);
+          const candLines = bestMatches
+            .slice()
+            .reverse()
+            .map((c) => `  ${c.sig}`)
+            .join("\n");
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.AMBIGUOUS_OPERATOR_OVERLOAD.code,
+            message: `Ambiguous matching functions found for ${ovQual}(${formattedArgs}).\nCandidates are:\n${candLines}`,
+            range: callRange,
+          });
+          return { handledExprId: -1 };
+        }
+        matchingFnSym = bestMatches[0]!.sym;
+        fnName = matchingFnSym.name;
+        specializedQualifiedName = getSymbolQualifiedName(db, matchingFnSym.id);
+      }
       const isOuterFn = isOuterFunctionSymbol(db, matchingFnSym);
       const hasInnerMatch = isOuterFn && hasMatchingInnerFunction(db, flattener, matchingFnSym.name ?? fnName);
       if (flattener.isClassPartial?.(matchingFnSym.id) && !(isOuterFn && hasInnerMatch)) {
@@ -760,9 +926,33 @@ export function resolveAndFlattenFunctionCall(
         cleanFnName === "Integer" ||
         cleanFnName === "Boolean";
       if (!isBuiltin) {
+        if (cleanFnName === "connect") {
+          let cur: SyntaxNode | null = node;
+          while (cur) {
+            if (cur.type === "algorithm_section" || cur.type === "ERROR" || cur.hasError) {
+              return { handledExprId: -1 };
+            }
+            cur = cur.parent;
+          }
+        }
         const scopeId = flattener.currentFlatteningFunctionId ?? flattener.currentRootClassId;
         const scopeName = (scopeId ? db.symbol(scopeId)?.name : "") ?? "";
         const callRange = getClauseOrCallDiagRange(node, false);
+        const curScopeForComp = flattener.currentClassId ?? scopeId;
+        if (parts.length === 1 && curScopeForComp && !dae.extensionMetadata?.["isOldFrontend"]) {
+          const compSym =
+            db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", curScopeForComp)?.(cleanFnName) ??
+            db.query<(n: string) => SymbolEntry | null>("resolveName", curScopeForComp)?.(cleanFnName);
+          if (compSym && compSym.kind === "Component") {
+            dae.diagnostics.push({
+              severity: "error",
+              code: ModelicaErrorCode.EXPECTED_FUNCTION_FOUND_COMPONENT.code,
+              message: ModelicaErrorCode.EXPECTED_FUNCTION_FOUND_COMPONENT.message(cleanFnName),
+              range: callRange,
+            });
+            return { handledExprId: -1 };
+          }
+        }
         dae.diagnostics.push({
           severity: "error",
           code: ModelicaErrorCode.CLASS_NOT_FOUND.code,

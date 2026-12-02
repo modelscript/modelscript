@@ -627,8 +627,37 @@ class VhdlRecursiveParser {
     }
 
     if (this.checkKw("array")) {
+      this.advance();
+      let arrayRange: VhdlRange | undefined;
+      if (this.matchSym("(")) {
+        // Check whether this is an unconstrained `natural range <>` vs bounded `(L to|downto R)`
+        let hasBox = false;
+        for (let k = 0; k < 8; k++) {
+          const tk = this.peek(k);
+          if (tk.kind === "eof" || (tk.kind === "symbol" && tk.value === ")")) break;
+          if (tk.kind === "symbol" && tk.value === "<>") {
+            hasBox = true;
+            break;
+          }
+        }
+        if (!hasBox) {
+          arrayRange = this.parseRange();
+        }
+        while (!this.isEof() && !this.checkSym(")")) this.advance();
+        this.matchSym(")");
+      }
+      let baseType: VhdlTypeRef | undefined;
+      if (this.matchKw("of")) {
+        baseType = this.parseTypeRef();
+      }
       this.syncToSemicolon();
-      return { name: nameTok.value, kind: "array", span: mergeSpan(start.span, this.peek().span) };
+      return {
+        name: nameTok.value,
+        kind: "array",
+        baseType,
+        arrayRange,
+        span: mergeSpan(start.span, this.peek().span),
+      };
     }
 
     this.syncToSemicolon();
@@ -1303,6 +1332,7 @@ class VhdlRecursiveParser {
           lower === "unsigned" ||
           lower === "signed" ||
           lower === "std_logic_vector" ||
+          lower === "std_ulogic_vector" ||
           lower === "to_integer" ||
           lower === "to_unsigned" ||
           lower === "to_signed" ||
@@ -1310,6 +1340,8 @@ class VhdlRecursiveParser {
           lower === "to_stdlogicvector" ||
           lower === "conv_integer" ||
           lower === "conv_std_logic_vector" ||
+          lower === "shift_right" ||
+          lower === "shift_left" ||
           lower === "resize"
         ) {
           return { kind: "call", name: tok.value, args: [first], span: tok.span };

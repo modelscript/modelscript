@@ -438,4 +438,318 @@ describe("KiCad Advanced ECAD MCP Tools", () => {
     assert.strictEqual(payload.proofManifest.isCertifiedCompliant, true);
     assert.ok(payload.repairedSource.includes("(kicad_pcb"));
   });
+
+  it("ecad_kicad_autoroute routes an unrouted KiCad board cleanly", async () => {
+    const tool = tools["ecad_kicad_autoroute"];
+    assert.ok(tool, "ecad_kicad_autoroute must be registered");
+
+    const unroutedBoard = `(kicad_pcb
+  (version 20240108)
+  (layers
+    (0 "F.Cu" signal)
+    (31 "B.Cu" signal)
+    (44 "Edge.Cuts" user)
+  )
+  (net 0 "")
+  (net 1 "SIG_A")
+  (gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts") (width 0.1))
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 5 10)
+    (property "Reference" "R1" (at 0 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "SIG_A"))
+  )
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 15 10)
+    (property "Reference" "R2" (at 0 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "SIG_A"))
+  )
+)`;
+    const res = await tool.handler({
+      boardSource: unroutedBoard,
+      gridStepMm: 0.25,
+      trackWidthMm: 0.25,
+      clearanceMm: 0.2,
+    });
+    assert.ok(!res.isError, `Unexpected error: ${res.content[0]?.text}`);
+    const payload = JSON.parse(res.content[0]!.text) as {
+      report: {
+        converged: boolean;
+        routedNets: string[];
+        unroutedConnections: number;
+        totalSegments: number;
+      };
+      routedSource: string;
+    };
+    assert.strictEqual(payload.report.converged, true);
+    assert.ok(payload.report.routedNets.includes("SIG_A"));
+    assert.strictEqual(payload.report.unroutedConnections, 0);
+    assert.ok(payload.report.totalSegments > 0);
+    assert.ok(payload.routedSource.includes("(segment"));
+  });
+
+  it("ecad_kicad_supply_chain enriches BOM with pricing, matching, and CSV exports", async () => {
+    const tool = tools["ecad_kicad_supply_chain"];
+    assert.ok(tool, "ecad_kicad_supply_chain must be registered");
+
+    const bomBoard = `(kicad_pcb
+  (version 20240108)
+  (layers
+    (0 "F.Cu" signal)
+    (31 "B.Cu" signal)
+    (44 "Edge.Cuts" user)
+  )
+  (net 0 "")
+  (net 1 "VCC")
+  (net 2 "GND")
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 10 10)
+    (property "Reference" "R1")
+    (property "Value" "10k")
+    (property "MPN" "RC0603FR-0710KL")
+    (pad "1" smd rect (at -0.8 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "VCC"))
+    (pad "2" smd rect (at 0.8 0) (size 0.8 0.8) (layers "F.Cu") (net 2 "GND"))
+  )
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 20 10)
+    (property "Reference" "R2")
+    (property "Value" "4.7k")
+    (property "MPN" "RC0603FR-074K7L")
+    (pad "1" smd rect (at -0.8 0) (size 0.8 0.8) (layers "F.Cu") (net 1 "VCC"))
+    (pad "2" smd rect (at 0.8 0) (size 0.8 0.8) (layers "F.Cu") (net 2 "GND"))
+  )
+)`;
+    const res = await tool.handler({
+      boardSource: bomBoard,
+      quantity: 10,
+      includeExtendedFeederFees: true,
+      preferredDistributors: ["lcsc", "digikey"],
+    });
+    assert.ok(!res.isError, `Unexpected error: ${res.content[0]?.text}`);
+    const payload = JSON.parse(res.content[0]!.text) as {
+      boardQuantity: number;
+      uniqueLines: number;
+      matchedLines: number;
+      unmatchedLines: number;
+      bomCostPerBoardUsd: number;
+      extendedFeederFeesUsd: number;
+      totalBuildCostUsd: number;
+      jlcpcbBasicCount: number;
+      jlcpcbExtendedCount: number;
+      risks: unknown[];
+      lines: Array<{ refDesList: string[]; mpn: string; unitPriceUsd: number; status: string }>;
+      jlcpcbBomCsv: string;
+      digikeyBomCsv: string;
+    };
+    assert.strictEqual(payload.boardQuantity, 10);
+    assert.strictEqual(payload.uniqueLines, 2);
+    assert.strictEqual(payload.matchedLines, 2);
+    assert.strictEqual(payload.unmatchedLines, 0);
+    assert.ok(payload.bomCostPerBoardUsd > 0);
+    assert.ok(payload.totalBuildCostUsd > 0);
+    assert.strictEqual(payload.jlcpcbBasicCount, 2);
+    assert.strictEqual(payload.lines.length, 2);
+    assert.ok(payload.jlcpcbBomCsv.includes("C25804"));
+    assert.ok(payload.digikeyBomCsv.includes("RC0603FR-0710KL"));
+  });
+
+  it("ecad_kicad_via_em audits 4-layer board signal vias and returns via EM entries", async () => {
+    const tool = tools["ecad_kicad_via_em"];
+    assert.ok(tool, "ecad_kicad_via_em must be registered");
+
+    const fourLayerViaBoard = `(kicad_pcb
+  (version 20240108)
+  (generator "pcbnew")
+  (layers
+    (0 "F.Cu" signal)
+    (1 "In1.Cu" signal)
+    (2 "In2.Cu" signal)
+    (31 "B.Cu" signal)
+  )
+  (setup
+    (stackup
+      (layer "F.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 1" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "In1.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 2" (type "core") (thickness 1.1) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "In2.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 3" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.2) (loss_tangent 0.02))
+      (layer "B.Cu" (type "copper") (thickness 0.035))
+    )
+  )
+  (net 0 "")
+  (net 1 "GND")
+  (net 2 "PCIE_TX_P")
+  (net 3 "CLK_REF")
+  (segment (start 5 10) (end 15 10) (width 0.15) (layer "F.Cu") (net 2))
+  (segment (start 15 10) (end 25 10) (width 0.15) (layer "In1.Cu") (net 2))
+  (via (at 15 10) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 2))
+  (via (at 16 10) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 1))
+  (segment (start 5 20) (end 15 20) (width 0.15) (layer "F.Cu") (net 3))
+  (segment (start 15 20) (end 25 20) (width 0.15) (layer "B.Cu") (net 3))
+  (via (at 15 20) (size 0.5) (drill 0.25) (layers "F.Cu" "B.Cu") (net 3))
+)`;
+    const res = await tool.handler({
+      boardSource: fourLayerViaBoard,
+      nyquistGHz: 25,
+      targetSignalNets: ["PCIE_TX_P"],
+    });
+    assert.ok(!res.isError, `Unexpected error: ${res.content[0]?.text}`);
+    const payload = JSON.parse(res.content[0]!.text) as {
+      nyquistGHz: number;
+      totalViasAnalyzed: number;
+      criticalVias: Array<{ netName: string; backdrillRecommended: boolean }>;
+      vias: Array<{
+        netName: string;
+        startLayer: string;
+        endLayer: string;
+        returnViaDistanceMm: number;
+        stubLengthMm: number;
+        s21AtNyquistDb: number;
+        backdrillRecommended: boolean;
+      }>;
+      warnings: string[];
+    };
+    assert.strictEqual(payload.nyquistGHz, 25);
+    assert.strictEqual(payload.totalViasAnalyzed, 1);
+    assert.strictEqual(payload.vias.length, 1);
+    assert.strictEqual(payload.vias[0]!.netName, "PCIE_TX_P");
+    assert.strictEqual(payload.vias[0]!.startLayer, "F.Cu");
+    assert.strictEqual(payload.vias[0]!.endLayer, "In1.Cu");
+    assert.ok(payload.vias[0]!.stubLengthMm > 1.0);
+    assert.ok(Number.isFinite(payload.vias[0]!.s21AtNyquistDb));
+    assert.strictEqual(payload.vias[0]!.backdrillRecommended, true);
+    assert.strictEqual(payload.criticalVias.length, 1);
+  });
+
+  it("ecad_kicad_panelize and ecad_kicad_fab_drawing produce manufacturing panel & engineering drawings", async () => {
+    const panelTool = tools["ecad_kicad_panelize"];
+    const fabTool = tools["ecad_kicad_fab_drawing"];
+    assert.ok(panelTool, "ecad_kicad_panelize must be registered");
+    assert.ok(fabTool, "ecad_kicad_fab_drawing must be registered");
+
+    const sampleBoard = `(kicad_pcb
+  (version 20240108)
+  (layers
+    (0 "F.Cu" signal)
+    (31 "B.Cu" signal)
+    (44 "Edge.Cuts" user)
+  )
+  (net 0 "")
+  (net 1 "VCC")
+  (gr_rect (start 0 0) (end 20 15) (layer "Edge.Cuts") (width 0.1))
+  (footprint "Connector_PinHeader:PinHeader_1x02" (layer "F.Cu") (at 10 8)
+    (property "Reference" "J1")
+    (property "Value" "HDR")
+    (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.9) (layers "*.Cu") (net 1 "VCC"))
+  )
+  (via (at 5 5) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))
+)`;
+
+    const panelRes = await panelTool.handler({
+      boardSource: sampleBoard,
+      rows: 2,
+      cols: 3,
+      separationStyle: "mouse-bites",
+      gapMm: 2,
+    });
+    assert.ok(!panelRes.isError, `Unexpected error: ${panelRes.content[0]?.text}`);
+    const panelPayload = JSON.parse(panelRes.content[0]!.text) as {
+      instanceCount: number;
+      fiducials: number;
+      toolingHoles: number;
+      mouseBiteDrills: number;
+      gerberFilenames: string[];
+    };
+    assert.strictEqual(panelPayload.instanceCount, 6);
+    assert.strictEqual(panelPayload.fiducials, 3);
+    assert.strictEqual(panelPayload.toolingHoles, 4);
+    assert.ok(panelPayload.mouseBiteDrills > 0);
+    assert.ok(panelPayload.gerberFilenames.length >= 4);
+
+    const fabRes = await fabTool.handler({
+      boardSource: sampleBoard,
+      title: "MCP_FAB_TEST",
+      revision: "B",
+      ipcClass: "Class 3",
+    });
+    assert.ok(!fabRes.isError, `Unexpected error: ${fabRes.content[0]?.text}`);
+    const fabPayload = JSON.parse(fabRes.content[0]!.text) as {
+      fabDrawingSvg: string;
+      assemblyDrawingSvg: string;
+      totalHoles: number;
+      componentCount: number;
+    };
+    assert.strictEqual(fabPayload.totalHoles, 2);
+    assert.strictEqual(fabPayload.componentCount, 1);
+    assert.ok(fabPayload.fabDrawingSvg.includes("MCP_FAB_TEST"));
+    assert.ok(fabPayload.assemblyDrawingSvg.includes("J1"));
+  });
+
+  it("ecad_kicad_constraints and ecad_kicad_ibis_channel run high-speed constraint & IBIS eye analysis", async () => {
+    const constrTool = tools["ecad_kicad_constraints"];
+    const ibisTool = tools["ecad_kicad_ibis_channel"];
+    assert.ok(constrTool, "ecad_kicad_constraints must be registered");
+    assert.ok(ibisTool, "ecad_kicad_ibis_channel must be registered");
+
+    const hsBoard = `(kicad_pcb
+  (version 20240108)
+  (setup (stackup
+    (layer "F.Cu" (type "copper") (thickness 0.035))
+    (layer "dielectric 1" (type "prepreg") (thickness 0.2) (material "FR4") (epsilon_r 4.2))
+    (layer "B.Cu" (type "copper") (thickness 0.035))
+  ))
+  (net 0 "")
+  (net 1 "DQ0")
+  (net 2 "DQ1")
+  (segment (start 0 0) (end 20 0) (width 0.3) (layer "F.Cu") (net 1))
+  (segment (start 0 5) (end 20 5) (width 0.3) (layer "F.Cu") (net 2))
+)`;
+    const cRes = await constrTool.handler({
+      boardSource: hsBoard,
+      constraintsJson: JSON.stringify({
+        matchGroups: [{ name: "BYTE0", nets: ["DQ0", "DQ1"], maxDeltaMm: 0.5 }],
+      }),
+    });
+    assert.ok(!cRes.isError, `Unexpected error: ${cRes.content[0]?.text}`);
+    const cPayload = JSON.parse(cRes.content[0]!.text) as { passed: boolean; violationCount: number };
+    assert.strictEqual(cPayload.passed, true);
+    assert.strictEqual(cPayload.violationCount, 0);
+
+    const ibisSrc = `[IBIS Ver] 5.0
+[File Name] mcp.ibs
+[Component] DRV
+[Pin] signal_name model_name
+1 IO IO_50
+[Model] IO_50
+Model_type I/O
+C_comp 1.0pF 0.8pF 1.3pF
+Vinh = 1.2
+Vinl = 0.6
+[Voltage Range] 1.8 1.65 1.95
+[Pulldown]
+0.0 0.0 0.0 0.0
+0.9 18m 14m 24m
+1.8 36m 28m 48m
+[Pullup]
+0.0 0.0 0.0 0.0
+0.9 -18m -14m -24m
+1.8 -36m -28m -48m
+[Ramp]
+dV/dt_r 1.08/0.12n 0.99/0.18n 1.17/0.09n
+dV/dt_f 1.08/0.12n 0.99/0.18n 1.17/0.09n
+[End]
+`;
+    const iRes = await ibisTool.handler({
+      ibisSource: ibisSrc,
+      driverModelName: "IO_50",
+      dataRateGbps: 2.5,
+      channelLengthMm: 15,
+      channelZ0Ohm: 50,
+    });
+    assert.ok(!iRes.isError, `Unexpected error: ${iRes.content[0]?.text}`);
+    const iPayload = JSON.parse(iRes.content[0]!.text) as {
+      eyeHeightMv: number;
+      eyeWidthUi: number;
+      eyeMaskPassed: boolean;
+    };
+    assert.ok(iPayload.eyeHeightMv > 400);
+    assert.ok(iPayload.eyeWidthUi > 0.5);
+    assert.strictEqual(iPayload.eyeMaskPassed, true);
+  });
 });

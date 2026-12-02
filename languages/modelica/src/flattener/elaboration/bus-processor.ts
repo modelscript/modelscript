@@ -250,10 +250,31 @@ export function processExpandableConnectors(
           }
         }
         if (!lExists && !rExists) {
+          let range: { startOffset: number; endOffset: number } | undefined;
+          if (matchL.relPath !== matchR.relPath) {
+            const rootCst = db.cstNode(rootClassId) as SyntaxNode | null;
+            if (rootCst) {
+              const findConnectRange = (n: SyntaxNode): { startOffset: number; endOffset: number } | undefined => {
+                if (n.type === "connect_equation" || n.type === "connect_clause") {
+                  const cm = n.text.trim().match(/^connect\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)/);
+                  if (cm && cm[1]!.trim() === lhsName && cm[2]!.trim() === rhsName) {
+                    return { startOffset: n.startIndex, endOffset: n.endIndex };
+                  }
+                }
+                for (const ch of n.namedChildren ?? []) {
+                  const r = findConnectRange(ch);
+                  if (r) return r;
+                }
+                return undefined;
+              };
+              range = findConnectRange(rootCst);
+            }
+          }
           dae.diagnostics.push({
             severity: "error",
             code: ModelicaErrorCode.CANNOT_CONNECT_UNDECLARED_EXPANDABLE_CONNECTORS.code,
             message: ModelicaErrorCode.CANNOT_CONNECT_UNDECLARED_EXPANDABLE_CONNECTORS.message(lhsName, rhsName),
+            ...(range ? { range } : {}),
           });
           continue;
         }

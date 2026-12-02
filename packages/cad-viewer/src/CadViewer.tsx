@@ -98,6 +98,7 @@ import type { ModelScriptRelationalHypergraphRecord } from "./hypergraph-types";
 import type { JetPlumeRendererProps } from "./JetPlumeRenderer";
 import { ProbeTooltip } from "./ProbeTooltip";
 import { RequirementVerdictCard, type RequirementVerdictPayload } from "./RequirementVerdictCard";
+import { parseScadCustomizerBounds, ScadParametricPanel, type ScadExportFormat } from "./ScadParametricPanel";
 import { SimulatorTelemetryHud, type SimulatorTelemetryHudProps } from "./SimulatorTelemetryHud";
 import { SurrogateLiveExplorer, type PodSurrogateDataPayload } from "./SurrogateLiveExplorer";
 import { SurrogateTrainDialog, type SurrogateTrainConfig, type SurrogateTrainingMetrics } from "./SurrogateTrainDialog";
@@ -263,6 +264,14 @@ export interface CadViewerProps {
   autoPlayTour?: boolean | undefined;
   /** Notifies host whenever flythrough playback state changes (e.g. for VR handoff) */
   onTourPlayingChange?: ((playing: boolean) => void) | undefined;
+  /** Optional OpenSCAD source text for live parametric slider controls */
+  scadSource?: string | undefined;
+  /** Callback when a parametric CAD slider/input changes */
+  onScadParamChange?: ((name: string, value: number | string | boolean) => void) | undefined;
+  /** Callback when user clicks a 1-click export button inside the Parametric CAD drawer */
+  onScadExport?: ((format: ScadExportFormat) => void) | undefined;
+  /** Callback to reset OpenSCAD parameters to defaults */
+  onScadReset?: (() => void) | undefined;
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -325,7 +334,17 @@ export default function CadViewer({
   calloutPins = null,
   autoPlayTour = false,
   onTourPlayingChange,
+  scadSource,
+  onScadParamChange,
+  onScadExport,
+  onScadReset,
 }: CadViewerProps) {
+  const scadParams = useMemo(() => (scadSource ? parseScadCustomizerBounds(scadSource) : []), [scadSource]);
+  const scadParamValues = useMemo(() => {
+    const out: Record<string, number | string | boolean> = {};
+    for (const p of scadParams) out[p.name] = p.value;
+    return out;
+  }, [scadParams]);
   const xrStore = useMemo(() => (onOpenVrRotunda ? null : getSharedXrStore()), [onOpenVrRotunda]);
   const xrCaps = useXrCapabilities();
   const [error, setError] = useState<string | null>(null);
@@ -1754,359 +1773,374 @@ export default function CadViewer({
         >
           {/* Top-Left Slot: Unified Tabbed Parts / Subsystems / CAE / Physics 2030 / Adjoint & V&V Drawer */}
           <div style={{ minWidth: 0, maxHeight: "100%", display: "flex", flexDirection: "column" }}>
-            {isDrawerOpen && (components.length > 0 || hasCaeContext) && (
-              <CadInspectorDrawer
-                dark={dark}
-                activeTab={drawerTab}
-                onSelectTab={setDrawerTab}
-                onClose={() => setIsDrawerOpen(false)}
-                components={components}
-                selectedName={selectedName}
-                onSelectPart={(name) => onSelect?.(name)}
-                partOverrides={partOverrides}
-                onChangePartOverride={(name, patch) =>
-                  setPartOverrides((prev) => ({
-                    ...prev,
-                    [name]: { ...prev[name], ...patch },
-                  }))
-                }
-                onResetPartOverrides={() => setPartOverrides({})}
-                assemblyVisibility={assemblyVisibility}
-                onChangeAssemblyVisibility={handleChangeAssemblyVisibility}
-                hasCaeContext={hasCaeContext}
-                onLaunchStudyWizard={() => setIsStudyWizardOpen(true)}
-                caeTreeSlot={
-                  hasCaeContext && caeModel ? (
-                    <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minHeight: 0 }}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
-                        {/* Compact CAE 2030 Quick-Action Bar */}
-                        <CaeQuickActionBar
-                          dark={dark}
-                          hasPrimarySurfaceMesh={Boolean(primaryCadSurfaceMesh)}
-                          hasComponentsAndVtk={components.length > 0 && Boolean(effectiveVtkBuffer)}
-                          enableExperimentalCaePanels={enableExperimentalCaePanels}
-                          isPickBoundaryMode={isPickBoundaryMode}
-                          isTelemetryOpen={isTelemetryOpen}
-                          isCaeSolving={isCaeSolving}
-                          isoSurfaceEnabled={isoSurfaceEnabled}
-                          isoThreshold={isoThreshold}
-                          slicePlane={slicePlane}
-                          isFeaWarpContext={isFeaWarpContext}
-                          isCfdFlowContext={isCfdFlowContext}
-                          animateDeformation={animateDeformation}
-                          deformationScale={deformationScale}
-                          animateFlow={animateFlow}
-                          showCaeStreamlines={showCaeStreamlines}
-                          showCaeVectors={showCaeVectors}
-                          ghostCadUnderlay={ghostCadUnderlay}
-                          timestepFrameCount={caeTimestepFrames.length}
-                          activeVtkFrame={activeVtkFrame}
-                          isPlayingTimesteps={isPlayingTimesteps}
-                          onOpenStudyWizard={() => setIsStudyWizardOpen(true)}
-                          onOpenSweepDrawer={() => setIsSweepDrawerOpen(true)}
-                          onTogglePickBoundaryMode={() => setIsPickBoundaryMode((v) => !v)}
-                          onOpenSurrogateTrain={() => setIsSurrogateTrainOpen(true)}
-                          onToggleTelemetry={() => setIsTelemetryOpen((v) => !v)}
-                          onToggleIsoSurface={() => setIsoSurfaceEnabled((v) => !v)}
-                          onChangeIsoThreshold={setIsoThreshold}
-                          onCycleSlicePlane={() =>
-                            setSlicePlane((prev) =>
-                              !prev
-                                ? { axis: "z", position: 0.5 }
-                                : prev.axis === "z"
-                                  ? { axis: "x", position: 0.5 }
-                                  : prev.axis === "x"
-                                    ? { axis: "y", position: 0.5 }
-                                    : null,
-                            )
-                          }
-                          onChangeSlicePosition={(pos) =>
-                            setSlicePlane((prev) => (prev ? { ...prev, position: pos } : null))
-                          }
-                          onToggleAnimateDeformation={() => setAnimateDeformation((v) => !v)}
-                          onChangeDeformationScale={setDeformationScale}
-                          onToggleAnimateFlow={() => setAnimateFlow((v) => !v)}
-                          onToggleCaeStreamlines={() => setShowCaeStreamlines((v) => !v)}
-                          onToggleCaeVectors={() => setShowCaeVectors((v) => !v)}
-                          onToggleGhostCadUnderlay={() => setGhostCadUnderlay((v) => !v)}
-                          onTogglePlayTimesteps={() => setIsPlayingTimesteps((v) => !v)}
-                          onChangeActiveVtkFrame={setActiveVtkFrame}
-                          onTriggerHpcRun={onTriggerHpcRun}
-                        />
-                        <CaeSimulationTree
-                          model={caeModel}
-                          runs={caeRuns}
-                          dark={dark}
-                          selectedItemId={selectedTreeId}
-                          activeField={activeCaeField}
-                          jobStatus={caeJobStatus}
-                          pickedTargetSet={pickedFaceSet ?? selectedName ?? undefined}
-                          onTriggerHpcRun={onTriggerHpcRun}
-                          onGenerateMesh={(fineness) => {
-                            const span = Math.max(0.5, sceneBounds.radius);
-                            const firstSurf = effectiveComponents.find(
-                              (c) => c.proceduralMesh && c.proceduralMesh.vertices.length >= 12,
-                            )?.proceduralMesh;
-                            const surfaceMesh = firstSurf
-                              ? {
-                                  vertices: Array.isArray(firstSurf.vertices)
-                                    ? firstSurf.vertices
-                                    : Array.from(firstSurf.vertices),
-                                  indices: Array.isArray(firstSurf.indices)
-                                    ? firstSurf.indices
-                                    : Array.from(firstSurf.indices),
-                                }
-                              : undefined;
-                            setCaeJobStatus({
-                              state: "meshing",
-                              label:
-                                caeModel.dialect === "cfd" ? "Meshing fluid enclosure..." : "Generating Tet4 mesh...",
-                              progress: 0.35,
-                            });
-                            void generateLocalTetMeshAsync(
-                              fineness,
-                              [span, span * 0.6, span * 0.6],
-                              surfaceMesh,
-                              caeModel.dialect === "cfd" ? 1.5 : undefined,
-                            ).then((meshRes) => {
-                              setGeneratedFeaMesh({
-                                nodeCoords: meshRes.nodeCoords,
-                                elements: meshRes.elements,
-                                numNodes: meshRes.nodeCount,
-                                numElements: meshRes.elementCount,
-                              });
-                              setLiveVtkBuffer(meshRes.vtkBuffer);
-                              setCaeFieldBounds({ min: 0, max: meshRes.maxAspectRatio });
-                              setActiveCaeField("Element Quality");
+            {isDrawerOpen &&
+              (components.length > 0 || hasCaeContext || (scadParams.length > 0 && Boolean(onScadParamChange))) && (
+                <CadInspectorDrawer
+                  dark={dark}
+                  activeTab={drawerTab}
+                  onSelectTab={setDrawerTab}
+                  onClose={() => setIsDrawerOpen(false)}
+                  components={components}
+                  selectedName={selectedName}
+                  onSelectPart={(name) => onSelect?.(name)}
+                  partOverrides={partOverrides}
+                  onChangePartOverride={(name, patch) =>
+                    setPartOverrides((prev) => ({
+                      ...prev,
+                      [name]: { ...prev[name], ...patch },
+                    }))
+                  }
+                  onResetPartOverrides={() => setPartOverrides({})}
+                  assemblyVisibility={assemblyVisibility}
+                  onChangeAssemblyVisibility={handleChangeAssemblyVisibility}
+                  hasCaeContext={hasCaeContext}
+                  onLaunchStudyWizard={() => setIsStudyWizardOpen(true)}
+                  parametricSlot={
+                    scadParams.length > 0 && onScadParamChange ? (
+                      <ScadParametricPanel
+                        parameters={scadParams}
+                        values={scadParamValues}
+                        onChange={onScadParamChange}
+                        onExport={onScadExport}
+                        onReset={onScadReset}
+                        dark={dark}
+                      />
+                    ) : undefined
+                  }
+                  caeTreeSlot={
+                    hasCaeContext && caeModel ? (
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: 10, minHeight: 0 }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
+                          {/* Compact CAE 2030 Quick-Action Bar */}
+                          <CaeQuickActionBar
+                            dark={dark}
+                            hasPrimarySurfaceMesh={Boolean(primaryCadSurfaceMesh)}
+                            hasComponentsAndVtk={components.length > 0 && Boolean(effectiveVtkBuffer)}
+                            enableExperimentalCaePanels={enableExperimentalCaePanels}
+                            isPickBoundaryMode={isPickBoundaryMode}
+                            isTelemetryOpen={isTelemetryOpen}
+                            isCaeSolving={isCaeSolving}
+                            isoSurfaceEnabled={isoSurfaceEnabled}
+                            isoThreshold={isoThreshold}
+                            slicePlane={slicePlane}
+                            isFeaWarpContext={isFeaWarpContext}
+                            isCfdFlowContext={isCfdFlowContext}
+                            animateDeformation={animateDeformation}
+                            deformationScale={deformationScale}
+                            animateFlow={animateFlow}
+                            showCaeStreamlines={showCaeStreamlines}
+                            showCaeVectors={showCaeVectors}
+                            ghostCadUnderlay={ghostCadUnderlay}
+                            timestepFrameCount={caeTimestepFrames.length}
+                            activeVtkFrame={activeVtkFrame}
+                            isPlayingTimesteps={isPlayingTimesteps}
+                            onOpenStudyWizard={() => setIsStudyWizardOpen(true)}
+                            onOpenSweepDrawer={() => setIsSweepDrawerOpen(true)}
+                            onTogglePickBoundaryMode={() => setIsPickBoundaryMode((v) => !v)}
+                            onOpenSurrogateTrain={() => setIsSurrogateTrainOpen(true)}
+                            onToggleTelemetry={() => setIsTelemetryOpen((v) => !v)}
+                            onToggleIsoSurface={() => setIsoSurfaceEnabled((v) => !v)}
+                            onChangeIsoThreshold={setIsoThreshold}
+                            onCycleSlicePlane={() =>
+                              setSlicePlane((prev) =>
+                                !prev
+                                  ? { axis: "z", position: 0.5 }
+                                  : prev.axis === "z"
+                                    ? { axis: "x", position: 0.5 }
+                                    : prev.axis === "x"
+                                      ? { axis: "y", position: 0.5 }
+                                      : null,
+                              )
+                            }
+                            onChangeSlicePosition={(pos) =>
+                              setSlicePlane((prev) => (prev ? { ...prev, position: pos } : null))
+                            }
+                            onToggleAnimateDeformation={() => setAnimateDeformation((v) => !v)}
+                            onChangeDeformationScale={setDeformationScale}
+                            onToggleAnimateFlow={() => setAnimateFlow((v) => !v)}
+                            onToggleCaeStreamlines={() => setShowCaeStreamlines((v) => !v)}
+                            onToggleCaeVectors={() => setShowCaeVectors((v) => !v)}
+                            onToggleGhostCadUnderlay={() => setGhostCadUnderlay((v) => !v)}
+                            onTogglePlayTimesteps={() => setIsPlayingTimesteps((v) => !v)}
+                            onChangeActiveVtkFrame={setActiveVtkFrame}
+                            onTriggerHpcRun={onTriggerHpcRun}
+                          />
+                          <CaeSimulationTree
+                            model={caeModel}
+                            runs={caeRuns}
+                            dark={dark}
+                            selectedItemId={selectedTreeId}
+                            activeField={activeCaeField}
+                            jobStatus={caeJobStatus}
+                            pickedTargetSet={pickedFaceSet ?? selectedName ?? undefined}
+                            onTriggerHpcRun={onTriggerHpcRun}
+                            onGenerateMesh={(fineness) => {
+                              const span = Math.max(0.5, sceneBounds.radius);
+                              const firstSurf = effectiveComponents.find(
+                                (c) => c.proceduralMesh && c.proceduralMesh.vertices.length >= 12,
+                              )?.proceduralMesh;
+                              const surfaceMesh = firstSurf
+                                ? {
+                                    vertices: Array.isArray(firstSurf.vertices)
+                                      ? firstSurf.vertices
+                                      : Array.from(firstSurf.vertices),
+                                    indices: Array.isArray(firstSurf.indices)
+                                      ? firstSurf.indices
+                                      : Array.from(firstSurf.indices),
+                                  }
+                                : undefined;
                               setCaeJobStatus({
-                                state: "finished",
-                                label: `Meshed (${meshRes.elementCount} tets)`,
-                                progress: 1,
+                                state: "meshing",
+                                label:
+                                  caeModel.dialect === "cfd" ? "Meshing fluid enclosure..." : "Generating Tet4 mesh...",
+                                progress: 0.35,
                               });
-                            });
-                          }}
-                          onSelectItem={(item) => {
-                            setSelectedTreeId(item.id);
-                            if (item.line) onRevealLine?.(item.line, item.targetSet);
-                          }}
+                              void generateLocalTetMeshAsync(
+                                fineness,
+                                [span, span * 0.6, span * 0.6],
+                                surfaceMesh,
+                                caeModel.dialect === "cfd" ? 1.5 : undefined,
+                              ).then((meshRes) => {
+                                setGeneratedFeaMesh({
+                                  nodeCoords: meshRes.nodeCoords,
+                                  elements: meshRes.elements,
+                                  numNodes: meshRes.nodeCount,
+                                  numElements: meshRes.elementCount,
+                                });
+                                setLiveVtkBuffer(meshRes.vtkBuffer);
+                                setCaeFieldBounds({ min: 0, max: meshRes.maxAspectRatio });
+                                setActiveCaeField("Element Quality");
+                                setCaeJobStatus({
+                                  state: "finished",
+                                  label: `Meshed (${meshRes.elementCount} tets)`,
+                                  progress: 1,
+                                });
+                              });
+                            }}
+                            onSelectItem={(item) => {
+                              setSelectedTreeId(item.id);
+                              if (item.line) onRevealLine?.(item.line, item.targetSet);
+                            }}
+                            onInsertSnippet={
+                              onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined
+                            }
+                            onTriggerRun={() => {
+                              caeAbortControllerRef.current?.abort();
+                              const abortController = new AbortController();
+                              caeAbortControllerRef.current = abortController;
+                              const nextNum = caeRuns.length + 1;
+                              const runId = `run-${nextNum}`;
+                              const runName = `Run ${nextNum}`;
+                              setTelemetryHistory([]);
+                              setTelemetryLogs([]);
+                              setAeroMonitor(undefined);
+                              setIsCaeSolving(true);
+                              setIsTelemetryOpen(true);
+
+                              const handleProgress = (ev: {
+                                state: "meshing" | "solving" | "finished" | "error";
+                                label: string;
+                                progress: number;
+                                iteration?: number | undefined;
+                                residual?: number | undefined;
+                                logLine?: string | undefined;
+                                dragForceN?: [number, number, number] | undefined;
+                              }) => {
+                                setCaeJobStatus(ev);
+                                if (ev.logLine) {
+                                  setTelemetryLogs((prev) => [...prev.slice(-199), ev.logLine!]);
+                                }
+                                if (ev.dragForceN) {
+                                  setAeroMonitor({
+                                    fx: ev.dragForceN[0],
+                                    fy: ev.dragForceN[1],
+                                    fz: ev.dragForceN[2],
+                                  });
+                                }
+                                if (ev.iteration !== undefined || ev.residual !== undefined || ev.logLine) {
+                                  setTelemetryHistory((prev) => [
+                                    ...prev,
+                                    {
+                                      iteration: ev.iteration ?? prev.length + 1,
+                                      residual: ev.residual,
+                                      forces: ev.dragForceN
+                                        ? { fx: ev.dragForceN[0], fy: ev.dragForceN[1], fz: ev.dragForceN[2] }
+                                        : undefined,
+                                      rawLog: ev.logLine,
+                                    },
+                                  ]);
+                                }
+                              };
+
+                              void (async () => {
+                                try {
+                                  if (caeModel.dialect === "cfd") {
+                                    const res = await runLocalCfdStudyAsync(
+                                      effectiveCaeSourceCode ?? "",
+                                      runId,
+                                      runName,
+                                      handleProgress,
+                                      {
+                                        ...mapPhysicsToCfdOptions(physicsConfig),
+                                        obstacleMesh: primaryCadSurfaceMesh
+                                          ? {
+                                              vertices: primaryCadSurfaceMesh.positions,
+                                              indices: primaryCadSurfaceMesh.indices,
+                                            }
+                                          : undefined,
+                                      },
+                                      abortController.signal,
+                                    );
+                                    setLiveVtkBuffer(res.vtkBuffer);
+                                    setCaeTimestepFrames((prev) => {
+                                      const next = [...prev, res.vtkBuffer];
+                                      setActiveVtkFrame(next.length - 1);
+                                      return next;
+                                    });
+                                    setCaeFieldBounds({ min: res.minVelocity, max: res.maxVelocity });
+                                    setActiveCaeField("Velocity Magnitude");
+                                    setCaeRuns((prev) => [...prev, res.runEntry]);
+                                  } else {
+                                    const res = await runLocalFeaStudyAsync(
+                                      effectiveCaeSourceCode ?? "",
+                                      runId,
+                                      runName,
+                                      handleProgress,
+                                      {
+                                        ...mapPhysicsToFeaOptions(physicsConfig),
+                                        generatedMesh: generatedFeaMesh ?? undefined,
+                                      },
+                                      abortController.signal,
+                                    );
+                                    setLiveVtkBuffer(res.vtkBuffer);
+                                    setCaeTimestepFrames((prev) => {
+                                      const next = [...prev, res.vtkBuffer];
+                                      setActiveVtkFrame(next.length - 1);
+                                      return next;
+                                    });
+                                    setCaeFieldBounds({ min: res.minStressMpa, max: res.maxStressMpa });
+                                    setActiveCaeField("Von Mises Stress");
+                                    setCaeRuns((prev) => [...prev, res.runEntry]);
+                                  }
+                                  setCaePostView({ mode: "convergence", runId });
+                                } catch (err) {
+                                  if (err instanceof DOMException && err.name === "AbortError") {
+                                    setCaeJobStatus({ state: "idle", label: "Cancelled" });
+                                    return;
+                                  }
+                                  const msg = err instanceof Error ? err.message : String(err);
+                                  setCaeJobStatus({ state: "error", label: "Error" });
+                                  setCaeRuns((prev) => [
+                                    ...prev,
+                                    { id: runId, name: runName, status: "failed", logLines: [`[error] ${msg}`] },
+                                  ]);
+                                  setCaePostView({ mode: "log", runId });
+                                } finally {
+                                  if (caeAbortControllerRef.current === abortController) {
+                                    caeAbortControllerRef.current = null;
+                                  }
+                                  setIsCaeSolving(false);
+                                }
+                              })();
+                            }}
+                            onSelectField={(field) => setActiveCaeField(field)}
+                            onOpenPostView={(view, runId) => {
+                              if (view === "fields") {
+                                setActiveCaeField(
+                                  caeModel.dialect === "cfd" ? "Velocity Magnitude" : "Von Mises Stress",
+                                );
+                              } else {
+                                setCaePostView((prev) =>
+                                  prev && prev.mode === view && prev.runId === runId ? null : { mode: view, runId },
+                                );
+                              }
+                            }}
+                          />
+                        </div>
+                        {caePostView && (
+                          <CaePostProcessDrawer
+                            mode={caePostView.mode}
+                            run={caeRuns.find((r) => r.id === caePostView.runId) ?? caeRuns[0]!}
+                            allRuns={caeRuns}
+                            cutLineSamples={cutLineSamples}
+                            dark={dark}
+                            onClose={() => setCaePostView(null)}
+                          />
+                        )}
+                      </div>
+                    ) : null
+                  }
+                  physicsSlot={
+                    hasCaeContext ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <CaePhysicsInspector
+                          dialect={effectivePhysicsDialect}
+                          pickedFaceSet={pickedFaceSet ?? selectedName ?? undefined}
+                          config={physicsConfig}
+                          onConfigChange={setPhysicsConfig}
+                          onDialectChange={setPhysicsDialectOverride}
                           onInsertSnippet={
                             onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined
                           }
-                          onTriggerRun={() => {
-                            caeAbortControllerRef.current?.abort();
-                            const abortController = new AbortController();
-                            caeAbortControllerRef.current = abortController;
-                            const nextNum = caeRuns.length + 1;
-                            const runId = `run-${nextNum}`;
-                            const runName = `Run ${nextNum}`;
-                            setTelemetryHistory([]);
-                            setTelemetryLogs([]);
-                            setAeroMonitor(undefined);
-                            setIsCaeSolving(true);
-                            setIsTelemetryOpen(true);
-
-                            const handleProgress = (ev: {
-                              state: "meshing" | "solving" | "finished" | "error";
-                              label: string;
-                              progress: number;
-                              iteration?: number | undefined;
-                              residual?: number | undefined;
-                              logLine?: string | undefined;
-                              dragForceN?: [number, number, number] | undefined;
-                            }) => {
-                              setCaeJobStatus(ev);
-                              if (ev.logLine) {
-                                setTelemetryLogs((prev) => [...prev.slice(-199), ev.logLine!]);
-                              }
-                              if (ev.dragForceN) {
-                                setAeroMonitor({
-                                  fx: ev.dragForceN[0],
-                                  fy: ev.dragForceN[1],
-                                  fz: ev.dragForceN[2],
-                                });
-                              }
-                              if (ev.iteration !== undefined || ev.residual !== undefined || ev.logLine) {
-                                setTelemetryHistory((prev) => [
-                                  ...prev,
-                                  {
-                                    iteration: ev.iteration ?? prev.length + 1,
-                                    residual: ev.residual,
-                                    forces: ev.dragForceN
-                                      ? { fx: ev.dragForceN[0], fy: ev.dragForceN[1], fz: ev.dragForceN[2] }
-                                      : undefined,
-                                    rawLog: ev.logLine,
-                                  },
-                                ]);
-                              }
-                            };
-
-                            void (async () => {
-                              try {
-                                if (caeModel.dialect === "cfd") {
-                                  const res = await runLocalCfdStudyAsync(
-                                    effectiveCaeSourceCode ?? "",
-                                    runId,
-                                    runName,
-                                    handleProgress,
-                                    {
-                                      ...mapPhysicsToCfdOptions(physicsConfig),
-                                      obstacleMesh: primaryCadSurfaceMesh
-                                        ? {
-                                            vertices: primaryCadSurfaceMesh.positions,
-                                            indices: primaryCadSurfaceMesh.indices,
-                                          }
-                                        : undefined,
-                                    },
-                                    abortController.signal,
-                                  );
-                                  setLiveVtkBuffer(res.vtkBuffer);
-                                  setCaeTimestepFrames((prev) => {
-                                    const next = [...prev, res.vtkBuffer];
-                                    setActiveVtkFrame(next.length - 1);
-                                    return next;
-                                  });
-                                  setCaeFieldBounds({ min: res.minVelocity, max: res.maxVelocity });
-                                  setActiveCaeField("Velocity Magnitude");
-                                  setCaeRuns((prev) => [...prev, res.runEntry]);
-                                } else {
-                                  const res = await runLocalFeaStudyAsync(
-                                    effectiveCaeSourceCode ?? "",
-                                    runId,
-                                    runName,
-                                    handleProgress,
-                                    {
-                                      ...mapPhysicsToFeaOptions(physicsConfig),
-                                      generatedMesh: generatedFeaMesh ?? undefined,
-                                    },
-                                    abortController.signal,
-                                  );
-                                  setLiveVtkBuffer(res.vtkBuffer);
-                                  setCaeTimestepFrames((prev) => {
-                                    const next = [...prev, res.vtkBuffer];
-                                    setActiveVtkFrame(next.length - 1);
-                                    return next;
-                                  });
-                                  setCaeFieldBounds({ min: res.minStressMpa, max: res.maxStressMpa });
-                                  setActiveCaeField("Von Mises Stress");
-                                  setCaeRuns((prev) => [...prev, res.runEntry]);
-                                }
-                                setCaePostView({ mode: "convergence", runId });
-                              } catch (err) {
-                                if (err instanceof DOMException && err.name === "AbortError") {
-                                  setCaeJobStatus({ state: "idle", label: "Cancelled" });
-                                  return;
-                                }
-                                const msg = err instanceof Error ? err.message : String(err);
-                                setCaeJobStatus({ state: "error", label: "Error" });
-                                setCaeRuns((prev) => [
-                                  ...prev,
-                                  { id: runId, name: runName, status: "failed", logLines: [`[error] ${msg}`] },
-                                ]);
-                                setCaePostView({ mode: "log", runId });
-                              } finally {
-                                if (caeAbortControllerRef.current === abortController) {
-                                  caeAbortControllerRef.current = null;
-                                }
-                                setIsCaeSolving(false);
-                              }
-                            })();
-                          }}
-                          onSelectField={(field) => setActiveCaeField(field)}
-                          onOpenPostView={(view, runId) => {
-                            if (view === "fields") {
-                              setActiveCaeField(caeModel.dialect === "cfd" ? "Velocity Magnitude" : "Von Mises Stress");
-                            } else {
-                              setCaePostView((prev) =>
-                                prev && prev.mode === view && prev.runId === runId ? null : { mode: view, runId },
-                              );
-                            }
-                          }}
+                          dark={dark}
                         />
                       </div>
-                      {caePostView && (
-                        <CaePostProcessDrawer
-                          mode={caePostView.mode}
-                          run={caeRuns.find((r) => r.id === caePostView.runId) ?? caeRuns[0]!}
-                          allRuns={caeRuns}
-                          cutLineSamples={cutLineSamples}
-                          dark={dark}
-                          onClose={() => setCaePostView(null)}
+                    ) : null
+                  }
+                  advancedSlot={
+                    hasCaeContext && enableExperimentalCaePanels ? (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340 }}>
+                        <AdjointSensitivityPanel
+                          result={adjointResult}
+                          isRunning={isAdjointRunning}
+                          showSensitivityOverlay={showAdjointOverlay}
+                          error={adjointError}
+                          onRunAdjoint={handleRunAdjoint}
+                          onApplyCadParameterStep={handleApplyAdjointParamStep}
+                          onToggleSensitivityOverlay={setShowAdjointOverlay}
                         />
-                      )}
-                    </div>
-                  ) : null
-                }
-                physicsSlot={
-                  hasCaeContext ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                      <CaePhysicsInspector
-                        dialect={effectivePhysicsDialect}
-                        pickedFaceSet={pickedFaceSet ?? selectedName ?? undefined}
-                        config={physicsConfig}
-                        onConfigChange={setPhysicsConfig}
-                        onDialectChange={setPhysicsDialectOverride}
-                        onInsertSnippet={
-                          onInsertCaeSnippet ? (_section, snippet) => onInsertCaeSnippet(snippet) : undefined
-                        }
-                        dark={dark}
-                      />
-                    </div>
-                  ) : null
-                }
-                advancedSlot={
-                  hasCaeContext && enableExperimentalCaePanels ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 340 }}>
-                      <AdjointSensitivityPanel
-                        result={adjointResult}
-                        isRunning={isAdjointRunning}
-                        showSensitivityOverlay={showAdjointOverlay}
-                        error={adjointError}
-                        onRunAdjoint={handleRunAdjoint}
-                        onApplyCadParameterStep={handleApplyAdjointParamStep}
-                        onToggleSensitivityOverlay={setShowAdjointOverlay}
-                      />
-                      <DigitalThreadCaePanel
-                        hyperedges={digitalThreadHyperedges}
-                        blastRadiusCount={digitalThreadHyperedges.filter((e) => e.status !== "Synced").length}
-                        impactedStudyNames={[activeFileName ?? "cad_study"]}
-                        podRomSummary={
-                          effectiveSurrogateData
-                            ? {
-                                modelName: surrogateModelName ?? "CaePodSurrogate",
-                                modeCount: effectiveSurrogateData.numModes,
-                                evalLatencyUs: 32,
-                                capturedEnergyPercent: effectiveSurrogateData.capturedEnergy * 100,
-                                stateCount: effectiveSurrogateData.numFeatures,
-                              }
-                            : null
-                        }
-                        vvCases={vvCases}
-                        isReconciling={isReconcilingThread}
-                        isImportingLoads={isImportingLoads}
-                        isExportingPod={isExportingPod}
-                        isRunningVv={isRunningVv}
-                        isExportingCgns={isExportingCgns}
-                        onReconcileThread={() => {
-                          setIsReconcilingThread(true);
-                          window.setTimeout(() => setIsReconcilingThread(false), 250);
-                        }}
-                        onImportModelicaLoads={() => {
-                          setIsImportingLoads(true);
-                          if (onInsertCaeSnippet) {
-                            onInsertCaeSnippet("% Imported Modelica peak boundary loads\n");
+                        <DigitalThreadCaePanel
+                          hyperedges={digitalThreadHyperedges}
+                          blastRadiusCount={digitalThreadHyperedges.filter((e) => e.status !== "Synced").length}
+                          impactedStudyNames={[activeFileName ?? "cad_study"]}
+                          podRomSummary={
+                            effectiveSurrogateData
+                              ? {
+                                  modelName: surrogateModelName ?? "CaePodSurrogate",
+                                  modeCount: effectiveSurrogateData.numModes,
+                                  evalLatencyUs: 32,
+                                  capturedEnergyPercent: effectiveSurrogateData.capturedEnergy * 100,
+                                  stateCount: effectiveSurrogateData.numFeatures,
+                                }
+                              : null
                           }
-                          window.setTimeout(() => setIsImportingLoads(false), 250);
-                        }}
-                        onExportPodToModelica={handleExportPodToModelica}
-                        onRunVvScorecard={handleRunVvScorecard}
-                        onExportCgns={handleExportCgns}
-                        onSelectHyperedge={(edge) => onSelect?.(edge.cadFaceId)}
-                      />
-                    </div>
-                  ) : null
-                }
-              />
-            )}
+                          vvCases={vvCases}
+                          isReconciling={isReconcilingThread}
+                          isImportingLoads={isImportingLoads}
+                          isExportingPod={isExportingPod}
+                          isRunningVv={isRunningVv}
+                          isExportingCgns={isExportingCgns}
+                          onReconcileThread={() => {
+                            setIsReconcilingThread(true);
+                            window.setTimeout(() => setIsReconcilingThread(false), 250);
+                          }}
+                          onImportModelicaLoads={() => {
+                            setIsImportingLoads(true);
+                            if (onInsertCaeSnippet) {
+                              onInsertCaeSnippet("% Imported Modelica peak boundary loads\n");
+                            }
+                            window.setTimeout(() => setIsImportingLoads(false), 250);
+                          }}
+                          onExportPodToModelica={handleExportPodToModelica}
+                          onRunVvScorecard={handleRunVvScorecard}
+                          onExportCgns={handleExportCgns}
+                          onSelectHyperedge={(edge) => onSelect?.(edge.cadFaceId)}
+                        />
+                      </div>
+                    ) : null
+                  }
+                />
+              )}
           </div>
 
           {/* Top-Right Slot: Transient Workflow Popovers & CAE Legend */}

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getVhdlSchemasFromLibraries, lookupVhdlModelSchema } from "./catalog/library-package-adapter.js";
+import { verifyVhdlArchitecture } from "./formal/vhdl-verifier.js";
 import { lintVhdl } from "./lints/index.js";
 import { parseVhdl } from "./parser/vhdl-parser.js";
 
@@ -112,7 +113,7 @@ function getWordAt(content: string, pos: LspPosition): { word: string; range: Ls
  */
 export function validateVhdl(content: string, _uri = "design.vhd"): LspDiagnostic[] {
   const diags = lintVhdl(content);
-  return diags.map((d) => ({
+  const out: LspDiagnostic[] = diags.map((d) => ({
     range: {
       start: { line: Math.max(0, d.line - 1), character: Math.max(0, d.column - 1) },
       end: {
@@ -125,6 +126,29 @@ export function validateVhdl(content: string, _uri = "design.vhd"): LspDiagnosti
     source: "modelscript-vhdl",
     message: d.message,
   }));
+
+  try {
+    const verifyRes = verifyVhdlArchitecture(content);
+    const lines = content.split(/\r?\n/);
+    for (const vDiag of verifyRes.diagnostics) {
+      const lineNum = Math.min(Math.max(0, (vDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+      const lineLen = (lines[lineNum] ?? "").length;
+      out.push({
+        range: {
+          start: { line: lineNum, character: 0 },
+          end: { line: lineNum, character: Math.max(1, lineLen) },
+        },
+        severity: vDiag.severity === "error" ? 1 : 2,
+        code: vDiag.code,
+        source: "vhdl-verifier",
+        message: vDiag.message,
+      });
+    }
+  } catch {
+    // Formal verifier is best-effort on incomplete/malformed LSP buffers
+  }
+
+  return out;
 }
 
 /**

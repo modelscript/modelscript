@@ -14,6 +14,7 @@
  */
 
 import { atomicChunkAlloc, atomicChunkFree } from "../core/array";
+import { nextPow2Bounded } from "../../../../wasm-core/assembly/ds/hash";
 
 export const AIG_KIND_CONST0: i32 = 0;
 export const AIG_KIND_PI: i32 = 1;
@@ -58,12 +59,9 @@ function hashKey64(key: u64): u64 {
   return h;
 }
 
+@inline
 function nextPow2(v: i32): i32 {
-  let p: i32 = 32;
-  while (p < v && p < 0x20000000) {
-    p <<= 1;
-  }
-  return p;
+  return nextPow2Bounded(v, 32, 0x20000000);
 }
 
 function allocHandleSlot(): i32 {

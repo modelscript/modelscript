@@ -211,6 +211,22 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
             isFromDefault = true;
           }
         }
+        if (
+          aid === undefined &&
+          !asDaeExt(fnDae).isOperatorRecord &&
+          !fnDae.description?.includes("record constructor") &&
+          !fnDae.externalDecl &&
+          !dae.extensionMetadata?.["isOldFrontend"]
+        ) {
+          const callRange = getClauseOrCallDiagRange(node, false);
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.FUNCTION_MISSING_DEFAULT_ARG.code,
+            message: ModelicaErrorCode.FUNCTION_MISSING_DEFAULT_ARG.message(inputName),
+            range: callRange,
+          });
+          return -1;
+        }
       }
       if (aid !== undefined && aid >= 0) {
         let substVal = aid;
@@ -379,6 +395,91 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
         ) {
           aid = castToRealExpr(aid, dae);
           finalType = VarType.Real;
+        }
+        if (expectedCustomType && flattener?.db) {
+          let actualCustomType: string | null = null;
+          if (dae.getExprKind(aid) === ExprKind.Name) {
+            const vName = dae.interner.resolve(dae.getExprData1(aid)) ?? "";
+            const vIdx = dae.getVarIdxByName(vName);
+            actualCustomType = (vIdx >= 0 ? dae.getVarCustomType(vIdx) : null) ?? null;
+            if (!actualCustomType && vName) {
+              const scopeId = flattener.currentClassId ?? flattener.currentRootClassId;
+              const resolver = scopeId
+                ? (flattener.db.query<NameResolver | null>("resolveSimpleName", scopeId) ??
+                  flattener.db.query<NameResolver | null>("resolveName", scopeId))
+                : null;
+              const segs = vName.split(".");
+              let curSym = resolver?.(segs[0]!) ?? null;
+              for (let si = 1; si < segs.length && curSym; si++) {
+                const clsId = flattener.db.query<number | null>("classInstance", curSym.id);
+                curSym = clsId
+                  ? (flattener.db.query<NameResolver | null>("resolveSimpleName", clsId)?.(segs[si]!) ?? null)
+                  : null;
+              }
+              if (curSym && curSym.kind === "Component") {
+                actualCustomType =
+                  flattener.db.query<string | null>("typeSpecifier", curSym.id)?.trim()?.replace(/^\./, "") ?? null;
+              }
+            }
+          } else if (dae.getExprKind(aid) === ExprKind.Call) {
+            const cName = dae.interner.resolve(dae.getExprData1(aid)) ?? "";
+            if (cName && !cName.startsWith("/*")) {
+              const cDae = dae.getFunction(cName);
+              if (cDae?.description?.includes("record constructor")) {
+                actualCustomType = cName;
+              }
+            }
+          }
+          const cleanExp = expectedCustomType.replace(/^\./, "");
+          const cleanAct = actualCustomType?.replace(/^\./, "") ?? null;
+          if (cleanAct && cleanAct !== cleanExp) {
+            const fnScope = asDaeExt(fnDae).symId
+              ? (flattener.db.symbol(asDaeExt(fnDae).symId!)?.parentId ?? flattener.currentRootClassId)
+              : flattener.currentRootClassId;
+            const callerScope = flattener.currentClassId ?? flattener.currentRootClassId;
+            const expSym = fnScope
+              ? (flattener.db.query<NameResolver | null>("resolveName", fnScope)?.(cleanExp) ?? null)
+              : null;
+            const actSym = callerScope
+              ? (flattener.db.query<NameResolver | null>("resolveName", callerScope)?.(cleanAct) ?? null)
+              : null;
+            const isSameOrSubtype = (() => {
+              if (expSym && actSym && expSym.id === actSym.id) return true;
+              if (!expSym || !actSym) return false;
+              const q = [actSym.id];
+              const seen = new Set<number>();
+              while (q.length > 0) {
+                const cur = q.shift()!;
+                if (cur === expSym.id) return true;
+                if (seen.has(cur)) continue;
+                seen.add(cur);
+                for (const ch of flattener.db.childrenOf(cur)) {
+                  if (ch.kind === "Extends") {
+                    const base = flattener.db.query<{ id: number } | null>("resolvedBaseClass", ch.id);
+                    if (base) q.push(base.id);
+                  }
+                }
+              }
+              return false;
+            })();
+            if (!isSameOrSubtype) {
+              const range = getStmtOrEqDiagRange(node, { alwaysReturnObject: true });
+              const argText = argNode?.text?.trim() ?? "...";
+              const callText = `${cleanFnName || fnName}(${inputName}=${argText})`;
+              dae.diagnostics.push({
+                severity: "error",
+                code: ModelicaErrorCode.FUNCTION_ARG_TYPE_MISMATCH.code,
+                message: ModelicaErrorCode.FUNCTION_ARG_TYPE_MISMATCH.message(
+                  callText,
+                  String(newArgExprIds.length + 1),
+                  cleanAct,
+                  cleanExp,
+                ),
+                range,
+              });
+              return -1;
+            }
+          }
         }
         if (
           finalType !== null &&

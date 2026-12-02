@@ -1,7 +1,6 @@
 // name: ProtectedMod6
 // keywords:
 // status: incorrect
-// xfail:    true
 //
 //
 

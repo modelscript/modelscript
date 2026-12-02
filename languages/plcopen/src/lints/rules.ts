@@ -81,8 +81,7 @@ export const PlcErrorCode = {
   DIVISION_BY_ZERO_IN_EXPRESSION: {
     code: "M7712",
     severity: "error" as const,
-    message: (pouName: string) =>
-      `Constant expression in POU '${pouName}' evaluates to division by zero.`,
+    message: (pouName: string) => `Constant expression in POU '${pouName}' evaluates to division by zero.`,
   },
   UNRESOLVED_FUNCTION_BLOCK: {
     code: "M7713",
@@ -235,9 +234,14 @@ function lintPouStatements(
   }
 
   const assignedVars = new Set<string>();
-  // Inputs and parameters with initial values count as assigned
+  // Inputs, arrays (default zero-initialized in IEC 61131-3), and variables with initial values count as assigned
   for (const v of pou.variables) {
-    if (v.scope === "input" || v.scope === "inOut" || v.initialValue !== undefined) {
+    if (
+      v.scope === "input" ||
+      v.scope === "inOut" ||
+      v.initialValue !== undefined ||
+      v.dataType.trim().toUpperCase().startsWith("ARRAY")
+    ) {
       assignedVars.add(v.name.toLowerCase());
     }
   }
@@ -286,6 +290,13 @@ function checkStatementSequence(
           checkAssignmentTypes(targetVar, stmt.value, diagnostics);
         }
         assignedVars.add(targetName.toLowerCase());
+      } else if (stmt.target.kind === "index") {
+        for (const idxExpr of stmt.target.indices) {
+          checkExpressionReads(idxExpr, assignedVars, localVars, pou.name, diagnostics);
+        }
+        if (stmt.target.array.kind === "identifier") {
+          assignedVars.add(stmt.target.array.name.toLowerCase());
+        }
       }
     } else if (stmt.kind === "if") {
       checkExpressionReads(stmt.condition, assignedVars, localVars, pou.name, diagnostics);

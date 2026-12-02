@@ -53,6 +53,14 @@ export default {
       defineAsyncComponent(() => import("./components/HomeWhatsNew.vue")),
     );
     app.component(
+      "HomeEnterpriseHpcShowcase",
+      defineAsyncComponent(() => import("./components/HomeEnterpriseHpcShowcase.vue")),
+    );
+    app.component(
+      "HpcRoiCalculator",
+      defineAsyncComponent(() => import("./components/HpcRoiCalculator.vue")),
+    );
+    app.component(
       "HomeStats",
       defineAsyncComponent(() => import("./components/HomeStats.vue")),
     );

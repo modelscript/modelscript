@@ -7,6 +7,7 @@ import {
   getAdamsHover,
   validateAdams,
 } from "@modelscript/adams";
+import { asamOsiLanguage, getOsiDiagnostics, getOsiDocumentSymbols } from "@modelscript/asam-osi";
 import {
   autosarActionHandlers,
   autosarLanguage,
@@ -14,6 +15,7 @@ import {
   getAutosarHover,
   validateAutosar,
 } from "@modelscript/autosar";
+import { canDbcLanguage, getCanDbcDiagnostics, getCanDbcDocumentSymbols } from "@modelscript/can-dbc";
 import {
   createGensysActionHandlers,
   gensysLanguage,
@@ -29,6 +31,8 @@ import {
   gtsuiteLanguage,
   validateGtsuite,
 } from "@modelscript/gtsuite";
+import { getMcapDiagnostics, getMcapDocumentSymbols, mcapLanguage } from "@modelscript/mcap";
+import { getMdf4Diagnostics, getMdf4DocumentSymbols, mdf4Language } from "@modelscript/mdf4";
 import {
   getOpenDriveDocumentSymbols,
   getOpenDriveHover,
@@ -109,10 +113,14 @@ export const MULTIBODY_ROBOTICS_PLUGIN_IDS: readonly string[] = [
   "openscenario",
   "autosar",
   "gtfs",
+  "can-dbc",
+  "mdf4",
+  "mcap",
+  "asam-osi",
 ];
 
 /**
- * Registers the 10 multibody, automotive, robotics, marine, and rail language plugins.
+ * Registers the 14 multibody, automotive, robotics, marine, and rail language plugins.
  */
 export function registerMultibodyRoboticsPlugins(workspaceManager?: WorkspaceManager): void {
   // 1. GENSYS
@@ -368,6 +376,46 @@ export function registerMultibodyRoboticsPlugins(workspaceManager?: WorkspaceMan
     customHandlers: {
       validate: (doc: DocInput) => validateGtfs(docText(doc)),
     },
+  });
+
+  // 11. Vector CAN DBC
+  registerStandardPlugin({
+    id: "can-dbc",
+    name: "Vector CAN DBC",
+    extensions: [".dbc"],
+    languageDef: canDbcLanguage,
+    symbols: getCanDbcDocumentSymbols,
+    validate: getCanDbcDiagnostics,
+  });
+
+  // 12. ASAM MDF4
+  registerStandardPlugin({
+    id: "mdf4",
+    name: "ASAM MDF4",
+    extensions: [".mf4", ".mdf"],
+    languageDef: mdf4Language,
+    symbols: getMdf4DocumentSymbols,
+    validate: getMdf4Diagnostics,
+  });
+
+  // 13. MCAP / ROS 2 Bag
+  registerStandardPlugin({
+    id: "mcap",
+    name: "MCAP / ROS 2 Bag",
+    extensions: [".mcap"],
+    languageDef: mcapLanguage,
+    symbols: getMcapDocumentSymbols,
+    validate: getMcapDiagnostics,
+  });
+
+  // 14. ASAM OSI
+  registerStandardPlugin({
+    id: "asam-osi",
+    name: "ASAM OSI",
+    extensions: [".osi", ".osi.json"],
+    languageDef: asamOsiLanguage,
+    symbols: getOsiDocumentSymbols,
+    validate: getOsiDiagnostics,
   });
 
   if (

@@ -319,11 +319,7 @@ end MultiHunk;`;
   console.log("=== All Incremental DAE Patching Tests Passed Successfully! ===");
 }
 
-runTests()
-  .then(() => {
-    process.exit(0);
-  })
-  .catch((err) => {
-    console.error("Test failed with error:", err);
-    process.exit(1);
-  });
+runTests().catch((err) => {
+  console.error("Test failed with error:", err);
+  process.exitCode = 1;
+});

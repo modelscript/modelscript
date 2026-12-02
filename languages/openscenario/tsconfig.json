@@ -6,6 +6,9 @@
       "path": "../../packages/dsl"
     },
     {
+      "path": "../opendrive"
+    },
+    {
       "path": "../../packages/runtime"
     }
   ]

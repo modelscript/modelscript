@@ -8,11 +8,11 @@
  * runs standalone structural comparison tests against captured `kicad-cli` payloads.
  */
 
-import { DEFAULT_DESIGN_RULES, runDRC } from "@modelscript/cad/ecad";
+import { DEFAULT_DESIGN_RULES, generateManufacturingFiles, runDRC } from "@modelscript/cad/ecad";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { kicadBoardToPcbLayout } from "../src/cad-bridge.js";
 import { lintKiCadSchematic } from "../src/lints/index.js";
 import { extractKiCadBom, extractKiCadPos } from "../src/manufacturing.js";
@@ -22,6 +22,32 @@ export interface KiCadCliDetection {
   available: boolean;
   path?: string;
   version?: string;
+}
+
+export interface GerbvDetection {
+  available: boolean;
+  version?: string;
+}
+
+export interface GerbvValidationResult {
+  skipped: boolean;
+  valid: boolean;
+  checkedFiles: number;
+  errors: string[];
+}
+
+export interface KiCadOracleBatchEntry {
+  path: string;
+  skipped: boolean;
+  passed: boolean;
+  summary: string;
+}
+
+export interface KiCadOracleBatchResult {
+  total: number;
+  skippedCount: number;
+  passedCount: number;
+  results: KiCadOracleBatchEntry[];
 }
 
 export interface BomComparisonResult {
@@ -61,14 +87,14 @@ export interface KiCadCliOracleResult {
   erc?: ErcSummaryComparison;
 }
 
-/**
- * Detects whether `kicad-cli` is installed and executable on `PATH`.
- */
-export function detectKiCadCli(): KiCadCliDetection {
+function detectCliExecutable(
+  binName: string,
+  versionArg: string,
+): { available: boolean; path?: string; version?: string } {
   const whichCmd = process.platform === "win32" ? "where" : "which";
   let detectedPath: string | undefined;
   try {
-    const res = spawnSync(whichCmd, ["kicad-cli"], { encoding: "utf8", timeout: 5000 });
+    const res = spawnSync(whichCmd, [binName], { encoding: "utf8", timeout: 5000 });
     if (res.status === 0 && typeof res.stdout === "string") {
       const firstLine = res.stdout
         .split(/\r?\n/)
@@ -83,8 +109,8 @@ export function detectKiCadCli(): KiCadCliDetection {
   let version: string | undefined;
   let available = false;
   try {
-    const exe = detectedPath ?? "kicad-cli";
-    const verRes = spawnSync(exe, ["--version"], { encoding: "utf8", timeout: 5000 });
+    const exe = detectedPath ?? binName;
+    const verRes = spawnSync(exe, [versionArg], { encoding: "utf8", timeout: 5000 });
     if (verRes.status === 0) {
       available = true;
       const verOut = (verRes.stdout || verRes.stderr || "").trim().split(/\r?\n/)[0]?.trim();
@@ -101,6 +127,25 @@ export function detectKiCadCli(): KiCadCliDetection {
     available: true,
     ...(detectedPath !== undefined ? { path: detectedPath } : {}),
     ...(version !== undefined ? { version } : {}),
+  };
+}
+
+/**
+ * Detects whether `kicad-cli` is installed and executable on `PATH`.
+ */
+export function detectKiCadCli(): KiCadCliDetection {
+  return detectCliExecutable("kicad-cli", "--version");
+}
+
+/**
+ * Detects whether `gerbv` is installed and executable on `PATH`.
+ */
+export function detectGerbv(): GerbvDetection {
+  const det = detectCliExecutable("gerbv", "--version");
+  if (!det.available) return { available: false };
+  return {
+    available: true,
+    ...(det.version !== undefined ? { version: det.version } : {}),
   };
 }
 
@@ -547,17 +592,223 @@ export async function runKiCadCliOracle(
   }
 }
 
+const GERBER_FILE_EXT_RE = /\.(gbr|gtl|gbl|gto|gbo|gts|gbs|gm1|gko|drl|xln)$/i;
+
+/**
+ * Validates all Gerber / Excellon manufacturing files in `gerberDir` using `gerbv --export=png`.
+ * Gracefully returns `{ skipped: true, valid: true, checkedFiles: 0, errors: [] }` when `gerbv` is absent.
+ */
+export function validateGerbersWithGerbv(gerberDir: string): GerbvValidationResult {
+  const detection = detectGerbv();
+  if (!detection.available) {
+    return { skipped: true, valid: true, checkedFiles: 0, errors: [] };
+  }
+
+  const resolvedDir = path.resolve(gerberDir);
+  if (!fs.existsSync(resolvedDir) || !fs.statSync(resolvedDir).isDirectory()) {
+    return {
+      skipped: false,
+      valid: false,
+      checkedFiles: 0,
+      errors: [`Gerber directory not found: ${resolvedDir}`],
+    };
+  }
+
+  const candidateFiles = fs
+    .readdirSync(resolvedDir)
+    .filter((f) => GERBER_FILE_EXT_RE.test(f))
+    .sort()
+    .map((f) => path.join(resolvedDir, f));
+
+  if (candidateFiles.length === 0) {
+    return {
+      skipped: false,
+      valid: false,
+      checkedFiles: 0,
+      errors: [`No Gerber/Excellon files found in ${resolvedDir}`],
+    };
+  }
+
+  const cacheRoot = path.resolve(process.cwd(), ".cache");
+  fs.mkdirSync(cacheRoot, { recursive: true });
+  const renderDir = fs.mkdtempSync(path.join(cacheRoot, "gerbv-check-"));
+  const errors: string[] = [];
+  let checkedFiles = 0;
+
+  try {
+    for (let i = 0; i < candidateFiles.length; i++) {
+      const filePath = candidateFiles[i]!;
+      const outPng = path.join(renderDir, `layer-${i}.png`);
+      const res = spawnSync("gerbv", ["--export=png", `--output=${outPng}`, filePath], {
+        encoding: "utf8",
+        timeout: 15_000,
+      });
+      checkedFiles++;
+      if (res.status !== 0) {
+        const stderr = (res.stderr || res.stdout || "").trim();
+        errors.push(`gerbv failed on ${path.basename(filePath)} (exit ${String(res.status)}): ${stderr}`);
+      } else if (!fs.existsSync(outPng) || fs.statSync(outPng).size === 0) {
+        errors.push(`gerbv produced empty PNG for ${path.basename(filePath)}.`);
+      }
+    }
+  } finally {
+    fs.rmSync(renderDir, { recursive: true, force: true });
+  }
+
+  return {
+    skipped: false,
+    valid: errors.length === 0,
+    checkedFiles,
+    errors,
+  };
+}
+
+function validateBoardManufacturingWithGerbv(boardPath: string): GerbvValidationResult {
+  const detection = detectGerbv();
+  if (!detection.available) {
+    return { skipped: true, valid: true, checkedFiles: 0, errors: [] };
+  }
+
+  const resolvedBoard = path.resolve(boardPath);
+  const src = fs.readFileSync(resolvedBoard, "utf8");
+  const board = parseKiCadBoard(src);
+  const layout = kicadBoardToPcbLayout(board);
+  const files = generateManufacturingFiles(layout);
+
+  const cacheRoot = path.resolve(process.cwd(), ".cache");
+  fs.mkdirSync(cacheRoot, { recursive: true });
+  const gerberDir = fs.mkdtempSync(path.join(cacheRoot, "gerbv-export-"));
+  try {
+    for (const file of files) {
+      fs.writeFileSync(path.join(gerberDir, file.filename), file.content, "utf8");
+    }
+    return validateGerbersWithGerbv(gerberDir);
+  } finally {
+    fs.rmSync(gerberDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs the KiCad CLI differential oracle (and optional `gerbv` Gerber validation)
+ * across a batch of `.kicad_pcb` or `.kicad_sch` files.
+ */
+export async function runKiCadOracleBatch(
+  boardPaths: readonly string[],
+  options?: { requireKiCadCli?: boolean; validateGerbers?: boolean },
+): Promise<KiCadOracleBatchResult> {
+  const results: KiCadOracleBatchEntry[] = [];
+  const shouldValidateGerbers = options?.validateGerbers === true;
+
+  for (const boardPath of boardPaths) {
+    const oracleRes = await runKiCadCliOracle(
+      boardPath,
+      options?.requireKiCadCli !== undefined ? { requireKiCadCli: options.requireKiCadCli } : undefined,
+    );
+
+    const ext = path.extname(boardPath).toLowerCase();
+    const gerbvRes =
+      shouldValidateGerbers && ext === ".kicad_pcb" ? validateBoardManufacturingWithGerbv(boardPath) : undefined;
+
+    if (oracleRes.skipped && (!gerbvRes || gerbvRes.skipped)) {
+      results.push({
+        path: boardPath,
+        skipped: true,
+        passed: true,
+        summary: oracleRes.reason ?? "skipped",
+      });
+      continue;
+    }
+
+    const posOk = oracleRes.skipped ? true : oracleRes.pos ? oracleRes.pos.matched : ext !== ".kicad_pcb";
+    const bomOk = oracleRes.skipped ? true : oracleRes.bom ? oracleRes.bom.matched : ext !== ".kicad_sch";
+    const gerbvOk = gerbvRes ? gerbvRes.valid : true;
+    const passed = posOk && bomOk && gerbvOk;
+
+    const parts: string[] = [];
+    if (oracleRes.skipped) {
+      parts.push(`kicad-cli=skipped (${oracleRes.reason ?? "unavailable"})`);
+    } else {
+      if (oracleRes.pos) {
+        parts.push(`pos=${oracleRes.pos.matched ? "ok" : `mismatch(${oracleRes.pos.positionDiffs.length})`}`);
+      }
+      if (oracleRes.drc) {
+        parts.push(`drc=ms:${oracleRes.drc.modelscriptCount}/kc:${oracleRes.drc.kicadCount}`);
+      }
+      if (oracleRes.bom) {
+        parts.push(`bom=${oracleRes.bom.matched ? "ok" : `mismatch(${oracleRes.bom.mismatches.length})`}`);
+      }
+      if (oracleRes.erc) {
+        parts.push(`erc=ms:${oracleRes.erc.modelscriptCount}/kc:${oracleRes.erc.kicadCount}`);
+      }
+    }
+    if (gerbvRes) {
+      parts.push(
+        gerbvRes.skipped
+          ? "gerbv=skipped"
+          : `gerbv=${gerbvRes.valid ? `ok(${gerbvRes.checkedFiles})` : `errors(${gerbvRes.errors.length})`}`,
+      );
+    }
+
+    results.push({
+      path: boardPath,
+      skipped: false,
+      passed,
+      summary: parts.join(", ") || "ok",
+    });
+  }
+
+  return {
+    total: boardPaths.length,
+    skippedCount: results.filter((r) => r.skipped).length,
+    passedCount: results.filter((r) => !r.skipped && r.passed).length,
+    results,
+  };
+}
+
+function getAllExampleBoardPaths(): string[] {
+  const testsDir = path.dirname(fileURLToPath(import.meta.url));
+  const kicadRoot = path.resolve(testsDir, "..");
+  return [
+    path.join(kicadRoot, "examples/01-resistor-breakout-pcb/breakout.kicad_pcb"),
+    path.join(kicadRoot, "examples/02-led-indicator-board/led_board.kicad_pcb"),
+    path.join(kicadRoot, "examples/03-555-blinker-pcb/blinker.kicad_pcb"),
+    path.join(kicadRoot, "examples/04-buck-converter-power-board/buck.kicad_pcb"),
+    path.join(kicadRoot, "examples/05-can-bus-motor-sensor-node/can_node.kicad_pcb"),
+    path.join(testsDir, "fixtures/torture-test.kicad_pcb"),
+  ];
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const requireKiCadCli = args.includes("--require-kicad-cli");
+  const allExamples = args.includes("--all-examples");
+  const validateGerbers = !args.includes("--no-gerbv");
   const target = args.find((a) => !a.startsWith("-"));
+
+  if (allExamples) {
+    try {
+      const boardPaths = getAllExampleBoardPaths();
+      const batch = await runKiCadOracleBatch(boardPaths, { requireKiCadCli, validateGerbers });
+      console.log(JSON.stringify(batch, null, 2));
+      const anyFailed = batch.results.some((r) => !r.skipped && !r.passed);
+      if (anyFailed || (requireKiCadCli && (batch.skippedCount > 0 || batch.passedCount !== batch.total))) {
+        process.exit(1);
+      }
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
+    return;
+  }
 
   if (!target) {
     console.log(
-      "Usage: npx tsx languages/kicad/tests/kicad-cli-oracle.ts <file.kicad_pcb|file.kicad_sch> [--require-kicad-cli]",
+      "Usage: npx tsx languages/kicad/tests/kicad-cli-oracle.ts [<file.kicad_pcb|file.kicad_sch> | --all-examples] [--require-kicad-cli] [--no-gerbv]",
     );
     const detection = detectKiCadCli();
+    const gerbvDet = detectGerbv();
     console.log(`kicad-cli available: ${detection.available}${detection.version ? ` (${detection.version})` : ""}`);
+    console.log(`gerbv available: ${gerbvDet.available}${gerbvDet.version ? ` (${gerbvDet.version})` : ""}`);
     if (requireKiCadCli && !detection.available) process.exit(1);
     return;
   }

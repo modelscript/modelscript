@@ -183,8 +183,36 @@ export const modelicaDocResourceLints: Record<string, CompilerLint> = {
     },
     query: (db: CodeGraph, node: u32) => {
       if (db.ast.startsWith(node, '"modelica://') || db.ast.startsWith(node, "modelica://")) {
-        if (db.ast.textEquals(node, '"modelica://"') || db.ast.textEquals(node, '"modelica:///"')) {
-          db.diagnostic(node);
+        const strId = db.scope.internNode(node);
+        const pool = db.scope.pool;
+        let off = pool.stringOffsets.get(strId);
+        let len = pool.stringLengths.get(strId);
+        if (len >= 2) {
+          const firstCh = pool.charBuffer.get(off);
+          const lastCh = pool.charBuffer.get(off + len - 1);
+          if ((firstCh == 34 && lastCh == 34) || (firstCh == 39 && lastCh == 39)) {
+            off += 1;
+            len -= 2;
+          }
+        }
+        let raw = "";
+        for (let i: u32 = 0; i < len; i++) {
+          raw += String.fromCharCode(pool.charBuffer.get(off + i));
+        }
+        if (raw.startsWith("modelica://")) {
+          const rest = raw.substring(11);
+          let pkgEnd = rest.length;
+          for (let i = 0; i < rest.length; i++) {
+            const c = rest.charCodeAt(i);
+            if (c == 47 || c == 63 || c == 35) {
+              pkgEnd = i;
+              break;
+            }
+          }
+          const pkg = rest.substring(0, pkgEnd).trim();
+          if (pkg.length == 0) {
+            db.diagnostic(node);
+          }
         }
       }
     },

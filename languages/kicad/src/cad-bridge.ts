@@ -342,6 +342,7 @@ export function kicadBoardToPcbLayout(board: KiCadBoard, options?: { modelVars?:
         width: pad.size[0],
         height: pad.size[1],
         drill: pad.drill,
+        ...(pad.drillSize ? { drillWidth: pad.drillSize[0], drillHeight: pad.drillSize[1] } : {}),
         ...(pad.padType === "np_thru_hole" ? { plated: false } : {}),
         layer,
         net: pad.netName,

@@ -1,0 +1,34 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*"],
+  "references": [
+    {
+      "path": "../runtime"
+    },
+    {
+      "path": "../simulate"
+    },
+    {
+      "path": "../exchange"
+    },
+    {
+      "path": "../diagram"
+    },
+    {
+      "path": "../../languages/cgmes"
+    },
+    {
+      "path": "../../languages/psse"
+    },
+    {
+      "path": "../../languages/scl"
+    },
+    {
+      "path": "../../languages/dnp3"
+    }
+  ]
+}

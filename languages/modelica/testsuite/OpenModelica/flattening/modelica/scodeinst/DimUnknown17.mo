@@ -1,7 +1,6 @@
 // name: DimUnknown17
 // keywords:
 // status: correct
-// xfail:    true
 //
 //
 

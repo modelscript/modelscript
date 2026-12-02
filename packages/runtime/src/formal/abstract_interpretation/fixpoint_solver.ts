@@ -2,12 +2,29 @@
 
 import { CFGEdge, CFGInstruction, GenericCFG } from "./cfg.js";
 import { ReducedProductDomain, ReducedProductState } from "./reduced_product.js";
+import type { WitnessRefiner } from "./witness_refiner.js";
 
 export type RTEVerdict = "proven_safe" | "definite_bug" | "potential_bug" | "dead_code";
 
+export type RTECategory =
+  | "division_by_zero"
+  | "array_out_of_bounds"
+  | "math_domain"
+  | "uninitialized_read"
+  | "loop_termination"
+  | "null_dereference"
+  | "uninitialized_pointer"
+  | "use_after_free"
+  | "double_free"
+  | "stack_escape"
+  | "pointer_out_of_bounds"
+  | "integer_overflow"
+  | "nan_propagation"
+  | "alias_violation";
+
 export interface RTECheckResult {
   instId: number;
-  category: "division_by_zero" | "array_out_of_bounds" | "math_domain" | "uninitialized_read" | "loop_termination";
+  category: RTECategory;
   verdict: RTEVerdict;
   description: string;
   astNodeId?: number | undefined;
@@ -125,7 +142,7 @@ export class FixpointSolver {
     this.thresholds = FixpointSolver.extractDynamicThresholds(cfg, thresholds);
   }
 
-  solve(initialState?: ReducedProductState): VerificationSummary {
+  solve(initialState?: ReducedProductState, witnessRefiner?: WitnessRefiner): VerificationSummary {
     const rpo = this.cfg.computeRPO();
     const loops = this.cfg.detectNaturalLoops();
     const loopHeaders = new Set<number>(loops.map((l) => l.headerBlockId));
@@ -314,18 +331,34 @@ export class FixpointSolver {
 
     // 3. Final Verification Pass: collect definitive RTE checks on stabilized invariants
     checks.length = 0;
-    const checkCollector = (c: RTECheckResult) => {
-      checks.push(c);
-    };
+    const checkBlockMap = new Map<RTECheckResult, number>();
     for (const bId of rpo) {
       const block = this.cfg.getBlock(bId);
       if (!block) continue;
       const inState = inStates.get(bId)!;
       if (!this.domain.isBottom(inState)) {
         let curr = inState.clone();
+        const blockCollector = (c: RTECheckResult) => {
+          checks.push(c);
+          checkBlockMap.set(c, bId);
+        };
         for (const inst of block.instructions) {
-          curr = this.transferFn(inst, curr, checkCollector);
+          curr = this.transferFn(inst, curr, blockCollector);
           if (this.domain.isBottom(curr)) break;
+        }
+      }
+    }
+
+    // 4. Optional SMT Witness-Guided Refinement Pass on `potential_bug` checks
+    if (witnessRefiner) {
+      for (let i = 0; i < checks.length; i++) {
+        const c = checks[i]!;
+        if (c.verdict === "potential_bug") {
+          const bId = checkBlockMap.get(c);
+          const bState = bId !== undefined ? inStates.get(bId) : undefined;
+          if (bState) {
+            checks[i] = witnessRefiner.refine(c, bState, this.cfg);
+          }
         }
       }
     }

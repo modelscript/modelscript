@@ -171,3 +171,9 @@ jobs:
           node-version-file: ".nvmrc"
       - name: Run Audit
         run: pnpm audit --prod
+
+  native_matrix:
+    name: Nightly Native Binaries & Platform VSIX Matrix
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-native.yml

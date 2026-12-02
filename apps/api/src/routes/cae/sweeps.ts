@@ -22,6 +22,7 @@ import {
   resolveComputeActor,
 } from "../../services/compute-job-lifecycle.js";
 import { DOMAIN_SWEEP_TEMPLATES, getDomainSweepTemplate } from "../../services/hpc/domain-sweep-templates.js";
+import { estimatePolyglotSweepCost } from "../../services/hpc/polyglot-shard-executor.js";
 import { checkComputeQuota } from "../../services/hpc/quota-guard.js";
 import { renderPolyglotSweepReportHtml } from "../../services/hpc/sweep-report-html.js";
 import { WorkspaceBundleStore, type WorkspaceBundleFile } from "../../services/hpc/workspace-bundle-store.js";
@@ -759,6 +760,143 @@ export function createCaeSweepsRouter(database: LibraryDatabase, sweepOrchestrat
     },
   );
 
+  // 10c-2. Pre-flight Cost/Time Estimator for Polyglot Sweeps (registered before /:sweepId and /:id)
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/cae/sweeps/polyglot/estimate",
+      summary: "Pre-flight cost, runtime, and cluster array directive estimate for a polyglot sweep",
+      tags: ["cae"],
+      security: AUTH_SECURITY,
+      middleware: [simulateRateLimiter, express.json()],
+      body: {
+        type: "object",
+        properties: {
+          templateId: { type: "string" },
+          sampleCount: { type: "number" },
+          shardSize: { type: "number" },
+          maxParallelShards: { type: "number" },
+          profile: { type: "string" },
+          profileId: { type: "string" },
+          sampling: {
+            type: "object",
+            properties: {
+              sampleCount: { type: "number" },
+            },
+            additionalProperties: true,
+          },
+          sharding: {
+            type: "object",
+            properties: {
+              shardSize: { type: "number" },
+              maxParallelShards: { type: "number" },
+            },
+            additionalProperties: true,
+          },
+          options: {
+            type: "object",
+            properties: {
+              profile: { type: "string" },
+            },
+            additionalProperties: true,
+          },
+        },
+        additionalProperties: true,
+      } as const,
+      responses: {
+        200: {
+          description: "Pre-flight polyglot sweep estimate",
+          schema: {
+            type: "object",
+            properties: {
+              templateId: { type: "string", required: true },
+              totalSamples: { type: "number", required: true },
+              totalShards: { type: "number", required: true },
+              shardSize: { type: "number", required: true },
+              maxParallelShards: { type: "number", required: true },
+              profileId: { type: "string", required: true },
+              perSampleSeconds: { type: "number", required: true },
+              desktopBaselineSeconds: { type: "number", required: true },
+              estimatedWallClockSeconds: { type: "number", required: true },
+              estimatedCpuCoreHours: { type: "number", required: true },
+              estimatedCredits: { type: "number", required: true },
+              estimatedSpeedupFactor: { type: "number", required: true },
+              arrayDirective: { type: "string", required: true },
+            },
+            additionalProperties: true,
+          } as const,
+        },
+      },
+    },
+    ({ req, body, res, send }) => {
+      const { userId } = resolveComputeActor(req, database);
+      if (process.env["NODE_ENV"] === "production" && !userId) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+
+      const payload = body ?? {};
+      const templateId = payload.templateId;
+      if (!templateId || typeof templateId !== "string") {
+        res.status(400).json({ error: "Missing required 'templateId' string." });
+        return;
+      }
+      const template = getDomainSweepTemplate(templateId);
+      if (!template) {
+        res.status(400).json({ error: `Unknown domain sweep template '${templateId}'.` });
+        return;
+      }
+
+      const sampleCount = payload.sampling?.sampleCount ?? payload.sampleCount;
+      const maxAllowedSamples = Math.min(MAX_SWEEP_SAMPLES, template.maxSamples);
+      if (
+        typeof sampleCount !== "number" ||
+        !Number.isFinite(sampleCount) ||
+        sampleCount < 1 ||
+        sampleCount > maxAllowedSamples
+      ) {
+        res.status(400).json({ error: `Invalid 'sampleCount': must be between 1 and ${maxAllowedSamples}.` });
+        return;
+      }
+
+      const shardSize = payload.sharding?.shardSize ?? payload.shardSize;
+      if (shardSize !== undefined && (typeof shardSize !== "number" || !Number.isFinite(shardSize) || shardSize < 1)) {
+        res.status(400).json({ error: "Invalid 'shardSize': must be a finite number >= 1." });
+        return;
+      }
+
+      const maxParallelShards = payload.sharding?.maxParallelShards ?? payload.maxParallelShards;
+      if (
+        maxParallelShards !== undefined &&
+        (typeof maxParallelShards !== "number" || !Number.isFinite(maxParallelShards) || maxParallelShards < 1)
+      ) {
+        res.status(400).json({ error: "Invalid 'maxParallelShards': must be a finite number >= 1." });
+        return;
+      }
+
+      const profileId = payload.options?.profile ?? payload.profile ?? payload.profileId;
+      if (profileId !== undefined && typeof profileId !== "string") {
+        res.status(400).json({ error: "Invalid 'profile': must be a string." });
+        return;
+      }
+
+      try {
+        const estimate = estimatePolyglotSweepCost({
+          templateId: template.id,
+          sampleCount,
+          shardSize,
+          maxParallelShards,
+          profileId,
+        });
+        send(200, estimate);
+      } catch (err: unknown) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "Failed to estimate polyglot sweep." });
+      }
+    },
+  );
+
   // 10d. Get Polyglot Sweep Details (registered before /:id)
   registerTypedRoute(
     router,
@@ -805,7 +943,7 @@ export function createCaeSweepsRouter(database: LibraryDatabase, sweepOrchestrat
       summary: "Execute a polyglot sharded sweep asynchronously",
       tags: ["cae"],
       security: AUTH_SECURITY,
-      middleware: [simulateRateLimiter],
+      middleware: [simulateRateLimiter, express.json()],
       params: {
         type: "object",
         properties: {
@@ -830,8 +968,28 @@ export function createCaeSweepsRouter(database: LibraryDatabase, sweepOrchestrat
         return;
       }
 
+      const rawBody = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+      const rawExecutionMode = rawBody["executionMode"];
+      if (rawExecutionMode !== undefined && rawExecutionMode !== "local" && rawExecutionMode !== "cluster-array") {
+        res.status(400).json({ error: "Invalid 'executionMode': must be 'local' or 'cluster-array'." });
+        return;
+      }
+      const rawProfileId = rawBody["profileId"];
+      if (rawProfileId !== undefined && (typeof rawProfileId !== "string" || rawProfileId.trim().length === 0)) {
+        res.status(400).json({ error: "Invalid 'profileId': must be a non-empty string." });
+        return;
+      }
+
+      const executionMode = rawExecutionMode as "local" | "cluster-array" | undefined;
+      const profileId = typeof rawProfileId === "string" ? rawProfileId.trim() : undefined;
+
       void sweepOrchestrator
         .executePolyglotSweep(sweepId, {
+          executionMode,
+          profileId,
           onFinalized: (finalState, summary) => {
             if (!sweep.dbJobId) return;
             if (finalState.status === "completed" || finalState.status === "partial_success") {
@@ -938,6 +1096,70 @@ export function createCaeSweepsRouter(database: LibraryDatabase, sweepOrchestrat
     );
     return res.send(html);
   });
+
+  // 10g-3. Train a Modelica Reduced-Order Surrogate Model from a completed Polyglot Sweep (registered before /:id)
+  registerTypedRoute(
+    router,
+    {
+      method: "post",
+      mountPath: "/api/v1",
+      path: "/cae/sweeps/polyglot/:sweepId/train-surrogate",
+      summary: "Generate and persist a Modelica reduced-order surrogate from a completed polyglot sweep",
+      tags: ["cae"],
+      security: AUTH_SECURITY,
+      middleware: [simulateRateLimiter, express.json()],
+      params: {
+        type: "object",
+        properties: {
+          sweepId: { type: "string", required: true },
+        },
+      } as const,
+      responses: {
+        200: {
+          description: "Generated Modelica reduced-order surrogate model",
+          schema: { type: "object", properties: {}, additionalProperties: true } as const,
+        },
+      },
+    },
+    ({ req, params, res, send }) => {
+      const sweepId = params.sweepId;
+      const sweep = sweepOrchestrator.getPolyglotSweep(sweepId);
+      if (!sweep) {
+        res.status(404).json({ error: `Polyglot sweep '${sweepId}' not found.` });
+        return;
+      }
+      if (!assertComputeJobAccess(req, res, database, { ownerId: sweep.userId, allowWhenUnowned: true })) {
+        return;
+      }
+
+      const rawBody = (req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+      const rawModelName = rawBody["modelName"];
+      const rawPackageName = rawBody["packageName"];
+      if (rawModelName !== undefined && typeof rawModelName !== "string") {
+        res.status(400).json({ error: "Invalid 'modelName': must be a string." });
+        return;
+      }
+      if (rawPackageName !== undefined && typeof rawPackageName !== "string") {
+        res.status(400).json({ error: "Invalid 'packageName': must be a string." });
+        return;
+      }
+
+      try {
+        const result = sweepOrchestrator.trainPolyglotSurrogate(sweepId, {
+          modelName: rawModelName,
+          packageName: rawPackageName,
+        });
+        send(200, result as unknown as Record<string, unknown>);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Failed to train polyglot surrogate.";
+        const status = /not found/i.test(msg) ? 404 : 400;
+        res.status(status).json({ error: msg });
+      }
+    },
+  );
 
   // 10h. Cancel Polyglot Sweep (registered before /:id)
   registerTypedRoute(

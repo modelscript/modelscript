@@ -1,0 +1,59 @@
+name: KiCad Oracle Parity CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "languages/kicad/**"
+      - "packages/cad/src/ecad/**"
+      - "Dockerfile.kicad-oracle"
+      - "scripts/ci/run-kicad-oracle.sh"
+      - ".github/workflows/kicad-oracle.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "languages/kicad/**"
+      - "packages/cad/src/ecad/**"
+      - "Dockerfile.kicad-oracle"
+      - "scripts/ci/run-kicad-oracle.sh"
+      - ".github/workflows/kicad-oracle.yml"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  kicad-oracle:
+    name: KiCad Oracle Differential Parity Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build KiCad Oracle Docker Image
+        env:
+          DOCKER_BUILDKIT: 1
+        run: docker build -f Dockerfile.kicad-oracle -t modelscript/kicad-oracle:latest .
+
+      - name: Run KiCad Oracle Parity Suite
+        run: |
+          mkdir -p kicad-oracle-artifacts
+          docker run --rm \
+            -v "${{ github.workspace }}/kicad-oracle-artifacts:/artifacts" \
+            modelscript/kicad-oracle:latest \
+            bash scripts/ci/run-kicad-oracle.sh --report-json=/artifacts/kicad-oracle-report.json
+
+      - name: Upload KiCad Oracle Parity Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kicad-oracle-parity-report
+          path: kicad-oracle-artifacts/kicad-oracle-report.json
+          if-no-files-found: warn

@@ -9,6 +9,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { LUSTRE_OPERATOR_SPECS } from "./catalog/lustre-std-schemas.js";
+import { verifyLustreModule } from "./formal/lustre-verifier.js";
 import { formatClock, lintLustre } from "./lints/index.js";
 import { parseLustre } from "./parser/lustre-parser.js";
 import type { LustreSpan, LustreType } from "./types.js";
@@ -117,13 +118,13 @@ function formatType(t: LustreType): string {
 }
 
 /**
- * Validates Lustre source code and returns LSP diagnostics (`LUST1001`–`LUST5006`).
+ * Validates Lustre source code and returns LSP diagnostics (`LUST1001`–`LUST5006` and CHC/Spacer formal diagnostics).
  */
 export function validateLustre(content: string, _uri: string = "program.lus"): LspDiagnostic[] {
   const program = parseLustre(content);
   const diags = lintLustre(program);
 
-  return diags.map((d) => {
+  const lspDiags: LspDiagnostic[] = diags.map((d) => {
     const startLine = Math.max(0, (d.line ?? 1) - 1);
     const startChar = Math.max(0, (d.column ?? 1) - 1);
     const endLine = Math.max(startLine, (d.endLine ?? d.line ?? 1) - 1);
@@ -139,6 +140,29 @@ export function validateLustre(content: string, _uri: string = "program.lus"): L
       message: d.message,
     };
   });
+
+  try {
+    if (program.syntaxErrors.length === 0) {
+      const formalResult = verifyLustreModule(content);
+      for (const fd of formalResult.diagnostics) {
+        const line0 = Math.max(0, fd.line - 1);
+        lspDiags.push({
+          range: {
+            start: { line: line0, character: 0 },
+            end: { line: line0, character: 1 },
+          },
+          severity: fd.severity === "error" ? 1 : 2,
+          code: fd.code,
+          source: "modelscript-lustre",
+          message: fd.message,
+        });
+      }
+    }
+  } catch {
+    // Formal CHC/Spacer diagnostics are best-effort inside LSP validation
+  }
+
+  return lspDiags;
 }
 
 /**

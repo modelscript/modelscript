@@ -772,14 +772,77 @@ export function finishBinaryCSTExpression(
           }
         }
         if (dae.getExprKind(leftId) === ExprKind.ArrayCtor) {
-          let powVal: number | null = null;
-          if (dae.getExprKind(rightId) === ExprKind.IntLiteral) {
-            powVal = dae.getExprData1(rightId);
-          } else if (dae.getExprKind(rightId) === ExprKind.RealLiteral) {
-            powVal = dae.getExprRealValue(rightId);
+          let powVal: number | null = rVal;
+          if (powVal === null) {
+            if (dae.getExprKind(rightId) === ExprKind.IntLiteral) {
+              powVal = dae.getExprData1(rightId);
+            } else if (dae.getExprKind(rightId) === ExprKind.RealLiteral) {
+              powVal = dae.getExprRealValue(rightId);
+            }
           }
-          if (powVal !== null && Number.isInteger(powVal) && powVal >= 0) {
+          const rightDims = getExprDims(rightId, dae, flattener?.db);
+          const rType = inferArenaExprVarType(dae, rightId);
+          const isRightInt =
+            rType === VarType.Integer ||
+            dae.getExprKind(rightId) === ExprKind.IntLiteral ||
+            (powVal !== null && Number.isInteger(powVal) && rType !== VarType.Real);
+          const leftDims = getExprDims(leftId, dae, flattener?.db);
+          if (powVal !== null && Number.isInteger(powVal) && powVal >= 0 && isRightInt) {
             return matrixPower(leftId, powVal, dae);
+          }
+          if (
+            (powVal !== null && (!Number.isInteger(powVal) || powVal < 0)) ||
+            !isRightInt ||
+            (rightDims !== null && rightDims.length > 0) ||
+            (leftDims !== null && (leftDims.length !== 2 || leftDims[0] !== leftDims[1]))
+          ) {
+            const fmtBase = (): string => {
+              const t = inferArenaExprVarType(dae, leftId);
+              const base =
+                t === VarType.Integer
+                  ? "Integer"
+                  : t === VarType.Boolean
+                    ? "Boolean"
+                    : t === VarType.String
+                      ? "String"
+                      : "Real";
+              return leftDims && leftDims.length > 0 ? `${base}[${leftDims.join(", ")}]` : base;
+            };
+            const fmtExp = (): string => {
+              const base =
+                rType === VarType.Integer || dae.getExprKind(rightId) === ExprKind.IntLiteral || isRightInt
+                  ? "Integer"
+                  : rType === VarType.Boolean
+                    ? "Boolean"
+                    : rType === VarType.String
+                      ? "String"
+                      : "Real";
+              return rightDims && rightDims.length > 0 ? `${base}[${rightDims.join(", ")}]` : base;
+            };
+            const exprText = `${leftNode?.text?.trim() ?? ""} ${opToken} ${rightNode?.text?.trim() ?? ""}`;
+            let eqNode: SyntaxNode | null | undefined = leftNode;
+            while (
+              eqNode &&
+              eqNode.type !== "simple_equation" &&
+              eqNode.type !== "component_clause" &&
+              eqNode.type !== "statement" &&
+              eqNode.type !== "assignment_statement"
+            ) {
+              eqNode = eqNode.parent;
+            }
+            const diagNode = eqNode ?? leftNode ?? node;
+            dae.diagnostics.push({
+              severity: "error",
+              code: ModelicaErrorCode.BINARY_OP_TYPE_MISMATCH.code,
+              message: ModelicaErrorCode.BINARY_OP_TYPE_MISMATCH.message(exprText, fmtBase(), fmtExp()),
+              range: {
+                startOffset: diagNode?.startIndex ?? diagNode?.startOffset,
+                endOffset: diagNode?.endIndex ?? diagNode?.endOffset,
+                startPosition: diagNode?.startPosition,
+                endPosition: diagNode?.endPosition,
+              },
+            });
+            return -1;
           }
         }
         const leftKind = dae.getExprKind(leftId);

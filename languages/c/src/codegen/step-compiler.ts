@@ -163,6 +163,9 @@ export function buildCStepFunction(stmts: CStmt[], staticVars: ReadonlySet<strin
           case "addressof": {
             return expr.varName;
           }
+          case "member": {
+            return 0;
+          }
           case "deref": {
             if (expr.expr.kind === "var") {
               const targetVar = pointerTargets.get(expr.expr.name);

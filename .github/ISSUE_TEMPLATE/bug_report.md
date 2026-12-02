@@ -23,11 +23,12 @@ A clear and concise description of what you expected to happen.
 **Screenshots**
 If applicable, add screenshots to help explain your problem.
 
-**Desktop (please complete the following information):**
+**Environment (please complete the following information):**
 
-- OS: [e.g. iOS]
-- Browser: [e.g. chrome, safari]
-- Version: [e.g. 22]
+- OS: [e.g. Ubuntu 24.04, macOS 15, Windows 11]
+- Surface: [e.g. `msx` CLI, Web IDE, VS Code Extension, API Server]
+- Node.js / Browser: [e.g. Node 24.x, Chrome 131]
+- Language / Format: [e.g. Modelica, SysML v2, OpenSCENARIO, CAN DBC]
 
 **Additional context**
 Add any other context about the problem here.

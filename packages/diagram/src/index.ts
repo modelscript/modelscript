@@ -188,6 +188,7 @@ export * from "./accelerator-lattice-builder.js";
 export * from "./auto-layout.js";
 export * from "./climate-raster-builder.js";
 export * from "./crystallography-builder.js";
+export * from "./electric-sld-builder.js";
 export * from "./fits-astro-builder.js";
 export * from "./hep-event-builder.js";
 export * from "./molecular-diagram-builder.js";

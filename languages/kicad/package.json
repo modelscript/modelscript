@@ -109,6 +109,62 @@
       "types": "./dist/src/ml/kicad-rlvr-benchmark.d.ts",
       "default": "./dist/src/ml/kicad-rlvr-benchmark.js"
     },
+    "./routing": {
+      "types": "./dist/src/layout/routing-ops.d.ts",
+      "default": "./dist/src/layout/routing-ops.js"
+    },
+    "./cross-section-2d": {
+      "types": "./dist/src/em/cross-section-2d.d.ts",
+      "default": "./dist/src/em/cross-section-2d.js"
+    },
+    "./planar-pdn-25d": {
+      "types": "./dist/src/em/planar-pdn-25d.d.ts",
+      "default": "./dist/src/em/planar-pdn-25d.js"
+    },
+    "./via-3d-em": {
+      "types": "./dist/src/em/via-3d-em.d.ts",
+      "default": "./dist/src/em/via-3d-em.js"
+    },
+    "./supply-chain": {
+      "types": "./dist/src/supply-chain.d.ts",
+      "default": "./dist/src/supply-chain.js"
+    },
+    "./fab-drawing": {
+      "types": "./dist/src/fab-drawing.d.ts",
+      "default": "./dist/src/fab-drawing.js"
+    },
+    "./constraints": {
+      "types": "./dist/src/constraints.d.ts",
+      "default": "./dist/src/constraints.js"
+    },
+    "./ibis-channel": {
+      "types": "./dist/src/em/ibis-channel.d.ts",
+      "default": "./dist/src/em/ibis-channel.js"
+    },
+    "./openems-export": {
+      "types": "./dist/src/em/openems-export.d.ts",
+      "default": "./dist/src/em/openems-export.js"
+    },
+    "./package-registry": {
+      "types": "./dist/src/package-registry.d.ts",
+      "default": "./dist/src/package-registry.js"
+    },
+    "./autoroute": {
+      "types": "./dist/src/layout/autoroute-board.d.ts",
+      "default": "./dist/src/layout/autoroute-board.js"
+    },
+    "./schematic-editor": {
+      "types": "./dist/src/layout/schematic-editor-controller.d.ts",
+      "default": "./dist/src/layout/schematic-editor-controller.js"
+    },
+    "./vr-overlays": {
+      "types": "./dist/src/vr-overlays.d.ts",
+      "default": "./dist/src/vr-overlays.js"
+    },
+    "./vr-edit-session": {
+      "types": "./dist/src/vr-edit-session.d.ts",
+      "default": "./dist/src/vr-edit-session.js"
+    },
     "./types": {
       "types": "./dist/src/types.d.ts",
       "default": "./dist/src/types.js"

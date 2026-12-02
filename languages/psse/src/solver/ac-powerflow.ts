@@ -15,6 +15,7 @@ import {
   computeAmdOrdering,
   luFactorFlat,
   luSolveFlat,
+  solveDenseLinear,
   solveLinearSystemSparse,
   solveSparseCCS,
   sparseLuAnalyze,
@@ -137,11 +138,22 @@ export interface PowerFlowSolution {
 }
 
 /**
- * Solves linear system A * x = b in-place using WASM linear-memory dense LU (for n <= 48)
- * or sparse CCS LU with partial pivoting.
+ * Solves linear system A * x = b in-place using `@modelscript/runtime` WASM dense solver
+ * (`8 <= n <= 48`), WASM linear-memory dense LU (`n < 8`), or sparse CCS LU with partial pivoting.
  */
 function solveLinearSystem(A: Float64Array, b: Float64Array, n: number): boolean {
-  if (n > 0 && n <= 48) {
+  if (n >= 8 && n <= 48) {
+    try {
+      const x = solveDenseLinear(A, b, n);
+      for (let i = 0; i < n; i++) {
+        if (!Number.isFinite(x[i]!)) return false;
+      }
+      b.set(x);
+      return true;
+    } catch {
+      // Fallback to sparse solver on singular or uninitialized WASM kernel
+    }
+  } else if (n > 0 && n < 8) {
     try {
       const fact = luFactorFlat(A.slice(0, n * n), n);
       luSolveFlat(fact, b);

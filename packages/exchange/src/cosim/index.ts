@@ -45,12 +45,16 @@ export * from "./participants/emt-fmu-participant.js";
 export * from "./participants/emt-worker-participant.js";
 export * from "./participants/fea-provider.js";
 export * from "./participants/fmu-js.js";
+export * from "./participants/hla-participant.js";
 export * from "./participants/lbm-provider.js";
 export * from "./participants/local-agent-proxy.js";
 export * from "./participants/lps-provider.js";
+export * from "./participants/mavlink-participant.js";
 export * from "./participants/native-shm-provider.js";
 export * from "./participants/olga-provider.js";
+export * from "./participants/osmp-osi-participant.js";
 export * from "./participants/phasor-fmu-participant.js";
+export * from "./participants/ros2-participant.js";
 export * from "./participants/web-hardware.js";
 
 // ── Historian ──

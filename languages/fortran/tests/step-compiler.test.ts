@@ -482,4 +482,135 @@ end subroutine bess_droop_ctrl
       /Fortran compilation failed \(line 9\): Syntax error in Fortran statement: unrecognized Fortran statement '1'\./,
     );
   });
+
+  test("parseFortranModule & verifyFortranSource handle fixed-form col-6 continuations and F2003 constructs via WASM GLR CST", async () => {
+    const { parseFortranModule } = await import("../src/ast.js");
+
+    const fixedContSrc = [
+      "      SUBROUTINE FIXED_CONT_KERNEL(P_C, A_T,",
+      "     &   C_F, F_OUT)",
+      "      IMPLICIT NONE",
+      "      REAL(8), INTENT(IN) :: P_C, A_T,",
+      "     +   C_F",
+      "      REAL(8), INTENT(OUT) ::",
+      "     *   F_OUT",
+      "C     Fixed-form comment line followed by continued arithmetic expression",
+      "      F_OUT = SQRT(P_C * A_T) +",
+      "     1   10.0D0 / C_F",
+      "      END SUBROUTINE FIXED_CONT_KERNEL",
+    ].join("\n");
+
+    const fixedMod = parseFortranModule(fixedContSrc);
+    assert.equal(fixedMod.entryUnit.name, "FIXED_CONT_KERNEL");
+    assert.equal(fixedMod.entryUnit.kind, "subroutine");
+    assert.deepEqual(fixedMod.entryUnit.signature.args, ["P_C", "A_T", "C_F", "F_OUT"]);
+    assert.deepEqual(fixedMod.entryUnit.signature.inputs, ["P_C", "A_T", "C_F"]);
+    assert.deepEqual(fixedMod.entryUnit.signature.outputs, ["F_OUT"]);
+    assert.equal(fixedMod.entryUnit.stmts.length, 1);
+    assert.equal(fixedMod.entryUnit.stmts[0]!.kind, "assign");
+
+    const fixedSafeReport = verifyFortranSource(fixedContSrc, {
+      inputBounds: { P_C: [4.0, 16.0], A_T: [1.0, 4.0], C_F: [2.0, 5.0] },
+    });
+    assert.equal(fixedSafeReport.isCertifiedSafe, true);
+    assert.equal(fixedSafeReport.definiteBugCount, 0);
+    assert.ok(fixedSafeReport.provenSafeCount >= 2);
+    assert.ok((fixedSafeReport.variableIntervals["F_OUT"]?.low ?? 0) >= 4.0);
+
+    const fixedBuggySrc = [
+      "      SUBROUTINE FIXED_CONT_BUG(X,",
+      "     &   Y)",
+      "      IMPLICIT NONE",
+      "      REAL(8), INTENT(IN) :: X",
+      "      REAL(8), INTENT(OUT) :: Y",
+      "      Y = X /",
+      "     &   0.0D0",
+      "      END SUBROUTINE FIXED_CONT_BUG",
+    ].join("\n");
+    const fixedBugReport = verifyFortranSource(fixedBuggySrc);
+    assert.equal(fixedBugReport.isCertifiedSafe, false);
+    assert.ok(fixedBugReport.definiteBugCount >= 1);
+
+    const f2003Src = `module f2003_unified_mod
+  implicit none
+  real(8), parameter :: scale_k = 2.0d0
+
+  type, abstract :: base_model_t
+    real(8) :: gain
+  contains
+    procedure(eval_iface), deferred :: eval
+  end type base_model_t
+
+  abstract interface
+    function eval_iface(this, x) result(y)
+      import :: base_model_t
+      class(base_model_t), intent(in) :: this
+      real(8), intent(in) :: x
+      real(8) :: y
+    end function eval_iface
+  end interface
+
+  type, extends(base_model_t) :: linear_model_t
+    real(8) :: offset
+  contains
+    procedure :: eval => linear_eval
+  end type linear_model_t
+contains
+  subroutine run_f2003(u_in, y_out)
+    real(8), intent(in) :: u_in
+    real(8), intent(out) :: y_out
+    type(linear_model_t) :: mdl
+    mdl%gain = scale_k
+    mdl%offset = 1.0d0
+    y_out = sqrt(u_in) + mdl%gain / scale_k
+  end subroutine run_f2003
+
+  function linear_eval(this, x) result(y)
+    class(linear_model_t), intent(in) :: this
+    real(8), intent(in) :: x
+    real(8) :: y
+    y = this%gain * x + this%offset
+  end function linear_eval
+
+  subroutine inspect_poly(item, flag_out)
+    class(*), intent(in) :: item
+    integer, intent(out) :: flag_out
+    select type (item)
+    type is (integer)
+      flag_out = item
+    class is (linear_model_t)
+      flag_out = 1
+    class default
+      flag_out = 0
+    end select
+  end subroutine inspect_poly
+end module f2003_unified_mod
+`;
+
+    const f2003Mod = parseFortranModule(f2003Src);
+    assert.equal(f2003Mod.moduleConstants["scale_k"], 2.0);
+    assert.ok(f2003Mod.units.has("RUN_F2003"));
+    assert.ok(f2003Mod.units.has("LINEAR_EVAL"));
+    assert.ok(f2003Mod.units.has("INSPECT_POLY"));
+    assert.equal(
+      f2003Mod.units.has("EVAL_IFACE"),
+      false,
+      "Interface prototype must not be registered as executable unit",
+    );
+    const linearUnit = f2003Mod.units.get("LINEAR_EVAL")!;
+    assert.equal(linearUnit.kind, "function");
+    assert.equal(linearUnit.returnVar, "y");
+    assert.deepEqual(linearUnit.signature.inputs, ["this", "x"]);
+    assert.deepEqual(linearUnit.signature.outputs, ["y"]);
+
+    const runUnit = f2003Mod.units.get("RUN_F2003")!;
+    assert.ok(!runUnit.signature.locals.includes("gain"), "Derived type fields must not leak into unit locals");
+
+    const f2003Report = verifyFortranSource(f2003Src, {
+      inputBounds: { u_in: [4.0, 16.0] },
+    });
+    assert.equal(f2003Report.routineName, "run_f2003");
+    assert.equal(f2003Report.isCertifiedSafe, true);
+    assert.equal(f2003Report.definiteBugCount, 0);
+  });
 });

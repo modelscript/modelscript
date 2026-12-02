@@ -888,6 +888,40 @@ export function runFastPathAndResolveComponentType(
         });
       }
     }
+    if (declClassId && compInst.typeSpecifier && compInst.typeSpecifier.includes(".")) {
+      const segs = compInst.typeSpecifier.split(".");
+      const resolver = flattener.db.query<((n: string) => SymbolEntry | null) | null>("resolveSimpleName", declClassId);
+      let curSym: SymbolEntry | null = resolver ? resolver(segs[0]!) : null;
+      let viaComp = curSym?.kind === "Component";
+      for (let i = 1; i < segs.length && curSym; i++) {
+        let curClsId: SymbolId | null = null;
+        if (curSym.kind === "Component") {
+          viaComp = true;
+          curClsId = flattener.db.query<SymbolId | null>("classInstance", curSym.id);
+        } else if (curSym.kind === "Class" || curSym.kind === "Package") {
+          curClsId = curSym.id;
+        }
+        if (!curClsId) {
+          curSym = null;
+          break;
+        }
+        const subRes = flattener.db.query<((n: string) => SymbolEntry | null) | null>("resolveSimpleName", curClsId);
+        let nextSym = subRes ? subRes(segs[i]!) : null;
+        if (!nextSym) {
+          nextSym = flattener.db.childrenOf(curClsId).find((c) => c.name === segs[i]!) ?? null;
+        }
+        curSym = nextSym;
+      }
+      if (curSym && (curSym.kind === "Class" || curSym.kind === "Package") && viaComp) {
+        dae.diagnostics.push({
+          severity: "error",
+          code: ModelicaErrorCode.CLASS_FOUND_VIA_COMPONENT.code,
+          message: ModelicaErrorCode.CLASS_FOUND_VIA_COMPONENT.message(compInst.typeSpecifier),
+          range: compRange,
+        });
+        return { action: "break" };
+      }
+    }
     const scopeSym = declClassId ? flattener.db.symbol(declClassId) : null;
     const scopeName =
       scopeSym && isSymbolEncapsulated(flattener.db, scopeSym)
@@ -904,6 +938,21 @@ export function runFastPathAndResolveComponentType(
     return { action: "break" };
   }
   if (classTargetId) {
+    const resolvedTargetSym = flattener.db.symbol(classTargetId);
+    if (
+      resolvedTargetSym &&
+      resolvedTargetSym.kind === "Component" &&
+      (!compInst.typeSpecifier || compInst.typeSpecifier.includes(".") || compInst.name !== compInst.typeSpecifier)
+    ) {
+      const compRange = getElementDiagRange(elemCst);
+      dae.diagnostics.push({
+        severity: "error",
+        code: ModelicaErrorCode.EXPECTED_CLASS_FOUND_COMPONENT.code,
+        message: ModelicaErrorCode.EXPECTED_CLASS_FOUND_COMPONENT.message(compInst.typeSpecifier ?? ""),
+        range: compRange,
+      });
+      return { action: "break" };
+    }
     classTargetId = resolveInnerOuterClass(flattener, classTargetId);
 
     const isEnc = isScopeEncapsulated(flattener.db, classTargetId);

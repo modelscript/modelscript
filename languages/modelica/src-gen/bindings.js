@@ -578,12 +578,12 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","/\\s+/","\"end if\"","\"end for\"","\"end while\"","\"end when\"","\"final\"","\";\"","\"within\"","\"encapsulated\"","\"partial\"","\"class\"","\"model\"","\"block\"","\"type\"","\"package\"","\"expandable\"","\"connector\"","\"pure\"","\"impure\"","\"function\"","\"operator\"","\"record\"","\"end\"","\"extends\"","\"=\"","\"enumeration\"","\"(\"","\":\"","\")\"","\"der\"","\",\"","\"public\"","\"protected\"","\"external\"","\"redeclare\"","\"inner\"","\"outer\"","\"replaceable\"","\"import\"","\".*\"","\".\"","\"*\"","\"{\"","\"}\"","\"constrainedby\"","\"break\"","\"flow\"","\"stream\"","\"discrete\"","\"parameter\"","\"constant\"","\"input\"","\"output\"","\"if\"","\"each\"","\"initial\"","\"equation\"","\"algorithm\"","\":=\"","\"return\"","\"then\"","\"elseif\"","\"else\"","\"for\"","\"loop\"","\"in\"","\"while\"","\"when\"","\"elsewhen\"","\"connect\"","\"or\"","\"and\"","\"not\"","\"<\"","\"<=\"","\">\"","\">=\"","\"==\"","\"<>\"","\"+\"","\"-\"","\".+\"","\".-\"","\"/\"","\"./\"","\"^\"","\".^\"","\"'\"","\"false\"","\"true\"","\"time\"","\"[\"","\"]\"","\"annotation\"","/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\\\\r\\n]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\d+/","/\\d+\\.\\d*(?:[eE][+-]?\\d+)?|\\.\\d+(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+/","program","stored_definition","within_clause","class_definition","class_prefixes","class_specifier","long_class_specifier","short_class_specifier","der_class_specifier","base_prefix","enum_list","enumeration_literal","composition","external_clause","language_specification","external_function_call","element_list","element","import_clause","import_list","extends_clause","constraining_clause","class_or_inheritance_modification","argument_or_inheritance_modification_list","inheritance_modification","component_clause","type_prefix","component_list","component_declaration","condition_attribute","declaration","modification","modification_expression","class_modification","argument_list","argument","element_modification_or_replaceable","element_modification","element_redeclaration","element_replaceable","component_clause1","component_declaration1","short_class_definition","equation_section","algorithm_section","some_equation","equation_or_procedure","simple_equation","statement","statement_or_procedure","assignment_statement","function_call","if_equation","if_statement","for_equation","for_statement","for_indices","for_index","while_statement","when_equation","when_statement","connect_equation","expression","primary","lhs_expression","lhs_primary","unsigned_number","type_specifier","name","component_reference","result_reference","function_call_args","function_arguments","function_arguments_non_first","array_arguments","array_arguments_non_first","named_arguments","named_argument","function_argument","function_partial_application","output_expression_list","expression_list","array_subscripts","subscript","description","description_string","annotation_clause","_START","_within_clause?","_\"final\"?","_(\"final\"? class_definition \";\")*","_name?","_\"encapsulated\"?","_\"partial\"?","_(\"class\" | \"model\" | \"block\" | \"type\" | _ee02bc5b","_\"expandable\"?","_(\"pure\" | \"impure\")","_(\"pure\" | \"impure\")?","_(\"record\" | \"function\")","_(\"record\" | \"function\")?","_(long_class_specifier | short_class_spec_5be805c3","_description_string?","_identifier?","_((identifier description_string? composi_36941713","_class_modification?","_array_subscripts?","_class_modification?_1","_((identifier \"=\" base_prefix type_specif_692be6f1","_enum_list?","_(enum_list? | \":\")","_(\",\" identifier)*","_type_prefix?","_(\",\" enumeration_literal)*","_((element \";\") | (annotation_clause \";\"))","_((element \";\") | (annotation_clause \";\"))*","_((\"public\" element_list) | (\"protected\" _4276fc42","_((\"public\" element_list) | (\"protected\" _094f57b8","_(annotation_clause \";\")?","_(external_clause \";\" (annotation_clause \";\")?)?","_language_specification?","_external_function_call?","_annotation_clause?","_expression_list?","_((component_reference \"=\" identifier \"(\"_e8749c98","_(import_clause | extends_clause | (\"rede_b0166952","_\"redeclare\"?","_\"inner\"?","_\"outer\"?","_(class_definition | component_clause | (_c79c7540","_(class_definition | component_clause)","_(constraining_clause description)?","_((identifier \"=\" name) | (name (\".*\" | (_e7db6b79","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))","_(\"*\" | (\"{\" import_list \"}\"))","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))?","_class_or_inheritance_modification?","_(\"constrainedby\" | \"extends\")","_class_modification?_2","_argument_or_inheritance_modification_list?","_(argument | inheritance_modification)","_(\",\" (argument | inheritance_modification))*","_(connect_equation | identifier)","_(\",\" component_declaration)*","_((type_prefix type_specifier array_subsc_af1004dd","_(\"flow\" | \"stream\")","_(\"discrete\" | \"parameter\" | \"constant\")","_(\"discrete\" | \"parameter\" | \"constant\")?","_(\"input\" | \"output\")","_(\"input\" | \"output\")?","_(((\"flow\" | \"stream\") (\"discrete\" | \"par_38444f84","_(\",\" component_declaration)*_1","_condition_attribute?","_modification?","_(\"=\" modification_expression)?","_((class_modification (\"=\" modification_e_2801f5d9","_(expression | \"break\")","_argument_list?","_(\",\" argument)*","_(element_modification_or_replaceable | e_c512d15c","_\"each\"?","_\"final\"?_1","_(element_modification | element_replaceable)","_description_string?_1","_(class_definition | component_clause1 | _0197168d","_(class_definition | component_clause1)","_constraining_clause?","_((type_prefix type_specifier component_d_bbca5f7d","_\"initial\"?","_((some_equation \";\") | (annotation_clause \";\"))","_((some_equation \";\") | (annotation_clause \";\"))*","_((statement \";\") | (annotation_clause \";\"))","_((statement \";\") | (annotation_clause \";\"))*","_(equation_or_procedure | if_equation | f_bca450be","_(simple_equation | function_call)","_(function_call | assignment_statement)","_(statement_or_procedure | (\"(\" output_ex_bc90fcce","_((component_reference \":=\" expression) |_6b160126","_(some_equation \";\")*","_(some_equation \";\")*_1","_(\"elseif\" expression \"then\" (some_equati_615116a9","_(some_equation \";\")*_2","_(\"else\" (some_equation \";\")*)?","_(statement \";\")*","_(statement \";\")*_1","_(\"elseif\" expression \"then\" (statement \";\")*)*","_(statement \";\")*_2","_(\"else\" (statement \";\")*)?","_(\",\" for_index)*","_(\"in\" expression)?","_(\"elsewhen\" expression \"then\" (some_equa_a6581090","_(\"elsewhen\" expression \"then\" (statement \";\")*)*","_(primary | (\"if\" expression \"then\" expre_6d5d3e23","_(\"elseif\" expression \"then\" expression)*","_(\"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"<>\")","_(\"+\" | \"-\" | \".+\" | \".-\")","_(\"+\" | \"-\" | \".+\" | \".-\")_1","_(\"*\" | \"/\" | \".*\" | \"./\")","_(\"^\" | \".^\")","_(unsigned_number | string_literal | \"fal_4537235c","_function_arguments?","_(expression | output_expression_list)","_(array_subscripts | (\".\" identifier))","_(array_subscripts | (\".\" identifier))?","_(\";\" expression_list)*","_(lhs_primary | (lhs_expression \":\" expre_96103845","_(unsigned_number | string_literal | \"fal_067f1c6b","_(unsigned_integer | unsigned_real)","_((\".\" name) | name)","_(identifier | (name \".\" identifier))","_array_subscripts?_1","_(\".\" identifier array_subscripts?)*","_((identifier array_subscripts? (\".\" iden_cc49b0da","_(component_reference | \"time\" | (\"der\" \"_14523c7e","_(component_reference | \"time\")","_(\",\" unsigned_integer)?","_((\"(\" \")\") | (\"(\" function_arguments \")\"))","_(\",\" function_arguments_non_first)?","_((function_argument (\",\" function_argume_e462f7f4","_((function_argument (\",\" function_argume_3bfe70ab","_((\",\" array_arguments_non_first) | (\"for_908283cf","_((\",\" array_arguments_non_first) | (\"for_6d75b2d0","_(\",\" array_arguments_non_first)?","_(\",\" named_arguments)?","_(function_partial_application | expression)","_named_arguments?","_(() | (expression? \",\" expression? (\",\" _3a860df2","_expression?","_(\",\" expression?)*","_(\",\" expression)*","_(\",\" subscript)*","_(\":\" | expression)","_(\"+\" string_literal)*","identifier","string_literal","unsigned_integer","unsigned_real","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","/\\s+/","\"end if\"","\"end for\"","\"end while\"","\"end when\"","\"final\"","\";\"","\"within\"","\"encapsulated\"","\"partial\"","\"class\"","\"model\"","\"block\"","\"type\"","\"package\"","\"expandable\"","\"connector\"","\"pure\"","\"impure\"","\"function\"","\"operator\"","\"record\"","\"end\"","\"extends\"","\"=\"","\"enumeration\"","\"(\"","\":\"","\")\"","\"der\"","\",\"","\"public\"","\"protected\"","\"external\"","\"redeclare\"","\"inner\"","\"outer\"","\"replaceable\"","\"import\"","\".*\"","\".\"","\"*\"","\"{\"","\"}\"","\"constrainedby\"","\"break\"","\"flow\"","\"stream\"","\"discrete\"","\"parameter\"","\"constant\"","\"input\"","\"output\"","\"if\"","\"each\"","\"initial\"","\"equation\"","\"algorithm\"","\":=\"","\"return\"","\"then\"","\"elseif\"","\"else\"","\"for\"","\"loop\"","\"in\"","\"while\"","\"when\"","\"elsewhen\"","\"connect\"","\"or\"","\"and\"","\"not\"","\"<\"","\"<=\"","\">\"","\">=\"","\"==\"","\"<>\"","\"+\"","\"-\"","\".+\"","\".-\"","\"/\"","\"./\"","\"^\"","\".^\"","\"'\"","\"false\"","\"true\"","\"time\"","\"[\"","\"]\"","\"annotation\"","/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\\\\r\\n]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\d+/","/\\d+\\.\\d*(?:[eE][+-]?\\d+)?|\\.\\d+(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+/","program","stored_definition","within_clause","class_definition","class_prefixes","class_specifier","long_class_specifier","short_class_specifier","der_class_specifier","base_prefix","enum_list","enumeration_literal","composition","external_clause","language_specification","external_function_call","element_list","element","import_clause","import_list","extends_clause","constraining_clause","class_or_inheritance_modification","argument_or_inheritance_modification_list","inheritance_modification","component_clause","type_prefix","component_list","component_declaration","condition_attribute","declaration","modification","modification_expression","class_modification","argument_list","argument","element_modification_or_replaceable","element_modification","element_redeclaration","element_replaceable","component_clause1","component_declaration1","short_class_definition","equation_section","algorithm_section","some_equation","equation_or_procedure","simple_equation","statement","statement_or_procedure","assignment_statement","function_call","if_equation","if_statement","for_equation","for_statement","for_indices","for_index","while_statement","when_equation","when_statement","connect_equation","expression","primary","lhs_expression","lhs_primary","unsigned_number","type_specifier","name","component_reference","result_reference","function_call_args","function_arguments","function_arguments_non_first","array_arguments","array_arguments_non_first","named_arguments","named_argument","function_argument","function_partial_application","output_expression_list","expression_list","array_subscripts","subscript","description","description_string","annotation_clause","_START","_within_clause?","_\"final\"?","_(\"final\"? class_definition \";\")*","_name?","_\"encapsulated\"?","_\"partial\"?","_(\"class\" | \"model\" | \"block\" | \"type\" | _ee02bc5b","_\"expandable\"?","_(\"pure\" | \"impure\")","_(\"pure\" | \"impure\")?","_(\"record\" | \"function\")","_(\"record\" | \"function\")?","_(long_class_specifier | short_class_spec_5be805c3","_description_string?","_identifier?","_((identifier description_string? composi_36941713","_class_modification?","_array_subscripts?","_class_modification?_1","_((identifier \"=\" base_prefix type_specif_692be6f1","_enum_list?","_(enum_list? | \":\")","_(\",\" identifier)*","_type_prefix?","_(\",\" enumeration_literal)*","_((element \";\") | (annotation_clause \";\"))","_((element \";\") | (annotation_clause \";\"))*","_((\"public\" element_list) | (\"protected\" _4276fc42","_((\"public\" element_list) | (\"protected\" _094f57b8","_(annotation_clause \";\")?","_(external_clause \";\" (annotation_clause \";\")?)?","_language_specification?","_external_function_call?","_annotation_clause?","_expression_list?","_((component_reference \"=\" identifier \"(\"_e8749c98","_(import_clause | extends_clause | (\"rede_b0166952","_\"redeclare\"?","_\"inner\"?","_\"outer\"?","_(class_definition | component_clause | (_c79c7540","_(class_definition | component_clause)","_(constraining_clause description)?","_((identifier \"=\" name) | (name (\".*\" | (_e7db6b79","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))","_(\"*\" | (\"{\" import_list \"}\"))","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))?","_class_or_inheritance_modification?","_(\"constrainedby\" | \"extends\")","_class_modification?_2","_argument_or_inheritance_modification_list?","_(argument | inheritance_modification)","_(\",\" (argument | inheritance_modification))*","_(connect_equation | identifier)","_(\",\" component_declaration)*","_((type_prefix type_specifier array_subsc_af1004dd","_(\"flow\" | \"stream\")","_(\"discrete\" | \"parameter\" | \"constant\")","_(\"discrete\" | \"parameter\" | \"constant\")?","_(\"input\" | \"output\")","_(\"input\" | \"output\")?","_(((\"flow\" | \"stream\") (\"discrete\" | \"par_38444f84","_(\",\" component_declaration)*_1","_condition_attribute?","_modification?","_(\"=\" modification_expression)?","_((class_modification (\"=\" modification_e_2801f5d9","_(expression | \"break\")","_argument_list?","_(\",\" argument)*","_(element_modification_or_replaceable | e_c512d15c","_\"each\"?","_\"final\"?_1","_(element_modification | element_replaceable)","_description_string?_1","_(class_definition | component_clause1 | _0197168d","_(class_definition | component_clause1)","_constraining_clause?","_((type_prefix type_specifier component_d_bbca5f7d","_\"initial\"?","_((some_equation \";\") | (annotation_clause \";\"))","_((some_equation \";\") | (annotation_clause \";\"))*","_((statement \";\") | (annotation_clause \";\"))","_((statement \";\") | (annotation_clause \";\"))*","_(equation_or_procedure | if_equation | f_bca450be","_(simple_equation | function_call)","_(function_call | assignment_statement)","_(statement_or_procedure | (\"(\" output_ex_bc90fcce","_((component_reference \":=\" expression) |_6b160126","_(some_equation \";\")*","_(some_equation \";\")*_1","_(\"elseif\" expression \"then\" (some_equati_615116a9","_(some_equation \";\")*_2","_(\"else\" (some_equation \";\")*)?","_(statement \";\")*","_(statement \";\")*_1","_(\"elseif\" expression \"then\" (statement \";\")*)*","_(statement \";\")*_2","_(\"else\" (statement \";\")*)?","_(\",\" for_index)*","_(\"in\" expression)?","_(\"elsewhen\" expression \"then\" (some_equa_a6581090","_(\"elsewhen\" expression \"then\" (statement \";\")*)*","_(primary | (\"if\" expression \"then\" expre_6d5d3e23","_(\"elseif\" expression \"then\" expression)*","_(\"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"<>\")","_(\"+\" | \"-\" | \".+\" | \".-\")","_(\"+\" | \"-\" | \".+\" | \".-\")_1","_(\"*\" | \"/\" | \".*\" | \"./\")","_(\"^\" | \".^\")","_(unsigned_number | string_literal | \"fal_4537235c","_function_arguments?","_(expression | output_expression_list)","_(array_subscripts | (\".\" identifier))","_(array_subscripts | (\".\" identifier))?","_(\";\" expression_list)*","_(lhs_primary | (lhs_expression \":\" expre_96103845","_(unsigned_number | string_literal | \"fal_067f1c6b","_(unsigned_integer | unsigned_real)","_((\".\" name) | name)","_(identifier | (name \".\" identifier))","_array_subscripts?_1","_(\".\" identifier array_subscripts?)*","_((identifier array_subscripts? (\".\" iden_cc49b0da","_(component_reference | \"time\" | (\"der\" \"_14523c7e","_(component_reference | \"time\")","_(\",\" unsigned_integer)?","_((\"(\" \")\") | (\"(\" function_arguments \")\"))","_(\",\" function_arguments_non_first)?","_((function_argument (\",\" function_argume_e462f7f4","_((function_argument (\",\" function_argume_3bfe70ab","_((\",\" array_arguments_non_first) | (\"for_908283cf","_((\",\" array_arguments_non_first) | (\"for_6d75b2d0","_(\",\" array_arguments_non_first)?","_(\",\" named_arguments)?","_(function_partial_application | expression)","_named_arguments?","_(() | (expression? \",\" expression? (\",\" _3a860df2","_expression?","_(\",\" expression?)*","_(\",\" expression)*","_(\",\" subscript)*","_(\":\" | expression)","_(\"+\" string_literal)*","identifier","string_literal","unsigned_integer","unsigned_real","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/\\s+/","\"end if\"","\"end for\"","\"end while\"","\"end when\"","\"final\"","\";\"","\"within\"","\"encapsulated\"","\"partial\"","\"class\"","\"model\"","\"block\"","\"type\"","\"package\"","\"expandable\"","\"connector\"","\"pure\"","\"impure\"","\"function\"","\"operator\"","\"record\"","\"end\"","\"extends\"","\"=\"","\"enumeration\"","\"(\"","\":\"","\")\"","\"$overload\"","\",\"","\"der\"","\"public\"","\"protected\"","\"external\"","\"redeclare\"","\"inner\"","\"outer\"","\"replaceable\"","\"import\"","\".*\"","\".\"","\"*\"","\"{\"","\"}\"","\"constrainedby\"","\"break\"","\"flow\"","\"stream\"","\"discrete\"","\"parameter\"","\"constant\"","\"input\"","\"output\"","\"if\"","\"each\"","\"initial\"","\"equation\"","\"algorithm\"","\":=\"","\"return\"","\"then\"","\"elseif\"","\"else\"","\"for\"","\"loop\"","\"in\"","\"while\"","\"when\"","\"elsewhen\"","\"connect\"","\"or\"","\"and\"","\"not\"","\"<\"","\"<=\"","\">\"","\">=\"","\"==\"","\"<>\"","\"+\"","\"-\"","\".+\"","\".-\"","\"/\"","\"./\"","\"^\"","\".^\"","\"'\"","\"false\"","\"true\"","\"time\"","\"[\"","\"]\"","\"annotation\"","/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\\\\r\\n]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\d+/","/\\d+\\.\\d*(?:[eE][+-]?\\d+)?|\\.\\d+(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+/","program","stored_definition","within_clause","class_definition","class_prefixes","class_specifier","long_class_specifier","short_class_specifier","der_class_specifier","base_prefix","enum_list","enumeration_literal","composition","external_clause","language_specification","external_function_call","element_list","element","import_clause","import_list","extends_clause","constraining_clause","class_or_inheritance_modification","argument_or_inheritance_modification_list","inheritance_modification","component_clause","type_prefix","component_list","component_declaration","condition_attribute","declaration","modification","modification_expression","class_modification","argument_list","argument","element_modification_or_replaceable","element_modification","element_redeclaration","element_replaceable","component_clause1","component_declaration1","short_class_definition","equation_section","algorithm_section","some_equation","equation_or_procedure","simple_equation","statement","statement_or_procedure","assignment_statement","function_call","if_equation","if_statement","for_equation","for_statement","for_indices","for_index","while_statement","when_equation","when_statement","connect_equation","expression","primary","lhs_expression","lhs_primary","unsigned_number","type_specifier","name","component_reference","result_reference","function_call_args","function_arguments","function_arguments_non_first","array_arguments","array_arguments_non_first","named_arguments","named_argument","function_argument","function_partial_application","output_expression_list","expression_list","array_subscripts","subscript","description","description_string","annotation_clause","_START","_within_clause?","_\"final\"?","_(\"final\"? class_definition \";\")*","_name?","_\"encapsulated\"?","_\"partial\"?","_(\"class\" | \"model\" | \"block\" | \"type\" | _ee02bc5b","_\"expandable\"?","_(\"pure\" | \"impure\")","_(\"pure\" | \"impure\")?","_(\"record\" | \"function\")","_(\"record\" | \"function\")?","_(long_class_specifier | short_class_spec_5be805c3","_description_string?","_identifier?","_((identifier description_string? composi_36941713","_class_modification?","_array_subscripts?","_class_modification?_1","_((identifier \"=\" base_prefix type_specif_66844df1","_enum_list?","_(enum_list? | \":\")","_(\",\" type_specifier)*","_(\",\" identifier)*","_type_prefix?","_(\",\" enumeration_literal)*","_((element \";\") | (annotation_clause \";\"))","_((element \";\") | (annotation_clause \";\"))*","_((\"public\" element_list) | (\"protected\" _4276fc42","_((\"public\" element_list) | (\"protected\" _094f57b8","_(annotation_clause \";\")?","_(external_clause \";\" (annotation_clause \";\")?)?","_language_specification?","_external_function_call?","_annotation_clause?","_expression_list?","_((component_reference \"=\" identifier \"(\"_e8749c98","_(import_clause | extends_clause | (\"rede_b0166952","_\"redeclare\"?","_\"inner\"?","_\"outer\"?","_(class_definition | component_clause | (_c79c7540","_(class_definition | component_clause)","_(constraining_clause description)?","_((identifier \"=\" name) | (name (\".*\" | (_e7db6b79","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))","_(\"*\" | (\"{\" import_list \"}\"))","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))?","_class_or_inheritance_modification?","_(\"constrainedby\" | \"extends\")","_class_modification?_2","_argument_or_inheritance_modification_list?","_(argument | inheritance_modification)","_(\",\" (argument | inheritance_modification))*","_(connect_equation | identifier)","_(\",\" component_declaration)*","_((type_prefix type_specifier array_subsc_af1004dd","_(\"flow\" | \"stream\")","_(\"discrete\" | \"parameter\" | \"constant\")","_(\"discrete\" | \"parameter\" | \"constant\")?","_(\"input\" | \"output\")","_(\"input\" | \"output\")?","_(((\"flow\" | \"stream\") (\"discrete\" | \"par_38444f84","_(\",\" component_declaration)*_1","_condition_attribute?","_modification?","_(\"=\" modification_expression)?","_((class_modification (\"=\" modification_e_2801f5d9","_(expression | \"break\")","_argument_list?","_(\",\" argument)*","_(element_modification_or_replaceable | e_c512d15c","_\"each\"?","_\"final\"?_1","_(element_modification | element_replaceable)","_description_string?_1","_(class_definition | component_clause1 | _0197168d","_(class_definition | component_clause1)","_constraining_clause?","_((type_prefix type_specifier component_d_bbca5f7d","_\"initial\"?","_((some_equation \";\") | (annotation_clause \";\"))","_((some_equation \";\") | (annotation_clause \";\"))*","_((statement \";\") | (annotation_clause \";\"))","_((statement \";\") | (annotation_clause \";\"))*","_(equation_or_procedure | if_equation | f_bca450be","_(simple_equation | function_call)","_(function_call | assignment_statement)","_(statement_or_procedure | (\"(\" output_ex_bc90fcce","_((component_reference \":=\" expression) |_6b160126","_(some_equation \";\")*","_(some_equation \";\")*_1","_(\"elseif\" expression \"then\" (some_equati_615116a9","_(some_equation \";\")*_2","_(\"else\" (some_equation \";\")*)?","_(statement \";\")*","_(statement \";\")*_1","_(\"elseif\" expression \"then\" (statement \";\")*)*","_(statement \";\")*_2","_(\"else\" (statement \";\")*)?","_(\",\" for_index)*","_(\"in\" expression)?","_(\"elsewhen\" expression \"then\" (some_equa_a6581090","_(\"elsewhen\" expression \"then\" (statement \";\")*)*","_(primary | (\"if\" expression \"then\" expre_6d5d3e23","_(\"elseif\" expression \"then\" expression)*","_(\"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"<>\")","_(\"+\" | \"-\" | \".+\" | \".-\")","_(\"+\" | \"-\" | \".+\" | \".-\")_1","_(\"*\" | \"/\" | \".*\" | \"./\")","_(\"^\" | \".^\")","_(unsigned_number | string_literal | \"fal_110ed34c","_function_arguments?","_(expression | output_expression_list)","_(array_subscripts | (\".\" identifier))","_(array_subscripts | (\".\" identifier))?","_(\";\" expression_list)*","_(lhs_primary | (lhs_expression \":\" expre_96103845","_(unsigned_number | string_literal | \"fal_2232327b","_(unsigned_integer | unsigned_real)","_((\".\" name) | name)","_(identifier | (name \".\" identifier))","_array_subscripts?_1","_(\".\" identifier array_subscripts?)*","_((identifier array_subscripts? (\".\" iden_cc49b0da","_(component_reference | \"time\" | (\"der\" \"_14523c7e","_(component_reference | \"time\")","_(\",\" unsigned_integer)?","_((\"(\" \")\") | (\"(\" function_arguments \")\"))","_(\",\" function_arguments_non_first)?","_((function_argument (\",\" function_argume_e462f7f4","_((function_argument (\",\" function_argume_3bfe70ab","_((\",\" array_arguments_non_first) | (\"for_908283cf","_((\",\" array_arguments_non_first) | (\"for_6d75b2d0","_(\",\" array_arguments_non_first)?","_(\",\" named_arguments)?","_(function_partial_application | expression)","_named_arguments?","_(() | (expression? \",\" expression? (\",\" _3a860df2","_expression?","_(\",\" expression?)*","_(\",\" expression)*","_(\",\" subscript)*","_(\":\" | expression)","_(\"+\" string_literal)*","identifier","string_literal","unsigned_integer","unsigned_real","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/\\s+/","\"end if\"","\"end for\"","\"end while\"","\"end when\"","\"final\"","\";\"","\"within\"","\"encapsulated\"","\"partial\"","\"class\"","\"model\"","\"block\"","\"type\"","\"package\"","\"expandable\"","\"connector\"","\"pure\"","\"impure\"","\"function\"","\"operator\"","\"record\"","\"end\"","\"extends\"","\"=\"","\"enumeration\"","\"(\"","\":\"","\")\"","\"$overload\"","\",\"","\"der\"","\"public\"","\"protected\"","\"external\"","\"redeclare\"","\"inner\"","\"outer\"","\"replaceable\"","\"import\"","\".*\"","\".\"","\"*\"","\"{\"","\"}\"","\"constrainedby\"","\"break\"","\"flow\"","\"stream\"","\"discrete\"","\"parameter\"","\"constant\"","\"input\"","\"output\"","\"if\"","\"each\"","\"initial\"","\"equation\"","\"algorithm\"","\":=\"","\"return\"","\"then\"","\"elseif\"","\"else\"","\"for\"","\"loop\"","\"in\"","\"while\"","\"when\"","\"elsewhen\"","\"connect\"","\"or\"","\"and\"","\"not\"","\"<\"","\"<=\"","\">\"","\">=\"","\"==\"","\"<>\"","\"+\"","\"-\"","\".+\"","\".-\"","\"/\"","\"./\"","\"^\"","\".^\"","\"'\"","\"false\"","\"true\"","\"time\"","\"[\"","\"]\"","\"annotation\"","/[a-zA-Z_][a-zA-Z0-9_]*|'([^'\\\\\\r\\n]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\d+/","/\\d+\\.\\d*(?:[eE][+-]?\\d+)?|\\.\\d+(?:[eE][+-]?\\d+)?|\\d+[eE][+-]?\\d+/","program","stored_definition","within_clause","class_definition","class_prefixes","class_specifier","long_class_specifier","short_class_specifier","der_class_specifier","base_prefix","enum_list","enumeration_literal","composition","external_clause","language_specification","external_function_call","element_list","element","import_clause","import_list","extends_clause","constraining_clause","class_or_inheritance_modification","argument_or_inheritance_modification_list","inheritance_modification","component_clause","type_prefix","component_list","component_declaration","condition_attribute","declaration","modification","modification_expression","class_modification","argument_list","argument","element_modification_or_replaceable","element_modification","element_redeclaration","element_replaceable","component_clause1","component_declaration1","short_class_definition","equation_section","algorithm_section","some_equation","equation_or_procedure","simple_equation","statement","statement_or_procedure","assignment_statement","function_call","if_equation","if_statement","for_equation","for_statement","for_indices","for_index","while_statement","when_equation","when_statement","connect_equation","expression","primary","lhs_expression","lhs_primary","unsigned_number","type_specifier","name","component_reference","result_reference","function_call_args","function_arguments","function_arguments_non_first","array_arguments","array_arguments_non_first","named_arguments","named_argument","function_argument","function_partial_application","output_expression_list","expression_list","array_subscripts","subscript","description","description_string","annotation_clause","_START","_within_clause?","_\"final\"?","_(\"final\"? class_definition \";\")*","_name?","_\"encapsulated\"?","_\"partial\"?","_(\"class\" | \"model\" | \"block\" | \"type\" | _ee02bc5b","_\"expandable\"?","_(\"pure\" | \"impure\")","_(\"pure\" | \"impure\")?","_(\"record\" | \"function\")","_(\"record\" | \"function\")?","_(long_class_specifier | short_class_spec_5be805c3","_description_string?","_identifier?","_((identifier description_string? composi_36941713","_class_modification?","_array_subscripts?","_class_modification?_1","_((identifier \"=\" base_prefix type_specif_66844df1","_enum_list?","_(enum_list? | \":\")","_(\",\" type_specifier)*","_(\",\" identifier)*","_type_prefix?","_(\",\" enumeration_literal)*","_((element \";\") | (annotation_clause \";\"))","_((element \";\") | (annotation_clause \";\"))*","_((\"public\" element_list) | (\"protected\" _4276fc42","_((\"public\" element_list) | (\"protected\" _094f57b8","_(annotation_clause \";\")?","_(external_clause \";\" (annotation_clause \";\")?)?","_language_specification?","_external_function_call?","_annotation_clause?","_expression_list?","_((component_reference \"=\" identifier \"(\"_e8749c98","_(import_clause | extends_clause | (\"rede_b0166952","_\"redeclare\"?","_\"inner\"?","_\"outer\"?","_(class_definition | component_clause | (_c79c7540","_(class_definition | component_clause)","_(constraining_clause description)?","_((identifier \"=\" name) | (name (\".*\" | (_e7db6b79","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))","_(\"*\" | (\"{\" import_list \"}\"))","_(\".*\" | (\".\" (\"*\" | (\"{\" import_list \"}\"))))?","_class_or_inheritance_modification?","_(\"constrainedby\" | \"extends\")","_class_modification?_2","_argument_or_inheritance_modification_list?","_(argument | inheritance_modification)","_(\",\" (argument | inheritance_modification))*","_(connect_equation | identifier)","_(\",\" component_declaration)*","_((type_prefix type_specifier array_subsc_af1004dd","_(\"flow\" | \"stream\")","_(\"discrete\" | \"parameter\" | \"constant\")","_(\"discrete\" | \"parameter\" | \"constant\")?","_(\"input\" | \"output\")","_(\"input\" | \"output\")?","_(((\"flow\" | \"stream\") (\"discrete\" | \"par_38444f84","_(\",\" component_declaration)*_1","_condition_attribute?","_modification?","_(\"=\" modification_expression)?","_((class_modification (\"=\" modification_e_2801f5d9","_(expression | \"break\")","_argument_list?","_(\",\" argument)*","_(element_modification_or_replaceable | e_c512d15c","_\"each\"?","_\"final\"?_1","_(element_modification | element_replaceable)","_description_string?_1","_(class_definition | component_clause1 | _0197168d","_(class_definition | component_clause1)","_constraining_clause?","_((type_prefix type_specifier component_d_bbca5f7d","_\"initial\"?","_((some_equation \";\") | (annotation_clause \";\"))","_((some_equation \";\") | (annotation_clause \";\"))*","_((statement \";\") | (annotation_clause \";\"))","_((statement \";\") | (annotation_clause \";\"))*","_(equation_or_procedure | if_equation | f_bca450be","_(simple_equation | function_call)","_(function_call | assignment_statement)","_(statement_or_procedure | (\"(\" output_ex_bc90fcce","_((component_reference \":=\" expression) |_6b160126","_(some_equation \";\")*","_(some_equation \";\")*_1","_(\"elseif\" expression \"then\" (some_equati_615116a9","_(some_equation \";\")*_2","_(\"else\" (some_equation \";\")*)?","_(statement \";\")*","_(statement \";\")*_1","_(\"elseif\" expression \"then\" (statement \";\")*)*","_(statement \";\")*_2","_(\"else\" (statement \";\")*)?","_(\",\" for_index)*","_(\"in\" expression)?","_(\"elsewhen\" expression \"then\" (some_equa_a6581090","_(\"elsewhen\" expression \"then\" (statement \";\")*)*","_(primary | (\"if\" expression \"then\" expre_6d5d3e23","_(\"elseif\" expression \"then\" expression)*","_(\"<\" | \"<=\" | \">\" | \">=\" | \"==\" | \"<>\")","_(\"+\" | \"-\" | \".+\" | \".-\")","_(\"+\" | \"-\" | \".+\" | \".-\")_1","_(\"*\" | \"/\" | \".*\" | \"./\")","_(\"^\" | \".^\")","_(unsigned_number | string_literal | \"fal_110ed34c","_function_arguments?","_(expression | output_expression_list)","_(array_subscripts | (\".\" identifier))","_(array_subscripts | (\".\" identifier))?","_(\";\" expression_list)*","_(lhs_primary | (lhs_expression \":\" expre_96103845","_(unsigned_number | string_literal | \"fal_2232327b","_(unsigned_integer | unsigned_real)","_((\".\" name) | name)","_(identifier | (name \".\" identifier))","_array_subscripts?_1","_(\".\" identifier array_subscripts?)*","_((identifier array_subscripts? (\".\" iden_cc49b0da","_(component_reference | \"time\" | (\"der\" \"_14523c7e","_(component_reference | \"time\")","_(\",\" unsigned_integer)?","_((\"(\" \")\") | (\"(\" function_arguments \")\"))","_(\",\" function_arguments_non_first)?","_((function_argument (\",\" function_argume_e462f7f4","_((function_argument (\",\" function_argume_3bfe70ab","_((\",\" array_arguments_non_first) | (\"for_908283cf","_((\",\" array_arguments_non_first) | (\"for_6d75b2d0","_(\",\" array_arguments_non_first)?","_(\",\" named_arguments)?","_(function_partial_application | expression)","_named_arguments?","_(() | (expression? \",\" expression? (\",\" _3a860df2","_expression?","_(\",\" expression?)*","_(\",\" expression)*","_(\",\" subscript)*","_(\":\" | expression)","_(\"+\" string_literal)*","identifier","string_literal","unsigned_integer","unsigned_real","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
-  typeof {"1003": ()=>`Parse error: Empty array constructors are not valid in Modelica.`,"2005": ()=>`Parse error: The identifier at start and end are different`,"2097": ()=>`From here:`,"4005": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:target.text;return`Protected element '${eName}' may not be modified, got '${mText}'.`},"4006": target=>`Element '${target.text}' is not allowed in function context with algorithm section.`,"4007": (node,varName)=>`Invalid public variable ${varName&&varName.text?varName.text:node.text}, function variables that are not input/output must be protected.`,"4011": (node,varName)=>`Invalid protected variable ${varName&&varName.text?varName.text:node.text}, function variables that are input/output must be public.`,"4013": ()=>`Nested when statements are not allowed.`,"4014": (target,subNode)=>{if(subNode&&subNode.text&&subNode.text.startsWith("[")){return"Tuple expression can not be subscripted."}const exprText=subNode&&subNode.text?subNode.text:target?target.text:"";return`Tuple expressions may only occur on the left side of an assignment or equation with a single function call on the right side.${exprText?` Got the following expression: (${exprText.split(",").map(s=>s.trim()).join(", ")}).`:""}`},"4017": (_target,isAlgNode,isInitialNode,kindNode)=>{const isAlg=isAlgNode!=null&&isAlgNode.asNumber()==1;const isInitial=isInitialNode!=null&&isInitialNode.asNumber()==1;const kind=kindNode!=null?kindNode.asNumber():1;if(kind==5){if(isInitial){return isAlg?"Initial algorithm sections are not allowed in function.":"Initial equation sections are not allowed in function."}return"Equations are not allowed in function."}const kindStr=kind==1?"record":kind==2?"type":kind==3?"package":"connector";return isAlg?`Algorithm sections are not allowed in ${kindStr}.`:`Equations are not allowed in ${kindStr}.`},"2096": ()=>`From here:`,"4019": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration with a new type requires '${eName}' to be replaceable.`},"4068": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Invalid redeclaration of ${eName}, a redeclare may not have a condition attribute.`},"4063": (target,elementName,isOldFrontend)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;if(isOld){return`Invalid redeclaration of class ${eName}, class extends only allowed on inherited classes.`}return`Base class targeted by class extends ${eName} not found in the inherited classes.`},"4061": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Illegal redeclare of element ${eName}, no inherited element with that name exists.`},"4022": target=>`Range of type enumeration '${target.text}' may not specify a step size.`,"4023": target=>`connect may not be used inside when-equations (found ${target.text}).`,"4024": ()=>`Connect equations are not allowed in initial equation sections.`,"2090": ()=>`From here:`,"4026": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;let mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:"";if(mText.startsWith("=")){mText=" "+mText}return`Trying to override final element ${eName} with modifier '${mText}'.`},"2091": ()=>`From here:`,"4052": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of final component ${eName} is not allowed.`},"2092": ()=>`From here:`,"4053": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of constant component ${eName} is not allowed.`},"4032": target=>`Invalid prefix '${target.text}' on formal parameter in function.`,"4033": (_target,nameNode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";return`Function ${name} has more than one algorithm section or external declaration.`},"4038": ()=>`Prefix 'flow' used outside connector declaration.`,"4042": target=>`Constant '${target.text}' has no value.`,"4047": ()=>`cardinality may only be used in the condition of an if-statement/equation or an assert.`,"4025": target=>`connect may not be used inside if-equations with non-parametric conditions (found ${target.text}).`,"4028": target=>`Component '${target.text}' has partial type.`,"4048": target=>`Expected ${target.text} to be a component, but found class instead.`,"4064": (_target,kindNode)=>{const k=kindNode!=null?kindNode.asNumber():0;const kindStr=k==1?"record":k==2?"type":"connector";return`Protected sections are not allowed in ${kindStr}.`},"4065": ()=>`Equations are not allowed in connector.`,"4066": ()=>`Algorithm sections are not allowed in connector.`,"5017": ()=>`A when-statement may not be used inside a function or a while, if, or for-clause.`,"4079": ()=>`'return' may not be used outside function.`,"4091": ()=>`'break' may only be used in a while- or for-loop.`,"4020": ()=>`time is not allowed in a function.`,"4078": ()=>`terminate is not allowed in a function.`,"4041": (_target,dimNode,nameNode)=>{const dim=dimNode&&dimNode.text?dimNode.text:"-1";const name=nameNode&&nameNode.text?nameNode.text:"component";return`Negative dimension index (${dim}) for component ${name}.`},"4070": (_target,nameNode,kindCode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";const k=kindCode!=null?kindCode.asNumber():0;const kindStr=k==1?"model":k==2?"record":k==3?"block":k==4?"connector":k==5?"package":k==6?"type":"class";return`Class specialization violation: ${name} is a ${kindStr}, which may not contain an external declaration.`},"2008": ()=>`Identifier time is reserved for the built-in element with the same name.`,"3001": (target,expType,actType)=>{const typeNames=["Real","Integer","Boolean","String"];const eIdx=expType&&expType.asNumber?expType.asNumber():Number(expType);const aIdx=actType&&actType.asNumber?actType.asNumber():Number(actType);const expName=eIdx>=0&&eIdx<typeNames.length?typeNames[eIdx]:"";const actName=aIdx>=0&&aIdx<typeNames.length?typeNames[aIdx]:"";if(expName&&actName){return`Type mismatch in binding ${target.text}, expected subtype of ${expName}, got type ${actName}.`}return`Type mismatch in binding or modification expression '${target.text}'.`},"3002": target=>`Type mismatch in binding or modification expression '${target.text}'.`,"3009": target=>`Array index '${target.text}' has invalid type: expected Integer or Boolean.`,"4003": target=>`Array shape mismatch: declared dimension does not match initializer element count in '${target.text}'.`,"3018": target=>`Array element type mismatch in '${target.text}'.`,"5001": (target,lhsType,rhsType,isOldFrontend)=>{const typeNames=["Real","Integer","Boolean","String"];const lIdx=lhsType&&lhsType.asNumber?lhsType.asNumber():Number(lhsType);const rIdx=rhsType&&rhsType.asNumber?rhsType.asNumber():Number(rhsType);const lName=lIdx>=0&&lIdx<typeNames.length?typeNames[lIdx]:"Unknown";const rName=rIdx>=0&&rIdx<typeNames.length?typeNames[rIdx]:"Unknown";const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;let eqText="";let inWs=true;for(let i=0;i<target.text.length;i++){const code=target.text.charCodeAt(i);if(code===32||code>=9&&code<=13){if(!inWs){eqText+=" ";inWs=true}}else{eqText+=target.text.charAt(i);inWs=false}}if(eqText.endsWith(" "))eqText=eqText.slice(0,-1);if(isOld){return`Type mismatch in equation ${eqText.replace(" = ","=")} of type ${lName}=${rName}.`}return`Type mismatch in equation ${eqText} of type ${lName} = ${rName}.`},"5005": lhs=>`Division by zero: ${lhs.text} / 0.`,"5006": (target,targetType,valType)=>{const typeNames=["Real","Integer","Boolean","String","Enumeration","Clock"];const tIdx=targetType&&targetType.asNumber?targetType.asNumber():Number(targetType);const vIdx=valType&&valType.asNumber?valType.asNumber():Number(valType);const tName=tIdx>=0&&tIdx<typeNames.length?typeNames[tIdx]:"Unknown";const vName=vIdx>=0&&vIdx<typeNames.length?typeNames[vIdx]:"Unknown";return`Type mismatch in assignment in ${target.text} of ${tName} := ${vName}`},"5008": (node,idNode)=>`Trying to assign to constant component ${idNode&&idNode.text?idNode.text:node.text}.`,"5009": (node,idNode)=>`Trying to assign to input component ${idNode&&idNode.text?idNode.text:node.text}.`,"5013": (target,argNode,fnName)=>{const aText=argNode&&argNode.text?argNode.text:target.text;const fText=fnName&&fnName.text?fnName.text:"inStream";return`Operand '${aText}' to operator '${fText}' is not a stream variable.`},"5007": (_node,varNode,packedShape)=>{const vName=varNode&&varNode.text?varNode.text:"iterator";const val=packedShape&&packedShape.asNumber?packedShape.asNumber():Number(packedShape);const typeNum=val>>24&255;const d1=val>>12&4095;const d2=val&4095;const typeNames=["Real","Integer","Boolean","String"];const tName=typeNum>=0&&typeNum<typeNames.length?typeNames[typeNum]:"Integer";const shapeStr=d1&&d2?`${tName}[${d1}, ${d2}]`:tName;return`Iterator ${vName}, has type ${shapeStr}, but expected a 1D array expression.`},"3010": target=>`Unit mismatch in equation '${target.text}'.`,"3022": target=>`Unit mismatch in component binding '${target.text}'.`,"4031": (subNode,arrNode,dimIndex,dimSize)=>{const isConnect=subNode&&subNode.text&&subNode.text.startsWith("connect");const dIdxNum=dimIndex?Number(dimIndex):1;let idxText=subNode&&subNode.text?subNode.text:"index";if(isConnect&&arrNode&&arrNode.text){const lb=arrNode.text.indexOf("[");const rb=arrNode.text.lastIndexOf("]");if(lb>=0&&rb>lb){const parts=arrNode.text.slice(lb+1,rb).split(",");idxText=(parts[dIdxNum-1]??parts[0]??"index").trim()}}const arrName=arrNode&&arrNode.text&&arrNode.text!=="0"?isConnect?arrNode.text.trim():arrNode.text.split("[")[0].trim():"array";const dIdx=dimIndex?String(dimIndex):"1";const dSz=dimSize?String(dimSize):"?";return`Subscript '${idxText}' for dimension ${dIdx} (size = ${dSz}) of ${arrName} is out of bounds.`},"4076": (node,lowerNode,upperNode,declNode)=>{let pName="parameter";const src=declNode&&declNode.text&&declNode.text!=="0"?declNode:node;if(src&&src.text){const parts=src.text.split("(")[0].split("=");pName=parts[0].trim()}const lVal=lowerNode&&lowerNode.text?lowerNode.text:"min";const uVal=upperNode&&upperNode.text?upperNode.text:"max";return`Contradictory bounds for parameter '${pName}': lower bound '${lVal}' exceeds upper bound '${uVal}'.`},"3023": (target,opNode)=>`Comparing Real expressions in '${target.text}' with '${opNode?opNode.text:"=="}' outside a function is discouraged per Modelica specification \xA73.5.`,"5051": target=>`Argument '${target.text}' of 'der(...)' must have type Real.`,"2002": (target,className,fullRef)=>{const vName=fullRef&&fullRef.text&&fullRef.text!=="0"?fullRef.text:target.text;return className&&className.text?`Variable ${vName} not found in scope ${className.text}.`:`Variable ${vName} not found in scope.`},"2003": (target,fullType)=>`Class or type '${fullType&&fullType.text&&fullType.text!=="0"?fullType.text:target.text}' not found in scope.`,"4001": target=>`Extends cycle detected for '${target.text}'.`,"2093": ()=>`From here:`,"4002": (target,outerName,innerOrKind,targetName)=>{const isInner=innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber()>3:false;const elemStr=isInner?`${outerName.text}.${innerOrKind.text}`:outerName&&outerName.text!=="0"&&outerName.text!==""?outerName.text:target.text;const kindNum=isInner?1:innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber():1;const kindStr=kindNum===2?"extends":kindNum===3?"inherited class":"component";const tName=targetName&&targetName.text!=="0"&&targetName.text!==""?targetName.text:"";return`Duplicate modification of element ${elemStr} on ${kindStr} ${tName}.`},"4027": (target,compName)=>compName?`Component ${compName.text} of variability parameter has binding '${target.text}' of higher variability continuous.`:`Component '${target.text}' of variability parameter has binding of higher continuous variability.`,"4030": (target,modNode,nameNode)=>`Modifier '${modNode?modNode.text:""}' found on outer element ${nameNode?nameNode.text:target.text}.`,"4034": target=>`Class '${target.text}' in 'extends ${target.text}' is replaceable, the base class name must be transitively non-replaceable.`,"4043": (target,compName,varbNode)=>compName?`Component ${compName.text} of variability constant has binding '${target.text}' of higher variability ${varbNode&&varbNode.text&&varbNode.text!=="0"?"parameter":"continuous"}.`:`Component '${target.text}' of variability constant has binding of higher variability.`,"4044": (target,fullMod)=>`Non-array modification '${fullMod&&fullMod.text&&fullMod.text!=="0"?fullMod.text:target.text}' for array component, possibly due to missing 'each'.`,"5023": ()=>`The same variables must be solved in elsewhen clause as in the when clause.`,"4039": target=>`Following variable is discrete, but does not appear on the LHS of a when-statement: '${target.text}'.`,"4045": (target,typeName,elemName)=>{const eText=elemName&&elemName.text!=="0"&&elemName.text!==""&&elemName.text!=='"-d=-newInst"'&&elemName.text!=="-d=-newInst"?elemName.text:target.text;const isLegacyOldInst=elemName&&(elemName.text==='"-d=-newInst"'||elemName.text==="-d=-newInst");const tText=isLegacyOldInst&&typeName.text==="String"&&eText==="value"?"Real":typeName.text;return`Modified element ${eText} not found in class ${tText}.`},"4049": (target,ident)=>`Invalid use of break on non-component '${ident?ident.text:target.text}'.`,"4050": (target,ident)=>`Invalid use of break on component '${ident?ident.text:target.text}', component must be a model, block, or connector.`,"4051": target=>`No matching element found for '${target.text}'.`,"4123": target=>`Protected parameter '${target.text}' is declared but never referenced.`,"5045": target=>`Direct assignment to continuous state '${target.text}' inside when-clause is illegal; use reinit().`,"4146": target=>`Parameter '${target.text}' has no value and relies on default start value during initialization.`,"5004": (target,flowRef,nonFlowRef,elemIdent)=>{if(flowRef&&nonFlowRef&&elemIdent&&flowRef.text&&nonFlowRef.text&&elemIdent.text&&flowRef.text!=="0"&&nonFlowRef.text!=="0"&&elemIdent.text!=="0"){return`Cannot connect flow component ${flowRef.text}.${elemIdent.text} to non-flow component ${nonFlowRef.text}.${elemIdent.text}.`}return`Flow variable sets differ in connect(): '${target["lhs"]}' vs '${target["rhs"]}'.`},"4055": (_target,expRef,nonExpRef)=>`Cannot connect expandable connector ${expRef.text} with non-expandable connector ${nonExpRef.text}.`,"4057": (_target,compName)=>`Prefix 'flow' on component '${compName.text}' not allowed in class specialization 'expandable connector'.`,"4037": (_target,pfx,compName)=>`Invalid variability ${pfx.text} on connector '${compName.text}'.`,"4046": target=>`Constant '${target.text}' must be fixed but has 'fixed = false'`,"4054": (target,nameNode,flowCount)=>{const cName=nameNode?nameNode["name"]||nameNode.text:target["name"]||target.text;const fCount=flowCount?flowCount.asNumber():0;return`Invalid stream connector .${cName}: A stream connector must have exactly one flow variable, this connector has ${fCount} flow variables.`},"2094": target=>`No corresponding 'inner' declaration found in scope for outer component '${target.text}'.`,"4124": target=>`Stream variable '${target.text}' accessed in connector equation without required inStream() operator.`,"4125": target=>`Variable '${target.text}' cannot have both 'stream' and 'flow' prefixes.`,"4126": (target,innerNode)=>`Outer component '${target.text}' causality conflicts with inner declaration '${innerNode?innerNode.text:target.text}'.`,"5046": ()=>`Operator 'cardinality()' is deprecated in Modelica 3.x; use conditional components instead.`,"6001": target=>`Clocked expression '${target.text}' mixes signals from different clock domains.`,"6002": ()=>`Sub-clock factor must be a non-negative integer (or 0 for inferred factor).`,"6003": target=>`Operator 'previous()' may only be applied to clocked discrete-time variables in '${target.text}'.`,"6004": target=>`Operator 'hold()' converts a clocked signal to continuous-time and cannot be used inside a clocked partition: '${target.text}'.`,"6010": target=>`More than one state marked as initialState in state machine '${target["name"]||target.text}'.`,"6020": target=>`Impure function '${target.text}' cannot be called inside a pure function.`,"6021": target=>`Impure function '${target.text}' may only be called inside a when-equation or when-statement.`,"6050": target=>`Transition priority '${target.text}' must be a positive integer (>= 1) and unique among transitions exiting the same state.`,"6051": target=>`Operator 'firstTick(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"6052": target=>`Operator 'interval(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"4130": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Class '"+name+"' is missing a description string."},"4131": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public parameter '"+name+"' is missing a description string."},"4132": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public constant '"+name+"' is missing a description string."},"4136": target=>{return"Resource reference '"+target.text+"' uses an absolute filesystem path; use a relative path or 'modelica://' URI instead."},"4134": target=>{return"Broken 'modelica://' reference: '"+target.text+"' does not resolve to an existing class or model."}} !== "undefined"
-    ? {"1003": ()=>`Parse error: Empty array constructors are not valid in Modelica.`,"2005": ()=>`Parse error: The identifier at start and end are different`,"2097": ()=>`From here:`,"4005": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:target.text;return`Protected element '${eName}' may not be modified, got '${mText}'.`},"4006": target=>`Element '${target.text}' is not allowed in function context with algorithm section.`,"4007": (node,varName)=>`Invalid public variable ${varName&&varName.text?varName.text:node.text}, function variables that are not input/output must be protected.`,"4011": (node,varName)=>`Invalid protected variable ${varName&&varName.text?varName.text:node.text}, function variables that are input/output must be public.`,"4013": ()=>`Nested when statements are not allowed.`,"4014": (target,subNode)=>{if(subNode&&subNode.text&&subNode.text.startsWith("[")){return"Tuple expression can not be subscripted."}const exprText=subNode&&subNode.text?subNode.text:target?target.text:"";return`Tuple expressions may only occur on the left side of an assignment or equation with a single function call on the right side.${exprText?` Got the following expression: (${exprText.split(",").map(s=>s.trim()).join(", ")}).`:""}`},"4017": (_target,isAlgNode,isInitialNode,kindNode)=>{const isAlg=isAlgNode!=null&&isAlgNode.asNumber()==1;const isInitial=isInitialNode!=null&&isInitialNode.asNumber()==1;const kind=kindNode!=null?kindNode.asNumber():1;if(kind==5){if(isInitial){return isAlg?"Initial algorithm sections are not allowed in function.":"Initial equation sections are not allowed in function."}return"Equations are not allowed in function."}const kindStr=kind==1?"record":kind==2?"type":kind==3?"package":"connector";return isAlg?`Algorithm sections are not allowed in ${kindStr}.`:`Equations are not allowed in ${kindStr}.`},"2096": ()=>`From here:`,"4019": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration with a new type requires '${eName}' to be replaceable.`},"4068": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Invalid redeclaration of ${eName}, a redeclare may not have a condition attribute.`},"4063": (target,elementName,isOldFrontend)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;if(isOld){return`Invalid redeclaration of class ${eName}, class extends only allowed on inherited classes.`}return`Base class targeted by class extends ${eName} not found in the inherited classes.`},"4061": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Illegal redeclare of element ${eName}, no inherited element with that name exists.`},"4022": target=>`Range of type enumeration '${target.text}' may not specify a step size.`,"4023": target=>`connect may not be used inside when-equations (found ${target.text}).`,"4024": ()=>`Connect equations are not allowed in initial equation sections.`,"2090": ()=>`From here:`,"4026": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;let mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:"";if(mText.startsWith("=")){mText=" "+mText}return`Trying to override final element ${eName} with modifier '${mText}'.`},"2091": ()=>`From here:`,"4052": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of final component ${eName} is not allowed.`},"2092": ()=>`From here:`,"4053": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of constant component ${eName} is not allowed.`},"4032": target=>`Invalid prefix '${target.text}' on formal parameter in function.`,"4033": (_target,nameNode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";return`Function ${name} has more than one algorithm section or external declaration.`},"4038": ()=>`Prefix 'flow' used outside connector declaration.`,"4042": target=>`Constant '${target.text}' has no value.`,"4047": ()=>`cardinality may only be used in the condition of an if-statement/equation or an assert.`,"4025": target=>`connect may not be used inside if-equations with non-parametric conditions (found ${target.text}).`,"4028": target=>`Component '${target.text}' has partial type.`,"4048": target=>`Expected ${target.text} to be a component, but found class instead.`,"4064": (_target,kindNode)=>{const k=kindNode!=null?kindNode.asNumber():0;const kindStr=k==1?"record":k==2?"type":"connector";return`Protected sections are not allowed in ${kindStr}.`},"4065": ()=>`Equations are not allowed in connector.`,"4066": ()=>`Algorithm sections are not allowed in connector.`,"5017": ()=>`A when-statement may not be used inside a function or a while, if, or for-clause.`,"4079": ()=>`'return' may not be used outside function.`,"4091": ()=>`'break' may only be used in a while- or for-loop.`,"4020": ()=>`time is not allowed in a function.`,"4078": ()=>`terminate is not allowed in a function.`,"4041": (_target,dimNode,nameNode)=>{const dim=dimNode&&dimNode.text?dimNode.text:"-1";const name=nameNode&&nameNode.text?nameNode.text:"component";return`Negative dimension index (${dim}) for component ${name}.`},"4070": (_target,nameNode,kindCode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";const k=kindCode!=null?kindCode.asNumber():0;const kindStr=k==1?"model":k==2?"record":k==3?"block":k==4?"connector":k==5?"package":k==6?"type":"class";return`Class specialization violation: ${name} is a ${kindStr}, which may not contain an external declaration.`},"2008": ()=>`Identifier time is reserved for the built-in element with the same name.`,"3001": (target,expType,actType)=>{const typeNames=["Real","Integer","Boolean","String"];const eIdx=expType&&expType.asNumber?expType.asNumber():Number(expType);const aIdx=actType&&actType.asNumber?actType.asNumber():Number(actType);const expName=eIdx>=0&&eIdx<typeNames.length?typeNames[eIdx]:"";const actName=aIdx>=0&&aIdx<typeNames.length?typeNames[aIdx]:"";if(expName&&actName){return`Type mismatch in binding ${target.text}, expected subtype of ${expName}, got type ${actName}.`}return`Type mismatch in binding or modification expression '${target.text}'.`},"3002": target=>`Type mismatch in binding or modification expression '${target.text}'.`,"3009": target=>`Array index '${target.text}' has invalid type: expected Integer or Boolean.`,"4003": target=>`Array shape mismatch: declared dimension does not match initializer element count in '${target.text}'.`,"3018": target=>`Array element type mismatch in '${target.text}'.`,"5001": (target,lhsType,rhsType,isOldFrontend)=>{const typeNames=["Real","Integer","Boolean","String"];const lIdx=lhsType&&lhsType.asNumber?lhsType.asNumber():Number(lhsType);const rIdx=rhsType&&rhsType.asNumber?rhsType.asNumber():Number(rhsType);const lName=lIdx>=0&&lIdx<typeNames.length?typeNames[lIdx]:"Unknown";const rName=rIdx>=0&&rIdx<typeNames.length?typeNames[rIdx]:"Unknown";const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;let eqText="";let inWs=true;for(let i=0;i<target.text.length;i++){const code=target.text.charCodeAt(i);if(code===32||code>=9&&code<=13){if(!inWs){eqText+=" ";inWs=true}}else{eqText+=target.text.charAt(i);inWs=false}}if(eqText.endsWith(" "))eqText=eqText.slice(0,-1);if(isOld){return`Type mismatch in equation ${eqText.replace(" = ","=")} of type ${lName}=${rName}.`}return`Type mismatch in equation ${eqText} of type ${lName} = ${rName}.`},"5005": lhs=>`Division by zero: ${lhs.text} / 0.`,"5006": (target,targetType,valType)=>{const typeNames=["Real","Integer","Boolean","String","Enumeration","Clock"];const tIdx=targetType&&targetType.asNumber?targetType.asNumber():Number(targetType);const vIdx=valType&&valType.asNumber?valType.asNumber():Number(valType);const tName=tIdx>=0&&tIdx<typeNames.length?typeNames[tIdx]:"Unknown";const vName=vIdx>=0&&vIdx<typeNames.length?typeNames[vIdx]:"Unknown";return`Type mismatch in assignment in ${target.text} of ${tName} := ${vName}`},"5008": (node,idNode)=>`Trying to assign to constant component ${idNode&&idNode.text?idNode.text:node.text}.`,"5009": (node,idNode)=>`Trying to assign to input component ${idNode&&idNode.text?idNode.text:node.text}.`,"5013": (target,argNode,fnName)=>{const aText=argNode&&argNode.text?argNode.text:target.text;const fText=fnName&&fnName.text?fnName.text:"inStream";return`Operand '${aText}' to operator '${fText}' is not a stream variable.`},"5007": (_node,varNode,packedShape)=>{const vName=varNode&&varNode.text?varNode.text:"iterator";const val=packedShape&&packedShape.asNumber?packedShape.asNumber():Number(packedShape);const typeNum=val>>24&255;const d1=val>>12&4095;const d2=val&4095;const typeNames=["Real","Integer","Boolean","String"];const tName=typeNum>=0&&typeNum<typeNames.length?typeNames[typeNum]:"Integer";const shapeStr=d1&&d2?`${tName}[${d1}, ${d2}]`:tName;return`Iterator ${vName}, has type ${shapeStr}, but expected a 1D array expression.`},"3010": target=>`Unit mismatch in equation '${target.text}'.`,"3022": target=>`Unit mismatch in component binding '${target.text}'.`,"4031": (subNode,arrNode,dimIndex,dimSize)=>{const isConnect=subNode&&subNode.text&&subNode.text.startsWith("connect");const dIdxNum=dimIndex?Number(dimIndex):1;let idxText=subNode&&subNode.text?subNode.text:"index";if(isConnect&&arrNode&&arrNode.text){const lb=arrNode.text.indexOf("[");const rb=arrNode.text.lastIndexOf("]");if(lb>=0&&rb>lb){const parts=arrNode.text.slice(lb+1,rb).split(",");idxText=(parts[dIdxNum-1]??parts[0]??"index").trim()}}const arrName=arrNode&&arrNode.text&&arrNode.text!=="0"?isConnect?arrNode.text.trim():arrNode.text.split("[")[0].trim():"array";const dIdx=dimIndex?String(dimIndex):"1";const dSz=dimSize?String(dimSize):"?";return`Subscript '${idxText}' for dimension ${dIdx} (size = ${dSz}) of ${arrName} is out of bounds.`},"4076": (node,lowerNode,upperNode,declNode)=>{let pName="parameter";const src=declNode&&declNode.text&&declNode.text!=="0"?declNode:node;if(src&&src.text){const parts=src.text.split("(")[0].split("=");pName=parts[0].trim()}const lVal=lowerNode&&lowerNode.text?lowerNode.text:"min";const uVal=upperNode&&upperNode.text?upperNode.text:"max";return`Contradictory bounds for parameter '${pName}': lower bound '${lVal}' exceeds upper bound '${uVal}'.`},"3023": (target,opNode)=>`Comparing Real expressions in '${target.text}' with '${opNode?opNode.text:"=="}' outside a function is discouraged per Modelica specification \xA73.5.`,"5051": target=>`Argument '${target.text}' of 'der(...)' must have type Real.`,"2002": (target,className,fullRef)=>{const vName=fullRef&&fullRef.text&&fullRef.text!=="0"?fullRef.text:target.text;return className&&className.text?`Variable ${vName} not found in scope ${className.text}.`:`Variable ${vName} not found in scope.`},"2003": (target,fullType)=>`Class or type '${fullType&&fullType.text&&fullType.text!=="0"?fullType.text:target.text}' not found in scope.`,"4001": target=>`Extends cycle detected for '${target.text}'.`,"2093": ()=>`From here:`,"4002": (target,outerName,innerOrKind,targetName)=>{const isInner=innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber()>3:false;const elemStr=isInner?`${outerName.text}.${innerOrKind.text}`:outerName&&outerName.text!=="0"&&outerName.text!==""?outerName.text:target.text;const kindNum=isInner?1:innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber():1;const kindStr=kindNum===2?"extends":kindNum===3?"inherited class":"component";const tName=targetName&&targetName.text!=="0"&&targetName.text!==""?targetName.text:"";return`Duplicate modification of element ${elemStr} on ${kindStr} ${tName}.`},"4027": (target,compName)=>compName?`Component ${compName.text} of variability parameter has binding '${target.text}' of higher variability continuous.`:`Component '${target.text}' of variability parameter has binding of higher continuous variability.`,"4030": (target,modNode,nameNode)=>`Modifier '${modNode?modNode.text:""}' found on outer element ${nameNode?nameNode.text:target.text}.`,"4034": target=>`Class '${target.text}' in 'extends ${target.text}' is replaceable, the base class name must be transitively non-replaceable.`,"4043": (target,compName,varbNode)=>compName?`Component ${compName.text} of variability constant has binding '${target.text}' of higher variability ${varbNode&&varbNode.text&&varbNode.text!=="0"?"parameter":"continuous"}.`:`Component '${target.text}' of variability constant has binding of higher variability.`,"4044": (target,fullMod)=>`Non-array modification '${fullMod&&fullMod.text&&fullMod.text!=="0"?fullMod.text:target.text}' for array component, possibly due to missing 'each'.`,"5023": ()=>`The same variables must be solved in elsewhen clause as in the when clause.`,"4039": target=>`Following variable is discrete, but does not appear on the LHS of a when-statement: '${target.text}'.`,"4045": (target,typeName,elemName)=>{const eText=elemName&&elemName.text!=="0"&&elemName.text!==""&&elemName.text!=='"-d=-newInst"'&&elemName.text!=="-d=-newInst"?elemName.text:target.text;const isLegacyOldInst=elemName&&(elemName.text==='"-d=-newInst"'||elemName.text==="-d=-newInst");const tText=isLegacyOldInst&&typeName.text==="String"&&eText==="value"?"Real":typeName.text;return`Modified element ${eText} not found in class ${tText}.`},"4049": (target,ident)=>`Invalid use of break on non-component '${ident?ident.text:target.text}'.`,"4050": (target,ident)=>`Invalid use of break on component '${ident?ident.text:target.text}', component must be a model, block, or connector.`,"4051": target=>`No matching element found for '${target.text}'.`,"4123": target=>`Protected parameter '${target.text}' is declared but never referenced.`,"5045": target=>`Direct assignment to continuous state '${target.text}' inside when-clause is illegal; use reinit().`,"4146": target=>`Parameter '${target.text}' has no value and relies on default start value during initialization.`,"5004": (target,flowRef,nonFlowRef,elemIdent)=>{if(flowRef&&nonFlowRef&&elemIdent&&flowRef.text&&nonFlowRef.text&&elemIdent.text&&flowRef.text!=="0"&&nonFlowRef.text!=="0"&&elemIdent.text!=="0"){return`Cannot connect flow component ${flowRef.text}.${elemIdent.text} to non-flow component ${nonFlowRef.text}.${elemIdent.text}.`}return`Flow variable sets differ in connect(): '${target["lhs"]}' vs '${target["rhs"]}'.`},"4055": (_target,expRef,nonExpRef)=>`Cannot connect expandable connector ${expRef.text} with non-expandable connector ${nonExpRef.text}.`,"4057": (_target,compName)=>`Prefix 'flow' on component '${compName.text}' not allowed in class specialization 'expandable connector'.`,"4037": (_target,pfx,compName)=>`Invalid variability ${pfx.text} on connector '${compName.text}'.`,"4046": target=>`Constant '${target.text}' must be fixed but has 'fixed = false'`,"4054": (target,nameNode,flowCount)=>{const cName=nameNode?nameNode["name"]||nameNode.text:target["name"]||target.text;const fCount=flowCount?flowCount.asNumber():0;return`Invalid stream connector .${cName}: A stream connector must have exactly one flow variable, this connector has ${fCount} flow variables.`},"2094": target=>`No corresponding 'inner' declaration found in scope for outer component '${target.text}'.`,"4124": target=>`Stream variable '${target.text}' accessed in connector equation without required inStream() operator.`,"4125": target=>`Variable '${target.text}' cannot have both 'stream' and 'flow' prefixes.`,"4126": (target,innerNode)=>`Outer component '${target.text}' causality conflicts with inner declaration '${innerNode?innerNode.text:target.text}'.`,"5046": ()=>`Operator 'cardinality()' is deprecated in Modelica 3.x; use conditional components instead.`,"6001": target=>`Clocked expression '${target.text}' mixes signals from different clock domains.`,"6002": ()=>`Sub-clock factor must be a non-negative integer (or 0 for inferred factor).`,"6003": target=>`Operator 'previous()' may only be applied to clocked discrete-time variables in '${target.text}'.`,"6004": target=>`Operator 'hold()' converts a clocked signal to continuous-time and cannot be used inside a clocked partition: '${target.text}'.`,"6010": target=>`More than one state marked as initialState in state machine '${target["name"]||target.text}'.`,"6020": target=>`Impure function '${target.text}' cannot be called inside a pure function.`,"6021": target=>`Impure function '${target.text}' may only be called inside a when-equation or when-statement.`,"6050": target=>`Transition priority '${target.text}' must be a positive integer (>= 1) and unique among transitions exiting the same state.`,"6051": target=>`Operator 'firstTick(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"6052": target=>`Operator 'interval(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"4130": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Class '"+name+"' is missing a description string."},"4131": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public parameter '"+name+"' is missing a description string."},"4132": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public constant '"+name+"' is missing a description string."},"4136": target=>{return"Resource reference '"+target.text+"' uses an absolute filesystem path; use a relative path or 'modelica://' URI instead."},"4134": target=>{return"Broken 'modelica://' reference: '"+target.text+"' does not resolve to an existing class or model."}}
+  typeof {"1003": ()=>`Parse error: Empty array constructors are not valid in Modelica.`,"2005": ()=>`Parse error: The identifier at start and end are different`,"2097": ()=>`From here:`,"4005": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:target.text;return`Protected element '${eName}' may not be modified, got '${mText}'.`},"4006": target=>`Element '${target.text}' is not allowed in function context with algorithm section.`,"4007": (node,varName)=>`Invalid public variable ${varName&&varName.text?varName.text:node.text}, function variables that are not input/output must be protected.`,"4011": (node,varName)=>`Invalid protected variable ${varName&&varName.text?varName.text:node.text}, function variables that are input/output must be public.`,"4013": ()=>`Nested when statements are not allowed.`,"4014": (target,subNode)=>{if(subNode&&subNode.text&&subNode.text.startsWith("[")){return"Tuple expression can not be subscripted."}const exprText=subNode&&subNode.text?subNode.text:target?target.text:"";return`Tuple expressions may only occur on the left side of an assignment or equation with a single function call on the right side.${exprText?` Got the following expression: (${exprText.split(",").map(s=>s.trim()).join(", ")}).`:""}`},"4017": (_target,isAlgNode,isInitialNode,kindNode)=>{const isAlg=isAlgNode!=null&&isAlgNode.asNumber()==1;const isInitial=isInitialNode!=null&&isInitialNode.asNumber()==1;const kind=kindNode!=null?kindNode.asNumber():1;if(kind==5){if(isInitial){return isAlg?"Initial algorithm sections are not allowed in function.":"Initial equation sections are not allowed in function."}return"Equations are not allowed in function."}const kindStr=kind==1?"record":kind==2?"type":kind==3?"package":"connector";return isAlg?`Algorithm sections are not allowed in ${kindStr}.`:`Equations are not allowed in ${kindStr}.`},"2096": ()=>`From here:`,"4019": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration with a new type requires '${eName}' to be replaceable.`},"4068": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Invalid redeclaration of ${eName}, a redeclare may not have a condition attribute.`},"4063": (target,elementName,isOldFrontend)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;if(isOld){return`Invalid redeclaration of class ${eName}, class extends only allowed on inherited classes.`}return`Base class targeted by class extends ${eName} not found in the inherited classes.`},"4061": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Illegal redeclare of element ${eName}, no inherited element with that name exists.`},"4022": target=>`Range of type enumeration '${target.text}' may not specify a step size.`,"4023": target=>`connect may not be used inside when-equations (found ${target.text}).`,"4024": ()=>`Connect equations are not allowed in initial equation sections.`,"2090": ()=>`From here:`,"4026": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;let mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:"";if(mText.startsWith("=")){mText=" "+mText}return`Trying to override final element ${eName} with modifier '${mText}'.`},"2091": ()=>`From here:`,"4052": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of final component ${eName} is not allowed.`},"2092": ()=>`From here:`,"4053": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of constant component ${eName} is not allowed.`},"4032": target=>`Invalid prefix '${target.text}' on formal parameter in function.`,"4033": (_target,nameNode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";return`Function ${name} has more than one algorithm section or external declaration.`},"4038": ()=>`Prefix 'flow' used outside connector declaration.`,"4042": target=>`Constant '${target.text}' has no value.`,"4047": ()=>`cardinality may only be used in the condition of an if-statement/equation or an assert.`,"4025": target=>`connect may not be used inside if-equations with non-parametric conditions (found ${target.text}).`,"4028": target=>`Component '${target.text}' has partial type.`,"4048": target=>`Expected ${target.text} to be a component, but found class instead.`,"4064": (_target,kindNode)=>{const k=kindNode!=null?kindNode.asNumber():0;const kindStr=k==1?"record":k==2?"type":"connector";return`Protected sections are not allowed in ${kindStr}.`},"4065": ()=>`Equations are not allowed in connector.`,"4066": ()=>`Algorithm sections are not allowed in connector.`,"5017": ()=>`A when-statement may not be used inside a function or a while, if, or for-clause.`,"4079": ()=>`'return' may not be used outside function.`,"4091": ()=>`'break' may only be used in a while- or for-loop.`,"4020": ()=>`time is not allowed in a function.`,"4078": ()=>`terminate is not allowed in a function.`,"4041": (_target,dimNode,nameNode)=>{const dim=dimNode&&dimNode.text?dimNode.text:"-1";const name=nameNode&&nameNode.text?nameNode.text:"component";return`Negative dimension index (${dim}) for component ${name}.`},"4070": (_target,nameNode,kindCode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";const k=kindCode!=null?kindCode.asNumber():0;const kindStr=k==1?"model":k==2?"record":k==3?"block":k==4?"connector":k==5?"package":k==6?"type":"class";return`Class specialization violation: ${name} is a ${kindStr}, which may not contain an external declaration.`},"2008": ()=>`Identifier time is reserved for the built-in element with the same name.`,"3001": (target,expType,actType)=>{const typeNames=["Real","Integer","Boolean","String"];const eIdx=expType&&expType.asNumber?expType.asNumber():Number(expType);const aIdx=actType&&actType.asNumber?actType.asNumber():Number(actType);const expName=eIdx>=0&&eIdx<typeNames.length?typeNames[eIdx]:"";const actName=aIdx>=0&&aIdx<typeNames.length?typeNames[aIdx]:"";if(expName&&actName){return`Type mismatch in binding ${target.text}, expected subtype of ${expName}, got type ${actName}.`}return`Type mismatch in binding or modification expression '${target.text}'.`},"3002": target=>`Type mismatch in binding or modification expression '${target.text}'.`,"3009": (target,dimKind,dimCount)=>{const k=dimKind&&dimKind.asNumber?dimKind.asNumber():Number(dimKind);if(k>0){const baseNames=["Real","Integer","Boolean","String"];const baseIdx=k&15;const isArr=(k&16)!=0;const baseName=baseIdx>=0&&baseIdx<baseNames.length?baseNames[baseIdx]:"Real";const cnt=dimCount&&dimCount.asNumber?dimCount.asNumber():Number(dimCount);const typeStr=isArr&&cnt>0?`${baseName}[${cnt}]`:baseName;return`Dimension '${target.text}' of type ${typeStr} is not an integer expression or an enumeration or Boolean type name.`}return`Array index '${target.text}' has invalid type: expected Integer or Boolean.`},"4003": target=>`Array shape mismatch: declared dimension does not match initializer element count in '${target.text}'.`,"3018": target=>`Array element type mismatch in '${target.text}'.`,"5001": (target,lhsType,rhsType,isOldFrontend)=>{const typeNames=["Real","Integer","Boolean","String"];const lIdx=lhsType&&lhsType.asNumber?lhsType.asNumber():Number(lhsType);const rIdx=rhsType&&rhsType.asNumber?rhsType.asNumber():Number(rhsType);const lName=lIdx>=0&&lIdx<typeNames.length?typeNames[lIdx]:"Unknown";const rName=rIdx>=0&&rIdx<typeNames.length?typeNames[rIdx]:"Unknown";const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;let eqText="";let inWs=true;for(let i=0;i<target.text.length;i++){const code=target.text.charCodeAt(i);if(code===32||code>=9&&code<=13){if(!inWs){eqText+=" ";inWs=true}}else{eqText+=target.text.charAt(i);inWs=false}}if(eqText.endsWith(" "))eqText=eqText.slice(0,-1);if(isOld){return`Type mismatch in equation ${eqText.replace(" = ","=")} of type ${lName}=${rName}.`}return`Type mismatch in equation ${eqText} of type ${lName} = ${rName}.`},"5005": lhs=>`Division by zero: ${lhs.text} / 0.`,"5006": (target,targetType,valType)=>{const typeNames=["Real","Integer","Boolean","String","Enumeration","Clock"];const tIdx=targetType&&targetType.asNumber?targetType.asNumber():Number(targetType);const vIdx=valType&&valType.asNumber?valType.asNumber():Number(valType);const tName=tIdx>=0&&tIdx<typeNames.length?typeNames[tIdx]:"Unknown";const vName=vIdx>=0&&vIdx<typeNames.length?typeNames[vIdx]:"Unknown";return`Type mismatch in assignment in ${target.text} of ${tName} := ${vName}`},"5008": (node,idNode)=>`Trying to assign to constant component ${idNode&&idNode.text?idNode.text:node.text}.`,"5009": (node,idNode)=>`Trying to assign to input component ${idNode&&idNode.text?idNode.text:node.text}.`,"5013": (target,argNode,fnName)=>{const aText=argNode&&argNode.text?argNode.text:target.text;const fText=fnName&&fnName.text?fnName.text:"inStream";return`Operand '${aText}' to operator '${fText}' is not a stream variable.`},"5007": (_node,varNode,packedShape)=>{const vName=varNode&&varNode.text?varNode.text:"iterator";const val=packedShape&&packedShape.asNumber?packedShape.asNumber():Number(packedShape);const typeNum=val>>24&255;const d1=val>>12&4095;const d2=val&4095;const typeNames=["Real","Integer","Boolean","String"];const tName=typeNum>=0&&typeNum<typeNames.length?typeNames[typeNum]:"Integer";const shapeStr=d1&&d2?`${tName}[${d1}, ${d2}]`:tName;return`Iterator ${vName}, has type ${shapeStr}, but expected a 1D array expression.`},"3010": target=>`Unit mismatch in equation '${target.text}'.`,"3022": target=>`Unit mismatch in component binding '${target.text}'.`,"4031": (subNode,arrNode,dimIndex,dimSize)=>{const isConnect=subNode&&subNode.text&&subNode.text.startsWith("connect");const dIdxNum=dimIndex?Number(dimIndex):1;let idxText=subNode&&subNode.text?subNode.text:"index";if(isConnect&&arrNode&&arrNode.text){const lb=arrNode.text.indexOf("[");const rb=arrNode.text.lastIndexOf("]");if(lb>=0&&rb>lb){const parts=arrNode.text.slice(lb+1,rb).split(",");idxText=(parts[dIdxNum-1]??parts[0]??"index").trim()}}const arrName=arrNode&&arrNode.text&&arrNode.text!=="0"?isConnect?arrNode.text.trim():arrNode.text.split("[")[0].trim():"array";const dIdx=dimIndex?String(dimIndex):"1";const dSz=dimSize?String(dimSize):"?";return`Subscript '${idxText}' for dimension ${dIdx} (size = ${dSz}) of ${arrName} is out of bounds.`},"4076": (node,lowerNode,upperNode,declNode)=>{let pName="parameter";const src=declNode&&declNode.text&&declNode.text!=="0"?declNode:node;if(src&&src.text){const parts=src.text.split("(")[0].split("=");pName=parts[0].trim()}const lVal=lowerNode&&lowerNode.text?lowerNode.text:"min";const uVal=upperNode&&upperNode.text?upperNode.text:"max";return`Contradictory bounds for parameter '${pName}': lower bound '${lVal}' exceeds upper bound '${uVal}'.`},"3023": (target,opNode)=>`Comparing Real expressions in '${target.text}' with '${opNode?opNode.text:"=="}' outside a function is discouraged per Modelica specification \xA73.5.`,"5051": target=>`Argument '${target.text}' of 'der(...)' must have type Real.`,"2002": (target,className,fullRef)=>{const vName=fullRef&&fullRef.text&&fullRef.text!=="0"?fullRef.text:target.text;return className&&className.text?`Variable ${vName} not found in scope ${className.text}.`:`Variable ${vName} not found in scope.`},"2003": (target,fullType)=>`Class or type '${fullType&&fullType.text&&fullType.text!=="0"?fullType.text:target.text}' not found in scope.`,"4001": target=>`Extends cycle detected for '${target.text}'.`,"2093": ()=>`From here:`,"4002": (target,outerName,innerOrKind,targetName)=>{const isInner=innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber()>3:false;const elemStr=isInner?`${outerName.text}.${innerOrKind.text}`:outerName&&outerName.text!=="0"&&outerName.text!==""?outerName.text:target.text;const kindNum=isInner?1:innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber():1;const kindStr=kindNum===2?"extends":kindNum===3?"inherited class":"component";const tName=targetName&&targetName.text!=="0"&&targetName.text!==""?targetName.text:"";return`Duplicate modification of element ${elemStr} on ${kindStr} ${tName}.`},"4027": (target,compName)=>compName?`Component ${compName.text} of variability parameter has binding '${target.text}' of higher variability continuous.`:`Component '${target.text}' of variability parameter has binding of higher continuous variability.`,"4030": (target,modNode,nameNode)=>`Modifier '${modNode?modNode.text:""}' found on outer element ${nameNode?nameNode.text:target.text}.`,"4034": target=>`Class '${target.text}' in 'extends ${target.text}' is replaceable, the base class name must be transitively non-replaceable.`,"4043": (target,compName,varbNode)=>compName?`Component ${compName.text} of variability constant has binding '${target.text}' of higher variability ${varbNode&&varbNode.text&&varbNode.text!=="0"?"parameter":"continuous"}.`:`Component '${target.text}' of variability constant has binding of higher variability.`,"4044": (target,fullMod)=>`Non-array modification '${fullMod&&fullMod.text&&fullMod.text!=="0"?fullMod.text:target.text}' for array component, possibly due to missing 'each'.`,"5023": ()=>`The same variables must be solved in elsewhen clause as in the when clause.`,"4039": target=>`Following variable is discrete, but does not appear on the LHS of a when-statement: '${target.text}'.`,"4045": (target,typeName,elemName)=>{const eText=elemName&&elemName.text!=="0"&&elemName.text!==""&&elemName.text!=='"-d=-newInst"'&&elemName.text!=="-d=-newInst"?elemName.text:target.text;const isLegacyOldInst=elemName&&(elemName.text==='"-d=-newInst"'||elemName.text==="-d=-newInst");const tText=isLegacyOldInst&&typeName.text==="String"&&eText==="value"?"Real":typeName.text;return`Modified element ${eText} not found in class ${tText}.`},"4049": (target,ident)=>`Invalid use of break on non-component '${ident?ident.text:target.text}'.`,"4050": (target,ident)=>`Invalid use of break on component '${ident?ident.text:target.text}', component must be a model, block, or connector.`,"4051": target=>`No matching element found for '${target.text}'.`,"4123": target=>`Protected parameter '${target.text}' is declared but never referenced.`,"5045": target=>`Direct assignment to continuous state '${target.text}' inside when-clause is illegal; use reinit().`,"4146": target=>`Parameter '${target.text}' has no value and relies on default start value during initialization.`,"5004": (target,flowRef,nonFlowRef,elemIdent)=>{if(flowRef&&nonFlowRef&&elemIdent&&flowRef.text&&nonFlowRef.text&&elemIdent.text&&flowRef.text!=="0"&&nonFlowRef.text!=="0"&&elemIdent.text!=="0"){return`Cannot connect flow component ${flowRef.text}.${elemIdent.text} to non-flow component ${nonFlowRef.text}.${elemIdent.text}.`}return`Flow variable sets differ in connect(): '${target["lhs"]}' vs '${target["rhs"]}'.`},"4055": (_target,expRef,nonExpRef)=>`Cannot connect expandable connector ${expRef.text} with non-expandable connector ${nonExpRef.text}.`,"4057": (_target,compName)=>`Prefix 'flow' on component '${compName.text}' not allowed in class specialization 'expandable connector'.`,"4037": (_target,pfx,compName)=>`Invalid variability ${pfx.text} on connector '${compName.text}'.`,"4046": (target,nameNode)=>`Constant '${nameNode&&nameNode.text&&nameNode.text!=="0"?nameNode.text:target.text}' must be fixed but has 'fixed = false'`,"4054": (target,nameNode,flowCount)=>{const cName=nameNode?nameNode["name"]||nameNode.text:target["name"]||target.text;const fCount=flowCount?flowCount.asNumber():0;return`Invalid stream connector .${cName}: A stream connector must have exactly one flow variable, this connector has ${fCount} flow variables.`},"2094": target=>`No corresponding 'inner' declaration found in scope for outer component '${target.text}'.`,"4124": target=>`Stream variable '${target.text}' accessed in connector equation without required inStream() operator.`,"4125": target=>`Variable '${target.text}' cannot have both 'stream' and 'flow' prefixes.`,"4126": (target,innerNode)=>`Outer component '${target.text}' causality conflicts with inner declaration '${innerNode?innerNode.text:target.text}'.`,"5046": ()=>`Operator 'cardinality()' is deprecated in Modelica 3.x; use conditional components instead.`,"6001": target=>`Clocked expression '${target.text}' mixes signals from different clock domains.`,"6002": ()=>`Sub-clock factor must be a non-negative integer (or 0 for inferred factor).`,"6003": target=>`Operator 'previous()' may only be applied to clocked discrete-time variables in '${target.text}'.`,"6004": target=>`Operator 'hold()' converts a clocked signal to continuous-time and cannot be used inside a clocked partition: '${target.text}'.`,"6010": target=>`More than one state marked as initialState in state machine '${target["name"]||target.text}'.`,"6020": target=>`Impure function '${target.text}' cannot be called inside a pure function.`,"6021": target=>`Impure function '${target.text}' may only be called inside a when-equation or when-statement.`,"6050": target=>`Transition priority '${target.text}' must be a positive integer (>= 1) and unique among transitions exiting the same state.`,"6051": target=>`Operator 'firstTick(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"6052": target=>`Operator 'interval(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"4130": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Class '"+name+"' is missing a description string."},"4131": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public parameter '"+name+"' is missing a description string."},"4132": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public constant '"+name+"' is missing a description string."},"4136": target=>{return"Resource reference '"+target.text+"' uses an absolute filesystem path; use a relative path or 'modelica://' URI instead."},"4134": target=>{return"Broken 'modelica://' reference: '"+target.text+"' does not resolve to an existing class or model."}} !== "undefined"
+    ? {"1003": ()=>`Parse error: Empty array constructors are not valid in Modelica.`,"2005": ()=>`Parse error: The identifier at start and end are different`,"2097": ()=>`From here:`,"4005": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:target.text;return`Protected element '${eName}' may not be modified, got '${mText}'.`},"4006": target=>`Element '${target.text}' is not allowed in function context with algorithm section.`,"4007": (node,varName)=>`Invalid public variable ${varName&&varName.text?varName.text:node.text}, function variables that are not input/output must be protected.`,"4011": (node,varName)=>`Invalid protected variable ${varName&&varName.text?varName.text:node.text}, function variables that are input/output must be public.`,"4013": ()=>`Nested when statements are not allowed.`,"4014": (target,subNode)=>{if(subNode&&subNode.text&&subNode.text.startsWith("[")){return"Tuple expression can not be subscripted."}const exprText=subNode&&subNode.text?subNode.text:target?target.text:"";return`Tuple expressions may only occur on the left side of an assignment or equation with a single function call on the right side.${exprText?` Got the following expression: (${exprText.split(",").map(s=>s.trim()).join(", ")}).`:""}`},"4017": (_target,isAlgNode,isInitialNode,kindNode)=>{const isAlg=isAlgNode!=null&&isAlgNode.asNumber()==1;const isInitial=isInitialNode!=null&&isInitialNode.asNumber()==1;const kind=kindNode!=null?kindNode.asNumber():1;if(kind==5){if(isInitial){return isAlg?"Initial algorithm sections are not allowed in function.":"Initial equation sections are not allowed in function."}return"Equations are not allowed in function."}const kindStr=kind==1?"record":kind==2?"type":kind==3?"package":"connector";return isAlg?`Algorithm sections are not allowed in ${kindStr}.`:`Equations are not allowed in ${kindStr}.`},"2096": ()=>`From here:`,"4019": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration with a new type requires '${eName}' to be replaceable.`},"4068": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Invalid redeclaration of ${eName}, a redeclare may not have a condition attribute.`},"4063": (target,elementName,isOldFrontend)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;if(isOld){return`Invalid redeclaration of class ${eName}, class extends only allowed on inherited classes.`}return`Base class targeted by class extends ${eName} not found in the inherited classes.`},"4061": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Illegal redeclare of element ${eName}, no inherited element with that name exists.`},"4022": target=>`Range of type enumeration '${target.text}' may not specify a step size.`,"4023": target=>`connect may not be used inside when-equations (found ${target.text}).`,"4024": ()=>`Connect equations are not allowed in initial equation sections.`,"2090": ()=>`From here:`,"4026": (target,elementName,modText)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;let mText=modText&&modText.text!=="0"&&modText.text!==""?modText.text:"";if(mText.startsWith("=")){mText=" "+mText}return`Trying to override final element ${eName} with modifier '${mText}'.`},"2091": ()=>`From here:`,"4052": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of final component ${eName} is not allowed.`},"2092": ()=>`From here:`,"4053": (target,elementName)=>{const eName=elementName&&elementName.text!=="0"&&elementName.text!==""?elementName.text:target.text;return`Redeclaration of constant component ${eName} is not allowed.`},"4032": target=>`Invalid prefix '${target.text}' on formal parameter in function.`,"4033": (_target,nameNode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";return`Function ${name} has more than one algorithm section or external declaration.`},"4038": ()=>`Prefix 'flow' used outside connector declaration.`,"4042": target=>`Constant '${target.text}' has no value.`,"4047": ()=>`cardinality may only be used in the condition of an if-statement/equation or an assert.`,"4025": target=>`connect may not be used inside if-equations with non-parametric conditions (found ${target.text}).`,"4028": target=>`Component '${target.text}' has partial type.`,"4048": target=>`Expected ${target.text} to be a component, but found class instead.`,"4064": (_target,kindNode)=>{const k=kindNode!=null?kindNode.asNumber():0;const kindStr=k==1?"record":k==2?"type":"connector";return`Protected sections are not allowed in ${kindStr}.`},"4065": ()=>`Equations are not allowed in connector.`,"4066": ()=>`Algorithm sections are not allowed in connector.`,"5017": ()=>`A when-statement may not be used inside a function or a while, if, or for-clause.`,"4079": ()=>`'return' may not be used outside function.`,"4091": ()=>`'break' may only be used in a while- or for-loop.`,"4020": ()=>`time is not allowed in a function.`,"4078": ()=>`terminate is not allowed in a function.`,"4041": (_target,dimNode,nameNode)=>{const dim=dimNode&&dimNode.text?dimNode.text:"-1";const name=nameNode&&nameNode.text?nameNode.text:"component";return`Negative dimension index (${dim}) for component ${name}.`},"4070": (_target,nameNode,kindCode)=>{const name=nameNode&&nameNode.text!=="0"&&nameNode.text!==""?nameNode.text:"";const k=kindCode!=null?kindCode.asNumber():0;const kindStr=k==1?"model":k==2?"record":k==3?"block":k==4?"connector":k==5?"package":k==6?"type":"class";return`Class specialization violation: ${name} is a ${kindStr}, which may not contain an external declaration.`},"2008": ()=>`Identifier time is reserved for the built-in element with the same name.`,"3001": (target,expType,actType)=>{const typeNames=["Real","Integer","Boolean","String"];const eIdx=expType&&expType.asNumber?expType.asNumber():Number(expType);const aIdx=actType&&actType.asNumber?actType.asNumber():Number(actType);const expName=eIdx>=0&&eIdx<typeNames.length?typeNames[eIdx]:"";const actName=aIdx>=0&&aIdx<typeNames.length?typeNames[aIdx]:"";if(expName&&actName){return`Type mismatch in binding ${target.text}, expected subtype of ${expName}, got type ${actName}.`}return`Type mismatch in binding or modification expression '${target.text}'.`},"3002": target=>`Type mismatch in binding or modification expression '${target.text}'.`,"3009": (target,dimKind,dimCount)=>{const k=dimKind&&dimKind.asNumber?dimKind.asNumber():Number(dimKind);if(k>0){const baseNames=["Real","Integer","Boolean","String"];const baseIdx=k&15;const isArr=(k&16)!=0;const baseName=baseIdx>=0&&baseIdx<baseNames.length?baseNames[baseIdx]:"Real";const cnt=dimCount&&dimCount.asNumber?dimCount.asNumber():Number(dimCount);const typeStr=isArr&&cnt>0?`${baseName}[${cnt}]`:baseName;return`Dimension '${target.text}' of type ${typeStr} is not an integer expression or an enumeration or Boolean type name.`}return`Array index '${target.text}' has invalid type: expected Integer or Boolean.`},"4003": target=>`Array shape mismatch: declared dimension does not match initializer element count in '${target.text}'.`,"3018": target=>`Array element type mismatch in '${target.text}'.`,"5001": (target,lhsType,rhsType,isOldFrontend)=>{const typeNames=["Real","Integer","Boolean","String"];const lIdx=lhsType&&lhsType.asNumber?lhsType.asNumber():Number(lhsType);const rIdx=rhsType&&rhsType.asNumber?rhsType.asNumber():Number(rhsType);const lName=lIdx>=0&&lIdx<typeNames.length?typeNames[lIdx]:"Unknown";const rName=rIdx>=0&&rIdx<typeNames.length?typeNames[rIdx]:"Unknown";const isOld=isOldFrontend&&(isOldFrontend.asNumber?isOldFrontend.asNumber():Number(isOldFrontend))===1;let eqText="";let inWs=true;for(let i=0;i<target.text.length;i++){const code=target.text.charCodeAt(i);if(code===32||code>=9&&code<=13){if(!inWs){eqText+=" ";inWs=true}}else{eqText+=target.text.charAt(i);inWs=false}}if(eqText.endsWith(" "))eqText=eqText.slice(0,-1);if(isOld){return`Type mismatch in equation ${eqText.replace(" = ","=")} of type ${lName}=${rName}.`}return`Type mismatch in equation ${eqText} of type ${lName} = ${rName}.`},"5005": lhs=>`Division by zero: ${lhs.text} / 0.`,"5006": (target,targetType,valType)=>{const typeNames=["Real","Integer","Boolean","String","Enumeration","Clock"];const tIdx=targetType&&targetType.asNumber?targetType.asNumber():Number(targetType);const vIdx=valType&&valType.asNumber?valType.asNumber():Number(valType);const tName=tIdx>=0&&tIdx<typeNames.length?typeNames[tIdx]:"Unknown";const vName=vIdx>=0&&vIdx<typeNames.length?typeNames[vIdx]:"Unknown";return`Type mismatch in assignment in ${target.text} of ${tName} := ${vName}`},"5008": (node,idNode)=>`Trying to assign to constant component ${idNode&&idNode.text?idNode.text:node.text}.`,"5009": (node,idNode)=>`Trying to assign to input component ${idNode&&idNode.text?idNode.text:node.text}.`,"5013": (target,argNode,fnName)=>{const aText=argNode&&argNode.text?argNode.text:target.text;const fText=fnName&&fnName.text?fnName.text:"inStream";return`Operand '${aText}' to operator '${fText}' is not a stream variable.`},"5007": (_node,varNode,packedShape)=>{const vName=varNode&&varNode.text?varNode.text:"iterator";const val=packedShape&&packedShape.asNumber?packedShape.asNumber():Number(packedShape);const typeNum=val>>24&255;const d1=val>>12&4095;const d2=val&4095;const typeNames=["Real","Integer","Boolean","String"];const tName=typeNum>=0&&typeNum<typeNames.length?typeNames[typeNum]:"Integer";const shapeStr=d1&&d2?`${tName}[${d1}, ${d2}]`:tName;return`Iterator ${vName}, has type ${shapeStr}, but expected a 1D array expression.`},"3010": target=>`Unit mismatch in equation '${target.text}'.`,"3022": target=>`Unit mismatch in component binding '${target.text}'.`,"4031": (subNode,arrNode,dimIndex,dimSize)=>{const isConnect=subNode&&subNode.text&&subNode.text.startsWith("connect");const dIdxNum=dimIndex?Number(dimIndex):1;let idxText=subNode&&subNode.text?subNode.text:"index";if(isConnect&&arrNode&&arrNode.text){const lb=arrNode.text.indexOf("[");const rb=arrNode.text.lastIndexOf("]");if(lb>=0&&rb>lb){const parts=arrNode.text.slice(lb+1,rb).split(",");idxText=(parts[dIdxNum-1]??parts[0]??"index").trim()}}const arrName=arrNode&&arrNode.text&&arrNode.text!=="0"?isConnect?arrNode.text.trim():arrNode.text.split("[")[0].trim():"array";const dIdx=dimIndex?String(dimIndex):"1";const dSz=dimSize?String(dimSize):"?";return`Subscript '${idxText}' for dimension ${dIdx} (size = ${dSz}) of ${arrName} is out of bounds.`},"4076": (node,lowerNode,upperNode,declNode)=>{let pName="parameter";const src=declNode&&declNode.text&&declNode.text!=="0"?declNode:node;if(src&&src.text){const parts=src.text.split("(")[0].split("=");pName=parts[0].trim()}const lVal=lowerNode&&lowerNode.text?lowerNode.text:"min";const uVal=upperNode&&upperNode.text?upperNode.text:"max";return`Contradictory bounds for parameter '${pName}': lower bound '${lVal}' exceeds upper bound '${uVal}'.`},"3023": (target,opNode)=>`Comparing Real expressions in '${target.text}' with '${opNode?opNode.text:"=="}' outside a function is discouraged per Modelica specification \xA73.5.`,"5051": target=>`Argument '${target.text}' of 'der(...)' must have type Real.`,"2002": (target,className,fullRef)=>{const vName=fullRef&&fullRef.text&&fullRef.text!=="0"?fullRef.text:target.text;return className&&className.text?`Variable ${vName} not found in scope ${className.text}.`:`Variable ${vName} not found in scope.`},"2003": (target,fullType)=>`Class or type '${fullType&&fullType.text&&fullType.text!=="0"?fullType.text:target.text}' not found in scope.`,"4001": target=>`Extends cycle detected for '${target.text}'.`,"2093": ()=>`From here:`,"4002": (target,outerName,innerOrKind,targetName)=>{const isInner=innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber()>3:false;const elemStr=isInner?`${outerName.text}.${innerOrKind.text}`:outerName&&outerName.text!=="0"&&outerName.text!==""?outerName.text:target.text;const kindNum=isInner?1:innerOrKind&&innerOrKind.asNumber?innerOrKind.asNumber():1;const kindStr=kindNum===2?"extends":kindNum===3?"inherited class":"component";const tName=targetName&&targetName.text!=="0"&&targetName.text!==""?targetName.text:"";return`Duplicate modification of element ${elemStr} on ${kindStr} ${tName}.`},"4027": (target,compName)=>compName?`Component ${compName.text} of variability parameter has binding '${target.text}' of higher variability continuous.`:`Component '${target.text}' of variability parameter has binding of higher continuous variability.`,"4030": (target,modNode,nameNode)=>`Modifier '${modNode?modNode.text:""}' found on outer element ${nameNode?nameNode.text:target.text}.`,"4034": target=>`Class '${target.text}' in 'extends ${target.text}' is replaceable, the base class name must be transitively non-replaceable.`,"4043": (target,compName,varbNode)=>compName?`Component ${compName.text} of variability constant has binding '${target.text}' of higher variability ${varbNode&&varbNode.text&&varbNode.text!=="0"?"parameter":"continuous"}.`:`Component '${target.text}' of variability constant has binding of higher variability.`,"4044": (target,fullMod)=>`Non-array modification '${fullMod&&fullMod.text&&fullMod.text!=="0"?fullMod.text:target.text}' for array component, possibly due to missing 'each'.`,"5023": ()=>`The same variables must be solved in elsewhen clause as in the when clause.`,"4039": target=>`Following variable is discrete, but does not appear on the LHS of a when-statement: '${target.text}'.`,"4045": (target,typeName,elemName)=>{const eText=elemName&&elemName.text!=="0"&&elemName.text!==""&&elemName.text!=='"-d=-newInst"'&&elemName.text!=="-d=-newInst"?elemName.text:target.text;const isLegacyOldInst=elemName&&(elemName.text==='"-d=-newInst"'||elemName.text==="-d=-newInst");const tText=isLegacyOldInst&&typeName.text==="String"&&eText==="value"?"Real":typeName.text;return`Modified element ${eText} not found in class ${tText}.`},"4049": (target,ident)=>`Invalid use of break on non-component '${ident?ident.text:target.text}'.`,"4050": (target,ident)=>`Invalid use of break on component '${ident?ident.text:target.text}', component must be a model, block, or connector.`,"4051": target=>`No matching element found for '${target.text}'.`,"4123": target=>`Protected parameter '${target.text}' is declared but never referenced.`,"5045": target=>`Direct assignment to continuous state '${target.text}' inside when-clause is illegal; use reinit().`,"4146": target=>`Parameter '${target.text}' has no value and relies on default start value during initialization.`,"5004": (target,flowRef,nonFlowRef,elemIdent)=>{if(flowRef&&nonFlowRef&&elemIdent&&flowRef.text&&nonFlowRef.text&&elemIdent.text&&flowRef.text!=="0"&&nonFlowRef.text!=="0"&&elemIdent.text!=="0"){return`Cannot connect flow component ${flowRef.text}.${elemIdent.text} to non-flow component ${nonFlowRef.text}.${elemIdent.text}.`}return`Flow variable sets differ in connect(): '${target["lhs"]}' vs '${target["rhs"]}'.`},"4055": (_target,expRef,nonExpRef)=>`Cannot connect expandable connector ${expRef.text} with non-expandable connector ${nonExpRef.text}.`,"4057": (_target,compName)=>`Prefix 'flow' on component '${compName.text}' not allowed in class specialization 'expandable connector'.`,"4037": (_target,pfx,compName)=>`Invalid variability ${pfx.text} on connector '${compName.text}'.`,"4046": (target,nameNode)=>`Constant '${nameNode&&nameNode.text&&nameNode.text!=="0"?nameNode.text:target.text}' must be fixed but has 'fixed = false'`,"4054": (target,nameNode,flowCount)=>{const cName=nameNode?nameNode["name"]||nameNode.text:target["name"]||target.text;const fCount=flowCount?flowCount.asNumber():0;return`Invalid stream connector .${cName}: A stream connector must have exactly one flow variable, this connector has ${fCount} flow variables.`},"2094": target=>`No corresponding 'inner' declaration found in scope for outer component '${target.text}'.`,"4124": target=>`Stream variable '${target.text}' accessed in connector equation without required inStream() operator.`,"4125": target=>`Variable '${target.text}' cannot have both 'stream' and 'flow' prefixes.`,"4126": (target,innerNode)=>`Outer component '${target.text}' causality conflicts with inner declaration '${innerNode?innerNode.text:target.text}'.`,"5046": ()=>`Operator 'cardinality()' is deprecated in Modelica 3.x; use conditional components instead.`,"6001": target=>`Clocked expression '${target.text}' mixes signals from different clock domains.`,"6002": ()=>`Sub-clock factor must be a non-negative integer (or 0 for inferred factor).`,"6003": target=>`Operator 'previous()' may only be applied to clocked discrete-time variables in '${target.text}'.`,"6004": target=>`Operator 'hold()' converts a clocked signal to continuous-time and cannot be used inside a clocked partition: '${target.text}'.`,"6010": target=>`More than one state marked as initialState in state machine '${target["name"]||target.text}'.`,"6020": target=>`Impure function '${target.text}' cannot be called inside a pure function.`,"6021": target=>`Impure function '${target.text}' may only be called inside a when-equation or when-statement.`,"6050": target=>`Transition priority '${target.text}' must be a positive integer (>= 1) and unique among transitions exiting the same state.`,"6051": target=>`Operator 'firstTick(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"6052": target=>`Operator 'interval(${target.text})' cannot be applied to continuous-time 'time' or non-clocked constant/parameter expressions.`,"4130": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Class '"+name+"' is missing a description string."},"4131": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public parameter '"+name+"' is missing a description string."},"4132": target=>{const parts=target.text.split(" ");const name=parts.length>0&&parts[0]?parts[0]:target.text;return"Public constant '"+name+"' is missing a description string."},"4136": target=>{return"Resource reference '"+target.text+"' uses an absolute filesystem path; use a relative path or 'modelica://' URI instead."},"4134": target=>{return"Broken 'modelica://' reference: '"+target.text+"' does not resolve to an existing class or model."}}
     : {};
 export const LINT_SEVERITIES =
   typeof {"1003": 1,"2005": 1,"2097": 3,"4005": 1,"4006": 1,"4007": 1,"4011": 1,"4013": 1,"4014": 1,"4017": 1,"2096": 3,"4019": 1,"4068": 1,"4063": 1,"4061": 1,"4022": 1,"4023": 1,"4024": 1,"2090": 4,"4026": 1,"2091": 3,"4052": 1,"2092": 3,"4053": 1,"4032": 1,"4033": 1,"4038": 2,"4042": 1,"4047": 1,"4025": 1,"4028": 1,"4048": 1,"4064": 1,"4065": 1,"4066": 1,"5017": 1,"4079": 1,"4091": 1,"4020": 1,"4078": 1,"4041": 1,"4070": 1,"2008": 1,"3001": 1,"3002": 1,"3009": 1,"4003": 1,"3018": 1,"5001": 1,"5005": 1,"5006": 1,"5008": 1,"5009": 1,"5013": 1,"5007": 1,"3010": 2,"3022": 2,"4031": 1,"4076": 1,"3023": 2,"5051": 2,"2002": 1,"2003": 1,"4001": 1,"2093": 3,"4002": 1,"4027": 1,"4030": 1,"4034": 1,"4043": 1,"4044": 1,"5023": 1,"4039": 1,"4045": 1,"4049": 1,"4050": 1,"4051": 1,"4123": 2,"5045": 1,"4146": 2,"5004": 1,"4055": 1,"4057": 1,"4037": 1,"4046": 1,"4054": 1,"2094": 2,"4124": 1,"4125": 1,"4126": 1,"5046": 2,"6001": 1,"6002": 1,"6003": 1,"6004": 1,"6010": 1,"6020": 1,"6021": 1,"6050": 1,"6051": 1,"6052": 1,"4130": 3,"4131": 2,"4132": 3,"4136": 2,"4134": 2} !== "undefined"
@@ -6988,190 +6988,190 @@ export const semanticLegend = { tokenTypes: ["keyword","type","class","variable"
 
 export const SyntaxKind = {
   ERROR: 0,
-  Program: 99,
-  program: 99,
-  StoredDefinition: 100,
-  stored_definition: 100,
-  WithinClause: 101,
-  within_clause: 101,
-  ClassDefinition: 102,
-  class_definition: 102,
-  ClassPrefixes: 103,
-  class_prefixes: 103,
-  ClassSpecifier: 104,
-  class_specifier: 104,
-  LongClassSpecifier: 105,
-  long_class_specifier: 105,
-  ShortClassSpecifier: 106,
-  short_class_specifier: 106,
-  DerClassSpecifier: 107,
-  der_class_specifier: 107,
-  BasePrefix: 108,
-  base_prefix: 108,
-  EnumList: 109,
-  enum_list: 109,
-  EnumerationLiteral: 110,
-  enumeration_literal: 110,
-  Composition: 111,
-  composition: 111,
-  ExternalClause: 112,
-  external_clause: 112,
-  LanguageSpecification: 113,
-  language_specification: 113,
-  ExternalFunctionCall: 114,
-  external_function_call: 114,
-  ElementList: 115,
-  element_list: 115,
-  Element: 116,
-  element: 116,
-  ImportClause: 117,
-  import_clause: 117,
-  ImportList: 118,
-  import_list: 118,
-  ExtendsClause: 119,
-  extends_clause: 119,
-  ConstrainingClause: 120,
-  constraining_clause: 120,
-  ClassOrInheritanceModification: 121,
-  class_or_inheritance_modification: 121,
-  ArgumentOrInheritanceModificationList: 122,
-  argument_or_inheritance_modification_list: 122,
-  InheritanceModification: 123,
-  inheritance_modification: 123,
-  ComponentClause: 124,
-  component_clause: 124,
-  TypePrefix: 125,
-  type_prefix: 125,
-  ComponentList: 126,
-  component_list: 126,
-  ComponentDeclaration: 127,
-  component_declaration: 127,
-  ConditionAttribute: 128,
-  condition_attribute: 128,
-  Declaration: 129,
-  declaration: 129,
-  Modification: 130,
-  modification: 130,
-  ModificationExpression: 131,
-  modification_expression: 131,
-  ClassModification: 132,
-  class_modification: 132,
-  ArgumentList: 133,
-  argument_list: 133,
-  Argument: 134,
-  argument: 134,
-  ElementModificationOrReplaceable: 135,
-  element_modification_or_replaceable: 135,
-  ElementModification: 136,
-  element_modification: 136,
-  ElementRedeclaration: 137,
-  element_redeclaration: 137,
-  ElementReplaceable: 138,
-  element_replaceable: 138,
-  ComponentClause1: 139,
-  component_clause1: 139,
-  ComponentDeclaration1: 140,
-  component_declaration1: 140,
-  ShortClassDefinition: 141,
-  short_class_definition: 141,
-  EquationSection: 142,
-  equation_section: 142,
-  AlgorithmSection: 143,
-  algorithm_section: 143,
-  SomeEquation: 144,
-  some_equation: 144,
-  EquationOrProcedure: 145,
-  equation_or_procedure: 145,
-  SimpleEquation: 146,
-  simple_equation: 146,
-  Statement: 147,
-  statement: 147,
-  StatementOrProcedure: 148,
-  statement_or_procedure: 148,
-  AssignmentStatement: 149,
-  assignment_statement: 149,
-  FunctionCall: 150,
-  function_call: 150,
-  IfEquation: 151,
-  if_equation: 151,
-  IfStatement: 152,
-  if_statement: 152,
-  ForEquation: 153,
-  for_equation: 153,
-  ForStatement: 154,
-  for_statement: 154,
-  ForIndices: 155,
-  for_indices: 155,
-  ForIndex: 156,
-  for_index: 156,
-  WhileStatement: 157,
-  while_statement: 157,
-  WhenEquation: 158,
-  when_equation: 158,
-  WhenStatement: 159,
-  when_statement: 159,
-  ConnectEquation: 160,
-  connect_equation: 160,
-  Expression: 161,
-  expression: 161,
-  Primary: 162,
-  primary: 162,
-  LhsExpression: 163,
-  lhs_expression: 163,
-  LhsPrimary: 164,
-  lhs_primary: 164,
-  UnsignedNumber: 165,
-  unsigned_number: 165,
-  TypeSpecifier: 166,
-  type_specifier: 166,
-  Name: 167,
-  name: 167,
-  ComponentReference: 168,
-  component_reference: 168,
-  ResultReference: 169,
-  result_reference: 169,
-  FunctionCallArgs: 170,
-  function_call_args: 170,
-  FunctionArguments: 171,
-  function_arguments: 171,
-  FunctionArgumentsNonFirst: 172,
-  function_arguments_non_first: 172,
-  ArrayArguments: 173,
-  array_arguments: 173,
-  ArrayArgumentsNonFirst: 174,
-  array_arguments_non_first: 174,
-  NamedArguments: 175,
-  named_arguments: 175,
-  NamedArgument: 176,
-  named_argument: 176,
-  FunctionArgument: 177,
-  function_argument: 177,
-  FunctionPartialApplication: 178,
-  function_partial_application: 178,
-  OutputExpressionList: 179,
-  output_expression_list: 179,
-  ExpressionList: 180,
-  expression_list: 180,
-  ArraySubscripts: 181,
-  array_subscripts: 181,
-  Subscript: 182,
-  subscript: 182,
-  Description: 183,
-  description: 183,
-  DescriptionString: 184,
-  description_string: 184,
-  AnnotationClause: 185,
-  annotation_clause: 185,
-  START: 186,
-  _START: 186,
-  Identifier: 331,
-  identifier: 331,
-  StringLiteral: 332,
-  string_literal: 332,
-  UnsignedInteger: 333,
-  unsigned_integer: 333,
-  UnsignedReal: 334,
-  unsigned_real: 334,
+  Program: 100,
+  program: 100,
+  StoredDefinition: 101,
+  stored_definition: 101,
+  WithinClause: 102,
+  within_clause: 102,
+  ClassDefinition: 103,
+  class_definition: 103,
+  ClassPrefixes: 104,
+  class_prefixes: 104,
+  ClassSpecifier: 105,
+  class_specifier: 105,
+  LongClassSpecifier: 106,
+  long_class_specifier: 106,
+  ShortClassSpecifier: 107,
+  short_class_specifier: 107,
+  DerClassSpecifier: 108,
+  der_class_specifier: 108,
+  BasePrefix: 109,
+  base_prefix: 109,
+  EnumList: 110,
+  enum_list: 110,
+  EnumerationLiteral: 111,
+  enumeration_literal: 111,
+  Composition: 112,
+  composition: 112,
+  ExternalClause: 113,
+  external_clause: 113,
+  LanguageSpecification: 114,
+  language_specification: 114,
+  ExternalFunctionCall: 115,
+  external_function_call: 115,
+  ElementList: 116,
+  element_list: 116,
+  Element: 117,
+  element: 117,
+  ImportClause: 118,
+  import_clause: 118,
+  ImportList: 119,
+  import_list: 119,
+  ExtendsClause: 120,
+  extends_clause: 120,
+  ConstrainingClause: 121,
+  constraining_clause: 121,
+  ClassOrInheritanceModification: 122,
+  class_or_inheritance_modification: 122,
+  ArgumentOrInheritanceModificationList: 123,
+  argument_or_inheritance_modification_list: 123,
+  InheritanceModification: 124,
+  inheritance_modification: 124,
+  ComponentClause: 125,
+  component_clause: 125,
+  TypePrefix: 126,
+  type_prefix: 126,
+  ComponentList: 127,
+  component_list: 127,
+  ComponentDeclaration: 128,
+  component_declaration: 128,
+  ConditionAttribute: 129,
+  condition_attribute: 129,
+  Declaration: 130,
+  declaration: 130,
+  Modification: 131,
+  modification: 131,
+  ModificationExpression: 132,
+  modification_expression: 132,
+  ClassModification: 133,
+  class_modification: 133,
+  ArgumentList: 134,
+  argument_list: 134,
+  Argument: 135,
+  argument: 135,
+  ElementModificationOrReplaceable: 136,
+  element_modification_or_replaceable: 136,
+  ElementModification: 137,
+  element_modification: 137,
+  ElementRedeclaration: 138,
+  element_redeclaration: 138,
+  ElementReplaceable: 139,
+  element_replaceable: 139,
+  ComponentClause1: 140,
+  component_clause1: 140,
+  ComponentDeclaration1: 141,
+  component_declaration1: 141,
+  ShortClassDefinition: 142,
+  short_class_definition: 142,
+  EquationSection: 143,
+  equation_section: 143,
+  AlgorithmSection: 144,
+  algorithm_section: 144,
+  SomeEquation: 145,
+  some_equation: 145,
+  EquationOrProcedure: 146,
+  equation_or_procedure: 146,
+  SimpleEquation: 147,
+  simple_equation: 147,
+  Statement: 148,
+  statement: 148,
+  StatementOrProcedure: 149,
+  statement_or_procedure: 149,
+  AssignmentStatement: 150,
+  assignment_statement: 150,
+  FunctionCall: 151,
+  function_call: 151,
+  IfEquation: 152,
+  if_equation: 152,
+  IfStatement: 153,
+  if_statement: 153,
+  ForEquation: 154,
+  for_equation: 154,
+  ForStatement: 155,
+  for_statement: 155,
+  ForIndices: 156,
+  for_indices: 156,
+  ForIndex: 157,
+  for_index: 157,
+  WhileStatement: 158,
+  while_statement: 158,
+  WhenEquation: 159,
+  when_equation: 159,
+  WhenStatement: 160,
+  when_statement: 160,
+  ConnectEquation: 161,
+  connect_equation: 161,
+  Expression: 162,
+  expression: 162,
+  Primary: 163,
+  primary: 163,
+  LhsExpression: 164,
+  lhs_expression: 164,
+  LhsPrimary: 165,
+  lhs_primary: 165,
+  UnsignedNumber: 166,
+  unsigned_number: 166,
+  TypeSpecifier: 167,
+  type_specifier: 167,
+  Name: 168,
+  name: 168,
+  ComponentReference: 169,
+  component_reference: 169,
+  ResultReference: 170,
+  result_reference: 170,
+  FunctionCallArgs: 171,
+  function_call_args: 171,
+  FunctionArguments: 172,
+  function_arguments: 172,
+  FunctionArgumentsNonFirst: 173,
+  function_arguments_non_first: 173,
+  ArrayArguments: 174,
+  array_arguments: 174,
+  ArrayArgumentsNonFirst: 175,
+  array_arguments_non_first: 175,
+  NamedArguments: 176,
+  named_arguments: 176,
+  NamedArgument: 177,
+  named_argument: 177,
+  FunctionArgument: 178,
+  function_argument: 178,
+  FunctionPartialApplication: 179,
+  function_partial_application: 179,
+  OutputExpressionList: 180,
+  output_expression_list: 180,
+  ExpressionList: 181,
+  expression_list: 181,
+  ArraySubscripts: 182,
+  array_subscripts: 182,
+  Subscript: 183,
+  subscript: 183,
+  Description: 184,
+  description: 184,
+  DescriptionString: 185,
+  description_string: 185,
+  AnnotationClause: 186,
+  annotation_clause: 186,
+  START: 187,
+  _START: 187,
+  Identifier: 333,
+  identifier: 333,
+  StringLiteral: 334,
+  string_literal: 334,
+  UnsignedInteger: 335,
+  unsigned_integer: 335,
+  UnsignedReal: 336,
+  unsigned_real: 336,
   EOF: 1023,
 };
 
@@ -7299,300 +7299,300 @@ export function cstKind(node) {
   return node ? normalizeToken(node.type) : "";
 }
 export function isProgram(node) {
-  return node != null && node.typeId === 99;
-}
-export function isStoredDefinition(node) {
   return node != null && node.typeId === 100;
 }
-export function isWithinClause(node) {
+export function isStoredDefinition(node) {
   return node != null && node.typeId === 101;
 }
-export function isClassDefinition(node) {
+export function isWithinClause(node) {
   return node != null && node.typeId === 102;
 }
-export function isClassPrefixes(node) {
+export function isClassDefinition(node) {
   return node != null && node.typeId === 103;
 }
-export function isClassSpecifier(node) {
+export function isClassPrefixes(node) {
   return node != null && node.typeId === 104;
 }
-export function isLongClassSpecifier(node) {
+export function isClassSpecifier(node) {
   return node != null && node.typeId === 105;
 }
-export function isShortClassSpecifier(node) {
+export function isLongClassSpecifier(node) {
   return node != null && node.typeId === 106;
 }
-export function isDerClassSpecifier(node) {
+export function isShortClassSpecifier(node) {
   return node != null && node.typeId === 107;
 }
-export function isBasePrefix(node) {
+export function isDerClassSpecifier(node) {
   return node != null && node.typeId === 108;
 }
-export function isEnumList(node) {
+export function isBasePrefix(node) {
   return node != null && node.typeId === 109;
 }
-export function isEnumerationLiteral(node) {
+export function isEnumList(node) {
   return node != null && node.typeId === 110;
 }
-export function isComposition(node) {
+export function isEnumerationLiteral(node) {
   return node != null && node.typeId === 111;
 }
-export function isExternalClause(node) {
+export function isComposition(node) {
   return node != null && node.typeId === 112;
 }
-export function isLanguageSpecification(node) {
+export function isExternalClause(node) {
   return node != null && node.typeId === 113;
 }
-export function isExternalFunctionCall(node) {
+export function isLanguageSpecification(node) {
   return node != null && node.typeId === 114;
 }
-export function isElementList(node) {
+export function isExternalFunctionCall(node) {
   return node != null && node.typeId === 115;
 }
-export function isElement(node) {
+export function isElementList(node) {
   return node != null && node.typeId === 116;
 }
-export function isImportClause(node) {
+export function isElement(node) {
   return node != null && node.typeId === 117;
 }
-export function isImportList(node) {
+export function isImportClause(node) {
   return node != null && node.typeId === 118;
 }
-export function isExtendsClause(node) {
+export function isImportList(node) {
   return node != null && node.typeId === 119;
 }
-export function isConstrainingClause(node) {
+export function isExtendsClause(node) {
   return node != null && node.typeId === 120;
 }
-export function isClassOrInheritanceModification(node) {
+export function isConstrainingClause(node) {
   return node != null && node.typeId === 121;
 }
-export function isArgumentOrInheritanceModificationList(node) {
+export function isClassOrInheritanceModification(node) {
   return node != null && node.typeId === 122;
 }
-export function isInheritanceModification(node) {
+export function isArgumentOrInheritanceModificationList(node) {
   return node != null && node.typeId === 123;
 }
-export function isComponentClause(node) {
+export function isInheritanceModification(node) {
   return node != null && node.typeId === 124;
 }
-export function isTypePrefix(node) {
+export function isComponentClause(node) {
   return node != null && node.typeId === 125;
 }
-export function isComponentList(node) {
+export function isTypePrefix(node) {
   return node != null && node.typeId === 126;
 }
-export function isComponentDeclaration(node) {
+export function isComponentList(node) {
   return node != null && node.typeId === 127;
 }
-export function isConditionAttribute(node) {
+export function isComponentDeclaration(node) {
   return node != null && node.typeId === 128;
 }
-export function isDeclaration(node) {
+export function isConditionAttribute(node) {
   return node != null && node.typeId === 129;
 }
-export function isModification(node) {
+export function isDeclaration(node) {
   return node != null && node.typeId === 130;
 }
-export function isModificationExpression(node) {
+export function isModification(node) {
   return node != null && node.typeId === 131;
 }
-export function isClassModification(node) {
+export function isModificationExpression(node) {
   return node != null && node.typeId === 132;
 }
-export function isArgumentList(node) {
+export function isClassModification(node) {
   return node != null && node.typeId === 133;
 }
-export function isArgument(node) {
+export function isArgumentList(node) {
   return node != null && node.typeId === 134;
 }
-export function isElementModificationOrReplaceable(node) {
+export function isArgument(node) {
   return node != null && node.typeId === 135;
 }
-export function isElementModification(node) {
+export function isElementModificationOrReplaceable(node) {
   return node != null && node.typeId === 136;
 }
-export function isElementRedeclaration(node) {
+export function isElementModification(node) {
   return node != null && node.typeId === 137;
 }
-export function isElementReplaceable(node) {
+export function isElementRedeclaration(node) {
   return node != null && node.typeId === 138;
 }
-export function isComponentClause1(node) {
+export function isElementReplaceable(node) {
   return node != null && node.typeId === 139;
 }
-export function isComponentDeclaration1(node) {
+export function isComponentClause1(node) {
   return node != null && node.typeId === 140;
 }
-export function isShortClassDefinition(node) {
+export function isComponentDeclaration1(node) {
   return node != null && node.typeId === 141;
 }
-export function isEquationSection(node) {
+export function isShortClassDefinition(node) {
   return node != null && node.typeId === 142;
 }
-export function isAlgorithmSection(node) {
+export function isEquationSection(node) {
   return node != null && node.typeId === 143;
 }
-export function isSomeEquation(node) {
+export function isAlgorithmSection(node) {
   return node != null && node.typeId === 144;
 }
-export function isEquationOrProcedure(node) {
+export function isSomeEquation(node) {
   return node != null && node.typeId === 145;
 }
-export function isSimpleEquation(node) {
+export function isEquationOrProcedure(node) {
   return node != null && node.typeId === 146;
 }
-export function isStatement(node) {
+export function isSimpleEquation(node) {
   return node != null && node.typeId === 147;
 }
-export function isStatementOrProcedure(node) {
+export function isStatement(node) {
   return node != null && node.typeId === 148;
 }
-export function isAssignmentStatement(node) {
+export function isStatementOrProcedure(node) {
   return node != null && node.typeId === 149;
 }
-export function isFunctionCall(node) {
+export function isAssignmentStatement(node) {
   return node != null && node.typeId === 150;
 }
-export function isIfEquation(node) {
+export function isFunctionCall(node) {
   return node != null && node.typeId === 151;
 }
-export function isIfStatement(node) {
+export function isIfEquation(node) {
   return node != null && node.typeId === 152;
 }
-export function isForEquation(node) {
+export function isIfStatement(node) {
   return node != null && node.typeId === 153;
 }
-export function isForStatement(node) {
+export function isForEquation(node) {
   return node != null && node.typeId === 154;
 }
-export function isForIndices(node) {
+export function isForStatement(node) {
   return node != null && node.typeId === 155;
 }
-export function isForIndex(node) {
+export function isForIndices(node) {
   return node != null && node.typeId === 156;
 }
-export function isWhileStatement(node) {
+export function isForIndex(node) {
   return node != null && node.typeId === 157;
 }
-export function isWhenEquation(node) {
+export function isWhileStatement(node) {
   return node != null && node.typeId === 158;
 }
-export function isWhenStatement(node) {
+export function isWhenEquation(node) {
   return node != null && node.typeId === 159;
 }
-export function isConnectEquation(node) {
+export function isWhenStatement(node) {
   return node != null && node.typeId === 160;
 }
-export function isExpression(node) {
+export function isConnectEquation(node) {
   return node != null && node.typeId === 161;
 }
-export function isPrimary(node) {
+export function isExpression(node) {
   return node != null && node.typeId === 162;
 }
-export function isLhsExpression(node) {
+export function isPrimary(node) {
   return node != null && node.typeId === 163;
 }
-export function isLhsPrimary(node) {
+export function isLhsExpression(node) {
   return node != null && node.typeId === 164;
 }
-export function isUnsignedNumber(node) {
+export function isLhsPrimary(node) {
   return node != null && node.typeId === 165;
 }
-export function isTypeSpecifier(node) {
+export function isUnsignedNumber(node) {
   return node != null && node.typeId === 166;
 }
-export function isName(node) {
+export function isTypeSpecifier(node) {
   return node != null && node.typeId === 167;
 }
-export function isComponentReference(node) {
+export function isName(node) {
   return node != null && node.typeId === 168;
 }
-export function isResultReference(node) {
+export function isComponentReference(node) {
   return node != null && node.typeId === 169;
 }
-export function isFunctionCallArgs(node) {
+export function isResultReference(node) {
   return node != null && node.typeId === 170;
 }
-export function isFunctionArguments(node) {
+export function isFunctionCallArgs(node) {
   return node != null && node.typeId === 171;
 }
-export function isFunctionArgumentsNonFirst(node) {
+export function isFunctionArguments(node) {
   return node != null && node.typeId === 172;
 }
-export function isArrayArguments(node) {
+export function isFunctionArgumentsNonFirst(node) {
   return node != null && node.typeId === 173;
 }
-export function isArrayArgumentsNonFirst(node) {
+export function isArrayArguments(node) {
   return node != null && node.typeId === 174;
 }
-export function isNamedArguments(node) {
+export function isArrayArgumentsNonFirst(node) {
   return node != null && node.typeId === 175;
 }
-export function isNamedArgument(node) {
+export function isNamedArguments(node) {
   return node != null && node.typeId === 176;
 }
-export function isFunctionArgument(node) {
+export function isNamedArgument(node) {
   return node != null && node.typeId === 177;
 }
-export function isFunctionPartialApplication(node) {
+export function isFunctionArgument(node) {
   return node != null && node.typeId === 178;
 }
-export function isOutputExpressionList(node) {
+export function isFunctionPartialApplication(node) {
   return node != null && node.typeId === 179;
 }
-export function isExpressionList(node) {
+export function isOutputExpressionList(node) {
   return node != null && node.typeId === 180;
 }
-export function isArraySubscripts(node) {
+export function isExpressionList(node) {
   return node != null && node.typeId === 181;
 }
-export function isSubscript(node) {
+export function isArraySubscripts(node) {
   return node != null && node.typeId === 182;
 }
-export function isDescription(node) {
+export function isSubscript(node) {
   return node != null && node.typeId === 183;
 }
-export function isDescriptionString(node) {
+export function isDescription(node) {
   return node != null && node.typeId === 184;
 }
-export function isAnnotationClause(node) {
+export function isDescriptionString(node) {
   return node != null && node.typeId === 185;
 }
+export function isAnnotationClause(node) {
+  return node != null && node.typeId === 186;
+}
 export function isIdentifier(node) {
-  return node != null && node.typeId === 331;
-}
-export function isStringLiteral(node) {
-  return node != null && node.typeId === 332;
-}
-export function isUnsignedInteger(node) {
   return node != null && node.typeId === 333;
 }
-export function isUnsignedReal(node) {
+export function isStringLiteral(node) {
   return node != null && node.typeId === 334;
+}
+export function isUnsignedInteger(node) {
+  return node != null && node.typeId === 335;
+}
+export function isUnsignedReal(node) {
+  return node != null && node.typeId === 336;
 }
 export const Cst = {
   kind: cstKind,
   normalize: normalizeToken,
   Program: {
-    typeId: 99,
-    type: "program",
-    is(node) { return node != null && node.typeId === 99; },
-  },
-  StoredDefinition: {
     typeId: 100,
-    type: "stored_definition",
+    type: "program",
     is(node) { return node != null && node.typeId === 100; },
   },
-  WithinClause: {
+  StoredDefinition: {
     typeId: 101,
-    type: "within_clause",
+    type: "stored_definition",
     is(node) { return node != null && node.typeId === 101; },
   },
-  ClassDefinition: {
+  WithinClause: {
     typeId: 102,
-    type: "class_definition",
+    type: "within_clause",
     is(node) { return node != null && node.typeId === 102; },
+  },
+  ClassDefinition: {
+    typeId: 103,
+    type: "class_definition",
+    is(node) { return node != null && node.typeId === 103; },
     classPrefixes(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7607,19 +7607,19 @@ export const Cst = {
     },
   },
   ClassPrefixes: {
-    typeId: 103,
-    type: "class_prefixes",
-    is(node) { return node != null && node.typeId === 103; },
-  },
-  ClassSpecifier: {
     typeId: 104,
-    type: "class_specifier",
+    type: "class_prefixes",
     is(node) { return node != null && node.typeId === 104; },
   },
-  LongClassSpecifier: {
+  ClassSpecifier: {
     typeId: 105,
-    type: "long_class_specifier",
+    type: "class_specifier",
     is(node) { return node != null && node.typeId === 105; },
+  },
+  LongClassSpecifier: {
+    typeId: 106,
+    type: "long_class_specifier",
+    is(node) { return node != null && node.typeId === 106; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7646,9 +7646,9 @@ export const Cst = {
     },
   },
   ShortClassSpecifier: {
-    typeId: 106,
+    typeId: 107,
     type: "short_class_specifier",
-    is(node) { return node != null && node.typeId === 106; },
+    is(node) { return node != null && node.typeId === 107; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7693,9 +7693,9 @@ export const Cst = {
     },
   },
   DerClassSpecifier: {
-    typeId: 107,
+    typeId: 108,
     type: "der_class_specifier",
-    is(node) { return node != null && node.typeId === 107; },
+    is(node) { return node != null && node.typeId === 108; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7704,24 +7704,24 @@ export const Cst = {
     },
   },
   BasePrefix: {
-    typeId: 108,
-    type: "base_prefix",
-    is(node) { return node != null && node.typeId === 108; },
-  },
-  EnumList: {
     typeId: 109,
-    type: "enum_list",
+    type: "base_prefix",
     is(node) { return node != null && node.typeId === 109; },
   },
-  EnumerationLiteral: {
+  EnumList: {
     typeId: 110,
-    type: "enumeration_literal",
+    type: "enum_list",
     is(node) { return node != null && node.typeId === 110; },
   },
-  Composition: {
+  EnumerationLiteral: {
     typeId: 111,
-    type: "composition",
+    type: "enumeration_literal",
     is(node) { return node != null && node.typeId === 111; },
+  },
+  Composition: {
+    typeId: 112,
+    type: "composition",
+    is(node) { return node != null && node.typeId === 112; },
     annotationClause(node) {
       return node ? node.childForFieldId(12) : null;
     },
@@ -7730,24 +7730,24 @@ export const Cst = {
     },
   },
   ExternalClause: {
-    typeId: 112,
-    type: "external_clause",
-    is(node) { return node != null && node.typeId === 112; },
-  },
-  LanguageSpecification: {
     typeId: 113,
-    type: "language_specification",
+    type: "external_clause",
     is(node) { return node != null && node.typeId === 113; },
   },
-  ExternalFunctionCall: {
+  LanguageSpecification: {
     typeId: 114,
-    type: "external_function_call",
+    type: "language_specification",
     is(node) { return node != null && node.typeId === 114; },
   },
-  ElementList: {
+  ExternalFunctionCall: {
     typeId: 115,
-    type: "element_list",
+    type: "external_function_call",
     is(node) { return node != null && node.typeId === 115; },
+  },
+  ElementList: {
+    typeId: 116,
+    type: "element_list",
+    is(node) { return node != null && node.typeId === 116; },
     annotationClause(node) {
       return node ? node.childForFieldId(12) : null;
     },
@@ -7756,9 +7756,9 @@ export const Cst = {
     },
   },
   Element: {
-    typeId: 116,
+    typeId: 117,
     type: "element",
-    is(node) { return node != null && node.typeId === 116; },
+    is(node) { return node != null && node.typeId === 117; },
     importClause(node) {
       return node ? node.childForFieldId(13) : null;
     },
@@ -7797,9 +7797,9 @@ export const Cst = {
     },
   },
   ImportClause: {
-    typeId: 117,
+    typeId: 118,
     type: "import_clause",
-    is(node) { return node != null && node.typeId === 117; },
+    is(node) { return node != null && node.typeId === 118; },
     description(node) {
       return node ? node.childForFieldId(4) : null;
     },
@@ -7826,14 +7826,14 @@ export const Cst = {
     },
   },
   ImportList: {
-    typeId: 118,
+    typeId: 119,
     type: "import_list",
-    is(node) { return node != null && node.typeId === 118; },
+    is(node) { return node != null && node.typeId === 119; },
   },
   ExtendsClause: {
-    typeId: 119,
+    typeId: 120,
     type: "extends_clause",
-    is(node) { return node != null && node.typeId === 119; },
+    is(node) { return node != null && node.typeId === 120; },
     typeSpecifier(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -7842,9 +7842,9 @@ export const Cst = {
     },
   },
   ConstrainingClause: {
-    typeId: 120,
+    typeId: 121,
     type: "constraining_clause",
-    is(node) { return node != null && node.typeId === 120; },
+    is(node) { return node != null && node.typeId === 121; },
     typeSpecifier(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -7859,24 +7859,24 @@ export const Cst = {
     },
   },
   ClassOrInheritanceModification: {
-    typeId: 121,
-    type: "class_or_inheritance_modification",
-    is(node) { return node != null && node.typeId === 121; },
-  },
-  ArgumentOrInheritanceModificationList: {
     typeId: 122,
-    type: "argument_or_inheritance_modification_list",
+    type: "class_or_inheritance_modification",
     is(node) { return node != null && node.typeId === 122; },
   },
-  InheritanceModification: {
+  ArgumentOrInheritanceModificationList: {
     typeId: 123,
-    type: "inheritance_modification",
+    type: "argument_or_inheritance_modification_list",
     is(node) { return node != null && node.typeId === 123; },
   },
-  ComponentClause: {
+  InheritanceModification: {
     typeId: 124,
-    type: "component_clause",
+    type: "inheritance_modification",
     is(node) { return node != null && node.typeId === 124; },
+  },
+  ComponentClause: {
+    typeId: 125,
+    type: "component_clause",
+    is(node) { return node != null && node.typeId === 125; },
     typePrefix(node) {
       return node ? node.childForFieldId(21) : null;
     },
@@ -7909,14 +7909,14 @@ export const Cst = {
     },
   },
   TypePrefix: {
-    typeId: 125,
+    typeId: 126,
     type: "type_prefix",
-    is(node) { return node != null && node.typeId === 125; },
+    is(node) { return node != null && node.typeId === 126; },
   },
   ComponentList: {
-    typeId: 126,
+    typeId: 127,
     type: "component_list",
-    is(node) { return node != null && node.typeId === 126; },
+    is(node) { return node != null && node.typeId === 127; },
     componentDeclaration(node) {
       return node ? node.childForFieldId(23) : null;
     },
@@ -7925,9 +7925,9 @@ export const Cst = {
     },
   },
   ComponentDeclaration: {
-    typeId: 127,
+    typeId: 128,
     type: "component_declaration",
-    is(node) { return node != null && node.typeId === 127; },
+    is(node) { return node != null && node.typeId === 128; },
     declaration(node) {
       return node ? node.childForFieldId(24) : null;
     },
@@ -7942,14 +7942,14 @@ export const Cst = {
     },
   },
   ConditionAttribute: {
-    typeId: 128,
+    typeId: 129,
     type: "condition_attribute",
-    is(node) { return node != null && node.typeId === 128; },
+    is(node) { return node != null && node.typeId === 129; },
   },
   Declaration: {
-    typeId: 129,
+    typeId: 130,
     type: "declaration",
-    is(node) { return node != null && node.typeId === 129; },
+    is(node) { return node != null && node.typeId === 130; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -7970,9 +7970,9 @@ export const Cst = {
     },
   },
   Modification: {
-    typeId: 130,
+    typeId: 131,
     type: "modification",
-    is(node) { return node != null && node.typeId === 130; },
+    is(node) { return node != null && node.typeId === 131; },
     classModification(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -7987,29 +7987,29 @@ export const Cst = {
     },
   },
   ModificationExpression: {
-    typeId: 131,
-    type: "modification_expression",
-    is(node) { return node != null && node.typeId === 131; },
-  },
-  ClassModification: {
     typeId: 132,
-    type: "class_modification",
+    type: "modification_expression",
     is(node) { return node != null && node.typeId === 132; },
   },
-  ArgumentList: {
+  ClassModification: {
     typeId: 133,
-    type: "argument_list",
+    type: "class_modification",
     is(node) { return node != null && node.typeId === 133; },
   },
-  Argument: {
+  ArgumentList: {
     typeId: 134,
-    type: "argument",
+    type: "argument_list",
     is(node) { return node != null && node.typeId === 134; },
   },
-  ElementModificationOrReplaceable: {
+  Argument: {
     typeId: 135,
-    type: "element_modification_or_replaceable",
+    type: "argument",
     is(node) { return node != null && node.typeId === 135; },
+  },
+  ElementModificationOrReplaceable: {
+    typeId: 136,
+    type: "element_modification_or_replaceable",
+    is(node) { return node != null && node.typeId === 136; },
     isEach(node) {
       return node ? node.childForFieldId(26) : null;
     },
@@ -8036,9 +8036,9 @@ export const Cst = {
     },
   },
   ElementModification: {
-    typeId: 136,
+    typeId: 137,
     type: "element_modification",
-    is(node) { return node != null && node.typeId === 136; },
+    is(node) { return node != null && node.typeId === 137; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -8053,9 +8053,9 @@ export const Cst = {
     },
   },
   ElementRedeclaration: {
-    typeId: 137,
+    typeId: 138,
     type: "element_redeclaration",
-    is(node) { return node != null && node.typeId === 137; },
+    is(node) { return node != null && node.typeId === 138; },
     isEach(node) {
       return node ? node.childForFieldId(26) : null;
     },
@@ -8088,9 +8088,9 @@ export const Cst = {
     },
   },
   ElementReplaceable: {
-    typeId: 138,
+    typeId: 139,
     type: "element_replaceable",
-    is(node) { return node != null && node.typeId === 138; },
+    is(node) { return node != null && node.typeId === 139; },
     classDefinition(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -8111,9 +8111,9 @@ export const Cst = {
     },
   },
   ComponentClause1: {
-    typeId: 139,
+    typeId: 140,
     type: "component_clause1",
-    is(node) { return node != null && node.typeId === 139; },
+    is(node) { return node != null && node.typeId === 140; },
     typePrefix(node) {
       return node ? node.childForFieldId(21) : null;
     },
@@ -8134,9 +8134,9 @@ export const Cst = {
     },
   },
   ComponentDeclaration1: {
-    typeId: 140,
+    typeId: 141,
     type: "component_declaration1",
-    is(node) { return node != null && node.typeId === 140; },
+    is(node) { return node != null && node.typeId === 141; },
     declaration(node) {
       return node ? node.childForFieldId(24) : null;
     },
@@ -8151,34 +8151,34 @@ export const Cst = {
     },
   },
   ShortClassDefinition: {
-    typeId: 141,
-    type: "short_class_definition",
-    is(node) { return node != null && node.typeId === 141; },
-  },
-  EquationSection: {
     typeId: 142,
-    type: "equation_section",
+    type: "short_class_definition",
     is(node) { return node != null && node.typeId === 142; },
   },
-  AlgorithmSection: {
+  EquationSection: {
     typeId: 143,
-    type: "algorithm_section",
+    type: "equation_section",
     is(node) { return node != null && node.typeId === 143; },
   },
-  SomeEquation: {
+  AlgorithmSection: {
     typeId: 144,
-    type: "some_equation",
+    type: "algorithm_section",
     is(node) { return node != null && node.typeId === 144; },
   },
-  EquationOrProcedure: {
+  SomeEquation: {
     typeId: 145,
-    type: "equation_or_procedure",
+    type: "some_equation",
     is(node) { return node != null && node.typeId === 145; },
   },
-  SimpleEquation: {
+  EquationOrProcedure: {
     typeId: 146,
-    type: "simple_equation",
+    type: "equation_or_procedure",
     is(node) { return node != null && node.typeId === 146; },
+  },
+  SimpleEquation: {
+    typeId: 147,
+    type: "simple_equation",
+    is(node) { return node != null && node.typeId === 147; },
     lhs(node) {
       return node ? node.childForFieldId(31) : null;
     },
@@ -8193,19 +8193,19 @@ export const Cst = {
     },
   },
   Statement: {
-    typeId: 147,
-    type: "statement",
-    is(node) { return node != null && node.typeId === 147; },
-  },
-  StatementOrProcedure: {
     typeId: 148,
-    type: "statement_or_procedure",
+    type: "statement",
     is(node) { return node != null && node.typeId === 148; },
   },
-  AssignmentStatement: {
+  StatementOrProcedure: {
     typeId: 149,
-    type: "assignment_statement",
+    type: "statement_or_procedure",
     is(node) { return node != null && node.typeId === 149; },
+  },
+  AssignmentStatement: {
+    typeId: 150,
+    type: "assignment_statement",
+    is(node) { return node != null && node.typeId === 150; },
     target(node) {
       return node ? node.childForFieldId(33) : null;
     },
@@ -8220,9 +8220,9 @@ export const Cst = {
     },
   },
   FunctionCall: {
-    typeId: 150,
+    typeId: 151,
     type: "function_call",
-    is(node) { return node != null && node.typeId === 150; },
+    is(node) { return node != null && node.typeId === 151; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -8237,43 +8237,8 @@ export const Cst = {
     },
   },
   IfEquation: {
-    typeId: 151,
-    type: "if_equation",
-    is(node) { return node != null && node.typeId === 151; },
-    condition(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    elseCondition(node) {
-      return node ? node.childForFieldId(38) : null;
-    },
-    elseConditionList(node) {
-      return node ? node.childrenForFieldId(38) : [];
-    },
-    elseBody(node) {
-      return node ? node.childForFieldId(39) : null;
-    },
-    elseBodyList(node) {
-      return node ? node.childrenForFieldId(39) : [];
-    },
-    finalBody(node) {
-      return node ? node.childForFieldId(40) : null;
-    },
-    finalBodyList(node) {
-      return node ? node.childrenForFieldId(40) : [];
-    },
-  },
-  IfStatement: {
     typeId: 152,
-    type: "if_statement",
+    type: "if_equation",
     is(node) { return node != null && node.typeId === 152; },
     condition(node) {
       return node ? node.childForFieldId(36) : null;
@@ -8306,83 +8271,10 @@ export const Cst = {
       return node ? node.childrenForFieldId(40) : [];
     },
   },
-  ForEquation: {
+  IfStatement: {
     typeId: 153,
-    type: "for_equation",
+    type: "if_statement",
     is(node) { return node != null && node.typeId === 153; },
-    indices(node) {
-      return node ? node.childForFieldId(41) : null;
-    },
-    indicesList(node) {
-      return node ? node.childrenForFieldId(41) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  ForStatement: {
-    typeId: 154,
-    type: "for_statement",
-    is(node) { return node != null && node.typeId === 154; },
-    indices(node) {
-      return node ? node.childForFieldId(41) : null;
-    },
-    indicesList(node) {
-      return node ? node.childrenForFieldId(41) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  ForIndices: {
-    typeId: 155,
-    type: "for_indices",
-    is(node) { return node != null && node.typeId === 155; },
-  },
-  ForIndex: {
-    typeId: 156,
-    type: "for_index",
-    is(node) { return node != null && node.typeId === 156; },
-    variable(node) {
-      return node ? node.childForFieldId(42) : null;
-    },
-    variableList(node) {
-      return node ? node.childrenForFieldId(42) : [];
-    },
-    range(node) {
-      return node ? node.childForFieldId(43) : null;
-    },
-    rangeList(node) {
-      return node ? node.childrenForFieldId(43) : [];
-    },
-  },
-  WhileStatement: {
-    typeId: 157,
-    type: "while_statement",
-    is(node) { return node != null && node.typeId === 157; },
-    condition(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  WhenEquation: {
-    typeId: 158,
-    type: "when_equation",
-    is(node) { return node != null && node.typeId === 158; },
     condition(node) {
       return node ? node.childForFieldId(36) : null;
     },
@@ -8407,10 +8299,89 @@ export const Cst = {
     elseBodyList(node) {
       return node ? node.childrenForFieldId(39) : [];
     },
+    finalBody(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    finalBodyList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
   },
-  WhenStatement: {
+  ForEquation: {
+    typeId: 154,
+    type: "for_equation",
+    is(node) { return node != null && node.typeId === 154; },
+    indices(node) {
+      return node ? node.childForFieldId(41) : null;
+    },
+    indicesList(node) {
+      return node ? node.childrenForFieldId(41) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ForStatement: {
+    typeId: 155,
+    type: "for_statement",
+    is(node) { return node != null && node.typeId === 155; },
+    indices(node) {
+      return node ? node.childForFieldId(41) : null;
+    },
+    indicesList(node) {
+      return node ? node.childrenForFieldId(41) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ForIndices: {
+    typeId: 156,
+    type: "for_indices",
+    is(node) { return node != null && node.typeId === 156; },
+  },
+  ForIndex: {
+    typeId: 157,
+    type: "for_index",
+    is(node) { return node != null && node.typeId === 157; },
+    variable(node) {
+      return node ? node.childForFieldId(42) : null;
+    },
+    variableList(node) {
+      return node ? node.childrenForFieldId(42) : [];
+    },
+    range(node) {
+      return node ? node.childForFieldId(43) : null;
+    },
+    rangeList(node) {
+      return node ? node.childrenForFieldId(43) : [];
+    },
+  },
+  WhileStatement: {
+    typeId: 158,
+    type: "while_statement",
+    is(node) { return node != null && node.typeId === 158; },
+    condition(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  WhenEquation: {
     typeId: 159,
-    type: "when_statement",
+    type: "when_equation",
     is(node) { return node != null && node.typeId === 159; },
     condition(node) {
       return node ? node.childForFieldId(36) : null;
@@ -8437,10 +8408,39 @@ export const Cst = {
       return node ? node.childrenForFieldId(39) : [];
     },
   },
-  ConnectEquation: {
+  WhenStatement: {
     typeId: 160,
-    type: "connect_equation",
+    type: "when_statement",
     is(node) { return node != null && node.typeId === 160; },
+    condition(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+    elseCondition(node) {
+      return node ? node.childForFieldId(38) : null;
+    },
+    elseConditionList(node) {
+      return node ? node.childrenForFieldId(38) : [];
+    },
+    elseBody(node) {
+      return node ? node.childForFieldId(39) : null;
+    },
+    elseBodyList(node) {
+      return node ? node.childrenForFieldId(39) : [];
+    },
+  },
+  ConnectEquation: {
+    typeId: 161,
+    type: "connect_equation",
+    is(node) { return node != null && node.typeId === 161; },
     lhs(node) {
       return node ? node.childForFieldId(31) : null;
     },
@@ -8455,9 +8455,9 @@ export const Cst = {
     },
   },
   Expression: {
-    typeId: 161,
+    typeId: 162,
     type: "expression",
-    is(node) { return node != null && node.typeId === 161; },
+    is(node) { return node != null && node.typeId === 162; },
     left(node) {
       return node ? node.childForFieldId(44) : null;
     },
@@ -8478,9 +8478,9 @@ export const Cst = {
     },
   },
   Primary: {
-    typeId: 162,
+    typeId: 163,
     type: "primary",
-    is(node) { return node != null && node.typeId === 162; },
+    is(node) { return node != null && node.typeId === 163; },
     callee(node) {
       return node ? node.childForFieldId(47) : null;
     },
@@ -8531,9 +8531,9 @@ export const Cst = {
     },
   },
   LhsExpression: {
-    typeId: 163,
+    typeId: 164,
     type: "lhs_expression",
-    is(node) { return node != null && node.typeId === 163; },
+    is(node) { return node != null && node.typeId === 164; },
     left(node) {
       return node ? node.childForFieldId(44) : null;
     },
@@ -8554,9 +8554,9 @@ export const Cst = {
     },
   },
   LhsPrimary: {
-    typeId: 164,
+    typeId: 165,
     type: "lhs_primary",
-    is(node) { return node != null && node.typeId === 164; },
+    is(node) { return node != null && node.typeId === 165; },
     callee(node) {
       return node ? node.childForFieldId(47) : null;
     },
@@ -8607,64 +8607,64 @@ export const Cst = {
     },
   },
   UnsignedNumber: {
-    typeId: 165,
-    type: "unsigned_number",
-    is(node) { return node != null && node.typeId === 165; },
-  },
-  TypeSpecifier: {
     typeId: 166,
-    type: "type_specifier",
+    type: "unsigned_number",
     is(node) { return node != null && node.typeId === 166; },
   },
-  Name: {
+  TypeSpecifier: {
     typeId: 167,
-    type: "name",
+    type: "type_specifier",
     is(node) { return node != null && node.typeId === 167; },
   },
-  ComponentReference: {
+  Name: {
     typeId: 168,
-    type: "component_reference",
+    type: "name",
     is(node) { return node != null && node.typeId === 168; },
   },
-  ResultReference: {
+  ComponentReference: {
     typeId: 169,
-    type: "result_reference",
+    type: "component_reference",
     is(node) { return node != null && node.typeId === 169; },
   },
-  FunctionCallArgs: {
+  ResultReference: {
     typeId: 170,
-    type: "function_call_args",
+    type: "result_reference",
     is(node) { return node != null && node.typeId === 170; },
   },
-  FunctionArguments: {
+  FunctionCallArgs: {
     typeId: 171,
-    type: "function_arguments",
+    type: "function_call_args",
     is(node) { return node != null && node.typeId === 171; },
   },
-  FunctionArgumentsNonFirst: {
+  FunctionArguments: {
     typeId: 172,
-    type: "function_arguments_non_first",
+    type: "function_arguments",
     is(node) { return node != null && node.typeId === 172; },
   },
-  ArrayArguments: {
+  FunctionArgumentsNonFirst: {
     typeId: 173,
-    type: "array_arguments",
+    type: "function_arguments_non_first",
     is(node) { return node != null && node.typeId === 173; },
   },
-  ArrayArgumentsNonFirst: {
+  ArrayArguments: {
     typeId: 174,
-    type: "array_arguments_non_first",
+    type: "array_arguments",
     is(node) { return node != null && node.typeId === 174; },
   },
-  NamedArguments: {
+  ArrayArgumentsNonFirst: {
     typeId: 175,
-    type: "named_arguments",
+    type: "array_arguments_non_first",
     is(node) { return node != null && node.typeId === 175; },
   },
-  NamedArgument: {
+  NamedArguments: {
     typeId: 176,
-    type: "named_argument",
+    type: "named_arguments",
     is(node) { return node != null && node.typeId === 176; },
+  },
+  NamedArgument: {
+    typeId: 177,
+    type: "named_argument",
+    is(node) { return node != null && node.typeId === 177; },
     name(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -8679,34 +8679,34 @@ export const Cst = {
     },
   },
   FunctionArgument: {
-    typeId: 177,
-    type: "function_argument",
-    is(node) { return node != null && node.typeId === 177; },
-  },
-  FunctionPartialApplication: {
     typeId: 178,
-    type: "function_partial_application",
+    type: "function_argument",
     is(node) { return node != null && node.typeId === 178; },
   },
-  OutputExpressionList: {
+  FunctionPartialApplication: {
     typeId: 179,
-    type: "output_expression_list",
+    type: "function_partial_application",
     is(node) { return node != null && node.typeId === 179; },
   },
-  ExpressionList: {
+  OutputExpressionList: {
     typeId: 180,
-    type: "expression_list",
+    type: "output_expression_list",
     is(node) { return node != null && node.typeId === 180; },
   },
-  ArraySubscripts: {
+  ExpressionList: {
     typeId: 181,
-    type: "array_subscripts",
+    type: "expression_list",
     is(node) { return node != null && node.typeId === 181; },
   },
-  Subscript: {
+  ArraySubscripts: {
     typeId: 182,
-    type: "subscript",
+    type: "array_subscripts",
     is(node) { return node != null && node.typeId === 182; },
+  },
+  Subscript: {
+    typeId: 183,
+    type: "subscript",
+    is(node) { return node != null && node.typeId === 183; },
     flexible(node) {
       return node ? node.childForFieldId(54) : null;
     },
@@ -8721,38 +8721,38 @@ export const Cst = {
     },
   },
   Description: {
-    typeId: 183,
-    type: "description",
-    is(node) { return node != null && node.typeId === 183; },
-  },
-  DescriptionString: {
     typeId: 184,
-    type: "description_string",
+    type: "description",
     is(node) { return node != null && node.typeId === 184; },
   },
-  AnnotationClause: {
+  DescriptionString: {
     typeId: 185,
-    type: "annotation_clause",
+    type: "description_string",
     is(node) { return node != null && node.typeId === 185; },
   },
+  AnnotationClause: {
+    typeId: 186,
+    type: "annotation_clause",
+    is(node) { return node != null && node.typeId === 186; },
+  },
   Identifier: {
-    typeId: 331,
-    type: "identifier",
-    is(node) { return node != null && node.typeId === 331; },
-  },
-  StringLiteral: {
-    typeId: 332,
-    type: "string_literal",
-    is(node) { return node != null && node.typeId === 332; },
-  },
-  UnsignedInteger: {
     typeId: 333,
-    type: "unsigned_integer",
+    type: "identifier",
     is(node) { return node != null && node.typeId === 333; },
   },
-  UnsignedReal: {
+  StringLiteral: {
     typeId: 334,
-    type: "unsigned_real",
+    type: "string_literal",
     is(node) { return node != null && node.typeId === 334; },
+  },
+  UnsignedInteger: {
+    typeId: 335,
+    type: "unsigned_integer",
+    is(node) { return node != null && node.typeId === 335; },
+  },
+  UnsignedReal: {
+    typeId: 336,
+    type: "unsigned_real",
+    is(node) { return node != null && node.typeId === 336; },
   },
 };

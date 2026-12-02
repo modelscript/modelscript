@@ -144,7 +144,13 @@ export function emitWasmBailDiagnostic(
     const visiting = new Set<SymbolId>([rootClassId]);
     const findRecursiveComponent = (
       clsId: SymbolId,
-    ): { compSym: SymbolEntry; compCst: SyntaxNode | null; cycleSym: SymbolEntry; viaExtends: boolean } | null => {
+    ): {
+      compSym: SymbolEntry;
+      compCst: SyntaxNode | null;
+      cycleSym: SymbolEntry;
+      viaExtends: boolean;
+      failedRootExt?: { extSym: SymbolEntry; extCst: SyntaxNode | null } | undefined;
+    } | null => {
       for (const child of db.childrenOf(clsId)) {
         if (child.kind === "Extends") {
           const base =
@@ -156,7 +162,23 @@ export function emitWasmBailDiagnostic(
             visiting.add(base.id);
             const rec = findRecursiveComponent(base.id);
             visiting.delete(base.id);
-            if (rec) return { ...rec, viaExtends: true };
+            if (rec) {
+              if (!rec.viaExtends) {
+                return {
+                  compSym: child,
+                  compCst: cstOf(db, child.id),
+                  cycleSym: rec.cycleSym,
+                  viaExtends: true,
+                };
+              }
+              return {
+                ...rec,
+                failedRootExt:
+                  clsId === rootClassId && child.name.includes(".")
+                    ? { extSym: child, extCst: cstOf(db, child.id) }
+                    : rec.failedRootExt,
+              };
+            }
           }
         } else if (child.kind === "Component") {
           const info = getCompInfo(db, child);
@@ -192,6 +214,15 @@ export function emitWasmBailDiagnostic(
             `extends ${rec.compSym.name} causes an instantiation loop.`,
             rec.compCst ?? rootCst,
           );
+          if (rec.failedRootExt) {
+            pushError(
+              dae,
+              ModelicaErrorCode.BASE_CLASS_NOT_FOUND_IN_SCOPE.code,
+              ModelicaErrorCode.BASE_CLASS_NOT_FOUND_IN_SCOPE.rule,
+              ModelicaErrorCode.BASE_CLASS_NOT_FOUND_IN_SCOPE.message(rec.failedRootExt.extSym.name, rootSym.name),
+              rec.failedRootExt.extCst ?? rootCst,
+            );
+          }
         } else {
           pushError(
             dae,

@@ -1,0 +1,39 @@
+{
+  "name": "@modelscript/example-vehicle-dynamics",
+  "version": "1.0.0",
+  "title": "Validated Open-Source Vehicle Dynamics & EV Powertrain Library",
+  "description": "Self-contained Modelica 3.x tire, 3-DOF/7-DOF/14-DOF vehicle handling, and EV PMSM + 2-RC thermal powertrain library coupled with ASAM OpenDRIVE, OpenSCENARIO, SSP 1.0 co-simulation, FMI 3.0 export, and ODD zonotope reachability.",
+  "license": "AGPL-3.0-or-later",
+  "workspace": {
+    "modelica": [
+      "modelica/PacejkaTire.mo",
+      "modelica/Bicycle3DOF.mo",
+      "modelica/Vehicle7DOF.mo",
+      "modelica/Vehicle14DOF.mo",
+      "modelica/EvPowertrainThermal.mo"
+    ],
+    "opendrive": ["scenarios/highway_curve_dry.xodr", "scenarios/highway_curve_wet.xodr"],
+    "openscenario": "scenarios/aeb_cutin.xosc",
+    "ssp": "ssp/VehicleSystem.ssd"
+  },
+  "theoryCoordinator": {
+    "oracles": ["SpatialPhysicsOracle", "ContinuousSafetyOracle", "OddReachabilityOracle"],
+    "verification": {
+      "reachability": {
+        "engine": "odd_interval_zonotope",
+        "timeHorizon": 5.0,
+        "stepSize": 0.1,
+        "scenarios": {
+          "dry": {
+            "roadNetwork": "scenarios/highway_curve_dry.xodr",
+            "frictionMu": 0.9
+          },
+          "wet": {
+            "roadNetwork": "scenarios/highway_curve_wet.xodr",
+            "frictionMu": 0.4
+          }
+        }
+      }
+    }
+  }
+}

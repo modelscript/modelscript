@@ -1329,6 +1329,23 @@ export function lowerComponentRefCSTExpression(
               ? imports.get(parts[0]!)!
               : parts[0]!;
           const pkgLookupScopeId = pkgRedeclForClass?.evaluationScopeId ?? pkgRedeclForClass?.ownerClassId ?? curClsId;
+          const isBuiltinTypePrefix =
+            firstPart === "Boolean" || firstPart === "Real" || firstPart === "Integer" || firstPart === "String";
+          if (!isLocalComp && isBuiltinTypePrefix) {
+            const scopeName =
+              (flattener?.currentRootClassId ? db.symbol(flattener.currentRootClassId)?.name : "") ?? "";
+            const rangeObj =
+              node.startIndex != null && node.endIndex != null
+                ? { startOffset: node.startIndex, endOffset: node.endIndex }
+                : undefined;
+            dae.diagnostics.push({
+              severity: "error",
+              code: ModelicaErrorCode.VARIABLE_NOT_FOUND.code,
+              message: `Variable ${joined} not found in scope ${scopeName}.`,
+              range: rangeObj,
+            });
+            return -1;
+          }
           const pkgOrClass = isLocalComp
             ? undefined
             : ((pkgLookupScopeId
@@ -1393,6 +1410,66 @@ export function lowerComponentRefCSTExpression(
                 }
               }
               if (child) {
+                const isOldFE = Boolean(flattener?.isOldFrontend || dae.extensionMetadata?.["isOldFrontend"]);
+                const pkgCst = db.cstNode(pkgOrClass.id) as SyntaxNode | null | undefined;
+                const pkgHeaderText = (pkgCst?.text ?? "").trimStart();
+                const pkgMetaPfx = String(
+                  pkgOrClass.metadata?.["classPrefixes"] ?? pkgOrClass.metadata?.["classKind"] ?? "",
+                ).toLowerCase();
+                const isPkgClass =
+                  pkgOrClass.kind === "Package" ||
+                  pkgMetaPfx.includes("package") ||
+                  /^(?:encapsulated\s+)?(?:partial\s+)?(?:replaceable\s+)?package\b/.test(pkgHeaderText);
+                const isEnumClass =
+                  child.kind === "EnumerationLiteral" ||
+                  pkgOrClass.name === "AssertionLevel" ||
+                  pkgOrClass.name === "StateSelect" ||
+                  pkgMetaPfx.includes("enum") ||
+                  /\benumeration\s*\(/.test(pkgHeaderText);
+                const childCstForEncap = db.cstNode(child.id) as SyntaxNode | null | undefined;
+                const isChildEncapsulated = /\bencapsulated\b/.test(childCstForEncap?.parent?.text ?? "");
+                if (!isOldFE && !isPkgClass && !isEnumClass && !isChildEncapsulated) {
+                  let stmtOrClause: SyntaxNode | null | undefined = node;
+                  while (
+                    stmtOrClause?.parent &&
+                    stmtOrClause.type !== "component_clause" &&
+                    stmtOrClause.type !== "simple_equation" &&
+                    stmtOrClause.type !== "some_equation" &&
+                    stmtOrClause.type !== "statement"
+                  ) {
+                    stmtOrClause = stmtOrClause.parent;
+                  }
+                  const errNode = stmtOrClause ?? node;
+                  const childRange = childCstForEncap
+                    ? {
+                        startOffset: childCstForEncap.startIndex ?? childCstForEncap.startOffset,
+                        endOffset: childCstForEncap.endIndex ?? childCstForEncap.endOffset,
+                        startPosition: childCstForEncap.startPosition,
+                        endPosition: childCstForEncap.endPosition,
+                      }
+                    : undefined;
+                  dae.diagnostics.push({
+                    severity: "notification",
+                    code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
+                    message: "From here:",
+                    range: childRange,
+                  });
+                  dae.diagnostics.push({
+                    severity: "error",
+                    code: ModelicaErrorCode.CLASS_NOT_FOUND_IN_SCOPE.code,
+                    message: `Class ${pkgOrClass.name} does not satisfy the requirements for a package. Lookup is therefore restricted to encapsulated elements, but ${child.name} is not encapsulated.`,
+                    range:
+                      errNode.startIndex != null && errNode.endIndex != null
+                        ? {
+                            startOffset: errNode.startIndex,
+                            endOffset: errNode.endIndex,
+                            startPosition: errNode.startPosition,
+                            endPosition: errNode.endPosition,
+                          }
+                        : undefined,
+                  });
+                  return -1;
+                }
                 if (child.kind === "Component") {
                   const variability = db.query<string | null>("variability", child.id);
                   if (variability !== "constant") {

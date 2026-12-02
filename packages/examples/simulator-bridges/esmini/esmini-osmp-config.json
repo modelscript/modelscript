@@ -1,0 +1,25 @@
+{
+  "simulator": "esmini",
+  "durationSec": 6.0,
+  "stepSizeSec": 0.1,
+  "egoName": "Ego",
+  "osiVersion": {
+    "versionMajor": 3,
+    "versionMinor": 6,
+    "versionPatch": 0
+  },
+  "osmpSensor": {
+    "id": "esmini_osmp_sensor",
+    "modelName": "EsminiOsmpAebController",
+    "detectionRangeM": 80.0,
+    "ttcBrakeThresholdSec": 2.2,
+    "emergencyDecelMps2": 6.5
+  },
+  "stl": {
+    "minGapM": 4.0,
+    "minTtcSec": 1.2,
+    "maxDecelMps2": 8.5,
+    "maxLatAccelMps2": 5.0,
+    "frictionMu": 0.85
+  }
+}

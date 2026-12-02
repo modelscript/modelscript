@@ -259,6 +259,7 @@ export interface SweepArgs {
   "shard-size"?: number | undefined;
   maxParallel?: number | undefined;
   "max-parallel"?: number | undefined;
+  profile?: string | undefined;
   target?: "local" | "appliance" | "hpc" | undefined;
   apiUrl?: string | undefined;
   "api-url"?: string | undefined;
@@ -267,6 +268,70 @@ export interface SweepArgs {
   "report-html"?: string | undefined;
   json?: boolean | undefined;
 }
+
+export interface SweepCostEstimate {
+  templateId: string;
+  totalSamples: number;
+  totalShards: number;
+  shardSize: number;
+  maxParallelShards: number;
+  profileId: string;
+  perSampleSeconds: number;
+  desktopBaselineSeconds: number;
+  estimatedWallClockSeconds: number;
+  estimatedCpuCoreHours: number;
+  estimatedCredits: number;
+  estimatedSpeedupFactor: number;
+  arrayDirective: string;
+}
+
+interface LocalComputeProfileMeta {
+  id: string;
+  cpus: number;
+  nodes: number;
+  tasksPerNode: number;
+  gpus: number;
+  costCreditsPerHour: number;
+}
+
+const LOCAL_COMPUTE_PROFILES: Readonly<Record<string, LocalComputeProfileMeta>> = {
+  standard: { id: "standard", cpus: 4, nodes: 1, tasksPerNode: 1, gpus: 0, costCreditsPerHour: 10 },
+  "high-memory": { id: "high-memory", cpus: 16, nodes: 1, tasksPerNode: 1, gpus: 0, costCreditsPerHour: 35 },
+  "gpu-a100": { id: "gpu-a100", cpus: 8, nodes: 1, tasksPerNode: 1, gpus: 1, costCreditsPerHour: 80 },
+  "hpc-mpi-64": { id: "hpc-mpi-64", cpus: 1, nodes: 2, tasksPerNode: 32, gpus: 0, costCreditsPerHour: 150 },
+  "emt-distributed-cluster": {
+    id: "emt-distributed-cluster",
+    cpus: 1,
+    nodes: 4,
+    tasksPerNode: 16,
+    gpus: 1,
+    costCreditsPerHour: 180,
+  },
+};
+
+const SWEEP_TEMPLATE_ESTIMATE_META: Readonly<
+  Record<string, { defaultShardSize: number; recommendedProfile: string; perSampleSeconds: number }>
+> = {
+  "psse-n1": { defaultShardSize: 250, recommendedProfile: "high-memory", perSampleSeconds: 0.25 },
+  "pscad-scr-lvrt": { defaultShardSize: 100, recommendedProfile: "emt-distributed-cluster", perSampleSeconds: 2.0 },
+  "opendss-hosting": { defaultShardSize: 250, recommendedProfile: "standard", perSampleSeconds: 0.3 },
+  "modelica-uq": { defaultShardSize: 250, recommendedProfile: "standard", perSampleSeconds: 0.5 },
+  "ssp-cosim-uq": { defaultShardSize: 200, recommendedProfile: "standard", perSampleSeconds: 0.8 },
+  "ampl-scenario-opt": { defaultShardSize: 500, recommendedProfile: "high-memory", perSampleSeconds: 0.6 },
+  "spice-pvt": { defaultShardSize: 500, recommendedProfile: "standard", perSampleSeconds: 0.2 },
+  "kicad-tolerance": { defaultShardSize: 250, recommendedProfile: "standard", perSampleSeconds: 0.15 },
+  "telecom-rf-siting": { defaultShardSize: 500, recommendedProfile: "gpu-a100", perSampleSeconds: 0.4 },
+  "olga-flow-assurance": { defaultShardSize: 100, recommendedProfile: "high-memory", perSampleSeconds: 1.5 },
+  "lps-surge": { defaultShardSize: 250, recommendedProfile: "standard", perSampleSeconds: 0.4 },
+  "adas-openscenario": { defaultShardSize: 200, recommendedProfile: "gpu-a100", perSampleSeconds: 1.2 },
+  "gensys-homologation": { defaultShardSize: 200, recommendedProfile: "high-memory", perSampleSeconds: 1.5 },
+  "cad-cae-parametric": { defaultShardSize: 100, recommendedProfile: "hpc-mpi-64", perSampleSeconds: 5.0 },
+  "nuclear-bepu-wilks": { defaultShardSize: 100, recommendedProfile: "high-memory", perSampleSeconds: 4.0 },
+  "pharma-poppk": { defaultShardSize: 500, recommendedProfile: "standard", perSampleSeconds: 0.1 },
+  "water-climate-ensemble": { defaultShardSize: 250, recommendedProfile: "high-memory", perSampleSeconds: 1.0 },
+};
+
+const DEFAULT_MAX_PARALLEL_SHARDS = 16;
 
 function sha256Hex(data: Buffer | string): string {
   return createHash("sha256").update(data).digest("hex");
@@ -691,6 +756,97 @@ export function resolveSweepTemplate(templateId?: string): SweepTemplate {
   return match;
 }
 
+/**
+ * Estimates wall-clock runtime, core-hours, credit cost, speedup, and Slurm array directive
+ * offline using the exact server cost/time estimator formula.
+ */
+export function estimateSweepLocal(options: {
+  templateId: string;
+  sampleCount: number;
+  shardSize?: number | undefined;
+  maxParallel?: number | undefined;
+  profile?: string | undefined;
+}): SweepCostEstimate {
+  const template = resolveSweepTemplate(options.templateId);
+  if (typeof options.sampleCount !== "number" || !Number.isFinite(options.sampleCount) || options.sampleCount < 1) {
+    throw new Error("Invalid sampleCount: must be a finite number >= 1.");
+  }
+
+  const meta = SWEEP_TEMPLATE_ESTIMATE_META[template.id] ?? {
+    defaultShardSize: 250,
+    recommendedProfile: "standard",
+    perSampleSeconds: 0.5,
+  };
+
+  const requestedShardSize = options.shardSize ?? meta.defaultShardSize;
+  if (typeof requestedShardSize !== "number" || !Number.isFinite(requestedShardSize) || requestedShardSize < 1) {
+    throw new Error("Invalid shardSize: must be a finite number >= 1.");
+  }
+
+  if (
+    options.maxParallel !== undefined &&
+    (typeof options.maxParallel !== "number" || !Number.isFinite(options.maxParallel) || options.maxParallel < 1)
+  ) {
+    throw new Error("Invalid maxParallel: must be a finite number >= 1.");
+  }
+
+  const requestedProfileId = options.profile ?? meta.recommendedProfile;
+  const profile =
+    (requestedProfileId && Object.hasOwn(LOCAL_COMPUTE_PROFILES, requestedProfileId)
+      ? LOCAL_COMPUTE_PROFILES[requestedProfileId]
+      : undefined) ?? LOCAL_COMPUTE_PROFILES["standard"]!;
+
+  const totalSamples = Math.floor(options.sampleCount);
+  const shardSize = Math.floor(requestedShardSize);
+  const totalShards = Math.ceil(totalSamples / shardSize);
+  const maxParallelShards =
+    options.maxParallel !== undefined
+      ? Math.max(1, Math.min(10000, Math.floor(options.maxParallel)))
+      : Math.min(totalShards, DEFAULT_MAX_PARALLEL_SHARDS);
+
+  const perSampleSeconds = meta.perSampleSeconds;
+  const desktopBaselineSeconds = Number((totalSamples * perSampleSeconds).toFixed(2));
+
+  const coresPerTask = Math.max(1, profile.nodes * profile.tasksPerNode * profile.cpus);
+  const gpuMultiplier = profile.gpus > 0 ? 1 + 0.5 * profile.gpus : 1;
+  const effectiveWorkersPerShard = Math.min(shardSize, coresPerTask);
+  const intraShardSpeedup = (1 + 0.75 * (effectiveWorkersPerShard - 1)) * gpuMultiplier;
+  const shardStartupSeconds = 0.5;
+  const maxShardSamples = totalShards === 1 ? totalSamples : shardSize;
+
+  const perShardSeconds = shardStartupSeconds + (maxShardSamples * perSampleSeconds) / intraShardSpeedup;
+  const activeParallelShards = Math.min(totalShards, maxParallelShards);
+  const waves = Math.ceil(totalShards / Math.max(1, activeParallelShards));
+  const estimatedWallClockSeconds = Number((waves * perShardSeconds).toFixed(2));
+
+  const totalNodeSeconds = (totalSamples * perSampleSeconds) / intraShardSpeedup + totalShards * shardStartupSeconds;
+  const totalNodeHours = totalNodeSeconds / 3600;
+  const estimatedCpuCoreHours = Number((totalNodeHours * coresPerTask).toFixed(4));
+  const estimatedCredits = Number(Math.max(0.01, totalNodeHours * profile.costCreditsPerHour).toFixed(2));
+  const estimatedSpeedupFactor = Number(
+    (desktopBaselineSeconds / Math.max(0.01, estimatedWallClockSeconds)).toFixed(2),
+  );
+
+  const arrayRange = totalShards === 1 ? "0" : `0-${totalShards - 1}`;
+  const arrayDirective = `#SBATCH --array=${arrayRange}%${maxParallelShards}`;
+
+  return {
+    templateId: template.id,
+    totalSamples,
+    totalShards,
+    shardSize,
+    maxParallelShards,
+    profileId: profile.id,
+    perSampleSeconds,
+    desktopBaselineSeconds,
+    estimatedWallClockSeconds,
+    estimatedCpuCoreHours,
+    estimatedCredits,
+    estimatedSpeedupFactor,
+    arrayDirective,
+  };
+}
+
 export const Sweep: CommandModule<{}, SweepArgs> = {
   command: "sweep <action> [paths..]",
   describe: "Headless polyglot parameter sweep planner and dispatcher (local shards, appliance, or HPC)",
@@ -698,9 +854,9 @@ export const Sweep: CommandModule<{}, SweepArgs> = {
     return yargs
       .positional("action", {
         type: "string",
-        choices: ["templates", "run"] as const,
+        choices: ["templates", "estimate", "run"] as const,
         demandOption: true,
-        description: "Sweep action: templates | run",
+        description: "Sweep action: templates | estimate | run",
       })
       .positional("paths", {
         type: "string",
@@ -719,13 +875,15 @@ export const Sweep: CommandModule<{}, SweepArgs> = {
       })
       .option("shard-size", {
         type: "number",
-        default: 4,
         description: "Number of samples per execution shard",
       })
       .option("max-parallel", {
         type: "number",
-        default: 4,
         description: "Maximum number of parallel shards per execution wave",
+      })
+      .option("profile", {
+        type: "string",
+        description: "Compute profile ID (standard, high-memory, gpu-a100, hpc-mpi-64, emt-distributed-cluster)",
       })
       .option("target", {
         type: "string",
@@ -769,6 +927,86 @@ export const Sweep: CommandModule<{}, SweepArgs> = {
         );
       }
       console.log("");
+      return;
+    }
+
+    if (action === "estimate") {
+      try {
+        const template = resolveSweepTemplate(args.template);
+        const sampleCount = args.samples ?? template.defaultSamples;
+        const shardSize = args.shardSize ?? args["shard-size"];
+        const maxParallel = args.maxParallel ?? args["max-parallel"];
+        const profile = args.profile;
+        const apiUrl = args.apiUrl ?? args["api-url"];
+
+        let estimate: SweepCostEstimate;
+        if (apiUrl) {
+          const baseUrl = normalizeApiUrl(apiUrl);
+          const token = resolveSweepAuthToken();
+          const res = await fetch(`${baseUrl}/api/v1/cae/sweeps/polyglot/estimate`, {
+            method: "POST",
+            headers: buildApiHeaders({ token, contentType: "application/json" }),
+            body: JSON.stringify({
+              templateId: template.id,
+              sampling: { sampleCount },
+              ...(shardSize !== undefined || maxParallel !== undefined
+                ? {
+                    sharding: {
+                      ...(shardSize !== undefined ? { shardSize } : {}),
+                      ...(maxParallel !== undefined ? { maxParallelShards: maxParallel } : {}),
+                    },
+                  }
+                : {}),
+              ...(profile ? { options: { profile } } : {}),
+            }),
+          });
+          const rawText = await res.text();
+          let parsed: Record<string, unknown> = {};
+          if (rawText) {
+            try {
+              parsed = JSON.parse(rawText) as Record<string, unknown>;
+            } catch {
+              parsed = { raw: rawText };
+            }
+          }
+          if (!res.ok) {
+            const errMsg =
+              typeof parsed["error"] === "string" ? parsed["error"] : res.statusText || `HTTP ${res.status}`;
+            throw new Error(`Remote sweep estimate failed (${res.status}): ${errMsg}`);
+          }
+          estimate = parsed as unknown as SweepCostEstimate;
+        } else {
+          estimate = estimateSweepLocal({
+            templateId: template.id,
+            sampleCount,
+            shardSize,
+            maxParallel,
+            profile,
+          });
+        }
+
+        if (asJson) {
+          console.log(JSON.stringify(estimate, null, 2));
+        } else {
+          console.log(`\nPre-Flight Polyglot Sweep Estimate (${estimate.templateId}):\n`);
+          console.log(`  Profile:           ${estimate.profileId}`);
+          console.log(
+            `  Samples / Shards:  ${estimate.totalSamples} sample(s) across ${estimate.totalShards} shard(s) (size=${estimate.shardSize}, maxParallel=${estimate.maxParallelShards})`,
+          );
+          console.log(
+            `  Desktop Baseline:  ${estimate.desktopBaselineSeconds}s (${estimate.perSampleSeconds}s/sample)`,
+          );
+          console.log(
+            `  Est. Wall Clock:   ${estimate.estimatedWallClockSeconds}s (~${estimate.estimatedSpeedupFactor}x speedup)`,
+          );
+          console.log(`  Est. Core-Hours:   ${estimate.estimatedCpuCoreHours} CPU core-h`);
+          console.log(`  Est. Credits:      ${estimate.estimatedCredits} credits`);
+          console.log(`  Cluster Directive: ${estimate.arrayDirective}\n`);
+        }
+      } catch (err: unknown) {
+        console.error(`Error [sweep estimate]: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 1;
+      }
       return;
     }
 
@@ -934,7 +1172,7 @@ export const Sweep: CommandModule<{}, SweepArgs> = {
       return;
     }
 
-    console.error(`Error: Unknown sweep action '${args.action}'. Expected 'templates' or 'run'.`);
+    console.error(`Error: Unknown sweep action '${args.action}'. Expected 'templates', 'estimate', or 'run'.`);
     process.exitCode = 1;
   },
 };

@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.fullnameOverride }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+data:
+  NODE_ENV: {{ .Values.airgap.nodeEnv | quote }}
+  PORT: {{ .Values.airgap.port | quote }}
+  MSX_EDITION: {{ .Values.airgap.msxEdition | quote }}
+  MSX_LICENSE_ENFORCE: {{ .Values.airgap.msxLicenseEnforce | quote }}
+  ENTERPRISE_APPLIANCE: {{ .Values.airgap.enterpriseAppliance | quote }}
+  AIRGAP_ENFORCED: {{ .Values.airgap.airgapEnforced | quote }}
+  DEPLOYMENT_PRESET: {{ .Values.airgap.deploymentPreset | quote }}
+  MODELSCRIPT_TIER: {{ .Values.airgap.modelscriptTier | quote }}
+  FEDERATION_MODE: {{ .Values.airgap.federationMode | quote }}
+  MSX_FEDERATION_MODE: {{ .Values.airgap.federationMode | quote }}
+  MSX_REGISTRATION_MODE: {{ .Values.airgap.registrationMode | quote }}
+  MSX_REQUIRE_ADMIN_2FA: {{ .Values.airgap.requireAdmin2fa | quote }}
+  EMBED_FRAME_ANCESTORS: {{ .Values.airgap.embedFrameAncestors | quote }}
+  TRUST_PROXY: {{ .Values.airgap.trustProxy | quote }}
+  PUBLIC_URL: {{ .Values.airgap.publicUrl | quote }}
+  ENTERPRISE_HEADER_AUTH: {{ .Values.airgap.enterpriseHeaderAuth | quote }}
+  TRUSTED_PROXY_IPS: {{ .Values.airgap.trustedProxyIps | quote }}
+  ENTERPRISE_ADMIN_GROUPS: {{ .Values.airgap.enterpriseAdminGroups | quote }}
+  NODE_OPTIONS: {{ .Values.airgap.nodeOptions | quote }}
+  MSX_AIRGAP_OFFLINE_BUNDLE_DIR: {{ .Values.airgap.offlineBundleDir | quote }}
+  MSX_HPC_DISPATCH_MODE: {{ .Values.airgap.hpcDispatchMode | quote }}
+  MSX_CI_OIDC_ENFORCED: {{ .Values.airgap.ciOidcEnforced | quote }}
+  OLLAMA_BASE_URL: {{ .Values.airgap.ollamaBaseUrl | quote }}
+  OLLAMA_MODEL: {{ .Values.airgap.ollamaModel | quote }}
+---
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+---
+{{- end }}
+{{- if .Values.persistence.ceiiVault.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.persistence.ceiiVault.claimName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+    app.kubernetes.io/part-of: modelscript-enterprise
+spec:
+  accessModes:
+    - {{ .Values.persistence.ceiiVault.accessMode }}
+  {{- if .Values.persistence.ceiiVault.storageClassName }}
+  storageClassName: {{ .Values.persistence.ceiiVault.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.ceiiVault.size }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.fullnameOverride }}-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+    app.kubernetes.io/part-of: modelscript-enterprise
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.fullnameOverride }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+    app.kubernetes.io/component: control-plane
+    app.kubernetes.io/part-of: modelscript-enterprise
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+    security.nerc.com/ceii-tier: {{ .Values.namespace.ceiiTier | quote }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Values.fullnameOverride }}
+        app.kubernetes.io/component: control-plane
+        app.kubernetes.io/part-of: modelscript-enterprise
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: {{ .Values.podSecurityContext.runAsNonRoot | default true }}
+        runAsUser: {{ .Values.podSecurityContext.runAsUser | default 10001 }}
+        runAsGroup: {{ .Values.podSecurityContext.runAsGroup | default 10001 }}
+        fsGroup: {{ .Values.podSecurityContext.fsGroup | default 10001 }}
+        seccompProfile:
+          type: {{ .Values.podSecurityContext.seccompProfile.type | default "RuntimeDefault" }}
+      containers:
+        - name: appliance
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.fullnameOverride }}-config
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: jwt-secret
+            - name: MSX_LICENSE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: license-key
+            - name: AUDIT_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: audit-hmac-secret
+            - name: TOTP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: totp-encryption-key
+          resources:
+            requests:
+              cpu: {{ .Values.resources.requests.cpu | quote }}
+              memory: {{ .Values.resources.requests.memory | quote }}
+            limits:
+              cpu: {{ .Values.resources.limits.cpu | quote }}
+              memory: {{ .Values.resources.limits.memory | quote }}
+          securityContext:
+            runAsNonRoot: {{ .Values.containerSecurityContext.runAsNonRoot | default true }}
+            runAsUser: {{ .Values.containerSecurityContext.runAsUser | default 10001 }}
+            allowPrivilegeEscalation: {{ .Values.containerSecurityContext.allowPrivilegeEscalation }}
+            readOnlyRootFilesystem: {{ .Values.containerSecurityContext.readOnlyRootFilesystem | default true }}
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            {{- if .Values.persistence.ceiiVault.enabled }}
+            - name: ceii-vault
+              mountPath: /app/apps/api/data
+              subPath: data
+            - name: ceii-vault
+              mountPath: /app/apps/api/data/backups
+              subPath: backups
+            - name: ceii-vault
+              mountPath: /app/apps/api/uploads
+              subPath: uploads
+            - name: ceii-vault
+              mountPath: /app/apps/api/public/thumbnails
+              subPath: thumbnails
+            - name: ceii-vault
+              mountPath: /app/apps/api/storage
+              subPath: storage
+            {{- end }}
+            {{- if .Values.offlineBundle.enabled }}
+            - name: offline-bundle
+              mountPath: {{ .Values.offlineBundle.mountPath }}
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.service.targetPort }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ .Values.service.targetPort }}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: {{ .Values.service.targetPort }}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 2
+      volumes:
+        {{- if .Values.persistence.ceiiVault.enabled }}
+        - name: ceii-vault
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.ceiiVault.claimName }}
+        {{- end }}
+        {{- if .Values.offlineBundle.enabled }}
+        - name: offline-bundle
+          persistentVolumeClaim:
+            claimName: {{ .Values.offlineBundle.claimName }}
+            readOnly: true
+        {{- end }}
+        - name: tmp
+          emptyDir: {}

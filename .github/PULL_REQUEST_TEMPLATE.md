@@ -16,6 +16,9 @@ Please delete options that are not relevant.
 
 ## Checklist
 
+- [ ] My contribution complies with the [Civilian-Only Scope Policy](https://github.com/modelscript/modelscript/blob/main/CONTRIBUTING.md#civilian-only-scope-policy) (no pure military, weapons, warfare, or intelligence features)
+- [ ] All new source files include the required SPDX license header (`AGPL-3.0-or-later` outside `ee/`)
+- [ ] I have read and signed the [CLA](https://github.com/modelscript/modelscript/blob/main/CLA.md) (`Signed-off-by:` commit trailer or PR comment)
 - [ ] My code follows the style guidelines of this project
 - [ ] I have performed a self-review of my own code
 - [ ] I have commented my code, particularly in hard-to-understand areas

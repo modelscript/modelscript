@@ -221,6 +221,16 @@ export function lowerBuiltinPostAndScalarMath(params: BuiltinPostAndMathParams):
           });
           return -1;
         }
+        if ((cleanFn === "log" || cleanFn === "log10") && constArgs[0]! <= 0) {
+          const diagRange = getElementDiagRange(findEnclosingStmtOrEqNode(node));
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.FUNCTION_ARG_TYPE_MISMATCH.code,
+            message: `Argument ${constArgs[0]} of ${cleanFn} is out of range (x > 0)`,
+            range: diagRange,
+          });
+          return -1;
+        }
         const val = scalarBuiltin.fold(...constArgs);
         const isInt =
           cleanFn === "sign" || (cleanFn === "abs" && inferArenaExprVarType(dae, argExprIds[0]!) === VarType.Integer);

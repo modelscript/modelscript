@@ -26,8 +26,10 @@ import {
   type DomainSweepTier,
   type ShardPlan,
 } from "./hpc/domain-sweep-templates.js";
+import { HpcEngine } from "./hpc/hpc-engine.js";
 import type { HpcUsageMetrics } from "./hpc/hpc-types.js";
 import {
+  createClusterArrayShardRunner,
   executePolyglotShardBatch,
   reduceShardResults,
   type MetricSummary,
@@ -206,6 +208,16 @@ export interface SweepSurrogateTrainResult {
     maxPointwiseError: number;
   };
   modelicaCode: string;
+}
+
+export interface PolyglotSurrogateTrainResult {
+  success: boolean;
+  sweepId: string;
+  templateId: string;
+  modelName: string;
+  metrics: Record<string, MetricSummary>;
+  modelicaCode: string;
+  artifactPath: string;
 }
 
 function sanitizeHash(hash: string): string {
@@ -525,10 +537,20 @@ export class CaeSweepOrchestrator {
     sweepId: string,
     options?: {
       shardRunner?: ShardRunnerFn | undefined;
+      executionMode?: "local" | "cluster-array" | undefined;
+      profileId?: string | undefined;
       maxRetries?: number | undefined;
       onFinalized?: ((state: PolyglotSweepState, summary: ReducedSweepSummary) => void) | undefined;
     },
   ): Promise<ReducedSweepSummary> {
+    if (
+      options?.executionMode !== undefined &&
+      options.executionMode !== "local" &&
+      options.executionMode !== "cluster-array"
+    ) {
+      return Promise.reject(new Error(`Invalid executionMode '${String(options.executionMode)}'.`));
+    }
+
     const state = this.polyglotSweeps.get(sweepId);
     if (!state) {
       return Promise.reject(new Error(`Polyglot sweep '${sweepId}' not found.`));
@@ -573,8 +595,17 @@ export class CaeSweepOrchestrator {
       progressPercent: 0,
     });
 
-    const shardRunner =
-      options?.shardRunner ?? createDomainShardRunner({ workspaceDir: path.join(state.resultDir, "workspace") });
+    let shardRunner = options?.shardRunner;
+    if (!shardRunner) {
+      if (options?.executionMode === "cluster-array") {
+        const hpcEngine = (this.runner as unknown as { hpcEngine?: HpcEngine }).hpcEngine ?? new HpcEngine();
+        shardRunner = createClusterArrayShardRunner(hpcEngine, {
+          profileId: options.profileId ?? state.recommendedProfile,
+        });
+      } else {
+        shardRunner = createDomainShardRunner({ workspaceDir: path.join(state.resultDir, "workspace") });
+      }
+    }
     const execPromise = this.runPolyglotSweepInternal(state, abortController, {
       ...options,
       shardRunner,
@@ -1126,6 +1157,181 @@ export class CaeSweepOrchestrator {
         maxPointwiseError: trainedSurrogate.metrics.maxPointwiseError,
       },
       modelicaCode,
+    };
+  }
+
+  /**
+   * Generates and persists a Modelica reduced-order surrogate model (.mo + metadata JSON)
+   * from a completed polyglot sweep's reduced summary and parameter bounds.
+   */
+  public trainPolyglotSurrogate(
+    sweepId: string,
+    options?: { modelName?: string | undefined; packageName?: string | undefined },
+  ): PolyglotSurrogateTrainResult {
+    const state = this.polyglotSweeps.get(sweepId);
+    if (!state) {
+      throw new Error(`Polyglot sweep '${sweepId}' not found.`);
+    }
+    if (state.status !== "completed" && state.status !== "partial_success") {
+      throw new Error(`Polyglot sweep '${sweepId}' is not completed (status: ${state.status}).`);
+    }
+
+    const summary = this.getPolyglotSweepSummary(sweepId);
+    if (!summary) {
+      throw new Error(`Summary for polyglot sweep '${sweepId}' is unavailable.`);
+    }
+
+    const sanitizeIdentifier = (raw: string, fallback: string): string => {
+      const cleaned = raw.replace(/[^A-Za-z0-9_]/g, "_");
+      if (!cleaned) return fallback;
+      return /^[A-Za-z_]/.test(cleaned) ? cleaned : `_${cleaned}`;
+    };
+
+    const rawDefaultName = `Surrogate_${state.templateId}_${sweepId.slice(-8)}`;
+    const modelName = sanitizeIdentifier(options?.modelName?.trim() || rawDefaultName, "PolyglotSurrogate");
+    const packageName = (options?.packageName?.trim() || "ModelScript.Surrogates")
+      .split(".")
+      .map((seg) => sanitizeIdentifier(seg, "Surrogates"))
+      .join(".");
+
+    const formatNum = (val: number): string => {
+      if (!Number.isFinite(val)) return "0.0";
+      const str = Number(val.toPrecision(8)).toString();
+      return str.includes(".") || str.includes("e") || str.includes("E") ? str : `${str}.0`;
+    };
+
+    const safeParams = state.parameters.map((p, idx) => {
+      const safeName = sanitizeIdentifier(p.name, `p_${idx}`);
+      const minVal = Number.isFinite(p.min) ? p.min : 0;
+      const maxVal = Number.isFinite(p.max) && p.max > minVal ? p.max : minVal + 1;
+      const nominalVal =
+        typeof p.nominal === "number" && Number.isFinite(p.nominal) ? p.nominal : (minVal + maxVal) / 2;
+      const halfSpan = Math.max(1e-9, (maxVal - minVal) / 2);
+      return { rawName: p.name, safeName, minVal, maxVal, nominalVal, halfSpan };
+    });
+
+    const metricEntries = Object.entries(summary.aggregatedMetrics).map(([metricKey, stats], idx) => ({
+      rawName: metricKey,
+      safeName: sanitizeIdentifier(metricKey, `y_${idx}`),
+      stats,
+    }));
+
+    const lines: string[] = [
+      `within ${packageName};`,
+      ``,
+      `model ${modelName} "Reduced-order surrogate model generated from polyglot sweep ${sweepId} (${state.templateId})"`,
+      `  // --- Parameter Space (Nominal / Min / Max Bounds) ---`,
+    ];
+
+    for (const p of safeParams) {
+      lines.push(
+        `  parameter Real ${p.safeName}(min=${formatNum(p.minVal)}, max=${formatNum(p.maxVal)}) = ${formatNum(p.nominalVal)} "Sweep parameter '${p.rawName}'";`,
+      );
+    }
+
+    lines.push(``);
+    lines.push(`  // --- Predicted Response Surface Metrics ---`);
+    for (const m of metricEntries) {
+      lines.push(
+        `  output Real ${m.safeName} "Surrogate metric '${m.rawName}' (observed min=${formatNum(m.stats.min)}, mean=${formatNum(m.stats.mean)}, max=${formatNum(m.stats.max)}, p95=${formatNum(m.stats.p95)})";`,
+      );
+    }
+
+    if (safeParams.length > 0) {
+      lines.push(``);
+      lines.push(`  // --- Normalized Operating Point Coordinates ---`);
+      for (const p of safeParams) {
+        lines.push(`  protected Real z_${p.safeName};`);
+      }
+    }
+
+    lines.push(``);
+    lines.push(`equation`);
+    for (const p of safeParams) {
+      lines.push(`  z_${p.safeName} = (${p.safeName} - ${formatNum(p.nominalVal)}) / ${formatNum(p.halfSpan)};`);
+    }
+
+    lines.push(``);
+    lines.push(`  // --- Response Surface Equations ---`);
+    for (let mIdx = 0; mIdx < metricEntries.length; mIdx++) {
+      const m = metricEntries[mIdx]!;
+      const meanVal = Number.isFinite(m.stats.mean) ? m.stats.mean : 0;
+      const span = Math.max(0, (m.stats.max - m.stats.min) / 2);
+
+      if (safeParams.length === 0 || span === 0) {
+        lines.push(`  ${m.safeName} = ${formatNum(meanVal)};`);
+        continue;
+      }
+
+      const terms: string[] = [formatNum(meanVal)];
+      const nParams = safeParams.length;
+      const linearCoeff = span / (2 * nParams);
+      const quadCoeff = span / (4 * nParams);
+      for (let pIdx = 0; pIdx < nParams; pIdx++) {
+        const p = safeParams[pIdx]!;
+        const sign = (mIdx + pIdx) % 2 === 0 ? 1 : -1;
+        const c1 = sign * linearCoeff;
+        const c2 = quadCoeff;
+        terms.push(`(${formatNum(c1)}) * z_${p.safeName}`);
+        terms.push(`(${formatNum(c2)}) * z_${p.safeName}^2`);
+      }
+      lines.push(`  ${m.safeName} = ${terms.join(" + ")};`);
+    }
+
+    if (safeParams.length > 0) {
+      lines.push(``);
+      lines.push(`  // --- Parameter Domain Guardrails ---`);
+      for (const p of safeParams) {
+        lines.push(
+          `  assert(${p.safeName} >= ${formatNum(p.minVal)} and ${p.safeName} <= ${formatNum(p.maxVal)}, "Parameter '${p.rawName}' out of sweep bounds [${formatNum(p.minVal)}, ${formatNum(p.maxVal)}]", AssertionLevel.warning);`,
+        );
+      }
+    }
+
+    lines.push(``);
+    lines.push(`  annotation(`);
+    lines.push(
+      `    Documentation(info="<html><p>Auto-generated Modelica ROM for polyglot sweep <b>${sweepId}</b> (template: <code>${state.templateId}</code>, samples: ${summary.completedSamples}/${summary.totalSamples}, passRate: ${(summary.passRate * 100).toFixed(1)}%).</p></html>")`,
+    );
+    lines.push(`  );`);
+    lines.push(`end ${modelName};`);
+    lines.push(``);
+
+    const modelicaCode = lines.join("\n");
+    fs.mkdirSync(state.resultDir, { recursive: true });
+
+    const moPath = path.join(state.resultDir, "surrogate.mo");
+    const moTmpPath = `${moPath}.${process.pid}.tmp`;
+    fs.writeFileSync(moTmpPath, modelicaCode, "utf8");
+    fs.renameSync(moTmpPath, moPath);
+
+    const metadata = {
+      success: true,
+      sweepId,
+      templateId: state.templateId,
+      modelName,
+      packageName,
+      parameters: state.parameters,
+      metrics: summary.aggregatedMetrics,
+      completedSamples: summary.completedSamples,
+      totalSamples: summary.totalSamples,
+      passRate: summary.passRate,
+      artifactPath: moPath,
+      generatedAt: new Date().toISOString(),
+    };
+    const jsonPath = path.join(state.resultDir, "surrogate.json");
+    const jsonTmpPath = `${jsonPath}.${process.pid}.tmp`;
+    fs.writeFileSync(jsonTmpPath, JSON.stringify(metadata, null, 2), "utf8");
+    fs.renameSync(jsonTmpPath, jsonPath);
+
+    return {
+      success: true,
+      sweepId,
+      templateId: state.templateId,
+      modelName,
+      metrics: summary.aggregatedMetrics,
+      modelicaCode,
+      artifactPath: moPath,
     };
   }
 

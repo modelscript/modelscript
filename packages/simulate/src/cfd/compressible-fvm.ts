@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { wasmCfdComputeMaxWaveSpeed, wasmCfdEnforcePositivity, wasmCfdSspRk3Update } from "../wasm/simulate-wasm.js";
 import { CompressibleFieldArena, MIN_DENSITY, MIN_PRESSURE } from "./compressible-arena.js";
 
 export type RiemannFluxType = "hllc" | "roe";
@@ -633,6 +634,29 @@ export class CompressibleFvmSolver {
     const invDy2 = ny > 1 ? 1.0 / (dy * dy) : 0.0;
     const invDz2 = nz > 1 ? 1.0 / (dz * dz) : 0.0;
 
+    if (totalCells >= 64) {
+      const wasmRate = wasmCfdComputeMaxWaveSpeed(
+        totalCells,
+        invDx,
+        invDy,
+        invDz,
+        state,
+        gamma,
+        MIN_DENSITY,
+        MIN_PRESSURE,
+        this.viscous,
+        gasConstantR,
+        this.sutherlandMuRef,
+        this.sutherlandTRef,
+        this.sutherlandS,
+        this.prandtl,
+        invDx2 + invDy2 + invDz2,
+      );
+      if (wasmRate !== null) {
+        return this.cfl / wasmRate;
+      }
+    }
+
     let maxRate = 1e-12;
     for (let idx = 0; idx < totalCells; idx++) {
       const rho = Math.max(state[idx] ?? MIN_DENSITY, MIN_DENSITY);
@@ -1046,6 +1070,9 @@ export class CompressibleFvmSolver {
   /** Enforce density, internal energy, and SA positivity on a state buffer. */
   private enforcePositivity(state: Float64Array): void {
     const { totalCells, gamma, nVars } = this.arena;
+    if (totalCells >= 64 && wasmCfdEnforcePositivity(totalCells, nVars, gamma, MIN_DENSITY, MIN_PRESSURE, state)) {
+      return;
+    }
     const invGm1 = 1.0 / (gamma - 1.0);
     for (let idx = 0; idx < totalCells; idx++) {
       let rho = state[idx] ?? MIN_DENSITY;
@@ -1077,23 +1104,29 @@ export class CompressibleFvmSolver {
 
     // Stage 1: u1 = u0 + dt * R(u0)
     this.computeResidual(this.u0, this.rhs);
-    for (let i = 0; i < n; i++) {
-      this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(1, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        this.u1[i] = (this.u0[i] ?? 0) + dt * (this.rhs[i] ?? 0);
+      }
     }
     this.enforcePositivity(this.u1);
 
     // Stage 2: state = 3/4 u0 + 1/4 u1 + 1/4 dt * R(u1)
     this.computeResidual(this.u1, this.rhs);
-    for (let i = 0; i < n; i++) {
-      state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(2, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        state[i] = 0.75 * (this.u0[i] ?? 0) + 0.25 * (this.u1[i] ?? 0) + 0.25 * dt * (this.rhs[i] ?? 0);
+      }
     }
     this.enforcePositivity(state);
 
     // Stage 3: state = 1/3 u0 + 2/3 state + 2/3 dt * R(state)
     this.computeResidual(state, this.rhs);
-    for (let i = 0; i < n; i++) {
-      state[i] =
-        (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+    if (this.arena.totalCells < 64 || !wasmCfdSspRk3Update(3, dt, this.u0, this.u1, state, this.rhs)) {
+      for (let i = 0; i < n; i++) {
+        state[i] =
+          (1.0 / 3.0) * (this.u0[i] ?? 0) + (2.0 / 3.0) * (state[i] ?? 0) + (2.0 / 3.0) * dt * (this.rhs[i] ?? 0);
+      }
     }
     this.enforcePositivity(state);
 

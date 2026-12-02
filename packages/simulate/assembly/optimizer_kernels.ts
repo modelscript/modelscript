@@ -13,37 +13,15 @@
  * - `opt_sqp_bfgs_update`: Damped Powell BFGS rank-2 Hessian update with SIMD (`f64x2`).
  */
 
+import { dotF64Simd as dotProductF64 } from "../../wasm-core/assembly/linalg/simd";
+import { ensureScratchSlot } from "../../wasm-core/assembly/memory/buffer";
+
 // Growable module-level scratch buffer so steady-state kernel calls avoid heap churn.
-let _optScratchPtr: usize = 0;
-let _optScratchBytes: usize = 0;
+const _optScratchSlot: usize = memory.data(16);
 
 @inline
 function ensureOptScratch(bytes: usize): usize {
-  if (bytes > _optScratchBytes) {
-    if (_optScratchPtr != 0) {
-      heap.free(_optScratchPtr);
-    }
-    _optScratchPtr = heap.alloc(bytes);
-    _optScratchBytes = bytes;
-  }
-  return _optScratchPtr;
-}
-
-@inline
-function dotProductF64(aPtr: usize, bPtr: usize, n: i32): f64 {
-  let acc = f64x2(0.0, 0.0);
-  let i: i32 = 0;
-  const limit = n & ~1;
-  for (; i < limit; i += 2) {
-    const off = <usize>i << 3;
-    acc = f64x2.add(acc, f64x2.mul(v128.load(aPtr + off), v128.load(bPtr + off)));
-  }
-  let sum = f64x2.extract_lane(acc, 0) + f64x2.extract_lane(acc, 1);
-  if (i < n) {
-    const off = <usize>i << 3;
-    sum += load<f64>(aPtr + off) * load<f64>(bPtr + off);
-  }
-  return sum;
+  return ensureScratchSlot(_optScratchSlot, bytes);
 }
 
 @inline

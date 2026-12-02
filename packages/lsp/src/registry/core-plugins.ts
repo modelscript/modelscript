@@ -431,6 +431,10 @@ export const DOMAIN_CLUSTER_LANGUAGE_IDS: Readonly<Record<DomainPluginCluster, R
     "openscenario",
     "autosar",
     "gtfs",
+    "can-dbc",
+    "mdf4",
+    "mcap",
+    "asam-osi",
   ]),
   "aerospace-controls": new Set([
     "simulink",
@@ -649,6 +653,12 @@ export const DOMAIN_CLUSTER_EXTENSIONS: Readonly<Record<DomainPluginCluster, Rea
     ".gtfs",
     ".gtfs.txt",
     ".gtfs-rt",
+    ".dbc",
+    ".mf4",
+    ".mdf",
+    ".mcap",
+    ".osi",
+    ".osi.json",
   ]),
   "aerospace-controls": new Set([
     ".slx",

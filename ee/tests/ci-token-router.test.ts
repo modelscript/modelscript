@@ -17,6 +17,11 @@ import {
   createGatekeeperRouter,
   generateLicenseKeyPair,
   signEnterpriseLicense,
+  verifyCiOidcJwtSignature,
+  type CiOidcJwksDocument,
+  type CiServiceTokenClaims as ExportedCiServiceTokenClaims,
+  type JwkRsaPublicKey,
+  type NormalizedCiOidcClaims,
 } from "../src/index.js";
 
 async function withTestServer(
@@ -82,6 +87,26 @@ function createTempAirgapBundle(): string {
     "utf-8",
   );
   return dir;
+}
+
+function signRs256Jwt(
+  header: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  privateKey: crypto.KeyObject,
+): string {
+  const headerB64 = Buffer.from(JSON.stringify(header), "utf-8").toString("base64url");
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sigB64 = crypto.sign("RSA-SHA256", Buffer.from(signingInput, "utf-8"), privateKey).toString("base64url");
+  return `${signingInput}.${sigB64}`;
+}
+
+function signHs256Jwt(header: Record<string, unknown>, payload: Record<string, unknown>, secret: string): string {
+  const headerB64 = Buffer.from(JSON.stringify(header), "utf-8").toString("base64url");
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sigB64 = crypto.createHmac("sha256", secret).update(signingInput, "utf-8").digest("base64url");
+  return `${signingInput}.${sigB64}`;
 }
 
 describe("CI Token Admin Router & Scoped Workload Auth Wiring", () => {
@@ -431,5 +456,222 @@ describe("CI Token Admin Router & Scoped Workload Auth Wiring", () => {
     } finally {
       fs.rmSync(bundleDir, { recursive: true, force: true });
     }
+  });
+
+  it("exchanges RS256 OIDC JWT via JWKS for scoped msx_ci_ token and authorizes gatekeeper in production", async () => {
+    const trustedKeys = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const wrongKeys = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const trustedJwk = trustedKeys.publicKey.export({ format: "jwk" }) as JwkRsaPublicKey;
+    const jwks: CiOidcJwksDocument = {
+      keys: [
+        {
+          kty: "RSA",
+          kid: "oidc-key-2026",
+          n: trustedJwk.n,
+          e: trustedJwk.e,
+          alg: "RS256",
+          use: "sig",
+        },
+      ],
+    };
+
+    const testNowSec = Math.floor(Date.now() / 1000);
+    const validClaims = {
+      iss: "https://token.actions.githubusercontent.com",
+      aud: "modelscript-ee",
+      sub: "repo:iso-ops/ercot-solar-200mw:ref:refs/heads/main",
+      repository: "iso-ops/ercot-solar-200mw",
+      ref: "refs/heads/main",
+      ref_protected: true,
+      iat: testNowSec - 10,
+      exp: testNowSec + 600,
+    };
+
+    // Single-key JWKS allows RS256 JWT without kid header, while rejecting alg=none
+    const noKidJwt = signRs256Jwt({ alg: "RS256", typ: "JWT" }, validClaims, trustedKeys.privateKey);
+    const noKidSigCheck = verifyCiOidcJwtSignature(noKidJwt, jwks);
+    assert.equal(noKidSigCheck.valid, true);
+
+    const noneAlgJwt = `${Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url")}.${Buffer.from(
+      JSON.stringify(validClaims),
+    ).toString("base64url")}.unsigned`;
+    const noneAlgCheck = verifyCiOidcJwtSignature(noneAlgJwt, jwks);
+    assert.equal(noneAlgCheck.valid, false);
+
+    await withEnv(
+      {
+        NODE_ENV: "production",
+        MSX_LICENSE_ENFORCE: "true",
+        MSX_LICENSE_PUBLIC_KEY: publicKeyPem,
+        MSX_LICENSE_KEY: fullLicenseToken,
+        MSX_CI_TOKEN_SECRET: ciSecret,
+        JWT_SECRET: undefined,
+        MSX_CI_OIDC_JWKS_JSON: JSON.stringify(jwks),
+        MSX_CI_OIDC_ALLOWED_ISSUERS: "https://token.actions.githubusercontent.com",
+        MSX_CI_OIDC_AUDIENCE: "modelscript-ee",
+        MSX_CI_OIDC_ALLOWED_REPOSITORIES: "iso-ops/*",
+        MSX_CI_OIDC_PROTECTED_ONLY: "true",
+      },
+      () =>
+        withTestServer(
+          (app) => {
+            app.use("/api/v1", createCiTokenRouter());
+            app.use("/api/v1", createGatekeeperRouter());
+          },
+          async (baseUrl) => {
+            // 1. Exchange valid RS256 OIDC JWT (defaults scopes to ["ci:gate"], caps TTL <= 3600)
+            const validJwt = signRs256Jwt(
+              { alg: "RS256", typ: "JWT", kid: "oidc-key-2026" },
+              validClaims,
+              trustedKeys.privateKey,
+            );
+            const exchangeRes = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: validJwt, ttlSeconds: 7200 }),
+            });
+            assert.equal(exchangeRes.status, 201);
+            const exchanged = (await exchangeRes.json()) as {
+              token: string;
+              claims: ExportedCiServiceTokenClaims;
+              oidcClaims: NormalizedCiOidcClaims;
+            };
+            assert.ok(exchanged.token.startsWith("msx_ci_"));
+            assert.deepEqual(exchanged.claims.scopes, ["ci:gate"]);
+            assert.deepEqual(exchanged.claims.repoAllowlist, ["iso-ops/ercot-solar-200mw"]);
+            assert.equal(exchanged.claims.exp - exchanged.claims.iat, 3600);
+            assert.equal(exchanged.oidcClaims.repository, "iso-ops/ercot-solar-200mw");
+            assert.equal(exchanged.oidcClaims.refProtected, true);
+
+            // 2. Exchanged msx_ci_ token authorizes POST /api/v1/grid-gatekeeper/evaluate in production
+            const gatePayload = JSON.stringify({
+              submissionId: "SUB-OIDC-001",
+              plantName: "ERCOT_SOLAR_200MW",
+              hasRawPowerFlow: true,
+              hasDyrDynamics: true,
+              hasPscadModel: true,
+              staticDiagnosticCount: { errors: 0, warnings: 0 },
+              flatStartMaxDriftPercent: 0.01,
+              lowestStableScr: 1.2,
+              lvrtPass: true,
+              hvrtPass: true,
+              emtRmsNrmse: 0.02,
+            });
+            const gateOkRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                Authorization: `Bearer ${exchanged.token}`,
+                "x-msx-ci-repo": "iso-ops/ercot-solar-200mw",
+              },
+              body: gatePayload,
+            });
+            assert.equal(gateOkRes.status, 200);
+            const gateBody = (await gateOkRes.json()) as { overallVerdict: string };
+            assert.equal(gateBody.overallVerdict, "APPROVED");
+
+            // 3. Mismatched repository context is rejected with 403
+            const gateWrongRepoRes = await fetch(`${baseUrl}/api/v1/grid-gatekeeper/evaluate`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                Authorization: `Bearer ${exchanged.token}`,
+                "x-msx-ci-repo": "other-org/unrelated-repo",
+              },
+              body: gatePayload,
+            });
+            assert.equal(gateWrongRepoRes.status, 403);
+
+            // 4. Reject HS256 JWT (algorithm confusion attack) -> 401
+            const hs256Jwt = signHs256Jwt(
+              { alg: "HS256", typ: "JWT", kid: "oidc-key-2026" },
+              validClaims,
+              "shared-hmac-secret",
+            );
+            const hs256Res = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: hs256Jwt }),
+            });
+            assert.equal(hs256Res.status, 401);
+
+            // 5. Reject JWT signed by wrong RSA key -> 401
+            const wrongKeyJwt = signRs256Jwt(
+              { alg: "RS256", typ: "JWT", kid: "oidc-key-2026" },
+              validClaims,
+              wrongKeys.privateKey,
+            );
+            const wrongKeyRes = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: wrongKeyJwt }),
+            });
+            assert.equal(wrongKeyRes.status, 401);
+
+            // 6. Reject untrusted issuer -> 403
+            const untrustedIssJwt = signRs256Jwt(
+              { alg: "RS256", typ: "JWT", kid: "oidc-key-2026" },
+              { ...validClaims, iss: "https://untrusted-ci.example.com" },
+              trustedKeys.privateKey,
+            );
+            const untrustedIssRes = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: untrustedIssJwt }),
+            });
+            assert.equal(untrustedIssRes.status, 403);
+
+            // 7. Reject non-protected branch -> 403
+            const unprotectedBranchJwt = signRs256Jwt(
+              { alg: "RS256", typ: "JWT", kid: "oidc-key-2026" },
+              { ...validClaims, ref: "refs/heads/feature/dev", ref_protected: false },
+              trustedKeys.privateKey,
+            );
+            const unprotectedRes = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: unprotectedBranchJwt }),
+            });
+            assert.equal(unprotectedRes.status, 403);
+
+            // 8. Reject invalid scopes -> 400
+            const badScopeRes = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: validJwt, scopes: ["invalid:scope"] }),
+            });
+            assert.equal(badScopeRes.status, 400);
+          },
+        ),
+    );
+  });
+
+  it("fails closed with 500 on exchange-oidc when OIDC JWKS or policy is unconfigured", async () => {
+    await withEnv(
+      {
+        NODE_ENV: "production",
+        MSX_LICENSE_ENFORCE: "true",
+        MSX_LICENSE_PUBLIC_KEY: publicKeyPem,
+        MSX_LICENSE_KEY: fullLicenseToken,
+        MSX_CI_TOKEN_SECRET: ciSecret,
+        MSX_CI_OIDC_JWKS_JSON: undefined,
+        MSX_CI_OIDC_ALLOWED_ISSUERS: undefined,
+        MSX_CI_OIDC_AUDIENCE: undefined,
+      },
+      () =>
+        withTestServer(
+          (app) => {
+            app.use("/api/v1", createCiTokenRouter());
+          },
+          async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/v1/ee/ci-tokens/exchange-oidc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ idToken: "a.b.c" }),
+            });
+            assert.equal(res.status, 500);
+          },
+        ),
+    );
   });
 });

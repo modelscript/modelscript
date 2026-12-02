@@ -17,6 +17,11 @@ on:
           - prepatch
           - preminor
           - premajor
+      skip_verify:
+        description: "Skip full single-runner test/lint suite when cutting from an already-green main commit"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -29,6 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: v${{ steps.version.outputs.version }}
+      source_sha: ${{ steps.source-sha.outputs.sha }}
     permissions:
       contents: write
     concurrency:
@@ -39,6 +45,9 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.DEPLOY_PAT }}
+      - name: Record Source Commit SHA
+        id: source-sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Import GPG Key
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
         with:
@@ -67,6 +76,7 @@ jobs:
       - name: Security Audit (Production Dependencies)
         run: pnpm audit --prod --audit-level=high
       - name: Download Standard Libraries
+        if: ${{ !inputs.skip_verify }}
         run: |
           npx tsx scripts/build/sync-stdlibs.ts --pack=core
           if [ ! -d "data/libraries/Modelica/4.1.0/extracted/Modelica" ]; then
@@ -76,13 +86,18 @@ jobs:
             mkdir -p apps/api/data/libraries/MINLPLib
             npx tsx scripts/tools/publish-minlplib.ts --download --limit 100 --dry-run --out apps/api/data/libraries/MINLPLib/1.0.0.zip || true
           fi
+      - name: Ensure Core Standard Library Assets Exist
+        if: ${{ inputs.skip_verify }}
+        run: npx tsx scripts/build/sync-stdlibs.ts --pack=core
       - name: Build
         run: npm run build
       - name: Verify Dist & Exports Integrity
         run: npm run verify:dist
       - name: Test
+        if: ${{ !inputs.skip_verify }}
         run: npm run test:all
       - name: Lint & Manifest Verification
+        if: ${{ !inputs.skip_verify }}
         run: |
           npm run lint:manifests
           npm run audit:export-compliance
@@ -96,6 +111,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_BUMP: ${{ github.event.inputs.version }}
         run: npx tsx scripts/release/ci-release-version.ts --bump="$RELEASE_BUMP"
+
+      - name: Package Built Workspace for Downstream Publish Jobs
+        run: |
+          FILES=()
+          for p in packages/*/dist languages/*/dist languages/*/src-gen languages/*/src/src-gen languages/*/as-gen apps/*/dist ee/dist packages/runtime/build packages/simulate/src/wasm packages/dsl/.cache; do
+            [ -e "$p" ] && FILES+=("$p")
+          done
+          tar -cf release-build.tar "${FILES[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-build
+          path: release-build.tar
+          retention-days: 1
 
       - name: Push Release Commit & Tag Before External Publishing
         env:
@@ -136,16 +164,24 @@ jobs:
         with:
           cxxflags: "-std=c++20"
           nx-cache-prefix: "release-npm"
-          cache-wasm: "true"
-      - name: Build Workspace
-        run: npm run build
+          nx-cache-save: "false"
+          cache-wasm: "false"
+      - name: Download Pre-built Release Workspace
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+      - name: Extract Pre-built Release Workspace
+        run: tar -xf release-build.tar && rm release-build.tar
       - name: Publish to npm
         env:
           VERSION: ${{ needs.verify-and-version.outputs.version }}
           NPM_CONFIG_PROVENANCE: true
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if npm view "@modelscript/cli@${VERSION}" version >/dev/null 2>&1 && npm view "@modelscript/runtime@${VERSION}" version >/dev/null 2>&1; then
+          if npm view "@modelscript/cli@${VERSION}" version >/dev/null 2>&1 && \
+             npm view "@modelscript/runtime@${VERSION}" version >/dev/null 2>&1 && \
+             npm view "@modelscript/dsl@${VERSION}" version >/dev/null 2>&1 && \
+             npm view "@modelscript/modelica@${VERSION}" version >/dev/null 2>&1; then
             echo "✓ @modelscript/*@${VERSION} is already published on npm. Skipping duplicate npm publish."
           else
             NODE_OPTIONS="--require ./scripts/release/nx-minimatch-shim.cjs" npx nx release publish --yes
@@ -170,20 +206,71 @@ jobs:
         with:
           fetch-depth: 0
           ref: v${{ needs.verify-and-version.outputs.version }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check Pre-built CI Images in GHCR
+        id: check-prebuilt
+        env:
+          SOURCE_SHA: ${{ needs.verify-and-version.outputs.source_sha }}
+        run: |
+          ALL_PRESENT=true
+          if [ -z "$SOURCE_SHA" ]; then
+            ALL_PRESENT=false
+          else
+            for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
+              if ! docker buildx imagetools inspect "ghcr.io/modelscript/${img}:sha-${SOURCE_SHA}" >/dev/null 2>&1; then
+                echo "Missing pre-built image ghcr.io/modelscript/${img}:sha-${SOURCE_SHA}; will fall back to full bake."
+                ALL_PRESENT=false
+                break
+              fi
+            done
+          fi
+          echo "all_present=${ALL_PRESENT}" >> "$GITHUB_OUTPUT"
+      - name: Fast-Promote Pre-built CI Images to Release Tags
+        if: steps.check-prebuilt.outputs.all_present == 'true'
+        env:
+          SOURCE_SHA: ${{ needs.verify-and-version.outputs.source_sha }}
+          RELEASE_VERSION: ${{ needs.verify-and-version.outputs.version }}
+        run: |
+          for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
+            docker buildx imagetools create \
+              -t "ghcr.io/modelscript/${img}:latest" \
+              -t "ghcr.io/modelscript/${img}:${RELEASE_VERSION}" \
+              "ghcr.io/modelscript/${img}:sha-${SOURCE_SHA}"
+          done
+      - name: Download Pre-built Release Workspace (for SBOM)
+        if: steps.check-prebuilt.outputs.all_present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+      - name: Extract Pre-built Release Workspace (for SBOM)
+        if: steps.check-prebuilt.outputs.all_present == 'true'
+        run: tar -xf release-build.tar && rm release-build.tar
       - uses: ./.github/actions/setup-workspace
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         with:
           cxxflags: "-std=c++20"
           nx-cache-prefix: "release-docker"
           cache-wasm: "true"
       - name: Ensure Standard Library Assets Exist
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         run: npx tsx scripts/build/sync-stdlibs.ts --pack=core
       - name: Build Workspace
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         run: npm run build
       - name: Build PDF Manual
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         run: pnpm --filter @modelscript/docs run build:pdf
       - name: Build Docs
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         run: npx nx build @modelscript/docs --skip-nx-cache
       - name: Verify Prebuilt Deployment Artifacts (Local / Federated / Corporate / Flagship)
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         run: |
           for required in \
             apps/api/dist/main.js \
@@ -199,14 +286,8 @@ jobs:
             fi
           done
           echo "✓ All prebuilt deployment artifacts verified for CE (local/federated) and EE (corporate/flagship) Docker images."
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push EE & CE Docker images
+        if: steps.check-prebuilt.outputs.all_present != 'true'
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
@@ -234,6 +315,122 @@ jobs:
             appliance.tags=ghcr.io/modelscript/appliance:${{ needs.verify-and-version.outputs.version }}
             sim-runner.tags=ghcr.io/modelscript/sim-runner:latest
             sim-runner.tags=ghcr.io/modelscript/sim-runner:${{ needs.verify-and-version.outputs.version }}
+      - name: Generate Appliance CycloneDX SBOM & SHA256SUMS.txt
+        env:
+          RELEASE_VERSION: ${{ needs.verify-and-version.outputs.version }}
+        run: |
+          mkdir -p dist/sbom
+          node << 'EOF'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const version = process.env.RELEASE_VERSION || "0.1.0";
+          const components = [];
+          const seen = new Set();
+
+          for (const dir of ["packages", "languages", "apps"]) {
+            if (!fs.existsSync(dir)) continue;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isDirectory()) continue;
+              const pkgPath = path.join(dir, entry.name, "package.json");
+              if (!fs.existsSync(pkgPath)) continue;
+              const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+              if (!pkg.name || seen.has(pkg.name)) continue;
+              seen.add(pkg.name);
+              components.push({
+                type: "library",
+                name: pkg.name,
+                version: pkg.version || version,
+                ...(pkg.license ? { licenses: [{ license: { id: String(pkg.license) } }] } : {}),
+                purl: `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version || version}`,
+              });
+            }
+          }
+
+          if (fs.existsSync("ee/package.json")) {
+            const eePkg = JSON.parse(fs.readFileSync("ee/package.json", "utf8"));
+            if (eePkg.name && !seen.has(eePkg.name)) {
+              seen.add(eePkg.name);
+              components.push({
+                type: "library",
+                name: eePkg.name,
+                version: eePkg.version || version,
+                purl: `pkg:npm/${eePkg.name.replace("@", "%40")}@${eePkg.version || version}`,
+              });
+            }
+          }
+
+          if (fs.existsSync("pnpm-lock.yaml")) {
+            const lockLines = fs.readFileSync("pnpm-lock.yaml", "utf8").split(/\r?\n/);
+            let inPackages = false;
+            let current = null;
+            for (const line of lockLines) {
+              if (/^packages:\s*$/.test(line)) {
+                inPackages = true;
+                continue;
+              }
+              if (!inPackages) continue;
+              if (/^[a-zA-Z0-9_-]+:\s*/.test(line)) break;
+              const pkgMatch = line.match(/^  '?([^'\n]+?)@([^'@\n:(]+?)(?:\([^)]*\))?'?:\s*$/);
+              if (pkgMatch) {
+                current = { name: pkgMatch[1], version: pkgMatch[2] };
+                continue;
+              }
+              const intMatch = current && line.match(/integrity:\s*(sha\d+)-([A-Za-z0-9+/=]+)/);
+              if (current && intMatch) {
+                const key = `${current.name}@${current.version}`;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  const alg = intMatch[1].toUpperCase().replace("SHA", "SHA-");
+                  const hex = Buffer.from(intMatch[2], "base64").toString("hex");
+                  components.push({
+                    type: "library",
+                    name: current.name,
+                    version: current.version,
+                    hashes: [{ alg, content: hex }],
+                    purl: `pkg:npm/${current.name.replace("@", "%40")}@${current.version}`,
+                  });
+                }
+                current = null;
+              }
+            }
+          }
+
+          const sbom = {
+            bomFormat: "CycloneDX",
+            specVersion: "1.5",
+            serialNumber: `urn:uuid:${crypto.randomUUID()}`,
+            version: 1,
+            metadata: {
+              timestamp: new Date().toISOString(),
+              component: {
+                type: "application",
+                name: "modelscript-appliance",
+                version,
+              },
+            },
+            components,
+          };
+
+          const outPath = `dist/sbom/modelscript-appliance-v${version}.cdx.json`;
+          fs.writeFileSync(outPath, JSON.stringify(sbom, null, 2) + "\n", "utf8");
+          console.log(`Generated ${outPath} with ${components.length} components.`);
+          EOF
+          sha256sum \
+            "dist/sbom/modelscript-appliance-v${RELEASE_VERSION}.cdx.json" \
+            apps/api/dist/main.js \
+            apps/api/dist/services/hpc/sidecar-server.js \
+            ee/dist/index.js \
+            apps/web/dist/index.html \
+            apps/cli/dist/main.js > dist/sbom/SHA256SUMS.txt
+          cat dist/sbom/SHA256SUMS.txt
+      - name: Upload Appliance SBOM & SHA256SUMS Attestation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appliance-sbom-attestation
+          path: dist/sbom/*
+          retention-days: 30
 
   # --- Roll Out Tagged Release to modelscript.org & modelscript.net via Docker ---
   deploy-production:
@@ -305,9 +502,9 @@ jobs:
       version: ${{ needs.verify-and-version.outputs.version }}
       ref: v${{ needs.verify-and-version.outputs.version }}
 
-  # --- Attach All VSIXs & HPC Tarballs to GitHub Release + Publish to Marketplaces & GHCR ---
+  # --- Attach All VSIXs & HPC Tarballs to GitHub Release + Publish to Marketplaces ---
   publish-native-release:
-    name: Publish Platform & Web VSIXs, HPC & CAE Images
+    name: Publish Platform & Web VSIXs & Release Assets
     environment: production
     needs: [verify-and-version, build-native-artifacts]
     runs-on: ubuntu-latest
@@ -317,11 +514,15 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: v${{ needs.verify-and-version.outputs.version }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
 
       - name: Download all platform-native & web VSIX artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -330,20 +531,120 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        working-directory: release-artifacts
+      - name: Generate CycloneDX SBOM & SHA256SUMS.txt Attestation
+        env:
+          RELEASE_VERSION: ${{ needs.verify-and-version.outputs.version }}
         run: |
+          node << 'EOF'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const version = process.env.RELEASE_VERSION || "0.1.0";
+          const components = [];
+          const seen = new Set();
+
+          for (const entry of fs.readdirSync("release-artifacts").sort()) {
+            const fullPath = path.join("release-artifacts", entry);
+            if (!fs.statSync(fullPath).isFile()) continue;
+            if (!entry.endsWith(".vsix") && !entry.endsWith(".tar.gz")) continue;
+            const sha256 = crypto.createHash("sha256").update(fs.readFileSync(fullPath)).digest("hex");
+            components.push({
+              type: "file",
+              name: entry,
+              version,
+              hashes: [{ alg: "SHA-256", content: sha256 }],
+            });
+          }
+
+          for (const dir of ["packages", "languages", "apps"]) {
+            if (!fs.existsSync(dir)) continue;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (!entry.isDirectory()) continue;
+              const pkgPath = path.join(dir, entry.name, "package.json");
+              if (!fs.existsSync(pkgPath)) continue;
+              const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+              if (!pkg.name || seen.has(pkg.name)) continue;
+              seen.add(pkg.name);
+              components.push({
+                type: "library",
+                name: pkg.name,
+                version: pkg.version || version,
+                ...(pkg.license ? { licenses: [{ license: { id: String(pkg.license) } }] } : {}),
+                purl: `pkg:npm/${pkg.name.replace("@", "%40")}@${pkg.version || version}`,
+              });
+            }
+          }
+
+          if (fs.existsSync("pnpm-lock.yaml")) {
+            const lockLines = fs.readFileSync("pnpm-lock.yaml", "utf8").split(/\r?\n/);
+            let inPackages = false;
+            let current = null;
+            for (const line of lockLines) {
+              if (/^packages:\s*$/.test(line)) {
+                inPackages = true;
+                continue;
+              }
+              if (!inPackages) continue;
+              if (/^[a-zA-Z0-9_-]+:\s*/.test(line)) break;
+              const pkgMatch = line.match(/^  '?([^'\n]+?)@([^'@\n:(]+?)(?:\([^)]*\))?'?:\s*$/);
+              if (pkgMatch) {
+                current = { name: pkgMatch[1], version: pkgMatch[2] };
+                continue;
+              }
+              const intMatch = current && line.match(/integrity:\s*(sha\d+)-([A-Za-z0-9+/=]+)/);
+              if (current && intMatch) {
+                const key = `${current.name}@${current.version}`;
+                if (!seen.has(key)) {
+                  seen.add(key);
+                  const alg = intMatch[1].toUpperCase().replace("SHA", "SHA-");
+                  const hex = Buffer.from(intMatch[2], "base64").toString("hex");
+                  components.push({
+                    type: "library",
+                    name: current.name,
+                    version: current.version,
+                    hashes: [{ alg, content: hex }],
+                    purl: `pkg:npm/${current.name.replace("@", "%40")}@${current.version}`,
+                  });
+                }
+                current = null;
+              }
+            }
+          }
+
+          const sbom = {
+            bomFormat: "CycloneDX",
+            specVersion: "1.5",
+            serialNumber: `urn:uuid:${crypto.randomUUID()}`,
+            version: 1,
+            metadata: {
+              timestamp: new Date().toISOString(),
+              component: {
+                type: "application",
+                name: "modelscript",
+                version,
+              },
+            },
+            components,
+          };
+
+          const outPath = `release-artifacts/modelscript-v${version}.cdx.json`;
+          fs.writeFileSync(outPath, JSON.stringify(sbom, null, 2) + "\n", "utf8");
+          console.log(`Generated ${outPath} with ${components.length} components.`);
+          EOF
+          cd release-artifacts
           ls -lh
-          sha256sum *-full.vsix *.tar.gz > SHA256SUMS.txt
+          sha256sum *-full.vsix *.tar.gz *.cdx.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Attach Full Offline VSIXs & HPC Binaries to GitHub Release
+      - name: Attach Full Offline VSIXs, HPC Binaries & SBOM to GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ needs.verify-and-version.outputs.version }}
           files: |
             release-artifacts/*-full.vsix
             release-artifacts/*.tar.gz
+            release-artifacts/*.cdx.json
             release-artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -387,76 +688,3 @@ jobs:
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
           RELEASE_BUMP: ${{ github.event.inputs.version }}
-
-      - name: Set up QEMU for multi-arch CAE images
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx for HPC & CAE images
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push Cloud HPC worker image (Linux/Vulkan)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
-        with:
-          context: .
-          file: Dockerfile.hpc
-          target: hpc-worker
-          push: true
-          sbom: true
-          provenance: mode=max
-          tags: |
-            ghcr.io/modelscript/hpc-worker:latest
-            ghcr.io/modelscript/hpc-worker:${{ needs.verify-and-version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push Cloud HPC CUDA FP64 worker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
-        with:
-          context: .
-          file: Dockerfile.hpc
-          target: hpc-worker-cuda
-          push: true
-          sbom: true
-          provenance: mode=max
-          tags: |
-            ghcr.io/modelscript/hpc-worker-cuda:latest
-            ghcr.io/modelscript/hpc-worker-cuda:${{ needs.verify-and-version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push CAE CalculiX FEA solver image (multi-arch)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
-        with:
-          context: docker/cae
-          file: docker/cae/Dockerfile.calculix
-          platforms: linux/amd64,linux/arm64
-          push: true
-          sbom: true
-          provenance: mode=max
-          tags: |
-            ghcr.io/modelscript/solver-calculix:latest
-            ghcr.io/modelscript/solver-calculix:${{ needs.verify-and-version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build and push CAE SU2 CFD solver image (multi-arch)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
-        with:
-          context: docker/cae
-          file: docker/cae/Dockerfile.su2
-          platforms: linux/amd64,linux/arm64
-          push: true
-          sbom: true
-          provenance: mode=max
-          tags: |
-            ghcr.io/modelscript/solver-su2:latest
-            ghcr.io/modelscript/solver-su2:${{ needs.verify-and-version.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

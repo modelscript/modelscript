@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ssd:SystemStructureDescription xmlns:ssd="http://ssp-standard.org/SSP1/SystemStructureDescription"
+                                xmlns:ssc="http://ssp-standard.org/SSP1/SystemStructureCommon"
+                                name="VehicleSystem"
+                                version="1.0"
+                                description="Closed-loop 14-DOF EV Vehicle Dynamics, Powertrain Thermal, and AEB Controller SSP 1.0 Assembly">
+  <ssd:System name="VehicleSystem">
+    <ssd:Connectors>
+      <ssd:Connector name="steer_cmd" kind="input"><ssc:Real unit="rad" /></ssd:Connector>
+      <ssd:Connector name="accel_pedal" kind="input"><ssc:Real /></ssd:Connector>
+      <ssd:Connector name="lead_gap" kind="input"><ssc:Real unit="m" /></ssd:Connector>
+      <ssd:Connector name="lead_speed" kind="input"><ssc:Real unit="m/s" /></ssd:Connector>
+      <ssd:Connector name="road_mu" kind="input"><ssc:Real /></ssd:Connector>
+      <ssd:Connector name="ego_vx" kind="output"><ssc:Real unit="m/s" /></ssd:Connector>
+      <ssd:Connector name="ego_yaw_rate" kind="output"><ssc:Real unit="rad/s" /></ssd:Connector>
+      <ssd:Connector name="ego_roll" kind="output"><ssc:Real unit="rad" /></ssd:Connector>
+      <ssd:Connector name="battery_soc" kind="output"><ssc:Real /></ssd:Connector>
+      <ssd:Connector name="cell_temp" kind="output"><ssc:Real unit="degC" /></ssd:Connector>
+      <ssd:Connector name="aeb_active" kind="output"><ssc:Boolean /></ssd:Connector>
+    </ssd:Connectors>
+    <ssd:Elements>
+      <ssd:Component name="AebController" type="application/x-fmu-sharedlibrary" source="resources/AebController.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="ego_vx" kind="input"><ssc:Real unit="m/s" /></ssd:Connector>
+          <ssd:Connector name="lead_gap" kind="input"><ssc:Real unit="m" /></ssd:Connector>
+          <ssd:Connector name="lead_speed" kind="input"><ssc:Real unit="m/s" /></ssd:Connector>
+          <ssd:Connector name="road_mu" kind="input"><ssc:Real /></ssd:Connector>
+          <ssd:Connector name="accel_pedal" kind="input"><ssc:Real /></ssd:Connector>
+          <ssd:Connector name="torque_req" kind="output"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="brake_req" kind="output"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="aeb_active" kind="output"><ssc:Boolean /></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="EvPowertrainThermal" type="application/x-fmu-sharedlibrary" source="resources/EvPowertrainThermal.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="torque_req" kind="input"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="brake_req" kind="input"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="wheel_omega" kind="input"><ssc:Real unit="rad/s" /></ssd:Connector>
+          <ssd:Connector name="vehicle_vx" kind="input"><ssc:Real unit="m/s" /></ssd:Connector>
+          <ssd:Connector name="drive_torque" kind="output"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="soc" kind="output"><ssc:Real /></ssd:Connector>
+          <ssd:Connector name="t_cell" kind="output"><ssc:Real unit="degC" /></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+      <ssd:Component name="Vehicle14DOF" type="application/x-fmu-sharedlibrary" source="resources/Vehicle14DOF.fmu">
+        <ssd:Connectors>
+          <ssd:Connector name="steer_cmd" kind="input"><ssc:Real unit="rad" /></ssd:Connector>
+          <ssd:Connector name="drive_torque" kind="input"><ssc:Real unit="N.m" /></ssd:Connector>
+          <ssd:Connector name="road_mu" kind="input"><ssc:Real /></ssd:Connector>
+          <ssd:Connector name="vx" kind="output"><ssc:Real unit="m/s" /></ssd:Connector>
+          <ssd:Connector name="wheel_omega" kind="output"><ssc:Real unit="rad/s" /></ssd:Connector>
+          <ssd:Connector name="yaw_rate" kind="output"><ssc:Real unit="rad/s" /></ssd:Connector>
+          <ssd:Connector name="roll_angle" kind="output"><ssc:Real unit="rad" /></ssd:Connector>
+        </ssd:Connectors>
+      </ssd:Component>
+    </ssd:Elements>
+    <ssd:Connections>
+      <!-- System boundary inputs -->
+      <ssd:Connection startElement="VehicleSystem" startConnector="steer_cmd" endElement="Vehicle14DOF" endConnector="steer_cmd" />
+      <ssd:Connection startElement="VehicleSystem" startConnector="accel_pedal" endElement="AebController" endConnector="accel_pedal" />
+      <ssd:Connection startElement="VehicleSystem" startConnector="lead_gap" endElement="AebController" endConnector="lead_gap" />
+      <ssd:Connection startElement="VehicleSystem" startConnector="lead_speed" endElement="AebController" endConnector="lead_speed" />
+      <ssd:Connection startElement="VehicleSystem" startConnector="road_mu" endElement="AebController" endConnector="road_mu" />
+      <ssd:Connection startElement="VehicleSystem" startConnector="road_mu" endElement="Vehicle14DOF" endConnector="road_mu" />
+
+      <!-- Closed-loop plant <-> controller <-> powertrain signals -->
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="vx" endElement="AebController" endConnector="ego_vx" />
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="vx" endElement="EvPowertrainThermal" endConnector="vehicle_vx" />
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="wheel_omega" endElement="EvPowertrainThermal" endConnector="wheel_omega" />
+      <ssd:Connection startElement="AebController" startConnector="torque_req" endElement="EvPowertrainThermal" endConnector="torque_req" />
+      <ssd:Connection startElement="AebController" startConnector="brake_req" endElement="EvPowertrainThermal" endConnector="brake_req" />
+      <ssd:Connection startElement="EvPowertrainThermal" startConnector="drive_torque" endElement="Vehicle14DOF" endConnector="drive_torque" />
+
+      <!-- System boundary outputs -->
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="vx" endElement="VehicleSystem" endConnector="ego_vx" />
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="yaw_rate" endElement="VehicleSystem" endConnector="ego_yaw_rate" />
+      <ssd:Connection startElement="Vehicle14DOF" startConnector="roll_angle" endElement="VehicleSystem" endConnector="ego_roll" />
+      <ssd:Connection startElement="EvPowertrainThermal" startConnector="soc" endElement="VehicleSystem" endConnector="battery_soc" />
+      <ssd:Connection startElement="EvPowertrainThermal" startConnector="t_cell" endElement="VehicleSystem" endConnector="cell_temp" />
+      <ssd:Connection startElement="AebController" startConnector="aeb_active" endElement="VehicleSystem" endConnector="aeb_active" />
+    </ssd:Connections>
+  </ssd:System>
+  <ssd:DefaultExperiment startTime="0.0" stopTime="15.0" />
+</ssd:SystemStructureDescription>

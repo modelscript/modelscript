@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Procedural C AST, Lexer, and Parser.
+ * Procedural C AST, Lexer, and WASM GLR CST Lowerer.
  *
- * Fast zero-allocation tokenization and parsing for procedural C control blocks,
+ * Fast zero-allocation tokenization (`tokenizeC` / `CAstParser`) and WebAssembly GLR CST
+ * lowering (`parseCScript`) for procedural C control blocks, C99/C11 routines,
  * simulation equations, S-functions, and filter routines.
  */
+
+import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
+import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
 
 export interface CSwitchCase {
   values: CExpr[];
@@ -34,6 +38,7 @@ export type CStmt =
       varType: string;
       name: string;
       isPointer?: boolean | undefined;
+      pointerDepth?: number | undefined;
       arraySize?: number | undefined;
       init?: CExpr | undefined;
       initElements?: CExpr[] | undefined;
@@ -104,7 +109,7 @@ export type CStmt =
       kind: "func";
       returnType: string;
       name: string;
-      params: { type: string; name: string; isPointer?: boolean | undefined }[];
+      params: { type: string; name: string; isPointer?: boolean | undefined; pointerDepth?: number | undefined }[];
       body: CStmt[];
       line?: number | undefined;
       col?: number | undefined;
@@ -175,6 +180,15 @@ export type CExpr =
   | {
       kind: "addressof";
       varName: string;
+      target?: CExpr | undefined;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "member";
+      object: CExpr;
+      field: string;
+      isArrow: boolean;
       line?: number | undefined;
       col?: number | undefined;
     }
@@ -409,10 +423,10 @@ export function tokenizeC(text: string): CToken[] {
       continue;
     }
 
-    // Multi-character equality / relational / logical / shift / inc-dec operators (==, !=, <=, >=, &&, ||, <<, >>, ++, --)
+    // Multi-character equality / relational / logical / shift / inc-dec / arrow operators
     if (i + 1 < n) {
       const two = text.slice(i, i + 2);
-      if (["==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "++", "--"].includes(two)) {
+      if (["==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "++", "--", "->"].includes(two)) {
         tokens.push({ type: "OP", value: two, line, col });
         i += 2;
         continue;
@@ -426,8 +440,8 @@ export function tokenizeC(text: string): CToken[] {
       continue;
     }
 
-    // Single-character operators (+, -, *, /, %, <, >, !, ~, &, |, ^, ?, :)
-    if (/[+\-*/%<>!~&|^?:]/.test(ch)) {
+    // Single-character operators (+, -, *, /, %, <, >, !, ~, &, |, ^, ?, :, .)
+    if (/[+\-*/%<>!~&|^?:.]/.test(ch)) {
       tokens.push({ type: "OP", value: ch, line, col });
       i++;
       continue;
@@ -520,8 +534,26 @@ export class CAstParser {
         this.match("SEMICOLON");
         return { kind: "continue", line: t.line, col: t.col };
       }
-      if (t.value === "const" && this.peek(1)?.type === "TYPE") {
+      if (
+        t.value === "const" &&
+        (this.peek(1)?.type === "TYPE" || (this.peek(1)?.type === "KEYWORD" && this.peek(1)?.value === "struct"))
+      ) {
         this.pos++; // consume 'const' qualifier before type
+        return this.parseDeclaration();
+      }
+      if (t.value === "struct" && this.peek(1)?.type === "IDENT") {
+        // Skip struct type definitions `struct foo { ... };` cleanly; parse `struct foo *p = ...;` as declaration
+        if (this.peek(2)?.type === "LBRACE") {
+          this.pos += 3;
+          let depth = 1;
+          while (this.pos < this.tokens.length && depth > 0) {
+            const cur = this.next()!;
+            if (cur.type === "LBRACE") depth++;
+            else if (cur.type === "RBRACE") depth--;
+          }
+          this.match("SEMICOLON");
+          return null;
+        }
         return this.parseDeclaration();
       }
     }
@@ -702,16 +734,21 @@ export class CAstParser {
   private parseDeclaration(): CStmt | null {
     const typeToken = this.next()!;
     let varType = typeToken.value;
-    // Consume multi-word C type specifiers (e.g., `unsigned int`, `long double`)
-    while (this.peek()?.type === "TYPE") {
+    if (typeToken.type === "KEYWORD" && typeToken.value === "struct" && this.peek()?.type === "IDENT") {
       varType += ` ${this.next()!.value}`;
+    } else {
+      // Consume multi-word C type specifiers (e.g., `unsigned int`, `long double`)
+      while (this.peek()?.type === "TYPE") {
+        varType += ` ${this.next()!.value}`;
+      }
     }
 
-    let isPointer = false;
+    let pointerDepth = 0;
     while (this.peek()?.type === "OP" && this.peek()?.value === "*") {
       this.pos++; // Pointer specifier
-      isPointer = true;
+      pointerDepth++;
     }
+    const isPointer = pointerDepth > 0;
     const nameToken = this.match("IDENT")
       ? this.tokens[this.pos - 1]!
       : { value: "var", line: typeToken.line, col: typeToken.col };
@@ -719,26 +756,37 @@ export class CAstParser {
     // Function declaration or definition: Type name(params) { ... }
     if (this.peek()?.type === "LPAREN") {
       this.pos++; // consume '('
-      const params: { type: string; name: string; isPointer?: boolean | undefined }[] = [];
+      const params: {
+        type: string;
+        name: string;
+        isPointer?: boolean | undefined;
+        pointerDepth?: number | undefined;
+      }[] = [];
       while (this.pos < this.tokens.length && this.peek()?.type !== "RPAREN") {
         if (this.peek()?.type === "KEYWORD" && this.peek()?.value === "const") {
           this.pos++;
         }
         let pType = "double";
-        if (this.peek()?.type === "TYPE" || this.peek()?.type === "IDENT") {
+        if (this.peek()?.type === "KEYWORD" && this.peek()?.value === "struct" && this.peek(1)?.type === "IDENT") {
+          pType = `${this.next()!.value} ${this.next()!.value}`;
+        } else if (this.peek()?.type === "TYPE" || this.peek()?.type === "IDENT") {
           pType = this.next()!.value;
           while (this.peek()?.type === "TYPE") {
             pType += ` ${this.next()!.value}`;
           }
         }
-        let paramIsPtr = false;
+        let paramPtrDepth = 0;
         while (this.peek()?.type === "OP" && this.peek()?.value === "*") {
           this.pos++;
-          paramIsPtr = true;
+          paramPtrDepth++;
         }
         if (this.peek()?.type === "IDENT") {
           const pName = this.next()!.value;
-          params.push({ type: pType, name: pName, ...(paramIsPtr ? { isPointer: true } : {}) });
+          params.push({
+            type: pType,
+            name: pName,
+            ...(paramPtrDepth > 0 ? { isPointer: true, pointerDepth: paramPtrDepth } : {}),
+          });
         }
         if (this.peek()?.type === "COMMA") {
           this.pos++;
@@ -800,7 +848,7 @@ export class CAstParser {
       kind: "decl",
       varType,
       name: nameToken.value,
-      ...(isPointer ? { isPointer: true } : {}),
+      ...(isPointer ? { isPointer: true, pointerDepth } : {}),
       ...(arraySize !== undefined ? { arraySize } : {}),
       init,
       ...(initElements !== undefined ? { initElements } : {}),
@@ -1106,11 +1154,12 @@ export class CAstParser {
       return { kind: "deref", expr, line: t.line, col: t.col };
     }
 
-    // Address-of: &var
-    if (t && t.type === "OP" && t.value === "&" && this.peek(1)?.type === "IDENT") {
+    // Address-of: &var or &expr (e.g. &l->head, &(*p)->next)
+    if (t && t.type === "OP" && t.value === "&") {
       this.pos++;
-      const idTok = this.next()!;
-      return { kind: "addressof", varName: idTok.value, line: t.line, col: t.col };
+      const target = this.parseUnary();
+      const varName = target.kind === "var" ? target.name : "";
+      return { kind: "addressof", varName, target, line: t.line, col: t.col };
     }
 
     if (t && t.type === "OP" && ["-", "!", "~", "+"].includes(t.value)) {
@@ -1118,7 +1167,27 @@ export class CAstParser {
       const expr = this.parseUnary();
       return { kind: "unary", op: t.value as "!" | "-" | "~" | "+", expr, line: t.line, col: t.col };
     }
-    return this.parsePrimary();
+    return this.parsePostfix();
+  }
+
+  private parsePostfix(): CExpr {
+    let expr = this.parsePrimary();
+    while (this.peek()?.type === "OP" && (this.peek()?.value === "->" || this.peek()?.value === ".")) {
+      const opTok = this.next()!;
+      const isArrow = opTok.value === "->";
+      const fieldTok = this.match("IDENT")
+        ? this.tokens[this.pos - 1]!
+        : { value: "", line: opTok.line, col: opTok.col };
+      expr = {
+        kind: "member",
+        object: expr,
+        field: fieldTok.value,
+        isArrow,
+        line: opTok.line,
+        col: opTok.col,
+      };
+    }
+    return expr;
   }
 
   private parsePrimary(): CExpr {
@@ -1198,8 +1267,1312 @@ export class CAstParser {
   }
 }
 
+// =============================================================================
+// WASM GLR CST-to-CStmt[] / CExpr Lowerer
+// =============================================================================
+
+const MS_PORT_PREFIX = "__ms_port__";
+const MS_ISR_PREFIX = "__ms_isr__";
+
+const DEFAULT_KNOWN_TYPEDEFS = new Set<string>([
+  "real_T",
+  "time_T",
+  "FILE",
+  "pthread_mutex_t",
+  "ssize_t",
+  "ptrdiff_t",
+  "intptr_t",
+  "uintptr_t",
+  "int_least64_t",
+  "uint_least64_t",
+  "int_fast64_t",
+  "uint_fast64_t",
+  "SemaphoreHandle_t",
+  "osMutexId_t",
+  "TickType_t",
+  "BaseType_t",
+  "UBaseType_t",
+  "atomic_bool",
+  "atomic_char",
+  "atomic_schar",
+  "atomic_uchar",
+  "atomic_short",
+  "atomic_ushort",
+  "atomic_int",
+  "atomic_uint",
+  "atomic_long",
+  "atomic_ulong",
+  "atomic_llong",
+  "atomic_ullong",
+  "atomic_int64_t",
+  "atomic_uint64_t",
+  "atomic_int_least64_t",
+  "atomic_uint_least64_t",
+  "atomic_size_t",
+  "atomic_flag",
+]);
+
+const C_BIN_PREC: Record<string, number> = {
+  "||": 4,
+  "&&": 5,
+  "|": 6,
+  "^": 7,
+  "&": 8,
+  "==": 9,
+  "!=": 9,
+  "<": 10,
+  "<=": 10,
+  ">": 10,
+  ">=": 10,
+  "<<": 11,
+  ">>": 11,
+  "+": 12,
+  "-": 12,
+  "*": 13,
+  "/": 13,
+  "%": 13,
+};
+
+type CBinaryOp = Extract<CExpr, { kind: "binary" }>["op"];
+type CAssignOp = Extract<CStmt, { kind: "assign" }>["op"];
+
+const DIRECT_ASSIGN_OPS = new Set<string>(["=", "+=", "-=", "*=", "/="]);
+const COMPOUND_DESUGAR_OPS: Record<string, CBinaryOp> = {
+  "%=": "%",
+  "&=": "&",
+  "|=": "|",
+  "^=": "^",
+  "<<=": "<<",
+  ">>=": ">>",
+};
+
+function isWsChar(ch: number): boolean {
+  return ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 11 || ch === 12;
+}
+
+function isIdentStartCode(ch: number): boolean {
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+}
+
+function isIdentPartCode(ch: number): boolean {
+  return isIdentStartCode(ch) || (ch >= 48 && ch <= 57);
+}
+
+/**
+ * Sanitizes C source before WASM GLR parsing while preserving 1-based line numbers:
+ *  - Blanks `#...` preprocessor directive lines (including `\` continuations)
+ *  - Encodes `$Port` references outside strings/comments as `__ms_port__Port`
+ *  - Rewrites top-level `ISR(VECTOR) {` headers to `void __ms_isr__VECTOR(void) {`
+ */
+function sanitizeCSourceForWasmParser(source: string): string {
+  const len = source.length;
+  let out = "";
+  let i = 0;
+  let atLineStart = true;
+  let inDirective = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let quote = 0;
+  let braceDepth = 0;
+  let atTopStmtStart = true;
+
+  while (i < len) {
+    const ch = source.charCodeAt(i);
+    const next = i + 1 < len ? source.charCodeAt(i + 1) : 0;
+
+    if (ch === 10) {
+      // '\n'
+      if (inDirective) {
+        // Check if preceding non-\r char was '\'
+        let k = i - 1;
+        if (k >= 0 && source.charCodeAt(k) === 13) k--;
+        while (k >= 0 && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k--;
+        inDirective = k >= 0 && source.charCodeAt(k) === 92;
+      }
+      inLineComment = false;
+      atLineStart = true;
+      out += "\n";
+      i++;
+      continue;
+    }
+
+    if (ch === 13) {
+      out += "\r";
+      i++;
+      continue;
+    }
+
+    if (inDirective || inLineComment) {
+      out += inLineComment ? source[i]! : " ";
+      i++;
+      continue;
+    }
+
+    if (inBlockComment) {
+      out += source[i]!;
+      if (ch === 42 && next === 47) {
+        out += "/";
+        inBlockComment = false;
+        i += 2;
+      } else {
+        i++;
+      }
+      continue;
+    }
+
+    if (quote !== 0) {
+      out += source[i]!;
+      if (ch === 92 && i + 1 < len) {
+        out += source[i + 1]!;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = 0;
+      i++;
+      continue;
+    }
+
+    if (atLineStart && (ch === 32 || ch === 9)) {
+      out += source[i]!;
+      i++;
+      continue;
+    }
+
+    if (atLineStart && ch === 35) {
+      // '#' preprocessor directive
+      inDirective = true;
+      atLineStart = false;
+      out += " ";
+      i++;
+      continue;
+    }
+    atLineStart = false;
+
+    // Comments
+    if (ch === 47 && next === 47) {
+      inLineComment = true;
+      out += "//";
+      i += 2;
+      continue;
+    }
+    if (ch === 47 && next === 42) {
+      inBlockComment = true;
+      out += "/*";
+      i += 2;
+      continue;
+    }
+
+    // String / Char literal
+    if (ch === 34 || ch === 39) {
+      quote = ch;
+      atTopStmtStart = false;
+      out += source[i]!;
+      i++;
+      continue;
+    }
+
+    // Track brace depth for top-level ISR(...) macro detection
+    if (ch === 123) {
+      // '{'
+      braceDepth++;
+      atTopStmtStart = false;
+      out += "{";
+      i++;
+      continue;
+    }
+    if (ch === 125) {
+      // '}'
+      braceDepth = Math.max(0, braceDepth - 1);
+      atTopStmtStart = braceDepth === 0;
+      out += "}";
+      i++;
+      continue;
+    }
+    if (ch === 59) {
+      // ';'
+      if (braceDepth === 0) atTopStmtStart = true;
+      out += ";";
+      i++;
+      continue;
+    }
+
+    // Port reference `$Port`
+    if (ch === 36 && i + 1 < len && isIdentStartCode(next)) {
+      let j = i + 2;
+      while (j < len && isIdentPartCode(source.charCodeAt(j))) j++;
+      out += MS_PORT_PREFIX + source.slice(i + 1, j);
+      atTopStmtStart = false;
+      i = j;
+      continue;
+    }
+
+    // Top-level `ISR(VECTOR) {`
+    if (
+      braceDepth === 0 &&
+      atTopStmtStart &&
+      source.startsWith("ISR", i) &&
+      (i + 3 >= len || !isIdentPartCode(source.charCodeAt(i + 3)))
+    ) {
+      let k = i + 3;
+      while (k < len && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k++;
+      if (k < len && source.charCodeAt(k) === 40) {
+        // '('
+        k++;
+        while (k < len && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k++;
+        const vecStart = k;
+        if (k < len && isIdentStartCode(source.charCodeAt(k))) {
+          k++;
+          while (k < len && isIdentPartCode(source.charCodeAt(k))) k++;
+          const vecName = source.slice(vecStart, k);
+          while (k < len && (source.charCodeAt(k) === 32 || source.charCodeAt(k) === 9)) k++;
+          if (k < len && source.charCodeAt(k) === 41) {
+            // ')'
+            let m = k + 1;
+            while (m < len && isWsChar(source.charCodeAt(m))) m++;
+            if (m < len && source.charCodeAt(m) === 123) {
+              // '{'
+              out += `void ${MS_ISR_PREFIX}${vecName}(void)`;
+              atTopStmtStart = false;
+              i = k + 1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+
+    if (!isWsChar(ch)) {
+      atTopStmtStart = false;
+    }
+    out += source[i]!;
+    i++;
+  }
+
+  return out;
+}
+
+function cstPos(node: SyntaxNode): { line: number; col: number } {
+  return {
+    line: node.startPosition.row + 1,
+    col: node.startPosition.column + 1,
+  };
+}
+
+function parseCNumberLiteral(raw: string): number {
+  const s = raw.trim();
+  if (!s) return 0;
+  let end = s.length;
+  const isHex = s.length >= 2 && s[0] === "0" && (s[1] === "x" || s[1] === "X");
+  const isBin = s.length >= 2 && s[0] === "0" && (s[1] === "b" || s[1] === "B");
+
+  while (end > 0) {
+    const ch = s[end - 1]!;
+    if ((ch === "f" || ch === "F") && !isHex) {
+      end--;
+    } else if (ch === "u" || ch === "U" || ch === "l" || ch === "L") {
+      end--;
+    } else {
+      break;
+    }
+  }
+
+  const core = s.slice(0, end);
+  if (!core) return 0;
+
+  if (isHex) {
+    const val = Number.parseInt(core.slice(2), 16);
+    return Number.isNaN(val) ? 0 : val;
+  }
+  if (isBin) {
+    const val = Number.parseInt(core.slice(2), 2);
+    return Number.isNaN(val) ? 0 : val;
+  }
+  if (core.length > 1 && core[0] === "0" && !core.includes(".") && !core.includes("e") && !core.includes("E")) {
+    const val = Number.parseInt(core, 8);
+    if (!Number.isNaN(val)) return val;
+  }
+
+  const val = Number.parseFloat(core);
+  return Number.isNaN(val) ? 0 : val;
+}
+
+function parseCCharLiteral(raw: string): number {
+  const s = raw.trim();
+  const inner = s.length >= 2 && s[0] === "'" && s[s.length - 1] === "'" ? s.slice(1, -1) : s;
+  if (!inner) return 0;
+  if (inner[0] !== "\\") return inner.charCodeAt(0);
+  if (inner.length < 2) return 0;
+  const esc = inner[1]!;
+  switch (esc) {
+    case "0":
+      return 0;
+    case "n":
+      return 10;
+    case "r":
+      return 13;
+    case "t":
+      return 9;
+    case "b":
+      return 8;
+    case "f":
+      return 12;
+    case "v":
+      return 11;
+    case "a":
+      return 7;
+    case "x": {
+      const val = Number.parseInt(inner.slice(2), 16);
+      return Number.isNaN(val) ? 0 : val;
+    }
+    default:
+      if (esc >= "0" && esc <= "7") {
+        const val = Number.parseInt(inner.slice(1), 8);
+        return Number.isNaN(val) ? 0 : val;
+      }
+      return esc.charCodeAt(0);
+  }
+}
+
+function estimateSizeofType(typeStr: string): number {
+  const norm = typeStr.trim().toLowerCase();
+  if (norm.includes("*")) return 8;
+  if (norm.includes("char") || norm === "bool" || norm === "_bool" || norm === "int8_t" || norm === "uint8_t") {
+    return 1;
+  }
+  if (norm.includes("short") || norm === "int16_t" || norm === "uint16_t") {
+    return 2;
+  }
+  if (
+    norm.includes("long long") ||
+    norm.includes("long double") ||
+    norm === "double" ||
+    norm === "long" ||
+    norm === "unsigned long" ||
+    norm === "int64_t" ||
+    norm === "uint64_t" ||
+    norm === "size_t" ||
+    norm === "real_t" ||
+    norm === "time_t"
+  ) {
+    return 8;
+  }
+  return 4;
+}
+
+class CCstLowerer {
+  private readonly knownTypedefs = new Set<string>(DEFAULT_KNOWN_TYPEDEFS);
+  private readonly fakeCastNodes = new WeakSet<CExpr>();
+
+  public lowerRoot(root: SyntaxNode): CStmt[] {
+    const out: CStmt[] = [];
+    for (const child of root.namedChildren) {
+      if (child.type === "ERROR" || child.isMissing) continue;
+      if (child.type === "FunctionDefinition") {
+        const fn = this.lowerFunctionDefinition(child);
+        if (fn) out.push(fn);
+      } else {
+        out.push(...this.lowerStatementOrDecl(child));
+      }
+    }
+    return out;
+  }
+
+  private extractTypeSpecifierText(specNode: SyntaxNode | null): string {
+    if (!specNode) return "int";
+    const inner = specNode.type === "TypeSpecifier" ? (specNode.namedChildren[0] ?? specNode) : specNode;
+    switch (inner.type) {
+      case "PrimitiveType":
+        return inner.text.trim().split(/\s+/).filter(Boolean).join(" ");
+      case "AtomicTypeSpecifier": {
+        const typeNameNode =
+          inner.childForFieldName("type") ?? inner.namedChildren.find((c) => c.type === "TypeName") ?? null;
+        return this.extractTypeNameInfo(typeNameNode).typeText;
+      }
+      case "StructSpecifier": {
+        const nameNode = inner.childForFieldName("name");
+        return nameNode ? `struct ${nameNode.text.trim()}` : "struct";
+      }
+      case "UnionSpecifier": {
+        const nameNode = inner.childForFieldName("name");
+        return nameNode ? `union ${nameNode.text.trim()}` : "union";
+      }
+      case "EnumSpecifier": {
+        const nameNode = inner.childForFieldName("name");
+        return nameNode ? `enum ${nameNode.text.trim()}` : "enum";
+      }
+      case "TypedefName":
+        return (inner.childForFieldName("name")?.text ?? inner.text).trim();
+      default:
+        return inner.text.trim() || "int";
+    }
+  }
+
+  private countPointerStars(node: SyntaxNode | null): number {
+    if (!node) return 0;
+    let count = 0;
+    for (const child of node.children) {
+      if (!child.isNamed && child.text === "*") {
+        count++;
+      } else if (child.type === "FunctionPointerDeclarator") {
+        for (const sub of child.children) {
+          if (!sub.isNamed && sub.text === "*") count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  private extractTypeNameInfo(typeNameNode: SyntaxNode | null): {
+    typeText: string;
+    isBareTypedefName: boolean;
+    bareName: string;
+  } {
+    if (!typeNameNode) return { typeText: "int", isBareTypedefName: false, bareName: "" };
+    const hasQual = typeNameNode.namedChildren.some((c) => c.type === "TypeQualifier");
+    const ts =
+      typeNameNode.childForFieldName("type") ??
+      typeNameNode.namedChildren.find((c) => c.type === "TypeSpecifier") ??
+      null;
+    const absDecl =
+      typeNameNode.childForFieldName("declarator") ??
+      typeNameNode.namedChildren.find((c) => c.type === "AbstractDeclarator") ??
+      null;
+
+    const baseType = this.extractTypeSpecifierText(ts);
+    const ptrCount = this.countPointerStars(absDecl);
+    const typeText = ptrCount > 0 ? `${baseType} ${"*".repeat(ptrCount)}` : baseType;
+
+    const innerTs = ts?.type === "TypeSpecifier" ? (ts.namedChildren[0] ?? ts) : ts;
+    const isBareTypedefName = !hasQual && !absDecl && innerTs?.type === "TypedefName";
+    const bareName = isBareTypedefName ? baseType : "";
+
+    return { typeText, isBareTypedefName, bareName };
+  }
+
+  private unwrapDeclarator(declNode: SyntaxNode | null): {
+    name: string;
+    nameNode: SyntaxNode | null;
+    pointerDepth: number;
+    isFunction: boolean;
+    arraySizeExprNode: SyntaxNode | null;
+  } {
+    if (!declNode) {
+      return { name: "var", nameNode: null, pointerDepth: 0, isFunction: false, arraySizeExprNode: null };
+    }
+    const pointerDepth = this.countPointerStars(declNode);
+    const inner =
+      declNode.namedChildren.find(
+        (c) =>
+          c.type === "VariableDeclarator" ||
+          c.type === "ArrayDeclarator" ||
+          c.type === "FunctionDeclarator" ||
+          c.type === "FunctionPointerDeclarator",
+      ) ?? declNode;
+
+    const nameNode =
+      inner.childForFieldName("name") ?? inner.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
+    const name = nameNode?.text.trim() ?? "var";
+    const isFunction = inner.type === "FunctionDeclarator";
+    const arraySizeExprNode =
+      inner.type === "ArrayDeclarator"
+        ? (inner.childForFieldName("size") ?? inner.namedChildren.find((c) => c.type === "Expression") ?? null)
+        : null;
+
+    return { name, nameNode, pointerDepth, isFunction, arraySizeExprNode };
+  }
+
+  private lowerFunctionDefinition(fnNode: SyntaxNode): CStmt | null {
+    const { line, col } = cstPos(fnNode);
+    const retSpec =
+      fnNode.childForFieldName("returnType") ?? fnNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
+    const returnType = this.extractTypeSpecifierText(retSpec);
+
+    const fnDecl =
+      fnNode.childForFieldName("declarator") ??
+      fnNode.namedChildren.find((c) => c.type === "FunctionDeclarator") ??
+      null;
+    const nameNode =
+      fnDecl?.childForFieldName("name") ?? fnDecl?.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
+    let name = nameNode?.text.trim() ?? "fn";
+    if (name.startsWith(MS_ISR_PREFIX)) {
+      name = `ISR(${name.slice(MS_ISR_PREFIX.length)})`;
+    }
+
+    const params: { type: string; name: string; isPointer?: boolean | undefined; pointerDepth?: number | undefined }[] =
+      [];
+    const paramList =
+      fnDecl?.childForFieldName("parameters") ?? fnDecl?.namedChildren.find((c) => c.type === "ParameterList") ?? null;
+
+    if (paramList) {
+      for (const pDecl of paramList.namedChildren) {
+        if (pDecl.type !== "ParameterDeclaration") continue;
+        if (pDecl.text.trim() === "void") continue;
+        const pTypeSpec =
+          pDecl.childForFieldName("type") ?? pDecl.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
+        const pType = this.extractTypeSpecifierText(pTypeSpec);
+        const declNode =
+          pDecl.childForFieldName("declarator") ?? pDecl.namedChildren.find((c) => c.type === "Declarator") ?? null;
+        if (!declNode) continue;
+        const info = this.unwrapDeclarator(declNode);
+        if (!info.nameNode) continue;
+        params.push({
+          type: pType,
+          name: info.name,
+          ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+        });
+      }
+    }
+
+    const bodyNode =
+      fnNode.childForFieldName("body") ?? fnNode.namedChildren.find((c) => c.type === "CompoundStatement") ?? null;
+    const body = bodyNode ? this.lowerCompoundBody(bodyNode) : [];
+
+    return {
+      kind: "func",
+      returnType,
+      name,
+      params,
+      body,
+      line,
+      col,
+    };
+  }
+
+  private collectInitializerElements(initListNode: SyntaxNode, out: CExpr[]): void {
+    for (const child of initListNode.namedChildren) {
+      if (child.type === "InitializerList") {
+        this.collectInitializerElements(child, out);
+      } else if (child.type === "DesignatedInitializer") {
+        const valNode = child.childForFieldName("value") ?? child.namedChildren[child.namedChildren.length - 1] ?? null;
+        if (valNode?.type === "InitializerList") {
+          this.collectInitializerElements(valNode, out);
+        } else if (valNode) {
+          out.push(this.lowerExpr(valNode));
+        }
+      } else if (child.type === "Expression") {
+        out.push(this.lowerExpr(child));
+      }
+    }
+  }
+
+  private lowerDeclaration(declNode: SyntaxNode): CStmt[] {
+    const isTypedef = declNode.namedChildren.some(
+      (c) => c.type === "StorageClassSpecifier" && c.text.trim() === "typedef",
+    );
+    const typeSpec =
+      declNode.childForFieldName("type") ?? declNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
+    const varType = this.extractTypeSpecifierText(typeSpec);
+    const initList =
+      declNode.childForFieldName("declarators") ??
+      declNode.namedChildren.find((c) => c.type === "InitDeclaratorList") ??
+      null;
+
+    if (!initList) return [];
+
+    if (isTypedef) {
+      for (const initDecl of initList.namedChildren) {
+        if (initDecl.type !== "InitDeclarator") continue;
+        const dNode =
+          initDecl.childForFieldName("declarator") ??
+          initDecl.namedChildren.find((c) => c.type === "Declarator") ??
+          null;
+        const info = this.unwrapDeclarator(dNode);
+        if (info.nameNode) {
+          this.knownTypedefs.add(info.name);
+        }
+      }
+      return [];
+    }
+
+    const stmts: CStmt[] = [];
+    for (const initDecl of initList.namedChildren) {
+      if (initDecl.type !== "InitDeclarator") continue;
+      const dNode =
+        initDecl.childForFieldName("declarator") ?? initDecl.namedChildren.find((c) => c.type === "Declarator") ?? null;
+      const info = this.unwrapDeclarator(dNode);
+      if (info.isFunction) continue; // Skip function prototypes
+
+      const loc = cstPos(info.nameNode ?? initDecl);
+      let arraySize: number | undefined;
+      if (info.arraySizeExprNode) {
+        const szExpr = this.lowerExpr(info.arraySizeExprNode);
+        if (szExpr.kind === "number") {
+          arraySize = Math.max(0, Math.trunc(szExpr.value));
+        }
+      }
+
+      let init: CExpr | undefined;
+      let initElements: CExpr[] | undefined;
+      const initNode = initDecl.childForFieldName("initializer") ?? null;
+      if (initNode) {
+        if (initNode.type === "InitializerList") {
+          initElements = [];
+          this.collectInitializerElements(initNode, initElements);
+          if (arraySize === undefined) {
+            arraySize = initElements.length;
+          }
+        } else {
+          init = this.lowerExpr(initNode);
+        }
+      }
+
+      stmts.push({
+        kind: "decl",
+        varType,
+        name: info.name,
+        ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+        ...(arraySize !== undefined ? { arraySize } : {}),
+        init,
+        ...(initElements !== undefined ? { initElements } : {}),
+        line: loc.line,
+        col: loc.col,
+      });
+    }
+
+    return stmts;
+  }
+
+  private lowerCompoundBody(compoundNode: SyntaxNode): CStmt[] {
+    const out: CStmt[] = [];
+    for (const child of compoundNode.namedChildren) {
+      if (child.type === "ERROR" || child.isMissing) continue;
+      out.push(...this.lowerStatementOrDecl(child));
+    }
+    return out;
+  }
+
+  private lowerBlockOrSingle(stmtNode: SyntaxNode | null): CStmt[] {
+    if (!stmtNode) return [];
+    const inner = stmtNode.type === "Statement" ? (stmtNode.namedChildren[0] ?? null) : stmtNode;
+    if (!inner || inner.type === "ERROR" || inner.isMissing) return [];
+    if (inner.type === "CompoundStatement") {
+      return this.lowerCompoundBody(inner);
+    }
+    return this.lowerStatementOrDecl(inner);
+  }
+
+  private containsBreakOrContinue(stmts: readonly CStmt[]): boolean {
+    for (const s of stmts) {
+      if (s.kind === "break" || s.kind === "continue") return true;
+      if (s.kind === "if") {
+        if (this.containsBreakOrContinue(s.thenBody)) return true;
+        if (s.elseBody && this.containsBreakOrContinue(s.elseBody)) return true;
+      } else if (s.kind === "block") {
+        if (this.containsBreakOrContinue(s.body)) return true;
+      }
+    }
+    return false;
+  }
+
+  private lowerStatementOrDecl(node: SyntaxNode): CStmt[] {
+    const inner = node.type === "Statement" ? (node.namedChildren[0] ?? null) : node;
+    if (!inner || inner.type === "ERROR" || inner.isMissing) return [];
+
+    const { line, col } = cstPos(inner);
+
+    switch (inner.type) {
+      case "Declaration":
+        return this.lowerDeclaration(inner);
+
+      case "CompoundStatement":
+        return [{ kind: "block", body: this.lowerCompoundBody(inner), line, col }];
+
+      case "ExpressionStatement": {
+        const exprNode = inner.childForFieldName("expr") ?? inner.namedChildren[0] ?? null;
+        if (!exprNode) return [];
+        const stmt = this.lowerExprAsStmt(exprNode);
+        return stmt ? [stmt] : [];
+      }
+
+      case "IfStatement": {
+        const condNode = inner.childForFieldName("condition") ?? null;
+        const consNode = inner.childForFieldName("consequence") ?? null;
+        const altNode = inner.childForFieldName("alternative") ?? null;
+        return [
+          {
+            kind: "if",
+            condition: condNode ? this.lowerExpr(condNode) : { kind: "number", value: 0, line, col },
+            thenBody: this.lowerBlockOrSingle(consNode),
+            elseBody: altNode ? this.lowerBlockOrSingle(altNode) : undefined,
+            line,
+            col,
+          },
+        ];
+      }
+
+      case "WhileStatement": {
+        const condNode = inner.childForFieldName("condition") ?? null;
+        const bodyNode = inner.childForFieldName("body") ?? null;
+        return [
+          {
+            kind: "while",
+            condition: condNode ? this.lowerExpr(condNode) : { kind: "number", value: 0, line, col },
+            body: this.lowerBlockOrSingle(bodyNode),
+            line,
+            col,
+          },
+        ];
+      }
+
+      case "DoWhileStatement": {
+        const bodyNode = inner.childForFieldName("body") ?? null;
+        const condNode = inner.childForFieldName("condition") ?? null;
+        const bodyStmts = this.lowerBlockOrSingle(bodyNode);
+        const condition = condNode ? this.lowerExpr(condNode) : { kind: "number" as const, value: 0, line, col };
+        if (this.containsBreakOrContinue(bodyStmts)) {
+          return [{ kind: "while", condition, body: bodyStmts, line, col }];
+        }
+        if (condition.kind === "number" && condition.value === 0) {
+          return [{ kind: "block", body: bodyStmts, line, col }];
+        }
+        return [
+          { kind: "block", body: bodyStmts, line, col },
+          { kind: "while", condition, body: bodyStmts, line, col },
+        ];
+      }
+
+      case "ForStatement": {
+        const initNode = inner.childForFieldName("init") ?? null;
+        const condNode = inner.childForFieldName("condition") ?? null;
+        const stepNode = inner.childForFieldName("step") ?? null;
+        const bodyNode = inner.childForFieldName("body") ?? null;
+
+        let init: CStmt | undefined;
+        if (initNode) {
+          const loweredInit = this.lowerStatementOrDecl(initNode);
+          init = loweredInit[0];
+        }
+        const condition = condNode ? this.lowerExpr(condNode) : undefined;
+        const step = stepNode ? (this.lowerExprAsStmt(stepNode) ?? undefined) : undefined;
+        const body = this.lowerBlockOrSingle(bodyNode);
+        return [{ kind: "for", init, condition, step, body, line, col }];
+      }
+
+      case "SwitchStatement":
+        return [this.lowerSwitch(inner)];
+
+      case "ReturnStatement": {
+        const valNode = inner.childForFieldName("value") ?? inner.namedChildren[0] ?? null;
+        return [{ kind: "return", expr: valNode ? this.lowerExpr(valNode) : undefined, line, col }];
+      }
+
+      case "BreakStatement":
+        return [{ kind: "break", line, col }];
+
+      case "ContinueStatement":
+        return [{ kind: "continue", line, col }];
+
+      case "GotoStatement":
+      case "LabeledStatement":
+        return [];
+
+      default:
+        return [];
+    }
+  }
+
+  private lowerSwitch(swNode: SyntaxNode): CStmt {
+    const { line, col } = cstPos(swNode);
+    const condNode = swNode.childForFieldName("condition") ?? null;
+    const expr = condNode ? this.lowerExpr(condNode) : { kind: "number" as const, value: 0, line, col };
+    const bodyOuter = swNode.childForFieldName("body") ?? null;
+    const bodyInner = bodyOuter?.type === "Statement" ? (bodyOuter.namedChildren[0] ?? null) : bodyOuter;
+
+    const cases: CSwitchCase[] = [];
+    if (bodyInner && bodyInner.type === "CompoundStatement") {
+      const items = bodyInner.namedChildren;
+      let idx = 0;
+      while (idx < items.length) {
+        const cur = items[idx]!;
+        const innerCur = cur.type === "Statement" ? (cur.namedChildren[0] ?? cur) : cur;
+        if (innerCur.type !== "CaseClause" && innerCur.type !== "DefaultClause") {
+          idx++;
+          continue;
+        }
+
+        const casePos = cstPos(innerCur);
+        const values: CExpr[] = [];
+        let isDefault = false;
+        while (idx < items.length) {
+          const item = items[idx]!;
+          const labelNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
+          if (labelNode.type === "CaseClause") {
+            const valNode = labelNode.childForFieldName("value") ?? labelNode.namedChildren[0] ?? null;
+            if (valNode) values.push(this.lowerExpr(valNode));
+            idx++;
+          } else if (labelNode.type === "DefaultClause") {
+            isDefault = true;
+            idx++;
+          } else {
+            break;
+          }
+        }
+
+        const body: CStmt[] = [];
+        let hasBreak = false;
+        while (idx < items.length) {
+          const item = items[idx]!;
+          const stmtNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
+          if (stmtNode.type === "CaseClause" || stmtNode.type === "DefaultClause") {
+            break;
+          }
+          for (const s of this.lowerStatementOrDecl(stmtNode)) {
+            if (s.kind === "break") hasBreak = true;
+            body.push(s);
+          }
+          idx++;
+        }
+
+        cases.push({
+          values,
+          isDefault,
+          body,
+          hasBreak,
+          line: casePos.line,
+          col: casePos.col,
+        });
+      }
+    }
+
+    return { kind: "switch", expr, cases, line, col };
+  }
+
+  private unwrapExprWrapper(node: SyntaxNode | null): SyntaxNode | null {
+    let cur = node;
+    while (cur) {
+      if (cur.type === "Expression" || cur.type === "PostfixExpression") {
+        cur = cur.namedChildren[0] ?? null;
+        continue;
+      }
+      if (cur.type === "UnaryExpression") {
+        const hasOp = cur.children.some((c) => !c.isNamed);
+        if (!hasOp && cur.namedChildren.length === 1) {
+          cur = cur.namedChildren[0] ?? null;
+          continue;
+        }
+      }
+      break;
+    }
+    return cur;
+  }
+
+  private lowerAssignTarget(leftNode: SyntaxNode | null): Extract<CStmt, { kind: "assign" }>["target"] | null {
+    const inner = this.unwrapExprWrapper(leftNode);
+    if (!inner) return null;
+
+    if (inner.type === "PrimaryExpression") {
+      const idNode =
+        inner.childForFieldName("name") ?? inner.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
+      if (idNode) {
+        const rawName = idNode.text.trim();
+        if (rawName.startsWith(MS_PORT_PREFIX)) {
+          return { type: "port", portName: rawName.slice(MS_PORT_PREFIX.length) };
+        }
+        return { type: "var", name: rawName };
+      }
+      const parenExpr = inner.childForFieldName("expression") ?? null;
+      if (parenExpr) return this.lowerAssignTarget(parenExpr);
+    }
+
+    if (inner.type === "IDENTIFIER") {
+      const rawName = inner.text.trim();
+      if (rawName.startsWith(MS_PORT_PREFIX)) {
+        return { type: "port", portName: rawName.slice(MS_PORT_PREFIX.length) };
+      }
+      return { type: "var", name: rawName };
+    }
+
+    if (inner.type === "SubscriptExpression") {
+      const arrNode = inner.childForFieldName("array") ?? null;
+      const idxNode = inner.childForFieldName("index") ?? null;
+      const arrExpr = arrNode ? this.lowerExpr(arrNode) : null;
+      const indexExpr = idxNode ? this.lowerExpr(idxNode) : { kind: "number" as const, value: 0 };
+      if (arrExpr?.kind === "var") {
+        return { type: "subscript", arrayName: arrExpr.name, indexExpr };
+      }
+      if (arrExpr?.kind === "port") {
+        return { type: "subscript", arrayName: `$${arrExpr.portName}`, indexExpr };
+      }
+    }
+
+    if (inner.type === "UnaryExpression") {
+      const opTok = inner.children.find((c) => !c.isNamed)?.text.trim();
+      if (opTok === "*") {
+        const opTarget = this.unwrapExprWrapper(inner.childForFieldName("operand") ?? null);
+        if (opTarget?.type === "PrimaryExpression") {
+          const idNode = opTarget.childForFieldName("name") ?? null;
+          if (idNode) {
+            return { type: "deref", pointerName: idNode.text.trim() };
+          }
+        } else if (opTarget?.type === "IDENTIFIER") {
+          return { type: "deref", pointerName: opTarget.text.trim() };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private lowerExprAsStmt(exprNode: SyntaxNode): CStmt | null {
+    const inner = this.unwrapExprWrapper(exprNode);
+    if (!inner) return null;
+    const { line, col } = cstPos(inner);
+
+    if (inner.type === "AssignmentExpression") {
+      const leftNode = inner.childForFieldName("left") ?? null;
+      const opText = inner.childForFieldName("operator")?.text.trim() ?? "=";
+      const rightNode = inner.childForFieldName("right") ?? null;
+      const target = this.lowerAssignTarget(leftNode);
+      if (!target || !rightNode) return null;
+
+      const rhsExpr = this.lowerExpr(rightNode);
+      if (DIRECT_ASSIGN_OPS.has(opText)) {
+        return {
+          kind: "assign",
+          target,
+          op: opText as CAssignOp,
+          expr: rhsExpr,
+          line,
+          col,
+        };
+      }
+      const binOp = COMPOUND_DESUGAR_OPS[opText];
+      if (binOp && leftNode) {
+        return {
+          kind: "assign",
+          target,
+          op: "=",
+          expr: {
+            kind: "binary",
+            op: binOp,
+            left: this.lowerExpr(leftNode),
+            right: rhsExpr,
+            line,
+            col,
+          },
+          line,
+          col,
+        };
+      }
+      return null;
+    }
+
+    if (inner.type === "PostfixIncrement") {
+      const operand = inner.childForFieldName("operand") ?? inner.namedChildren[0] ?? null;
+      const opTok = inner.children.find((c) => !c.isNamed)?.text.trim();
+      const target = this.lowerAssignTarget(operand);
+      if (!target || (opTok !== "++" && opTok !== "--")) return null;
+      return {
+        kind: "assign",
+        target,
+        op: opTok === "++" ? "+=" : "-=",
+        expr: { kind: "number", value: 1, line, col },
+        line,
+        col,
+      };
+    }
+
+    if (inner.type === "UnaryExpression") {
+      const opTok = inner.children.find((c) => !c.isNamed)?.text.trim();
+      if (opTok === "++" || opTok === "--") {
+        const operand = inner.childForFieldName("operand") ?? null;
+        const target = this.lowerAssignTarget(operand);
+        if (!target) return null;
+        return {
+          kind: "assign",
+          target,
+          op: opTok === "++" ? "+=" : "-=",
+          expr: { kind: "number", value: 1, line, col },
+          line,
+          col,
+        };
+      }
+    }
+
+    if (inner.type === "CallExpression") {
+      const callExpr = this.lowerCallExpression(inner);
+      if (callExpr.kind === "call") {
+        return { kind: "call", callee: callExpr.callee, args: callExpr.args, line, col };
+      }
+      if (callExpr.kind === "math") {
+        return { kind: "call", callee: callExpr.func, args: callExpr.args, line, col };
+      }
+    }
+
+    return null;
+  }
+
+  private lowerCallExpression(callNode: SyntaxNode): CExpr {
+    const { line, col } = cstPos(callNode);
+    const calleeNode = callNode.childForFieldName("callee") ?? null;
+    const argsNode = callNode.childForFieldName("arguments") ?? null;
+    const args: CExpr[] = [];
+    if (argsNode) {
+      for (const arg of argsNode.namedChildren) {
+        if (arg.type === "Expression") {
+          args.push(this.lowerExpr(arg));
+        }
+      }
+    }
+
+    let calleeName = calleeNode?.text.trim() ?? "fn";
+    const calleeExpr = calleeNode ? this.lowerExpr(calleeNode) : null;
+    if (calleeExpr?.kind === "var") {
+      calleeName = calleeExpr.name;
+    }
+
+    if (C_MATH_FUNCS.has(calleeName.toLowerCase())) {
+      return { kind: "math", func: calleeName.toLowerCase(), args, line, col };
+    }
+    return { kind: "call", callee: calleeName, args, line, col };
+  }
+
+  private lowerExpr(node: SyntaxNode | null): CExpr {
+    if (!node) return { kind: "number", value: 0 };
+    const { line, col } = cstPos(node);
+
+    switch (node.type) {
+      case "Expression":
+      case "PostfixExpression":
+        return this.lowerExpr(node.namedChildren[0] ?? null);
+
+      case "PrimaryExpression": {
+        const nameNode = node.childForFieldName("name");
+        if (nameNode) {
+          const text = nameNode.text.trim();
+          const nPos = cstPos(nameNode);
+          if (text === "true") return { kind: "boolean", value: true, line: nPos.line, col: nPos.col };
+          if (text === "false") return { kind: "boolean", value: false, line: nPos.line, col: nPos.col };
+          if (text === "NULL") return { kind: "boolean", value: false, isNull: true, line: nPos.line, col: nPos.col };
+          if (text === "TIME" || text === "DT" || text === "FIRST_STEP") {
+            return { kind: "special", name: text, line: nPos.line, col: nPos.col };
+          }
+          if (text.startsWith(MS_PORT_PREFIX)) {
+            return { kind: "port", portName: text.slice(MS_PORT_PREFIX.length), line: nPos.line, col: nPos.col };
+          }
+          return { kind: "var", name: text, line: nPos.line, col: nPos.col };
+        }
+        const numNode = node.childForFieldName("number");
+        if (numNode) {
+          const raw = numNode.text.trim();
+          const nPos = cstPos(numNode);
+          return { kind: "number", value: parseCNumberLiteral(raw), raw, line: nPos.line, col: nPos.col };
+        }
+        const strNode = node.childForFieldName("string");
+        if (strNode) {
+          const raw = strNode.text;
+          const val = raw.length >= 2 && raw[0] === '"' && raw[raw.length - 1] === '"' ? raw.slice(1, -1) : raw;
+          const sPos = cstPos(strNode);
+          return { kind: "string", value: val, line: sPos.line, col: sPos.col };
+        }
+        const charNode = node.childForFieldName("char");
+        if (charNode) {
+          const raw = charNode.text;
+          const cPos = cstPos(charNode);
+          return { kind: "number", value: parseCCharLiteral(raw), raw, line: cPos.line, col: cPos.col };
+        }
+        const innerExpr = node.childForFieldName("expression") ?? node.namedChildren[0] ?? null;
+        return this.lowerExpr(innerExpr);
+      }
+
+      case "IDENTIFIER": {
+        const text = node.text.trim();
+        if (text === "true") return { kind: "boolean", value: true, line, col };
+        if (text === "false") return { kind: "boolean", value: false, line, col };
+        if (text === "NULL") return { kind: "boolean", value: false, isNull: true, line, col };
+        if (text === "TIME" || text === "DT" || text === "FIRST_STEP") {
+          return { kind: "special", name: text, line, col };
+        }
+        if (text.startsWith(MS_PORT_PREFIX)) {
+          return { kind: "port", portName: text.slice(MS_PORT_PREFIX.length), line, col };
+        }
+        return { kind: "var", name: text, line, col };
+      }
+
+      case "BinaryExpression": {
+        const leftNode = node.childForFieldName("left") ?? node.namedChildren[0] ?? null;
+        const rightNode = node.childForFieldName("right") ?? node.namedChildren[1] ?? null;
+        const opTok = node.children.find((c) => !c.isNamed)?.text.trim() as CBinaryOp | undefined;
+        const op: CBinaryOp = opTok ?? "+";
+        const left = this.lowerExpr(leftNode);
+        const right = this.lowerExpr(rightNode);
+
+        // Rebalance GLR `(ident) op1 y op2 z` when `(ident) op1 y` was misparsed as a cast
+        if (left.kind === "binary" && this.fakeCastNodes.has(left)) {
+          const p1 = C_BIN_PREC[left.op] ?? 0;
+          const p2 = C_BIN_PREC[op] ?? 0;
+          if (p1 < p2) {
+            return {
+              kind: "binary",
+              op: left.op,
+              left: left.left,
+              right: {
+                kind: "binary",
+                op,
+                left: left.right,
+                right,
+                line: left.right.line ?? line,
+                col: left.right.col ?? col,
+              },
+              line: left.line ?? line,
+              col: left.col ?? col,
+            };
+          }
+        }
+
+        return {
+          kind: "binary",
+          op,
+          left,
+          right,
+          line: left.line ?? line,
+          col: left.col ?? col,
+        };
+      }
+
+      case "ConditionalExpression": {
+        const cond = this.lowerExpr(node.childForFieldName("condition") ?? null);
+        const thenExpr = this.lowerExpr(node.childForFieldName("consequence") ?? null);
+        const elseExpr = this.lowerExpr(node.childForFieldName("alternative") ?? null);
+        return { kind: "ternary", cond, thenExpr, elseExpr, line: cond.line ?? line, col: cond.col ?? col };
+      }
+
+      case "CastExpression": {
+        const typeNode = node.childForFieldName("type") ?? null;
+        const valNode = node.childForFieldName("value") ?? null;
+        const typeInfo = this.extractTypeNameInfo(typeNode);
+
+        // Disambiguate `(ident) - y` / `(ident) + y` / `(ident) * y` / `(ident) & y`
+        // when `ident` is a variable (not a known typedef).
+        if (
+          typeInfo.isBareTypedefName &&
+          typeInfo.bareName &&
+          !this.knownTypedefs.has(typeInfo.bareName) &&
+          valNode?.type === "UnaryExpression"
+        ) {
+          const unaryOp = valNode.children.find((c) => !c.isNamed)?.text.trim();
+          const operandNode = valNode.childForFieldName("operand") ?? null;
+          if (operandNode && (unaryOp === "-" || unaryOp === "+" || unaryOp === "*" || unaryOp === "&")) {
+            const binExpr: CExpr = {
+              kind: "binary",
+              op: unaryOp,
+              left: { kind: "var", name: typeInfo.bareName, line, col },
+              right: this.lowerExpr(operandNode),
+              line,
+              col,
+            };
+            this.fakeCastNodes.add(binExpr);
+            return binExpr;
+          }
+        }
+
+        return {
+          kind: "cast",
+          targetType: typeInfo.typeText,
+          expr: this.lowerExpr(valNode),
+          line,
+          col,
+        };
+      }
+
+      case "UnaryExpression": {
+        const opTok = node.children.find((c) => !c.isNamed)?.text.trim();
+        if (opTok === "sizeof") {
+          const typeArg = node.childForFieldName("type") ?? null;
+          if (typeArg?.type === "TypeName") {
+            const info = this.extractTypeNameInfo(typeArg);
+            return { kind: "number", value: estimateSizeofType(info.typeText), raw: node.text, line, col };
+          }
+          return { kind: "number", value: 4, raw: node.text, line, col };
+        }
+
+        const operand = node.childForFieldName("operand") ?? null;
+        if (!operand) {
+          return this.lowerExpr(node.namedChildren[0] ?? null);
+        }
+
+        if (opTok === "*") {
+          return { kind: "deref", expr: this.lowerExpr(operand), line, col };
+        }
+        if (opTok === "&") {
+          const target = this.lowerExpr(operand);
+          const varName = target.kind === "var" ? target.name : "";
+          return { kind: "addressof", varName, target, line, col };
+        }
+        if (opTok === "-" || opTok === "+" || opTok === "!" || opTok === "~") {
+          return { kind: "unary", op: opTok, expr: this.lowerExpr(operand), line, col };
+        }
+        if (opTok === "++" || opTok === "--") {
+          return {
+            kind: "binary",
+            op: opTok === "++" ? "+" : "-",
+            left: this.lowerExpr(operand),
+            right: { kind: "number", value: 1, line, col },
+            line,
+            col,
+          };
+        }
+        return this.lowerExpr(operand);
+      }
+
+      case "CallExpression":
+        return this.lowerCallExpression(node);
+
+      case "SubscriptExpression": {
+        const arrNode = node.childForFieldName("array") ?? null;
+        const idxNode = node.childForFieldName("index") ?? null;
+        const arrExpr = this.lowerExpr(arrNode);
+        const indexExpr = this.lowerExpr(idxNode);
+        let arrayName = "";
+        if (arrExpr.kind === "var") arrayName = arrExpr.name;
+        else if (arrExpr.kind === "port") arrayName = `$${arrExpr.portName}`;
+        else if (arrExpr.kind === "subscript") arrayName = arrExpr.arrayName;
+        else if (arrExpr.kind === "member") {
+          const base = arrExpr.object.kind === "var" ? arrExpr.object.name : "";
+          arrayName = base ? `${base}${arrExpr.isArrow ? "->" : "."}${arrExpr.field}` : arrExpr.field;
+        }
+        return { kind: "subscript", arrayName, indexExpr, line, col };
+      }
+
+      case "MemberExpression":
+      case "PointerMemberExpression": {
+        const targetNode = node.childForFieldName("target") ?? node.namedChildren[0] ?? null;
+        const fieldNode = node.childForFieldName("field") ?? node.namedChildren[1] ?? null;
+        const isArrow = node.type === "PointerMemberExpression";
+        return {
+          kind: "member",
+          object: this.lowerExpr(targetNode),
+          field: fieldNode?.text.trim() ?? "",
+          isArrow,
+          line,
+          col,
+        };
+      }
+
+      case "PostfixIncrement":
+        return this.lowerExpr(node.childForFieldName("operand") ?? node.namedChildren[0] ?? null);
+
+      case "AssignmentExpression":
+        return this.lowerExpr(node.childForFieldName("right") ?? null);
+
+      case "CompoundLiteral":
+        return { kind: "number", value: 0, raw: node.text, line, col };
+
+      default:
+        return { kind: "number", value: 0, line, col };
+    }
+  }
+}
+
+/**
+ * Parses C source code into procedural `CStmt[]` AST using the `@modelscript/c`
+ * WebAssembly GLR parser (`parser.wasm`) after line-preserving preprocessor blanking.
+ */
 export function parseCScript(source: string): CStmt[] {
-  const tokens = tokenizeC(source);
-  const parser = new CAstParser(tokens);
-  return parser.parse();
+  const sanitized = sanitizeCSourceForWasmParser(source);
+  const parser = getOrLoadLanguageWasmParser("c", import.meta.url, createWasmParserSync);
+  const tree = parser.parse(sanitized);
+  const root = (tree?.rootNode as SyntaxNode | undefined) ?? null;
+  if (!root) return [];
+  return new CCstLowerer().lowerRoot(root);
 }

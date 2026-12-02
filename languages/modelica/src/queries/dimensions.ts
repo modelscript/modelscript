@@ -477,3 +477,120 @@ function evaluateDimNameRef(db: QueryDB, self: SymbolEntry, name: string): DimEv
   const res = db.query<DimEvalResult>("resolvedDimParamValue", resolved.id);
   return res ?? { value: null };
 }
+
+function isNonParamLeafRef(db: QueryDB, scopeClassId: SymbolId | null, refText: string): boolean {
+  const trimmed = refText.trim();
+  if (!trimmed || trimmed === "true" || trimmed === "false" || trimmed === "Boolean") return false;
+  if (trimmed === "time") return true;
+  if (scopeClassId === null) return false;
+
+  const parts = trimmed.split(".");
+  const firstResolver =
+    db.query<((name: string) => SymbolEntry | null) | null>("resolveSimpleName", scopeClassId) ??
+    db.query<((name: string) => SymbolEntry | null) | null>("resolveName", scopeClassId);
+  if (!firstResolver) return false;
+
+  let cur: SymbolEntry | null = firstResolver(parts[0]!);
+  for (let i = 1; i < parts.length && cur; i++) {
+    let nextSym: SymbolEntry | null = null;
+    if (cur.kind === "Component") {
+      const clsId = db.query<SymbolId | null>("classInstance", cur.id);
+      if (!clsId) return false;
+      const subRes = db.query<((name: string) => SymbolEntry | null) | null>("resolveSimpleName", clsId);
+      nextSym = subRes ? subRes(parts[i]!) : null;
+      if (!nextSym) {
+        const inst = db.query<SymbolId[] | null>("instantiate", clsId);
+        if (inst) {
+          for (const cid of inst) {
+            const ce = db.symbol(cid);
+            if (ce && ce.name === parts[i]!) {
+              nextSym = ce;
+              break;
+            }
+          }
+        }
+      }
+    } else {
+      const subRes = db.query<((name: string) => SymbolEntry | null) | null>("resolveSimpleName", cur.id);
+      nextSym = subRes ? subRes(parts[i]!) : null;
+      if (!nextSym) {
+        nextSym = db.childrenOf(cur.id).find((c) => c.name === parts[i]!) ?? null;
+      }
+    }
+    cur = nextSym;
+  }
+  if (!cur || cur.kind !== "Component") return false;
+  const variability = db.query<string | null>("variability", cur.id);
+  return variability !== "parameter" && variability !== "constant";
+}
+
+/**
+ * Returns `true` if a dimension CST expression references any non-parameter/non-constant
+ * component outside the array argument of `size(arr, d)`, `ndims(arr)`, or `cardinality(arr)`.
+ */
+export function findNonParamDimRef(
+  db: QueryDB,
+  scopeClassId: SymbolId | null,
+  node: QueryCstNode | null | undefined,
+  boundIterators?: Set<string>,
+): boolean {
+  if (!node) return false;
+  const type = node.type;
+
+  if (
+    type === "FunctionCall" ||
+    type === "function_call" ||
+    (type === "primary" && node.child?.(1)?.type === "function_call_args")
+  ) {
+    const nodeSyntax = asSyntaxNode(node);
+    const funcRef = (nodeSyntax ? Cst.FunctionCall.name(nodeSyntax) : null) ?? node.child?.(0);
+    const funcName = funcRef?.text?.trim();
+    const argNodes = extractFunctionCallArgNodes(node);
+    if (funcName === "ndims" || funcName === "cardinality") {
+      return false;
+    }
+    if (funcName === "size") {
+      for (let i = 1; i < argNodes.length; i++) {
+        if (findNonParamDimRef(db, scopeClassId, argNodes[i], boundIterators)) return true;
+      }
+      return false;
+    }
+    for (const arg of argNodes) {
+      if (findNonParamDimRef(db, scopeClassId, arg, boundIterators)) return true;
+    }
+    return false;
+  }
+
+  if (type === "for_indices" || type === "ForIndices") {
+    return false;
+  }
+
+  if (
+    type === "component_reference" ||
+    type === "ComponentReference" ||
+    type === "identifier" ||
+    type === "IDENT" ||
+    ((node.children?.length ?? 0) === 0 && isAsciiIdentStr(node.text?.trim() ?? ""))
+  ) {
+    const refText = node.text?.trim() ?? "";
+    const firstIdent = refText.split(".")[0]?.split("[")[0]?.trim() ?? "";
+    if (boundIterators?.has(firstIdent)) return false;
+    return isNonParamLeafRef(db, scopeClassId, refText.replace(/\[[^\]]*\]/g, ""));
+  }
+
+  const children = node.children ?? [];
+  let localIters = boundIterators;
+  for (const ch of children) {
+    if (ch.type === "for_indices" || ch.type === "ForIndices") {
+      localIters = new Set(boundIterators);
+      const iterMatches = (ch.text ?? "").matchAll(/\b([A-Za-z_]\w*)\s+in\b/g);
+      for (const m of iterMatches) {
+        if (m[1]) localIters.add(m[1]);
+      }
+    }
+  }
+  for (const ch of children) {
+    if (findNonParamDimRef(db, scopeClassId, ch, localIters)) return true;
+  }
+  return false;
+}

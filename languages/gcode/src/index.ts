@@ -4,6 +4,16 @@ export * from "./cad/index.js";
 export * from "./catalog/index.js";
 export * from "./dae/index.js";
 export { GCodeErrorCode, type GCodeErrorCodeKey } from "./errors.js";
+export {
+  GCODE_COOLANT_PROTOCOL,
+  GCODE_SPINDLE_PROTOCOL,
+  verifyGcodeFormal,
+  type GcodeAxisEnvelope,
+  type GcodeFormalDiagnostic,
+  type GcodeFormalDiagnosticCode,
+  type GcodeVerificationOptions,
+  type GcodeVerificationResult,
+} from "./formal/gcode-verifier.js";
 export { gcodeIndexing } from "./indexing.js";
 export { gcodeLanguage } from "./language.js";
 export { lintGCode, type GCodeDiagnostic } from "./lints/index.js";

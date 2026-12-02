@@ -229,15 +229,30 @@ export const modelicaConnectionLints: Record<string, CompilerLint> = {
     nodes: ["component_declaration"],
     severity: "error",
     code: 4046,
-    message: (target) => `Constant '${target.text}' must be fixed but has 'fixed = false'`,
+    message: (target, nameNode) =>
+      `Constant '${nameNode && nameNode.text && nameNode.text !== "0" ? nameNode.text : target.text}' must be fixed but has 'fixed = false'`,
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       // Check the parent component_clause for a `constant` prefix and disallow `fixed = false`
       for (const comp of db.ast.getAncestors(node, $.component_clause)) {
         for (const pfx of db.ast.getDescendants(comp, $.type_prefix)) {
           if (db.ast.textEquals(pfx, "constant")) {
-            for (const mod of db.ast.getDescendants(node, $.modification)) {
-              if (db.ast.textEquals(mod, "fixed = false")) {
-                db.diagnostic(mod);
+            let varId: u32 = 0;
+            for (const id of db.ast.getDescendants(node, $.identifier)) {
+              varId = id;
+              break;
+            }
+            for (const elMod of db.ast.getDescendants(node, $.element_modification)) {
+              const nameNode = db.ast.getChildByFieldId(elMod, "name");
+              if (nameNode == 0 || !db.ast.textEquals(nameNode, "fixed")) continue;
+              const innerMod = db.ast.getChildByFieldId(elMod, "modification");
+              if (innerMod == 0) continue;
+              if ($.modification_expression != 0) {
+                for (const modExpr of db.ast.getDescendants(innerMod, $.modification_expression)) {
+                  if (db.ast.textEquals(modExpr, "false")) {
+                    db.diagnostic(comp, varId != 0 ? varId : node);
+                    return;
+                  }
+                }
               }
             }
           }

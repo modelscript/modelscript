@@ -165,6 +165,42 @@
         "message": "Import '<shortName>' in class '<className>' is unused."
       },
       {
+        "code": "M2025",
+        "rule": "expected-class-found-component",
+        "severity": "error",
+        "message": "Expected <name> to be a class, but found component instead."
+      },
+      {
+        "code": "M2026",
+        "rule": "class-found-via-component",
+        "severity": "error",
+        "message": "Class name '<name>' was found via a component (only component and function call names may be accessed in this way)."
+      },
+      {
+        "code": "M2027",
+        "rule": "expected-function-found-component",
+        "severity": "error",
+        "message": "Expected <name> to be a function, but found component instead."
+      },
+      {
+        "code": "M2028",
+        "rule": "found-component-in-composite-name",
+        "severity": "error",
+        "message": "Found component '<compName>' in composite name '<fullChain>', expected class."
+      },
+      {
+        "code": "M2029",
+        "rule": "illegal-protected-access",
+        "severity": "error",
+        "message": "Illegal access of protected element <elemName>."
+      },
+      {
+        "code": "M2030",
+        "rule": "function-not-found-in-scope",
+        "severity": "error",
+        "message": "Function <fnName> not found in scope <scopeName>."
+      },
+      {
         "code": "M2038",
         "rule": "partial-lookup-disallowed",
         "severity": "error",
@@ -361,6 +397,12 @@
         "rule": "incompatible-display-unit",
         "severity": "warning",
         "message": "<detail>."
+      },
+      {
+        "code": "M3025",
+        "rule": "function-missing-default-arg",
+        "severity": "error",
+        "message": "Function parameter <paramName> was not given by the function call, and does not have a default value."
       },
       {
         "code": "M4000",
@@ -861,6 +903,36 @@
         "message": "Invalid use of reserved attribute name <name> as enumeration literal."
       },
       {
+        "code": "M4085",
+        "rule": "dimension-not-parameter-or-constant",
+        "severity": "error",
+        "message": "Dimensions must be parameter or constant expression (in <exprText>)."
+      },
+      {
+        "code": "M4086",
+        "rule": "extends-builtin-with-elements",
+        "severity": "error",
+        "message": "A class extending from builtin type <baseName> may not have other elements."
+      },
+      {
+        "code": "M4087",
+        "rule": "partial-derivative-invalid-input",
+        "severity": "error",
+        "message": "'<argName>' in partial derivative of '<fnName>' does not name an input parameter of the function."
+      },
+      {
+        "code": "M4088",
+        "rule": "partial-derivative-non-real-input",
+        "severity": "error",
+        "message": "'<argName>' in partial derivative of '<fnName>' is not a scalar Real input parameter of the function."
+      },
+      {
+        "code": "M4089",
+        "rule": "connections-root-invalid-arg",
+        "severity": "error",
+        "message": "The first argument '<argText>' of Connections.root must have the form A.R, where A is a connector and R an over-determined type/record."
+      },
+      {
         "code": "M4091",
         "rule": "break-outside-loop",
         "severity": "error",
@@ -1165,6 +1237,18 @@
         "rule": "locally-unbalanced-class",
         "severity": "warning",
         "message": "The <classKind> '<name>' is locally unbalanced: <localEqs> local equation(s) and <localVars> local unknown variable(s) (Modelica specification §4.8)."
+      },
+      {
+        "code": "M4155",
+        "rule": "inner-class-expected-component",
+        "severity": "error",
+        "message": "Found inner class <name> instead of expected component."
+      },
+      {
+        "code": "M4156",
+        "rule": "inner-component-expected-class",
+        "severity": "error",
+        "message": "Found inner component <name> instead of expected class."
       },
       {
         "code": "M5001",
@@ -3827,6 +3911,12 @@
     "cli": "msx lint",
     "rules": [
       {
+        "code": "M8400",
+        "rule": "syntax-error",
+        "severity": "error",
+        "message": "Syntax error: <detail>."
+      },
+      {
         "code": "M8401",
         "rule": "uninitialized-variable",
         "severity": "warning",
@@ -3885,6 +3975,138 @@
         "rule": "implicit-lossy-conversion",
         "severity": "info",
         "message": "Implicit floating-point to integer conversion from '<fromType>' to '<toType>' may cause lossy truncation."
+      },
+      {
+        "code": "M8411",
+        "rule": "undeclared-identifier",
+        "severity": "error",
+        "message": "'<name>' undeclared (first use in this scope)."
+      },
+      {
+        "code": "M8412",
+        "rule": "duplicate-declaration",
+        "severity": "error",
+        "message": "Redeclaration of '<name>' in the same scope."
+      },
+      {
+        "code": "M8413",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Unused variable '<name>'."
+      },
+      {
+        "code": "M8414",
+        "rule": "variable-shadowing",
+        "severity": "warning",
+        "message": "Declaration of '<name>' shadows a declaration in an enclosing scope."
+      },
+      {
+        "code": "M8415",
+        "rule": "format-string-mismatch",
+        "severity": "warning",
+        "message": "Format string mismatch: <detail>."
+      },
+      {
+        "code": "M8416",
+        "rule": "implicit-fallthrough",
+        "severity": "warning",
+        "message": "This statement may fall through to the next 'case' or 'default' label."
+      },
+      {
+        "code": "M8417",
+        "rule": "type-mismatch",
+        "severity": "error",
+        "message": "Incompatible types when assigning or passing '<actual>' to '<expected>'."
+      },
+      {
+        "code": "M8418",
+        "rule": "sign-compare",
+        "severity": "warning",
+        "message": "Comparison of integer expressions of different signedness: '<lhsType>' and '<rhsType>'."
+      },
+      {
+        "code": "M8419",
+        "rule": "const-qualifier-violation",
+        "severity": "error",
+        "message": "Assignment of read-only variable '<name>'."
+      },
+      {
+        "code": "M8420",
+        "rule": "incompatible-return-type",
+        "severity": "error",
+        "message": "Incompatible return type in '<fnName>': returning '<actual>' from a function expecting '<expected>'."
+      },
+      {
+        "code": "M8421",
+        "rule": "unknown-struct-member",
+        "severity": "error",
+        "message": "'<structName>' has no member named '<fieldName>'."
+      },
+      {
+        "code": "M8422",
+        "rule": "incompatible-pointer-type",
+        "severity": "warning",
+        "message": "Incompatible pointer type: assigning or passing '<actual>' to '<expected>'."
+      },
+      {
+        "code": "M8423",
+        "rule": "incomplete-enum-switch",
+        "severity": "warning",
+        "message": "Enumeration value(s) <missingValues> of '<enumName>' not handled in switch."
+      },
+      {
+        "code": "M8424",
+        "rule": "sizeof-array-parameter",
+        "severity": "warning",
+        "message": "'sizeof' on array function parameter '<paramName>' will return size of pointer instead of array."
+      },
+      {
+        "code": "M8425",
+        "rule": "memory-leak",
+        "severity": "warning",
+        "message": "Memory allocated to '<varName>' may leak before function exit without being freed or returned."
+      },
+      {
+        "code": "M8426",
+        "rule": "unsafe-buffer-copy",
+        "severity": "warning",
+        "message": "Call to '<fnName>' writes <copyBytes> byte(s) into '<bufName>' of size <bufSize> byte(s)."
+      },
+      {
+        "code": "M8427",
+        "rule": "format-security",
+        "severity": "warning",
+        "message": "Format not a string literal and no format arguments in call to '<fnName>' (potential format-security vulnerability)."
+      },
+      {
+        "code": "M8428",
+        "rule": "strict-aliasing",
+        "severity": "warning",
+        "message": "Pointer cast from '<fromType>' to '<toType>' violates strict-aliasing rules."
+      },
+      {
+        "code": "M8429",
+        "rule": "implicit-function-declaration",
+        "severity": "warning",
+        "message": "Implicit declaration of function '<fnName>' is invalid in C99/C11."
+      },
+      {
+        "code": "M8430",
+        "rule": "return-local-address",
+        "severity": "warning",
+        "message": "Function returns address of local variable '<varName>'."
+      },
+      {
+        "code": "M8431",
+        "rule": "duplicate-case-value",
+        "severity": "error",
+        "message": "Duplicate case value '<detail>' in 'switch' statement."
+      },
+      {
+        "code": "M8432",
+        "rule": "unused-static-function",
+        "severity": "warning",
+        "message": "'<fnName>' defined but not used."
       }
     ]
   },
@@ -3986,6 +4208,120 @@
         "rule": "math-domain-violation",
         "severity": "error",
         "message": "Intrinsic math function '<fnName>' evaluated outside its real domain with argument '<argVal>'."
+      },
+      {
+        "code": "M4086",
+        "rule": "type-mismatch",
+        "severity": "error",
+        "message": "Type mismatch in expression or assignment: cannot convert '<rhsType>' to '<lhsType>'."
+      },
+      {
+        "code": "M4087",
+        "rule": "unused-variable",
+        "severity": "warning",
+        "message": "Unused local variable '<varName>' declared but never referenced."
+      },
+      {
+        "code": "M4088",
+        "rule": "duplicate-declaration",
+        "severity": "error",
+        "message": "Symbol '<varName>' already declared in the current scope."
+      },
+      {
+        "code": "M4089",
+        "rule": "pure-procedure-violation",
+        "severity": "error",
+        "message": "PURE/ELEMENTAL procedure '<procName>' violates purity constraint: <reason>."
+      },
+      {
+        "code": "M4090",
+        "rule": "call-argument-mismatch",
+        "severity": "error",
+        "message": "Subroutine '<subName>' expects <expected> argument(s), got <actual>."
+      },
+      {
+        "code": "M4091",
+        "rule": "intent-out-unassigned",
+        "severity": "warning",
+        "message": "Dummy argument '<varName>' declared with 'INTENT(OUT)' is never assigned."
+      },
+      {
+        "code": "M4092",
+        "rule": "obsolete-feature",
+        "severity": "info",
+        "message": "Obsolescent or deleted Fortran feature '<feature>' detected."
+      },
+      {
+        "code": "M4093",
+        "rule": "call-arg-type-mismatch",
+        "severity": "error",
+        "message": "Argument mismatch in call to '<procName>' (<argDesc>): <reason>."
+      },
+      {
+        "code": "M4094",
+        "rule": "array-shape-mismatch",
+        "severity": "error",
+        "message": "Array shape mismatch: incompatible shapes <lhsShape> and <rhsShape>."
+      },
+      {
+        "code": "M4095",
+        "rule": "unknown-derived-component",
+        "severity": "error",
+        "message": "Component '<compName>' is not a member of derived type '<typeName>'."
+      },
+      {
+        "code": "M4096",
+        "rule": "interface-signature-mismatch",
+        "severity": "error",
+        "message": "Call to '<procName>' does not match explicit INTERFACE signature: <reason>."
+      },
+      {
+        "code": "M4097",
+        "rule": "obsolete-real-do-var",
+        "severity": "warning",
+        "message": "Deleted F95 feature: DO-loop variable '<varName>' has REAL/DOUBLE PRECISION type."
+      },
+      {
+        "code": "M4098",
+        "rule": "missing-function-result",
+        "severity": "warning",
+        "message": "Function '<fnName>' never assigns return value '<resultName>'."
+      },
+      {
+        "code": "M4099",
+        "rule": "keyword-arg-mismatch",
+        "severity": "error",
+        "message": "Keyword argument error in call to '<procName>': <reason>."
+      },
+      {
+        "code": "M4100",
+        "rule": "generic-interface-no-match",
+        "severity": "error",
+        "message": "No specific procedure in generic interface '<genericName>' matches call: <reason>."
+      },
+      {
+        "code": "M4101",
+        "rule": "type-bound-procedure-error",
+        "severity": "error",
+        "message": "Type-bound procedure / OOP error for '<typeName>': <reason>."
+      },
+      {
+        "code": "M4102",
+        "rule": "bind-c-interoperability",
+        "severity": "warning",
+        "message": "BIND(C) interoperability warning for '<varName>' in '<procName>': <reason>."
+      },
+      {
+        "code": "M4103",
+        "rule": "do-concurrent-side-effect",
+        "severity": "error",
+        "message": "Side effect or image-control construct not allowed in DO CONCURRENT: <reason>."
+      },
+      {
+        "code": "M4104",
+        "rule": "common-type-size-mismatch",
+        "severity": "warning",
+        "message": "COMMON block '/<blockName>/' layout mismatch across program units: <reason>."
       }
     ]
   },
@@ -4792,6 +5128,290 @@
         "rule": "conflicting-longitudinal-actions",
         "severity": "error",
         "message": "Actor '<actor>' is targeted by concurrent conflicting speed and distance actions."
+      }
+    ]
+  },
+  {
+    "slug": "asam-osi",
+    "name": "ASAM OSI",
+    "packageName": "@modelscript/asam-osi",
+    "sources": [
+      "languages/asam-osi/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9751",
+        "rule": "malformed-osi-wire-or-json",
+        "severity": "error",
+        "message": "Malformed OSI protobuf wire frame or invalid JSON schema: <detail>."
+      },
+      {
+        "code": "M9752",
+        "rule": "missing-osi-version-or-timestamp",
+        "severity": "error",
+        "message": "OSI frame <frameIndex> is missing or has invalid '<missingField>'."
+      },
+      {
+        "code": "M9753",
+        "rule": "missing-host-vehicle",
+        "severity": "error",
+        "message": "OSI frame <frameIndex> host vehicle validation failed: <detail>."
+      },
+      {
+        "code": "M9754",
+        "rule": "duplicate-object-identifier",
+        "severity": "error",
+        "message": "Duplicate object Identifier <objectId> in OSI GroundTruth frame <frameIndex>."
+      },
+      {
+        "code": "M9755",
+        "rule": "non-monotonic-osi-timestamp",
+        "severity": "error",
+        "message": "Non-monotonic OSI frame timestamp at frame <frameIndex>: t=<currSec>s < tPrev=<prevSec>s."
+      },
+      {
+        "code": "M9756",
+        "rule": "non-finite-kinematics",
+        "severity": "error",
+        "message": "Non-finite numeric value (<value>) in '<fieldPath>' on object <objectId> at frame <frameIndex>."
+      },
+      {
+        "code": "M9757",
+        "rule": "non-positive-dimensions",
+        "severity": "error",
+        "message": "Non-positive bounding box dimensions on object <objectId> at frame <frameIndex>: <detail>."
+      },
+      {
+        "code": "M9758",
+        "rule": "invalid-iso8855-orientation",
+        "severity": "error",
+        "message": "Invalid ISO 8855 orientation angle '<axis>' (<rad> rad) outside [-2*PI, 2*PI] on object <objectId> at frame <frameIndex>."
+      },
+      {
+        "code": "M9759",
+        "rule": "unreferenced-lane-id",
+        "severity": "warning",
+        "message": "MovingObject <objectId> at frame <frameIndex> references unknown lane ID <laneId>."
+      },
+      {
+        "code": "M9760",
+        "rule": "empty-osi-trace",
+        "severity": "warning",
+        "message": "OSI trace contains 0 frames."
+      }
+    ]
+  },
+  {
+    "slug": "can-dbc",
+    "name": "CAN DBC",
+    "packageName": "@modelscript/can-dbc",
+    "sources": [
+      "languages/can-dbc/src/errors.ts"
+    ],
+    "cli": null,
+    "rules": [
+      {
+        "code": "M9601",
+        "rule": "duplicate-message-id",
+        "severity": "error",
+        "message": "Duplicate CAN message ID '<idHex>' detected for message '<msgName>'."
+      },
+      {
+        "code": "M9602",
+        "rule": "overlapping-signal-bits",
+        "severity": "error",
+        "message": "Overlapping signal bit range in message '<msgName>': signal '<sigB>' collides with '<sigA>' at bit <bitPos>."
+      },
+      {
+        "code": "M9603",
+        "rule": "signal-exceeds-dlc",
+        "severity": "error",
+        "message": "Signal '<sigName>' in message '<msgName>' accesses bit <bitPos>, exceeding frame DLC limit (<maxBits> bits)."
+      },
+      {
+        "code": "M9604",
+        "rule": "invalid-dlc",
+        "severity": "error",
+        "message": "Invalid DLC <dlc> in message '<msgName>'. Expected 0..8 bytes for CAN 2.0 or 0..64 bytes for CAN-FD."
+      },
+      {
+        "code": "M9605",
+        "rule": "unknown-ecu-node",
+        "severity": "error",
+        "message": "Unknown <role> ECU node '<nodeName>' referenced in '<contextName>' (not declared in BU_:)."
+      },
+      {
+        "code": "M9606",
+        "rule": "invalid-physical-range",
+        "severity": "error",
+        "message": "Invalid physical range [<minVal>|<maxVal>] on signal '<sigName>' in message '<msgName>': min > max."
+      },
+      {
+        "code": "M9607",
+        "rule": "invalid-scaling-or-bit-length",
+        "severity": "error",
+        "message": "Invalid scaling or bit length on signal '<sigName>' in message '<msgName>': <detail>."
+      },
+      {
+        "code": "M9608",
+        "rule": "duplicate-signal-name",
+        "severity": "error",
+        "message": "Duplicate signal name '<sigName>' in message '<msgName>'."
+      },
+      {
+        "code": "M9609",
+        "rule": "missing-mux-switch",
+        "severity": "error",
+        "message": "Multiplexed signal '<sigName>' in message '<msgName>' requires a multiplexer switch signal ('M')."
+      },
+      {
+        "code": "M9610",
+        "rule": "bus-utilization-warning",
+        "severity": "warning",
+        "message": "Estimated CAN bus utilization is <value>% at <baudrate> bps (exceeds 80% threshold)."
+      }
+    ]
+  },
+  {
+    "slug": "mcap",
+    "name": "MCAP",
+    "packageName": "@modelscript/mcap",
+    "sources": [
+      "languages/mcap/src/errors.ts"
+    ],
+    "cli": "msx mcap lint",
+    "rules": [
+      {
+        "code": "M9701",
+        "rule": "invalid-mcap-magic",
+        "severity": "error",
+        "message": "Invalid MCAP magic header or footer: <detail>."
+      },
+      {
+        "code": "M9702",
+        "rule": "truncated-mcap-record",
+        "severity": "error",
+        "message": "Truncated MCAP record or invalid record length: <detail>."
+      },
+      {
+        "code": "M9703",
+        "rule": "unsupported-chunk-compression",
+        "severity": "error",
+        "message": "Unsupported compression algorithm '<compression>' in MCAP Chunk record."
+      },
+      {
+        "code": "M9704",
+        "rule": "unknown-channel-id",
+        "severity": "error",
+        "message": "Message at index <msgIdx> references unknown channel ID <channelId>."
+      },
+      {
+        "code": "M9705",
+        "rule": "unknown-schema-id",
+        "severity": "error",
+        "message": "Channel <channelId> ('<topic>') references unknown schema ID <schemaId>."
+      },
+      {
+        "code": "M9706",
+        "rule": "non-monotonic-log-time",
+        "severity": "error",
+        "message": "Non-monotonic logTime on channel '<topic>' at message <msgIdx>: <logTime>ns < <prevLogTime>ns."
+      },
+      {
+        "code": "M9707",
+        "rule": "excessive-clock-skew",
+        "severity": "warning",
+        "message": "Excessive clock skew on channel '<topic>' at message <msgIdx>: |logTime - publishTime| = <skewNs>ns > <thresholdNs>ns."
+      },
+      {
+        "code": "M9708",
+        "rule": "sequence-dropout-gap",
+        "severity": "warning",
+        "message": "Message sequence/sampling dropout gap on channel '<topic>' at message <msgIdx>: <detail>."
+      },
+      {
+        "code": "M9709",
+        "rule": "non-finite-payload-field",
+        "severity": "error",
+        "message": "Non-finite numeric field '<fieldPath>' (<value>) in decoded payload on '<topic>' at message <msgIdx>."
+      },
+      {
+        "code": "M9710",
+        "rule": "empty-mcap-recording",
+        "severity": "warning",
+        "message": "MCAP recording contains 0 messages."
+      }
+    ]
+  },
+  {
+    "slug": "mdf4",
+    "name": "ASAM MDF4",
+    "packageName": "@modelscript/mdf4",
+    "sources": [
+      "languages/mdf4/src/errors.ts"
+    ],
+    "cli": "msx mdf4 lint",
+    "rules": [
+      {
+        "code": "M9651",
+        "rule": "invalid-mdf4-header",
+        "severity": "error",
+        "message": "Invalid MDF4 file header: <detail>."
+      },
+      {
+        "code": "M9652",
+        "rule": "truncated-or-invalid-link",
+        "severity": "error",
+        "message": "Truncated MDF4 block or out-of-bounds link: <detail>."
+      },
+      {
+        "code": "M9653",
+        "rule": "missing-master-channel",
+        "severity": "error",
+        "message": "Channel group '<groupLabel>' is missing a master or virtual_master time channel."
+      },
+      {
+        "code": "M9654",
+        "rule": "non-monotonic-time",
+        "severity": "error",
+        "message": "Non-monotonic master time channel '<channelName>' at sample <sampleIdx>: t=<tCurr> < tPrev=<tPrev>."
+      },
+      {
+        "code": "M9655",
+        "rule": "duplicate-channel-name",
+        "severity": "error",
+        "message": "Duplicate channel name '<channelName>' in channel group '<groupLabel>'."
+      },
+      {
+        "code": "M9656",
+        "rule": "invalid-bit-layout",
+        "severity": "error",
+        "message": "Invalid bit count or bit offset on channel '<channelName>': <detail>."
+      },
+      {
+        "code": "M9657",
+        "rule": "invalid-conversion-block",
+        "severity": "error",
+        "message": "Unsupported or malformed channel conversion (##CC) block on channel '<channelName>': <detail>."
+      },
+      {
+        "code": "M9658",
+        "rule": "non-finite-sample",
+        "severity": "error",
+        "message": "Non-finite sample (<value>) detected in channel '<channelName>' at index <sampleIdx>."
+      },
+      {
+        "code": "M9659",
+        "rule": "excessive-sampling-jitter",
+        "severity": "warning",
+        "message": "Sampling jitter / dropout ratio (<value>x) on master channel '<channelName>' exceeds threshold (<threshold>x)."
+      },
+      {
+        "code": "M9660",
+        "rule": "empty-channel-group",
+        "severity": "warning",
+        "message": "Channel group '<groupLabel>' contains 0 samples."
       }
     ]
   },
@@ -7602,6 +8222,12 @@
         "message": "Symbol '<symbolRef>' references lib_id '<libId>' which is not defined in lib_symbols."
       },
       {
+        "code": "K2004",
+        "rule": "kicad-unannotated-refdes",
+        "severity": "warning",
+        "message": "Component '<refDes>' is unannotated."
+      },
+      {
         "code": "K3001",
         "rule": "kicad-erc-output-conflict",
         "severity": "error",
@@ -7618,6 +8244,42 @@
         "rule": "kicad-erc-undriven-power-in",
         "severity": "warning",
         "message": "ERC power pin '<pinRef>' on net '<netName>' is not driven by a power_out pin or PWR_FLAG."
+      },
+      {
+        "code": "K3004",
+        "rule": "kicad-erc-pin-conflict",
+        "severity": "error",
+        "message": "ERC pin conflict on net '<netName>': incompatible pins (<detail>) connected together."
+      },
+      {
+        "code": "K3005",
+        "rule": "kicad-erc-undriven-input",
+        "severity": "warning",
+        "message": "ERC input pin '<pinRef>' on net '<netName>' has no driver."
+      },
+      {
+        "code": "K3006",
+        "rule": "kicad-erc-no-connect-connected",
+        "severity": "warning",
+        "message": "ERC no_connect marker on '<pinRef>' is connected to net '<netName>'."
+      },
+      {
+        "code": "K3007",
+        "rule": "kicad-erc-off-grid",
+        "severity": "warning",
+        "message": "ERC pin or wire '<target>' is off the <gridMm> mm schematic grid."
+      },
+      {
+        "code": "K3008",
+        "rule": "kicad-erc-unmatched-sheet-pin",
+        "severity": "error",
+        "message": "Sheet '<sheetName>' pin '<pinName>' has no matching hierarchical_label in '<sheetFile>'."
+      },
+      {
+        "code": "K3009",
+        "rule": "kicad-incomplete-multi-unit",
+        "severity": "warning",
+        "message": "Multi-unit symbol '<refDes>' (<libId>) is missing unit(s): placed [<presentUnits>], expected [<expectedUnits>]."
       },
       {
         "code": "K4001",
@@ -7642,6 +8304,18 @@
         "rule": "kicad-missing-edge-cuts-outline",
         "severity": "warning",
         "message": "Board is missing a closed outline on layer 'Edge.Cuts'."
+      },
+      {
+        "code": "K5002",
+        "rule": "kicad-diff-pair-skew",
+        "severity": "warning",
+        "message": "Differential pair '<pairName>' length skew <value> mm exceeds maximum <value> mm."
+      },
+      {
+        "code": "K5003",
+        "rule": "kicad-unpoured-copper-zone",
+        "severity": "warning",
+        "message": "Copper zone on '<layer>' (net '<netName>') has no filled polygons (unpoured)."
       }
     ]
   },

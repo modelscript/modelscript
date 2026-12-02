@@ -224,6 +224,9 @@
       "path": "../../packages/runtime"
     },
     {
+      "path": "../../packages/scada"
+    },
+    {
       "path": "../../languages/sbml"
     },
     {

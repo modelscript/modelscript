@@ -267,7 +267,7 @@ export function reconcileModelicaCstDiagnostics<T extends CstDiagnosticLike>(
     }
 
     if (codeNum === 4006 && (hasCst4033 || hasLint4033)) return false;
-    if (codeNum === 4042 && (hasCst4017 || hasArena4017)) return false;
+    if (codeNum === 4042 && (hasCst4017 || hasArena4017 || hasEngineOrArenaCode(4035))) return false;
     if (msg.startsWith("Array shape mismatch:")) return false;
 
     if (codeNum === 4037 && hasArenaResult && (hasEngineOrArenaCode(4037) || !hasArenaError)) {

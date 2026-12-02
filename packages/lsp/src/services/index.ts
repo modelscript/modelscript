@@ -13,6 +13,8 @@ export {
 export * from "./diagram-service.js";
 export * from "./document-manager.js";
 export * from "./parser-service.js";
+export * from "./polyglot-ffi-verifier.js";
+export * from "./polyglot-workspace-verifier.js";
 export * from "./probabilistic-verdict-service.js";
 export * from "./reasoner-service.js";
 export * from "./server-lifecycle.js";

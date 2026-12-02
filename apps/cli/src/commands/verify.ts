@@ -60,6 +60,15 @@ interface VerifyArgs {
   fix?: boolean | undefined;
   flattener?: "ts" | "wasm" | "hybrid" | "diff" | undefined;
   publishTo?: string | undefined;
+  misra?: boolean | undefined;
+  compileCommands?: string | undefined;
+  level?: number | undefined;
+  cegar?: boolean | undefined;
+  acsl?: boolean | undefined;
+  proofManifest?: string | undefined;
+  equiv?: boolean | undefined;
+  eps?: number | undefined;
+  closedLoop?: boolean | undefined;
 }
 
 export const Verify: CommandModule<{}, VerifyArgs> = {
@@ -232,6 +241,51 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
         description:
           "publish verification run evidence to a remote ALM dependency in modelscript.yaml (package name or 'all')",
         type: "string",
+      })
+      .option("misra", {
+        description: "run MISRA C:2012/2023 compliance analysis with Green/Red/Orange/Gray tallies and deviations",
+        type: "boolean",
+        default: false,
+      })
+      .option("compile-commands", {
+        description: "path to Clang/CMake compile_commands.json to ingest C translation units and -D/-I flags",
+        type: "string",
+      })
+      .option("level", {
+        description:
+          "verification ladder depth: 0=fast, 1=ownership+FFI (default), 2=+CEGAR, 3=+ACSL+dimensional+manifest",
+        type: "number",
+        choices: [0, 1, 2, 3],
+      })
+      .option("cegar", {
+        description: "enable CFG -> CHC CEGAR refinement (Orange -> Green/Red)",
+        type: "boolean",
+        default: false,
+      })
+      .option("acsl", {
+        description: "enable inline ACSL contract and termination verification for C and Fortran",
+        type: "boolean",
+        default: false,
+      })
+      .option("proof-manifest", {
+        description: "write SHA-256 tamper-evident proof manifest JSON to specified file path",
+        type: "string",
+      })
+      .option("equiv", {
+        description: "verify relational equivalence |ref(x) - target(x)| <= eps across two C/Fortran/Modelica files",
+        type: "boolean",
+        default: false,
+      })
+      .option("eps", {
+        description: "maximum allowable tolerance epsilon for --equiv relational verification",
+        type: "number",
+        default: 1e-4,
+      })
+      .option("closed-loop", {
+        description:
+          "verify closed-loop safety of a Modelica plant coupled with a C/Fortran controller and emit ProofManifest",
+        type: "boolean",
+        default: false,
       }) as unknown as Argv<VerifyArgs>;
   },
 
@@ -252,11 +306,347 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
         target.endsWith(".urdf") ||
         target.endsWith(".step") ||
         target.endsWith(".stp") ||
+        /\.(c|f90|f95|f03|f08|f77|f|for|v|sv|st|vhd|vhdl|lus|dbc|s|asm|a429|arinc429|c37118|gcode|nc|mdl)$/i.test(
+          target,
+        ) ||
         target.includes("/") ||
         target.includes("\\"))
     ) {
       paths.unshift(target);
       target = undefined;
+    }
+
+    if (args.compileCommands) {
+      const ccPath = path.resolve(process.cwd(), args.compileCommands);
+      if (!fs.existsSync(ccPath)) {
+        console.error(`Error: compile_commands.json not found: ${ccPath}`);
+        process.exitCode = 1;
+        return;
+      }
+      const { parseCompileCommands, resolveCompileCommandsTargets } = await import("@modelscript/c");
+      const entries = parseCompileCommands(fs.readFileSync(ccPath, "utf-8"));
+      const targets = resolveCompileCommandsTargets(entries);
+      for (const t of targets) {
+        if (!paths.includes(t.uri)) {
+          paths.push(t.uri);
+        }
+      }
+    }
+
+    // Mode A: Relational kernel equivalence (--equiv refFile targetFile [--eps 1e-4])
+    if (args.equiv) {
+      if (paths.length !== 2) {
+        console.error("Error: --equiv requires exactly 2 input files (reference and target).");
+        process.exitCode = 1;
+        return;
+      }
+      const refPath = path.resolve(process.cwd(), paths[0] ?? "");
+      const targetPath = path.resolve(process.cwd(), paths[1] ?? "");
+      if (!fs.existsSync(refPath) || !fs.existsSync(targetPath)) {
+        console.error(`Error: --equiv input file not found.`);
+        process.exitCode = 1;
+        return;
+      }
+      const refSrc = fs.readFileSync(refPath, "utf-8");
+      const targetSrc = fs.readFileSync(targetPath, "utf-8");
+      const extractKernelByExt = async (filePath: string, source: string): Promise<string> => {
+        const ext = path.extname(filePath).toLowerCase();
+        if (ext === ".s" || ext === ".asm") {
+          const { extractAsmKernelExpr } = await import("@modelscript/asm");
+          return extractAsmKernelExpr(source).outputExpr;
+        }
+        if (ext === ".mdl") {
+          const { extractSimulinkKernelSpec } = await import("@modelscript/simulink");
+          return extractSimulinkKernelSpec(source).outputExpr;
+        }
+        return extractScalarKernelExpr(source);
+      };
+      const refExpr = await extractKernelByExt(refPath, refSrc);
+      const targetExpr = await extractKernelByExt(targetPath, targetSrc);
+      const bounds = extractKernelBoundsFromSources([refSrc, targetSrc], `${refExpr} ${targetExpr}`);
+      const epsilon = args.eps ?? 1e-4;
+
+      const { verifyKernelEquivalence } = await import("@modelscript/runtime");
+      const equivRes = verifyKernelEquivalence(refExpr, targetExpr, bounds, epsilon);
+
+      const payload = {
+        mode: "equiv",
+        reference: paths[0],
+        target: paths[1],
+        refExpr,
+        targetExpr,
+        bounds,
+        ...equivRes,
+      };
+      if (args.format === "json") {
+        const jsonOut = JSON.stringify(payload, null, 2);
+        console.log(jsonOut);
+        if (args.report) fs.writeFileSync(path.resolve(process.cwd(), args.report), jsonOut, "utf-8");
+      } else {
+        console.log(`\n=== ModelScript Relational Equivalence (${equivRes.status}) ===`);
+        console.log(`Reference: ${refExpr}`);
+        console.log(`Target:    ${targetExpr}`);
+        console.log(`Summary:   ${equivRes.summary}`);
+        if (args.report) {
+          fs.writeFileSync(path.resolve(process.cwd(), args.report), JSON.stringify(payload, null, 2), "utf-8");
+        }
+      }
+      if (!equivRes.verified) process.exitCode = 1;
+      return;
+    }
+
+    // Mode B: Closed-loop controller + plant verification (--closed-loop plant.mo|plant.mdl controller.c)
+    if (args.closedLoop) {
+      if (paths.length < 2) {
+        console.error("Error: --closed-loop requires a Modelica/Simulink plant (.mo/.mdl) and a controller.");
+        process.exitCode = 1;
+        return;
+      }
+      const resolvedFiles = paths.map((p) => {
+        const abs = path.resolve(process.cwd(), p);
+        if (!fs.existsSync(abs)) throw new Error(`File not found: ${abs}`);
+        return { rel: p, abs, ext: path.extname(abs).toLowerCase(), source: fs.readFileSync(abs, "utf-8") };
+      });
+      const plantFile = resolvedFiles.find((f) => f.ext === ".mo" || f.ext === ".mdl");
+      const ctrlFile = resolvedFiles.find((f) => f !== plantFile);
+      if (!plantFile || !ctrlFile) {
+        console.error(
+          "Error: --closed-loop requires one .mo/.mdl plant file and one controller (.c/.f90/.lus/.st) file.",
+        );
+        process.exitCode = 1;
+        return;
+      }
+
+      let closedLoopInput: import("@modelscript/runtime").ClosedLoopVerificationInput;
+      if (plantFile.ext === ".mdl") {
+        const { extractSimulinkClosedLoopPlant } = await import("@modelscript/simulink");
+        const simPlant = extractSimulinkClosedLoopPlant(plantFile.source);
+        closedLoopInput = buildClosedLoopFromPlantSpec(simPlant, ctrlFile.source);
+      } else {
+        closedLoopInput = buildClosedLoopInputFromFiles(plantFile.source, ctrlFile.source);
+      }
+      const { verifyClosedLoopControllerPlant } = await import("@modelscript/runtime");
+      const clRes = verifyClosedLoopControllerPlant(closedLoopInput);
+
+      const payload = {
+        mode: "closed-loop",
+        plant: plantFile.rel,
+        controller: ctrlFile.rel,
+        ...clRes,
+      };
+      if (args.proofManifest) {
+        fs.writeFileSync(
+          path.resolve(process.cwd(), args.proofManifest),
+          JSON.stringify(clRes.manifest, null, 2),
+          "utf-8",
+        );
+      }
+      if (args.format === "json") {
+        const jsonOut = JSON.stringify(payload, null, 2);
+        console.log(jsonOut);
+        if (args.report) fs.writeFileSync(path.resolve(process.cwd(), args.report), jsonOut, "utf-8");
+      } else {
+        console.log(`\n=== ModelScript Closed-Loop Safety (${clRes.status}) ===`);
+        console.log(`Plant: ${plantFile.rel} | Controller: ${ctrlFile.rel}`);
+        console.log(`Digest: ${clRes.digest}`);
+        console.log(`Summary: ${clRes.summary}`);
+        if (args.report) {
+          fs.writeFileSync(path.resolve(process.cwd(), args.report), JSON.stringify(payload, null, 2), "utf-8");
+        }
+      }
+      if (!clRes.verified) process.exitCode = 1;
+      return;
+    }
+
+    // Standalone formal verification for C, Fortran, Verilog, VHDL, ST, Lustre, CAN-DBC, ASM, ARINC429, C37.118, G-Code, and Simulink files
+    const STANDALONE_FORMAL_RE =
+      /\.(c|f90|f95|f03|f08|f77|f|for|v|sv|st|vhd|vhdl|lus|dbc|s|asm|a429|arinc429|c37118|gcode|nc|mdl)$/i;
+    if (!args.coordinator && paths.length > 0 && paths.every((p) => STANDALONE_FORMAL_RE.test(p))) {
+      type CliFormalLang =
+        | "c"
+        | "fortran"
+        | "modelica"
+        | "verilog"
+        | "vhdl"
+        | "plcopen"
+        | "sysml2"
+        | "lustre"
+        | "can-dbc"
+        | "asm"
+        | "arinc429"
+        | "c37118"
+        | "gcode"
+        | "simulink";
+      interface StandaloneFormalDiag {
+        file: string;
+        language: CliFormalLang;
+        code: string;
+        severity: "error" | "warning";
+        line: number;
+        message: string;
+      }
+
+      const fileResults: Array<{
+        file: string;
+        language: CliFormalLang;
+        verified: boolean;
+        diagnostics: StandaloneFormalDiag[];
+        misraReport?: unknown;
+      }> = [];
+
+      const { inferPolyglotWorkspaceLanguage, verifyPolyglotWorkspace } = await import("@modelscript/lsp");
+      const workspaceInputs: Array<{
+        uri: string;
+        source: string;
+        file: string;
+        language: CliFormalLang;
+      }> = [];
+
+      for (const p of paths) {
+        const resolved = path.resolve(process.cwd(), p);
+        if (!fs.existsSync(resolved)) {
+          console.error(`Error: File not found: ${resolved}`);
+          process.exitCode = 1;
+          return;
+        }
+        const source = fs.readFileSync(resolved, "utf-8");
+        const language = inferPolyglotWorkspaceLanguage(resolved);
+        if (language) {
+          workspaceInputs.push({ uri: resolved, source, file: p, language });
+        }
+      }
+
+      const parsedLevel =
+        args.level === 0 || args.level === 1 || args.level === 2 || args.level === 3 ? args.level : undefined;
+      const wsRes = verifyPolyglotWorkspace(
+        workspaceInputs.map((w) => ({ uri: w.uri, source: w.source, language: w.language })),
+        {
+          ...(parsedLevel !== undefined ? { level: parsedLevel } : {}),
+          ...(args.cegar ? { cegar: true } : {}),
+          ...(args.acsl ? { acsl: true } : {}),
+          ...(args.proofManifest ? { generateProofManifest: true } : {}),
+        },
+      );
+
+      let misraMod: typeof import("@modelscript/c") | undefined;
+      if (args.misra) {
+        misraMod = await import("@modelscript/c");
+      }
+
+      for (const w of workspaceInputs) {
+        const rawDiags = wsRes.diagnosticsByFile.get(w.uri) ?? [];
+        const diags: StandaloneFormalDiag[] = rawDiags.map((d) => ({
+          file: w.file,
+          language: d.language,
+          code: d.code,
+          severity: d.severity,
+          line: d.line,
+          message: d.message,
+        }));
+
+        if (args.misra && misraMod && w.language === "c") {
+          const semRep = misraMod.verifyMisraSemanticRules(w.source);
+          for (const sd of semRep.diagnostics) {
+            diags.push({
+              file: w.file,
+              language: "c",
+              code: sd.code,
+              severity: sd.severity === "error" ? "error" : "warning",
+              line: sd.line,
+              message: sd.message,
+            });
+          }
+          const ppDiags = misraMod.verifyMisraPreprocessor(w.source);
+          for (const pd of ppDiags) {
+            diags.push({
+              file: w.file,
+              language: "c",
+              code: pd.code,
+              severity: pd.severity,
+              line: pd.line,
+              message: pd.message,
+            });
+          }
+          const concRep = misraMod.verifyEmbeddedConcurrency(w.source);
+          for (const cd of concRep.diagnostics) {
+            diags.push({
+              file: w.file,
+              language: "c",
+              code: cd.code,
+              severity: cd.severity === "error" ? "error" : "warning",
+              line: cd.line,
+              message: cd.message,
+            });
+          }
+
+          const complianceReport = misraMod.buildMisraComplianceReport(w.source, diags, { fileUri: w.file });
+          const activeDiags: StandaloneFormalDiag[] = complianceReport.activeFindings.map((f) => ({
+            file: w.file,
+            language: "c",
+            code: f.code,
+            severity: f.severity === "error" ? "error" : "warning",
+            line: f.line,
+            message: f.message,
+          }));
+          fileResults.push({
+            file: w.file,
+            language: w.language,
+            verified: complianceReport.isCompliant,
+            diagnostics: activeDiags,
+            misraReport: args.format === "sarif" ? misraMod.toMisraSarif(complianceReport, w.file) : complianceReport,
+          });
+          continue;
+        }
+
+        fileResults.push({ file: w.file, language: w.language, verified: diags.length === 0, diagnostics: diags });
+      }
+
+      const overallVerified = fileResults.every((r) => r.verified);
+      const totalDiagnostics = fileResults.reduce((acc, r) => acc + r.diagnostics.length, 0);
+      const payload = {
+        verified: overallVerified,
+        level: wsRes.level,
+        totalDiagnostics,
+        files: fileResults,
+        ...(wsRes.cegarReport !== undefined ? { cegarReport: wsRes.cegarReport } : {}),
+        ...(wsRes.acslResults !== undefined ? { acslResults: wsRes.acslResults } : {}),
+        ...(wsRes.proofManifest !== undefined ? { proofManifest: wsRes.proofManifest } : {}),
+      };
+
+      if (args.proofManifest && wsRes.proofManifest) {
+        fs.writeFileSync(
+          path.resolve(process.cwd(), args.proofManifest),
+          JSON.stringify(wsRes.proofManifest, null, 2),
+          "utf-8",
+        );
+      }
+
+      if (args.format === "json" || args.format === "sarif") {
+        const sarifReports = fileResults.map((r) => r.misraReport).filter((r) => r !== undefined);
+        const outObj = args.format === "sarif" && sarifReports.length === 1 ? sarifReports[0] : payload;
+        const jsonOut = JSON.stringify(outObj, null, 2);
+        console.log(jsonOut);
+        if (args.report) {
+          fs.writeFileSync(path.resolve(process.cwd(), args.report), jsonOut, "utf-8");
+        }
+      } else {
+        console.log(`\n=== ModelScript Formal Verification ===`);
+        for (const fr of fileResults) {
+          const status = fr.verified ? "VERIFIED" : "VIOLATIONS";
+          console.log(`[${status}] ${fr.file} (${fr.language}, ${fr.diagnostics.length} diagnostic(s))`);
+          for (const d of fr.diagnostics) {
+            console.log(`  ${d.file}:${d.line} [${d.severity.toUpperCase()}] [${d.code}] ${d.message}`);
+          }
+        }
+        if (args.report) {
+          fs.writeFileSync(path.resolve(process.cwd(), args.report), JSON.stringify(payload, null, 2), "utf-8");
+        }
+      }
+
+      if (!overallVerified) {
+        process.exitCode = 1;
+      }
+      return;
     }
 
     const hasPolyglotCaeFiles = paths.some((p) => /\.(scad|inp|cfd|urdf|step|stp)$/i.test(p));
@@ -975,3 +1365,357 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     }
   },
 };
+
+function extractScalarKernelExpr(source: string): string {
+  const lines = source
+    .split(/\r?\n/)
+    .map((l) =>
+      l
+        .replace(/\/\/.*$/, "")
+        .replace(/!.*$/, "")
+        .replace(/--.*$/, "")
+        .trim(),
+    )
+    .filter((l) => l.length > 0 && !l.startsWith("/*") && !l.startsWith("*") && !l.startsWith("(*"));
+
+  // Check for C `return <expr>;`
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const rm = /^return\s+([^;]+);?$/i.exec(lines[i] ?? "");
+    if (rm?.[1]) return rm[1].trim();
+  }
+
+  // Check for Fortran function result `<fnName> = <expr>`, Lustre `out = <expr>;`, or ST `out := <expr>;`
+  const fnMatch = /\b(?:function|model|block|node|program)\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(source);
+  const fnName = fnMatch?.[1]?.toLowerCase();
+  let lastAssignExpr: string | undefined;
+  for (const line of lines) {
+    if (
+      /^(?:real|integer|double|float|int|input|output|parameter|implicit|end|subroutine|function|model|equation|node|returns|var|let|tel|program|assert)\b/i.test(
+        line,
+      )
+    ) {
+      continue;
+    }
+    const am = /^([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*([^;]+?)\s*;?$/.exec(line);
+    if (am?.[1] && am[2]) {
+      if (fnName && am[1].toLowerCase() === fnName) {
+        return am[2].trim();
+      }
+      lastAssignExpr = am[2].trim();
+    }
+  }
+  return lastAssignExpr ?? "0";
+}
+
+function extractKernelBoundsFromSources(
+  sources: readonly string[],
+  combinedExpr: string,
+): Array<{ variable: string; min: number; max: number }> {
+  const boundsMap = new Map<string, { min: number; max: number }>();
+  const ensure = (v: string): { min: number; max: number } => {
+    const cur = boundsMap.get(v) ?? { min: -Infinity, max: Infinity };
+    boundsMap.set(v, cur);
+    return cur;
+  };
+
+  for (const src of sources) {
+    // Modelica `Real x(min = a, max = b)`
+    const moRe = /\bReal\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]+)\)/g;
+    for (const m of src.matchAll(moRe)) {
+      if (!m[1] || !m[2]) continue;
+      const b = ensure(m[1]);
+      const minM = /\bmin\s*=\s*(-?\d+(?:\.\d+)?)/.exec(m[2]);
+      const maxM = /\bmax\s*=\s*(-?\d+(?:\.\d+)?)/.exec(m[2]);
+      if (minM?.[1]) b.min = Math.max(b.min, parseFloat(minM[1]));
+      if (maxM?.[1]) b.max = Math.min(b.max, parseFloat(maxM[1]));
+    }
+
+    // ACSL / Fortran bounds: `x >= a`, `x <= b`
+    const cmpRe = /\b([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)/g;
+    for (const m of src.matchAll(cmpRe)) {
+      const v = m[1];
+      const op = m[2];
+      const val = m[3] ? parseFloat(m[3]) : NaN;
+      if (!v || !op || !Number.isFinite(val)) continue;
+      if (v === "result") continue;
+      const b = boundsMap.get(v);
+      if (!b && !new RegExp(`\\b${v}\\b`).test(combinedExpr)) continue;
+      const entry = ensure(v);
+      if (op === ">=" || op === ">") entry.min = Math.max(entry.min, val);
+      if (op === "<=" || op === "<") entry.max = Math.min(entry.max, val);
+    }
+  }
+
+  // Ensure every identifier in combinedExpr has finite bounds
+  const idents = combinedExpr.match(/\b[A-Za-z_][A-Za-z0-9_]*\b/g) ?? [];
+  for (const id of idents) {
+    if (!boundsMap.has(id)) {
+      boundsMap.set(id, { min: -10, max: 10 });
+    }
+  }
+
+  return Array.from(boundsMap.entries()).map(([variable, b]) => ({
+    variable,
+    min: Number.isFinite(b.min) ? b.min : -10,
+    max: Number.isFinite(b.max) ? b.max : 10,
+  }));
+}
+
+type RuntimeExprNode = import("@modelscript/runtime").ExprNode;
+type RuntimeNonlinearConstraint = import("@modelscript/runtime").NonlinearConstraint;
+
+function parseSimpleExprToNode(raw: string): RuntimeExprNode {
+  const tokens = raw.match(/\d+(?:\.\d+)?|[A-Za-z_][A-Za-z0-9_]*|[+\-*/()]/g) ?? [];
+  let pos = 0;
+
+  const parsePrimary = (): RuntimeExprNode => {
+    const tok = tokens[pos];
+    if (tok === "(") {
+      pos++;
+      const inner = parseAddSub();
+      if (tokens[pos] === ")") pos++;
+      return inner;
+    }
+    if (tok === "-") {
+      pos++;
+      const inner = parsePrimary();
+      return inner.kind === "const" ? { kind: "const", value: -inner.value } : { kind: "neg", child: inner };
+    }
+    if (tok !== undefined && /^\d/.test(tok)) {
+      pos++;
+      return { kind: "const", value: parseFloat(tok) };
+    }
+    if (tok !== undefined && /^[A-Za-z_]/.test(tok)) {
+      pos++;
+      return { kind: "var", name: tok };
+    }
+    return { kind: "const", value: 0 };
+  };
+
+  const parseMulDiv = (): RuntimeExprNode => {
+    let left = parsePrimary();
+    while (tokens[pos] === "*" || tokens[pos] === "/") {
+      const op = tokens[pos];
+      pos++;
+      const right = parsePrimary();
+      left = op === "*" ? { kind: "mul", left, right } : { kind: "div", left, right };
+    }
+    return left;
+  };
+
+  const parseAddSub = (): RuntimeExprNode => {
+    let left = parseMulDiv();
+    while (tokens[pos] === "+" || tokens[pos] === "-") {
+      const op = tokens[pos];
+      pos++;
+      const right = parseMulDiv();
+      left = op === "+" ? { kind: "add", left, right } : { kind: "sub", left, right };
+    }
+    return left;
+  };
+
+  return parseAddSub();
+}
+
+function buildClosedLoopFromPlantSpec(
+  spec: {
+    stateVar: string;
+    ctrlVar: string;
+    stateInit: number;
+    nextExpr: string;
+    safeMin?: number | undefined;
+    safeMax?: number | undefined;
+  },
+  ctrlSource: string,
+): import("@modelscript/runtime").ClosedLoopVerificationInput {
+  const { stateVar, ctrlVar, stateInit, nextExpr, safeMin, safeMax } = spec;
+  const nextNode = parseSimpleExprToNode(nextExpr);
+  const plantTransition: RuntimeNonlinearConstraint[] = [
+    {
+      expr: {
+        kind: "sub",
+        left: { kind: "var", name: `${stateVar}_prime` },
+        right: nextNode,
+      },
+      rel: "==",
+      rhs: 0,
+    },
+  ];
+
+  const ctrlAssumptions: RuntimeNonlinearConstraint[] = [];
+  const ctrlTransition: RuntimeNonlinearConstraint[] = [];
+  const boundRe = new RegExp(`\\b${ctrlVar}\\s*(>=|<=)\\s*(-?\\d+(?:\\.\\d+)?)`, "g");
+  for (const bm of ctrlSource.matchAll(boundRe)) {
+    if (bm[1] && bm[2]) {
+      ctrlAssumptions.push({
+        expr: { kind: "var", name: ctrlVar },
+        rel: bm[1] as ">=" | "<=",
+        rhs: parseFloat(bm[2]),
+      });
+    }
+  }
+  const ctrlReturnM = /return\s+([^;]+);/.exec(ctrlSource);
+  const ctrlAssignM = new RegExp(`\\b${ctrlVar}\\s*:?=\\s*([^;\\n]+);?`).exec(ctrlSource);
+  const ctrlLawStr = ctrlAssignM?.[1]?.trim() ?? ctrlReturnM?.[1]?.trim();
+  if (ctrlAssumptions.length === 0 && ctrlLawStr) {
+    ctrlTransition.push({
+      expr: {
+        kind: "sub",
+        left: { kind: "var", name: ctrlVar },
+        right: parseSimpleExprToNode(ctrlLawStr),
+      },
+      rel: "==",
+      rhs: 0,
+    });
+  }
+
+  const safetyInvariant: RuntimeNonlinearConstraint[] = [];
+  if (safeMin !== undefined) {
+    safetyInvariant.push({ expr: { kind: "var", name: stateVar }, rel: ">=", rhs: safeMin });
+  }
+  if (safeMax !== undefined) {
+    safetyInvariant.push({ expr: { kind: "var", name: stateVar }, rel: "<=", rhs: safeMax });
+  }
+  if (safetyInvariant.length === 0) {
+    safetyInvariant.push(
+      { expr: { kind: "var", name: stateVar }, rel: ">=", rhs: -10 },
+      { expr: { kind: "var", name: stateVar }, rel: "<=", rhs: 10 },
+    );
+  }
+
+  return {
+    name: "PolyglotClosedLoop",
+    controller: {
+      name: "Controller",
+      inputs: [stateVar],
+      outputs: [ctrlVar],
+      assumptions: ctrlAssumptions,
+      transition: ctrlTransition,
+    },
+    plant: {
+      name: "Plant",
+      inputs: [ctrlVar],
+      states: [stateVar],
+      init: [{ expr: { kind: "var", name: stateVar }, rel: "==", rhs: stateInit }],
+      transition: plantTransition,
+    },
+    safetyInvariant,
+  };
+}
+
+function buildClosedLoopInputFromFiles(
+  moSource: string,
+  ctrlSource: string,
+): import("@modelscript/runtime").ClosedLoopVerificationInput {
+  let stateVar = "x";
+  let stateInit = 0;
+  let safeMin: number | undefined;
+  let safeMax: number | undefined;
+  let ctrlVar = "u";
+
+  const moDeclRe = /\b(?:(input|output)\s+)?Real\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(([^)]*)\))?/g;
+  for (const m of moSource.matchAll(moDeclRe)) {
+    const dir = m[1]?.toLowerCase();
+    const name = m[2];
+    const attrs = m[3] ?? "";
+    if (!name) continue;
+    if (dir === "input") {
+      ctrlVar = name;
+    } else {
+      stateVar = name;
+      const startM = /\bstart\s*=\s*(-?\d+(?:\.\d+)?)/.exec(attrs);
+      if (startM?.[1]) stateInit = parseFloat(startM[1]);
+      const minM = /\bmin\s*=\s*(-?\d+(?:\.\d+)?)/.exec(attrs);
+      if (minM?.[1]) safeMin = parseFloat(minM[1]);
+      const maxM = /\bmax\s*=\s*(-?\d+(?:\.\d+)?)/.exec(attrs);
+      if (maxM?.[1]) safeMax = parseFloat(maxM[1]);
+    }
+  }
+
+  // Extract plant transition `x_next = <expr>` or `x_prime = <expr>` or `der(x) = <expr>`
+  let nextExprStr = `${stateVar} + ${ctrlVar}`;
+  const nextRe = new RegExp(`(?:next\\(${stateVar}\\)|${stateVar}_next|${stateVar}_prime)\\s*=\\s*([^;]+);`);
+  const nm = nextRe.exec(moSource);
+  if (nm?.[1]) {
+    nextExprStr = nm[1].trim();
+  } else {
+    const derM = new RegExp(`\\bder\\(${stateVar}\\)\\s*=\\s*([^;]+);`).exec(moSource);
+    if (derM?.[1]) {
+      nextExprStr = `${stateVar} + 0.1 * (${derM[1].trim()})`;
+    }
+  }
+
+  const nextNode = parseSimpleExprToNode(nextExprStr);
+  const plantTransition: RuntimeNonlinearConstraint[] = [
+    {
+      expr: {
+        kind: "sub",
+        left: { kind: "var", name: `${stateVar}_prime` },
+        right: nextNode,
+      },
+      rel: "==",
+      rhs: 0,
+    },
+  ];
+
+  // Extract controller bounds / transition from C, Fortran, Lustre, or IEC 61131-3 ST source
+  const ctrlAssumptions: RuntimeNonlinearConstraint[] = [];
+  const ctrlTransition: RuntimeNonlinearConstraint[] = [];
+  const boundRe = new RegExp(`\\b${ctrlVar}\\s*(>=|<=)\\s*(-?\\d+(?:\\.\\d+)?)`, "g");
+  for (const bm of ctrlSource.matchAll(boundRe)) {
+    if (bm[1] && bm[2]) {
+      ctrlAssumptions.push({
+        expr: { kind: "var", name: ctrlVar },
+        rel: bm[1] as ">=" | "<=",
+        rhs: parseFloat(bm[2]),
+      });
+    }
+  }
+  const ctrlReturnM = /return\s+([^;]+);/.exec(ctrlSource);
+  const ctrlAssignM = new RegExp(`\\b${ctrlVar}\\s*:?=\\s*([^;\\n]+);?`).exec(ctrlSource);
+  const ctrlLawStr = ctrlAssignM?.[1]?.trim() ?? ctrlReturnM?.[1]?.trim();
+  if (ctrlAssumptions.length === 0 && ctrlLawStr) {
+    ctrlTransition.push({
+      expr: {
+        kind: "sub",
+        left: { kind: "var", name: ctrlVar },
+        right: parseSimpleExprToNode(ctrlLawStr),
+      },
+      rel: "==",
+      rhs: 0,
+    });
+  }
+
+  const safetyInvariant: RuntimeNonlinearConstraint[] = [];
+  if (safeMin !== undefined) {
+    safetyInvariant.push({ expr: { kind: "var", name: stateVar }, rel: ">=", rhs: safeMin });
+  }
+  if (safeMax !== undefined) {
+    safetyInvariant.push({ expr: { kind: "var", name: stateVar }, rel: "<=", rhs: safeMax });
+  }
+  if (safetyInvariant.length === 0) {
+    safetyInvariant.push(
+      { expr: { kind: "var", name: stateVar }, rel: ">=", rhs: -10 },
+      { expr: { kind: "var", name: stateVar }, rel: "<=", rhs: 10 },
+    );
+  }
+
+  return {
+    name: "PolyglotClosedLoop",
+    controller: {
+      name: "Controller",
+      inputs: [stateVar],
+      outputs: [ctrlVar],
+      assumptions: ctrlAssumptions,
+      transition: ctrlTransition,
+    },
+    plant: {
+      name: "Plant",
+      inputs: [ctrlVar],
+      states: [stateVar],
+      init: [{ expr: { kind: "var", name: stateVar }, rel: "==", rhs: stateInit }],
+      transition: plantTransition,
+    },
+    safetyInvariant,
+  };
+}

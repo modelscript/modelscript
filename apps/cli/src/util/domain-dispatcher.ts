@@ -69,6 +69,8 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
   automationml: async () => (await import("../commands/automationml.js")).AutomationMLCommand,
   autosar: async () => (await import("../commands/autosar.js")).AutosarCommand,
   c: async () => (await import("../commands/c.js")).CCommand,
+  "can-dbc": async () => (await import("../commands/dbc.js")).DbcCommand,
+  "asam-osi": async () => (await import("../commands/osi.js")).OsiCommand,
   ccsds: async () => (await import("../commands/ccsds.js")).CcsdsCommand,
   cellml: async () => (await import("../commands/medical.js")).CellmlCommand,
   cfd: async () => (await import("../commands/cfd.js")).CfdCommand,
@@ -145,6 +147,8 @@ const DOMAIN_COMMAND_LOADERS: Record<string, DomainModuleLoader> = {
       Record<string, unknown>,
       Record<string, unknown>
     >,
+  mcap: async () => (await import("../commands/mcap.js")).McapCommand,
+  mdf4: async () => (await import("../commands/mdf4.js")).Mdf4Command,
   modflow: async () => (await import("../commands/modflow.js")).ModflowCommand,
   nifti: async () => (await import("../commands/medical.js")).NiftiCommand,
   ocpp: async () => (await import("../commands/ocpp.js")).OcppCommand,

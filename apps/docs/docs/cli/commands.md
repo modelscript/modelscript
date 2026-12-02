@@ -283,6 +283,71 @@ Executes automated CI/CD compliance gatekeeper pipelines across power grid, wate
 
 ---
 
+### `ci`
+
+Headless polyglot CI/CD verification gates (`msx ci gate`), SHA-256 verification dossier inspection/verification (`msx ci verify-dossier`), SARIF 2.1.0 / JUnit XML reporting, and offline air-gap asset bundling (`msx ci airgap-bundle`).
+
+```bash
+msx ci <action> [paths..]
+msx ci verify-dossier <dossier.json> [--public-key <pem>] [--print-html <out.html>] [--json]
+```
+
+| Action           | Description                                                                                                                                                                      |
+| :--------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gate`           | Discover supported polyglot files across `paths` (default `.`), run compiler/lint checks, evaluate gate policies, and emit reports.                                              |
+| `verify-dossier` | Verify the integrity hash (and optional Ed25519 signature via `--public-key`) of a `<dossier.json>` report, optionally rendering a self-contained HTML summary (`--print-html`). |
+| `airgap-bundle`  | Package `--source <dir>` or built-in `--preset stdlib-core` assets into `--out <dir>` with a SHA-256 `bundle-manifest.json` manifest.                                            |
+
+| Option              | Type      | Default               | Description                                                                                                                        |
+| :------------------ | :-------- | :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `--config`          | `string`  | `modelscript.ci.json` | Path to CI gate JSON configuration file (`paths`, `strict`, `failOnWarning`, `maxErrors`, `maxWarnings`, `exclude`, `safetyGate`). |
+| `--preset`          | `string`  | —                     | Preset profile: gate domain (`power-grid`, `mbse`, `pcb`, `pipeline`, `aerospace`, `medical`) or `airgap-bundle` (`stdlib-core`).  |
+| `--sarif`           | `string`  | —                     | Write SARIF 2.1.0 diagnostic report to path.                                                                                       |
+| `--junit`           | `string`  | —                     | Write JUnit XML test report to path.                                                                                               |
+| `--dossier`         | `string`  | —                     | Write SHA-256 hashed verification dossier JSON to path.                                                                            |
+| `--public-key`      | `string`  | —                     | Path to PEM-encoded public key used by `verify-dossier` to validate dossier signatures.                                            |
+| `--print-html`      | `string`  | —                     | Write a self-contained HTML summary report of a verified dossier to path (`verify-dossier`).                                       |
+| `--strict`          | `boolean` | —                     | Enforce strict gate checks (treat warnings as failures).                                                                           |
+| `--fail-on-warning` | `boolean` | —                     | Exit non-zero if any warning diagnostics are emitted.                                                                              |
+| `--json`            | `boolean` | `false`               | Emit machine-readable JSON output (`CiDossier`, dossier verification result, or `AirgapBundleManifest`) to stdout.                 |
+| `--source`          | `string`  | —                     | Source directory for `airgap-bundle` (optional when `--preset stdlib-core` is set).                                                |
+| `--out`             | `string`  | —                     | Output directory for `airgap-bundle`.                                                                                              |
+
+**Domain Gate Presets (`--preset` for `msx ci gate`)**:
+
+| Preset       | Domain                               | Languages                                              | Compliance Standards                                          | Strict  |
+| :----------- | :----------------------------------- | :----------------------------------------------------- | :------------------------------------------------------------ | :------ |
+| `power-grid` | Power Grid & EMT Compliance          | `psse`, `pscad`, `opendss`                             | `NERC-MOD-032`, `NERC-PRC-024`, `IEEE-2800-2022`, `FERC-CEII` | `true`  |
+| `mbse`       | MBSE & Systems Engineering           | `modelica`, `sysml2`, `magicdraw`, `reqif`, `ssp`      | `OMG-SysML-v2`, `OMG-ReqIF-1.2`, `ISO-80000`                  | `false` |
+| `pcb`        | PCB, Analog SPICE & Hardware         | `kicad`, `spice`, `atopile`                            | `IPC-2581`, `ERC/DRC`                                         | `false` |
+| `pipeline`   | Pipeline & Flow Assurance            | `olga`, `lps`                                          | `ASME-B31.4`, `ASME-B31.8`, `NACE-MR0175`                     | `true`  |
+| `aerospace`  | Aerospace, Autonomy & Digital Thread | `simulink`, `opendrive`, `openscenario`, `step`, `qif` | `DO-178C`, `IEEE-2846-RSS`, `ISO-23952-QIF`                   | `true`  |
+| `medical`    | Medical Devices, Radiotherapy & QSP  | `dicom-rt`, `three-mf`, `sbml`                         | `FDA-21-CFR-Part-11`, `QUANTEC`                               | `true`  |
+
+**Air-Gap Bundle Preset (`--preset stdlib-core` for `msx ci airgap-bundle`)**: packages `packages/pdk-sky130/assets`, `packages/pdk-gf180mcu/assets`, `packages/pdk-ihp-sg13g2/assets`, `languages/sysml2`, and `languages/modelica` into `<out>/bundle-manifest.json`.
+
+**Exit Codes**:
+
+| Code | Meaning                                                                                                                                                                                                                                                                                                                           |
+| :--- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Pass (`gate` succeeded with zero blocking diagnostics/policy violations, `verify-dossier` confirmed the dossier is valid, or `airgap-bundle` succeeded).                                                                                                                                                                          |
+| `1`  | Lint / diagnostic failure (compiler/lint errors present, or warnings when `--strict` / `--fail-on-warning` is enabled).                                                                                                                                                                                                           |
+| `2`  | Safety / gate policy failure (`safetyGate` violation such as `disallowEmptyWorkspace`, `requiredLanguages`, `requireZeroErrors`, `requireAllDomainsPass`, `maxErrors`/`maxWarnings` exceeded, or `M7xxx`/`S7xxx`/`X7xxx`/`SAFETY`/`formal-proof-defect`/`safety-*` diagnostics), or tampered/invalid dossier in `verify-dossier`. |
+| `3`  | Usage, configuration, missing input path, unknown preset/action, or `airgap-bundle` runtime error.                                                                                                                                                                                                                                |
+
+```bash
+# Run a power-grid CI gate emitting SARIF, JUnit XML, and a SHA-256 dossier
+msx ci gate ./substation-models --preset power-grid --sarif out/results.sarif --junit out/junit.xml --dossier out/dossier.json
+
+# Verify a dossier's SHA-256 integrity and signature, emitting HTML and JSON summaries
+msx ci verify-dossier out/dossier.json --public-key keys/ci-pub.pem --print-html out/dossier.html --json
+
+# Package built-in stdlib & PDK assets for an air-gapped enterprise appliance
+msx ci airgap-bundle --preset stdlib-core --out ./offline-bundle
+```
+
+---
+
 ## Polyglot Digital Thread, Co-Simulation & Standards Interop
 
 ### `render`
@@ -1339,6 +1404,81 @@ Manages remote high-performance computing (HPC) simulation sweeps, Slurm batch j
 
 ---
 
+### `sweep`
+
+Headless polyglot parameter sweep planner, cost/runtime estimator, and dispatcher (`msx sweep templates`, `msx sweep estimate`, and `msx sweep run`) supporting local sharded staging (`--target local`), air-gapped Enterprise Appliance dispatch (`--target appliance`), and Cloud HPC offload (`--target hpc`).
+
+```bash
+msx sweep <action> [paths..]
+msx sweep estimate --template <id> --samples <N> [--shard-size <K>] [--max-parallel <M>] [--profile <p>] [--api-url <url>] [--json]
+```
+
+| Action      | Description                                                                                                                                    |
+| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `templates` | List all 17 built-in polyglot Design-of-Experiments (DoE) / Uncertainty Quantification (UQ) sweep templates (`--json` for structured output).  |
+| `estimate`  | Estimate wall-clock runtime, CPU core-hours, compute credits, speedup factor, and Slurm array directive offline or remotely via `--api-url`.   |
+| `run`       | Package polyglot workspace files, compute a deterministic SHA-256 shard plan, and stage local manifests or dispatch a gzipped bundle remotely. |
+
+| Option           | Type                        | Default                                      | Description                                                                                                         |
+| :--------------- | :-------------------------- | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `--template`     | `string`                    | `"modelica-uq"`                              | Sweep template ID (see `msx sweep templates`) or supported legacy alias.                                            |
+| `--samples`      | `number`                    | Template `defaultSamples`                    | Total number of sweep samples to generate.                                                                          |
+| `--shard-size`   | `number`                    | `4` (`run`) / template default (`estimate`)  | Number of samples per execution shard.                                                                              |
+| `--max-parallel` | `number`                    | `4` (`run`) / `min(shards, 16)` (`estimate`) | Maximum number of parallel shards per execution wave.                                                               |
+| `--profile`      | `string`                    | Template recommended                         | Compute profile ID for `estimate` (`standard`, `high-memory`, `gpu-a100`, `hpc-mpi-64`, `emt-distributed-cluster`). |
+| `--target`       | `local \| appliance \| hpc` | `"local"`                                    | Execution target (`local` stages manifests; `appliance`/`hpc` uploads & dispatches).                                |
+| `--api-url`      | `string`                    | —                                            | ModelScript Appliance or Cloud HPC API URL (for `run --target appliance\|hpc` or remote `estimate`).                |
+| `--out`          | `string`                    | `.modelscript-sweep/<id>`                    | Output directory for local sweep artifacts.                                                                         |
+| `--report-html`  | `string`                    | —                                            | Write a self-contained HTML sweep summary report to path.                                                           |
+| `--json`         | `boolean`                   | `false`                                      | Output machine-readable JSON.                                                                                       |
+
+**Built-in Sweep Templates (`msx sweep templates`)**:
+
+| Template ID              | Domain         | Strategy      | Default Samples | Extensions                                        |
+| :----------------------- | :------------- | :------------ | :-------------- | :------------------------------------------------ |
+| `psse-n1`                | `psse`         | `lhs`         | `50`            | `.raw`, `.dyr`                                    |
+| `pscad-scr-lvrt`         | `pscad`        | `sobol`       | `40`            | `.pscx`, `.mo`                                    |
+| `opendss-hosting`        | `opendss`      | `lhs`         | `50`            | `.dss`                                            |
+| `modelica-uq`            | `modelica`     | `sobol`       | `32`            | `.mo`, `.msx`                                     |
+| `ssp-cosim-uq`           | `ssp`          | `lhs`         | `24`            | `.ssp`, `.ssd`, `.mo`                             |
+| `ampl-scenario-opt`      | `ampl`         | `monte-carlo` | `64`            | `.mod`, `.dat`                                    |
+| `spice-pvt`              | `spice`        | `monte-carlo` | `100`           | `.cir`, `.sp`                                     |
+| `kicad-tolerance`        | `kicad`        | `lhs`         | `100`           | `.kicad_sch`, `.kicad_pcb`, `.cir`, `.sp`, `.ato` |
+| `telecom-rf-siting`      | `rf`           | `sobol`       | `64`            | `.mo`, `.msx`                                     |
+| `olga-flow-assurance`    | `olga`         | `lhs`         | `40`            | `.opi`, `.mo`                                     |
+| `lps-surge`              | `lps`          | `lhs`         | `40`            | `.lps`, `.inp`, `.mo`                             |
+| `adas-openscenario`      | `openscenario` | `sobol`       | `48`            | `.xosc`, `.xodr`, `.mo`                           |
+| `gensys-homologation`    | `gensys`       | `lhs`         | `48`            | `.mo`                                             |
+| `cad-cae-parametric`     | `fea`          | `lhs`         | `24`            | `.inp`, `.step`, `.stp`                           |
+| `nuclear-bepu-wilks`     | `relap5`       | `monte-carlo` | `59`            | `.inp`, `.mo`                                     |
+| `pharma-poppk`           | `sbml`         | `monte-carlo` | `100`           | `.xml`, `.mo`                                     |
+| `water-climate-ensemble` | `swmm`         | `lhs`         | `48`            | `.inp`, `.mo`                                     |
+
+Legacy aliases accepted for `--template`: `modelica-doe` (`modelica-uq`), `sysml2-trade-study` (`modelica-uq`), `grid-n1-contingency` (`psse-n1`), `ecad-monte-carlo` (`spice-pvt`), `multiphysics-coupled` (`ssp-cosim-uq`), `process-flow-uq` (`olga-flow-assurance`), and `autonomy-scenario-matrix` (`adas-openscenario`).
+
+**Exit Codes**:
+
+| Code | Meaning                                                                                                                             |
+| :--- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success (`templates` listed, `estimate` computed, local sweep manifest/shards staged, or remote sweep bundle uploaded & submitted). |
+| `1`  | Error (no supported polyglot files found in `paths`, unknown template/action, missing API URL/auth, or HTTP failure).               |
+
+```bash
+# List all 17 built-in polyglot sweep templates
+msx sweep templates
+
+# Estimate wall-clock runtime, core-hours, credits, and Slurm directive for a 1,000-sample sweep
+msx sweep estimate --template modelica-uq --samples 1000 --shard-size 250 --max-parallel 16 --profile high-memory --json
+
+# Stage a local sharded Modelica UQ sweep with an HTML summary report
+msx sweep run ./models --template modelica-uq --samples 32 --shard-size 4 --max-parallel 4 --report-html reports/sweep.html
+
+# Dispatch a compressed workspace bundle to an air-gapped Enterprise Appliance
+msx sweep run ./grid-study --template psse-n1 --target appliance --api-url https://appliance.internal:8080 --report-html reports/n1.html
+```
+
+---
+
 ### `hub`, `db`, `archive`
 
 Administrative CLI commands for operators managing a self-hosted **ModelScript Enterprise Hub** instance (see [Platform Administration Guide](../guide/administration.md)).
@@ -1777,3 +1917,27 @@ Synthesize, formally verify (SAT LEC), place, route, and export Verilog or VHDL 
 Inspect hierarchical multi-quant BTX dependency graphs, lazy derivations, or check runnability.
 
 <CliCommand name="btx" />
+
+---
+
+### `ros2`
+
+Inspect live ROS 2 robots via `rosbridge` v2 WebSocket, echo topics, and compare ModelScript/URDF simulations against `.mcap` or JSON telemetry.
+
+```bash
+msx ros2 inspect --url ws://localhost:9090
+msx ros2 echo /joint_states --url ws://localhost:9090 --count 5 --timeout 3000
+msx ros2 sim2real-diff --sim sim_traj.json --real robot_run.mcap --threshold 0.05
+```
+
+---
+
+### `skills`
+
+List and install packaged ModelScript AI agent skills (`parametric-cad`, `ros2-sim-to-real`, `ecad-pcb`, `embedded-fpga`, `manufacturing-3dp`) into Claude Code, Codex, or Cursor.
+
+```bash
+msx skills list
+msx skills install all --target claude
+msx skills install parametric-cad --target cursor
+```

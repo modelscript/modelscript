@@ -203,7 +203,12 @@ export function exportToKiCadPcb(layout: PCBLayout, options?: KiCadExportOptions
       const kLayer = canonicalLayerToKiCad(p.layer);
       const pLayers = p.drill > 0 ? `"*.Cu" "*.Mask"` : quote(kLayer);
       const netId = registerNet(p.net);
-      const drillPart = p.drill > 0 ? ` (drill ${fmt(p.drill)})` : "";
+      const drillPart =
+        p.drillWidth !== undefined && p.drillHeight !== undefined && Math.abs(p.drillWidth - p.drillHeight) > 1e-4
+          ? ` (drill oval ${fmt(p.drillWidth)} ${fmt(p.drillHeight)})`
+          : p.drill > 0
+            ? ` (drill ${fmt(p.drill)})`
+            : "";
       const rotPart = p.rotation !== undefined ? ` ${fmt(p.rotation)}` : "";
       const rratioPart = p.shape === "roundrect" ? " (roundrect_rratio 0.25)" : "";
       const padUuid = deterministicUuid(`pad:${comp.name}:${pinNum}:${idx}`);

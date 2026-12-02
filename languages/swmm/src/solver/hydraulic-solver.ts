@@ -7,6 +7,7 @@
  * conduits, circular pipes, and outfall boundary stages.
  */
 
+import { swmmConduitMomentumStepWasm } from "@modelscript/runtime";
 import type { SwmmCrossSection, SwmmDeck, SwmmSubcatchment, SwmmWeir } from "../types.js";
 
 export interface ConduitFlowResult {
@@ -458,6 +459,7 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
   const cVels = new Float64Array(nConduits);
   const cDepths = new Float64Array(nConduits);
   const cSurcharged = new Uint8Array(nConduits);
+  const cPeakFlows = new Float64Array(nConduits);
   const peakConduitFlows: Record<string, number> = {};
 
   let cIdx = 0;
@@ -494,7 +496,9 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     cFlows[cIdx] = c.initFlow && c.initFlow !== 0 ? c.initFlow : qManning0;
     cDepths[cIdx] = d0;
     cVels[cIdx] = sec0.area > 0 ? cFlows[cIdx]! / sec0.area : 0.0;
-    peakConduitFlows[id] = Math.abs(cFlows[cIdx]!);
+    const initAbsFlow = Math.abs(cFlows[cIdx]!);
+    cPeakFlows[cIdx] = initAbsFlow;
+    peakConduitFlows[id] = initAbsFlow;
     cIdx++;
   }
 
@@ -592,6 +596,39 @@ export function solveSwmmDynamicWave(deck: SwmmDeck, options?: SwmmDynamicWaveOp
     // 2. Sub-step 1D Saint-Venant momentum & nodal continuity with Preissmann slot
     const nSub = Math.max(1, Math.ceil(dt / 1.0));
     const dtSub = dt / nSub;
+
+    if (nWeirs === 0) {
+      swmmConduitMomentumStepWasm({
+        nConduits,
+        nJunctions,
+        totalNodes,
+        cInlet: cInletNode,
+        cOutlet: cOutletNode,
+        cDiam,
+        cRoughness,
+        cLength,
+        cFlows,
+        cVels,
+        cDepths,
+        cSurcharged,
+        cPeakFlows,
+        elevations,
+        pondAreas,
+        minDepths,
+        depths,
+        heads,
+        nodeRunoffInflow,
+        dtSub,
+        g,
+        kManning,
+        waveSpeed,
+        nSub,
+      });
+      for (let c = 0; c < nConduits; c++) {
+        peakConduitFlows[conduitIds[c]!] = cPeakFlows[c]!;
+      }
+      continue;
+    }
 
     const cAreas = new Float64Array(nConduits);
     const nodeInSum = new Float64Array(nJunctions);

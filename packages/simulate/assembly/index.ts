@@ -20,6 +20,9 @@ export * from "./control_uq";
 export * from "./optimizer_kernels";
 export * from "./dsp_water";
 export * from "./wam_mlp";
+export * from "./fea_amg";
+export * from "./cfd_fvm";
+export * from "./nilss_adjoint";
 
 export function alloc(bytes: usize): usize {
   return heap.alloc(bytes);

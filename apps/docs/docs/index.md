@@ -22,6 +22,10 @@ import {
 
 <HomeWhatsNew />
 
+<HomeEnterpriseHpcShowcase />
+
+<HpcRoiCalculator />
+
 <HomeStats />
 
 <HomeBenchmarks v-if="isBenchmarksEnabled" />

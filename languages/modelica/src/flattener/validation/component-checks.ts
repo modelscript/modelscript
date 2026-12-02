@@ -630,7 +630,10 @@ export function validateClassComponents(ctx: ClassValidationContext): void {
       }
       // SubscriptTypename2 on scalar component (e.g. Real x(stateSelect = StateSelect[1].never);)
       if (!isOldFrontend && !dimMatch && PRIMITIVE_BUILTIN_TYPES.has(info.typeName)) {
-        const declAttr = findAncestor(compCst, "declaration", 3) ?? compCst;
+        const declAttr =
+          compCst.type === "component_declaration"
+            ? (compCst.namedChildren.find((c) => c.type === "declaration") ?? compCst)
+            : (findAncestor(compCst, "declaration", 3) ?? compCst);
         const modAttr = declAttr.namedChildren.find((c) => c.type === "modification");
         const classModAttr = modAttr?.namedChildren.find((c) => c.type === "class_modification");
         if (classModAttr) {
@@ -659,9 +662,9 @@ export function validateClassComponents(ctx: ClassValidationContext): void {
                 if (expT && gotT !== expT && !(expT === "Real" && gotT === "Integer")) {
                   pushNotification(dae, m.node);
                   pushErrorOnce(
-                    3001,
-                    "builtin-attr-type-mismatch",
-                    `Type mismatch in binding ${m.name} = ${attrVal}, expected subtype of ${expT}, got type ${gotT}.`,
+                    ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.code,
+                    ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.rule,
+                    ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.message(m.name, attrVal, expT, gotT),
                     compClause,
                   );
                 }
@@ -1215,8 +1218,14 @@ export function validateClassComponents(ctx: ClassValidationContext): void {
                   const origClause = origInfo.cst
                     ? (findAncestor(origInfo.cst, "component_clause") ?? origInfo.cst)
                     : null;
+                  const origHost =
+                    origClause?.parent?.type === "element_replaceable" || origClause?.parent?.type === "element"
+                      ? origClause.parent
+                      : origClause;
+                  const constrNode = origHost?.children?.find((c) => c.type === "constraining_clause");
                   const origTxt = origClause?.text ?? "";
-                  const constrM = origTxt.match(/\bextends\s+([A-Za-z_][\w.]*)/);
+                  const constrTxt = constrNode?.text ?? origHost?.text ?? "";
+                  const constrM = constrTxt.match(/\b(?:extends|constrainedby)\s+([A-Za-z_][\w.]*)/);
                   const origModM =
                     !constrM || constrM[1] === origInfo.typeName
                       ? origTxt.match(new RegExp(`\\b${redCompName}\\s*\\(\\s*([A-Za-z_]\\w*)\\s*=\\s*([^,)]+)\\s*\\)`))
@@ -1280,7 +1289,9 @@ export function validateClassComponents(ctx: ClassValidationContext): void {
     // start variability (BuiltinAttribute9), missing each on array attribute (Each3), and NonFixedConstant1
     if (info.typeName && PRIMITIVE_BUILTIN_TYPES.has(info.typeName) && compCst) {
       const compDeclNode =
-        findAncestor(compCst, "declaration", 3) ?? findAncestor(compCst, "component_declaration") ?? compCst;
+        compCst.type === "component_declaration"
+          ? (compCst.namedChildren.find((c) => c.type === "declaration") ?? compCst)
+          : (findAncestor(compCst, "declaration", 3) ?? findAncestor(compCst, "component_declaration") ?? compCst);
       const modNode =
         compDeclNode.namedChildren.find((c) => c.type === "modification" || c.type === "class_modification") ?? null;
       const compClause = findAncestor(compCst, "component_clause") ?? compCst;

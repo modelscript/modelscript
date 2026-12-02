@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Fortran Procedural AST, Lexer, and Parser.
+ * Fortran Procedural AST, Lexer, and WASM GLR CST Lowerer.
  *
- * Translates procedural Fortran statements (IF/THEN/ELSE, assignments,
- * state machine storage, and intrinsic math) into a typed AST.
+ * Translates normalized Fortran CSTs (`normalizeFortranSource` + WebAssembly GLR parser)
+ * into a typed procedural AST (`FortranModuleAst`, `FortranUnitAst`, `FortranStmt`, `FortranExpr`).
  */
+
+import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
+import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
+import { normalizeFortranSource, type NormalizedFortran } from "./lints/normalize.js";
 
 export type FortranSubscript =
   | { kind: "index"; expr: FortranExpr }
@@ -176,206 +180,258 @@ export interface FortranModuleAst {
   callGraph: Map<string, string[]>;
 }
 
-function parseDimensionSpecString(
-  dimStr: string,
-  constants: Record<string, number>,
-): { dims: { lower: number; upper: number }[]; deferred: boolean } {
-  const parts = dimStr
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  let deferred = false;
-  const dims: { lower: number; upper: number }[] = [];
-
-  const evalBound = (raw: string): number => {
-    const t = raw.trim();
-    const num = Number(t);
-    if (!Number.isNaN(num)) return Math.trunc(num);
-    const c = constants[t] ?? constants[t.toLowerCase()] ?? constants[t.toUpperCase()];
-    if (c !== undefined) return Math.trunc(c);
-    return 1;
-  };
-
-  for (const part of parts) {
-    if (part === ":" || part === "*") {
-      deferred = true;
-    } else if (part.includes(":")) {
-      const [loStr, hiStr] = part.split(":");
-      if (!hiStr || hiStr.trim() === "") {
-        deferred = true;
-      } else {
-        dims.push({
-          lower: loStr && loStr.trim() !== "" ? evalBound(loStr) : 1,
-          upper: evalBound(hiStr),
-        });
-      }
-    } else {
-      dims.push({ lower: 1, upper: evalBound(part) });
-    }
-  }
-  return { dims, deferred };
+function getFortranWasmParser() {
+  return getOrLoadLanguageWasmParser("fortran", import.meta.url, createWasmParserSync);
 }
 
-/**
- * Extracts subroutine/function header, intent(in)/intent(out) ports, local variables,
- * constant initializers, and array dimension specifications from a Fortran source segment.
- */
-export function extractFortranSignature(
-  source: string,
-  inheritedConstants: Record<string, number> = {},
-): FortranRoutineSignature {
-  let name = "main";
-  let kind: FortranRoutineSignature["kind"] = "script";
-  let returnVar: string | undefined;
-  const args: string[] = [];
-  const inputs = new Set<string>();
-  const outputs = new Set<string>();
-  const locals = new Set<string>();
-  const constants: Record<string, number> = { ...inheritedConstants };
-  const arrays: Record<string, FortranArraySpec> = {};
-  const usedModules = new Set<string>();
+// Pre-warm the singleton WASM GLR parser on module load in Node.js so first-call
+// AST lowering / signature extraction does not incur cold instantiation latency.
+try {
+  getFortranWasmParser();
+} catch {
+  // Ignore when running in browser environments where parser is registered asynchronously.
+}
 
-  const lines = source.split(/\r?\n/);
-  for (const rawLine of lines) {
-    const bangIdx = rawLine.indexOf("!");
-    const clean = (bangIdx !== -1 ? rawLine.slice(0, bangIdx) : rawLine).trim();
-    if (!clean || clean.startsWith("#")) continue;
+function unwrapStatementNode(node: SyntaxNode): SyntaxNode | null {
+  if (node.type === "Statement" || node.type === "ProgramUnit") {
+    return node.namedChildren.find((c) => c.type !== "NUMBER") ?? node.namedChildren[0] ?? null;
+  }
+  return node;
+}
 
-    const useMatch = /^use\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(clean);
-    if (useMatch) {
-      usedModules.add(useMatch[1]!);
-      continue;
+function getCstLine(node: SyntaxNode, norm: NormalizedFortran): number {
+  return norm.mapSpan(node.startIndex, node.endIndex).line;
+}
+
+function getCstEndLine(node: SyntaxNode, norm: NormalizedFortran): number {
+  const lastIdx = node.endIndex > node.startIndex ? node.endIndex - 1 : node.startIndex;
+  return norm.positionAt(norm.mapOffset(lastIdx)).line;
+}
+
+function parseFortranNumberLiteral(raw: string): number {
+  let s = raw.trim();
+  if (!s) return 0;
+  const underscoreIdx = s.indexOf("_");
+  if (underscoreIdx !== -1) {
+    s = s.slice(0, underscoreIdx);
+  }
+  let normalized = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === "d" || ch === "D" || ch === "q" || ch === "Q") {
+      normalized += "e";
+    } else {
+      normalized += ch;
     }
+  }
+  const val = Number.parseFloat(normalized);
+  return Number.isNaN(val) ? 0 : val;
+}
 
-    const subMatch =
-      /^(?:(?:pure|elemental|recursive|real(?:\([^)]*\))?|integer(?:\([^)]*\))?|double\s+precision|logical)\s+)*(subroutine|function)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?(?:\s+result\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\))?/i.exec(
-        clean,
-      );
-    if (subMatch && args.length === 0 && name === "main") {
-      kind = subMatch[1]!.toLowerCase() === "function" ? "function" : "subroutine";
-      name = subMatch[2]!;
-      if (subMatch[3]) {
-        for (const a of subMatch[3]
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)) {
-          args.push(a);
-        }
+function splitCstAroundColons(node: SyntaxNode): SyntaxNode[][] {
+  const parts: SyntaxNode[][] = [[]];
+  for (const ch of node.children) {
+    if (ch.text === ":") {
+      parts.push([]);
+    } else if (ch.isNamed) {
+      parts[parts.length - 1]!.push(ch);
+    }
+  }
+  return parts;
+}
+
+function extractUnitNameNode(unitNode: SyntaxNode): SyntaxNode | null {
+  return unitNode.children.find((c) => c.type === "IDENTIFIER") ?? null;
+}
+
+function extractResultVarNode(unitNode: SyntaxNode): SyntaxNode | null {
+  const ch = unitNode.children;
+  for (let i = 0; i < ch.length; i++) {
+    if (ch[i]!.type === "RESULT_KEYWORD") {
+      for (let j = i + 1; j < ch.length && j <= i + 3; j++) {
+        if (ch[j]!.type === "IDENTIFIER") return ch[j]!;
       }
-      if (kind === "function") {
-        returnVar = subMatch[4] ?? name;
-        outputs.add(returnVar);
+    }
+  }
+  return null;
+}
+
+function evalCstConstantExpr(
+  node: SyntaxNode | null | undefined,
+  constants: Record<string, number>,
+): number | undefined {
+  if (!node) return undefined;
+  switch (node.type) {
+    case "NUMBER":
+      return parseFortranNumberLiteral(node.text);
+    case "IDENTIFIER": {
+      const t = node.text.trim();
+      return constants[t] ?? constants[t.toLowerCase()] ?? constants[t.toUpperCase()];
+    }
+    case "Expression":
+    case "ArgumentItem":
+      return evalCstConstantExpr(node.namedChildren[0], constants);
+    case "SubscriptItem":
+      if (node.children.some((c) => c.text === ":")) return undefined;
+      return evalCstConstantExpr(node.namedChildren[0], constants);
+    case "PrimaryExpression":
+      return evalCstConstantExpr(node.namedChildren[0], constants);
+    case "UnaryExpression": {
+      const val = evalCstConstantExpr(node.namedChildren[node.namedChildren.length - 1], constants);
+      if (val === undefined) return undefined;
+      for (const ch of node.children) {
+        if (ch.text === "-") return -val;
+        if (ch.text === "+") return val;
       }
+      return undefined;
+    }
+    case "BinaryExpression": {
+      const left = evalCstConstantExpr(node.namedChildren[0], constants);
+      const right = evalCstConstantExpr(node.namedChildren[node.namedChildren.length - 1], constants);
+      if (left === undefined || right === undefined) return undefined;
+      for (const ch of node.children) {
+        if (ch.text === "+") return left + right;
+        if (ch.text === "-") return left - right;
+        if (ch.text === "*") return left * right;
+        if (ch.text === "/") return right === 0 ? undefined : left / right;
+        if (ch.type === "POWER_OP") return Math.pow(left, right);
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+function extractDimensionSpecFromCst(
+  dimListNode: SyntaxNode,
+  constants: Record<string, number>,
+): { dims: { lower: number; upper: number }[]; deferred: boolean; rank: number } {
+  let deferred = false;
+  const dims: { lower: number; upper: number }[] = [];
+  const items = dimListNode.namedChildren.filter((c) => c.type === "SubscriptItem");
+
+  for (const item of items) {
+    const parts = splitCstAroundColons(item);
+    if (parts.length === 1) {
+      const raw = item.text.trim();
+      if (raw === "*") {
+        deferred = true;
+      } else {
+        const val = evalCstConstantExpr(parts[0]?.[0], constants);
+        dims.push({ lower: 1, upper: val !== undefined ? Math.trunc(val) : 1 });
+      }
+    } else {
+      const loNode = parts[0]?.[0];
+      const hiNode = parts[1]?.[0];
+      if (!hiNode || hiNode.text.trim() === "*") {
+        deferred = true;
+      } else {
+        const loVal = loNode ? evalCstConstantExpr(loNode, constants) : 1;
+        const hiVal = evalCstConstantExpr(hiNode, constants);
+        dims.push({
+          lower: loVal !== undefined ? Math.trunc(loVal) : 1,
+          upper: hiVal !== undefined ? Math.trunc(hiVal) : 1,
+        });
+      }
+    }
+  }
+
+  return { dims, deferred, rank: Math.max(1, items.length) };
+}
+
+function collectSignatureStatements(
+  stmtNodes: readonly SyntaxNode[],
+  inputs: Set<string>,
+  outputs: Set<string>,
+  locals: Set<string>,
+  constants: Record<string, number>,
+  arrays: Record<string, FortranArraySpec>,
+  usedModules: Set<string>,
+): void {
+  for (const rawStmt of stmtNodes) {
+    const stmt = unwrapStatementNode(rawStmt);
+    if (!stmt) continue;
+
+    if (stmt.type === "UseStatement") {
+      const modNode = stmt.children.find((c) => c.type === "IDENTIFIER");
+      const modName = modNode?.text.trim();
+      if (modName) usedModules.add(modName);
       continue;
     }
 
-    const progMatch = /^(program|module)\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(clean);
-    if (progMatch && name === "main") {
-      kind = progMatch[1]!.toLowerCase() === "module" ? "module" : "program";
-      name = progMatch[2]!;
-      continue;
-    }
-
-    const paramStmtMatch = /^parameter\s*\((.+)\)$/i.exec(clean);
-    if (paramStmtMatch) {
-      for (const pair of paramStmtMatch[1]!.split(",")) {
-        const eqIdx = pair.indexOf("=");
-        if (eqIdx !== -1) {
-          const k = pair.slice(0, eqIdx).trim();
-          const v = pair.slice(eqIdx + 1).trim();
-          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) {
-            const num = Number(v.replace(/[dD]/g, "e"));
-            if (!Number.isNaN(num)) {
-              constants[k] = num;
-            }
+    if (stmt.type === "ParameterStatement") {
+      const list = stmt.namedChildren.find((c) => c.type === "ParameterAssignmentList");
+      if (list) {
+        for (const pa of list.namedChildren) {
+          if (pa.type !== "ParameterAssignment") continue;
+          const pName = pa.children.find((c) => c.type === "IDENTIFIER")?.text.trim();
+          const pVal = evalCstConstantExpr(
+            pa.namedChildren.find((c) => c.type === "Expression"),
+            constants,
+          );
+          if (pName && pVal !== undefined) {
+            constants[pName] = pVal;
           }
         }
       }
       continue;
     }
 
-    if (/^dimension\b/i.test(clean)) {
-      const dimContent = clean.slice(9).trim();
-      const items: string[] = [];
-      let depth = 0;
-      let cur = "";
-      for (const ch of dimContent) {
-        if (ch === "(") depth++;
-        else if (ch === ")") depth = Math.max(0, depth - 1);
-        if (ch === "," && depth === 0) {
-          items.push(cur.trim());
-          cur = "";
-        } else {
-          cur += ch;
-        }
-      }
-      if (cur.trim()) items.push(cur.trim());
-      for (const item of items) {
-        const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)$/.exec(item);
-        if (m) {
-          const vName = m[1]!;
-          const parsed = parseDimensionSpecString(m[2]!, constants);
-          arrays[vName] = {
-            name: vName,
-            rank: Math.max(1, m[2]!.split(",").length),
-            allocatable: parsed.deferred,
-            dims: parsed.dims,
-          };
+    if (stmt.type === "DimensionStatement") {
+      const declList = stmt.namedChildren.find((c) => c.type === "DeclaratorList");
+      if (declList) {
+        for (const decl of declList.namedChildren) {
+          if (decl.type !== "Declarator") continue;
+          const vName = decl.children.find((c) => c.type === "IDENTIFIER")?.text.trim();
+          const dimList = decl.namedChildren.find((c) => c.type === "DimensionList");
+          if (vName && dimList) {
+            const parsed = extractDimensionSpecFromCst(dimList, constants);
+            arrays[vName] = {
+              name: vName,
+              rank: parsed.rank,
+              allocatable: parsed.deferred,
+              dims: parsed.dims,
+            };
+          }
         }
       }
       continue;
     }
 
-    const typeMatch = /^(?:real|integer|double\s+precision|logical|complex|character)(?:\s*\([^)]*\)|\*\d+|\b)/i.exec(
-      clean,
-    );
-    if (typeMatch) {
-      let afterType = clean.slice(typeMatch[0].length).trim();
-      let attrs = "";
-      let varPart = afterType;
-      if (afterType.startsWith(",")) {
-        const dcolIdx = afterType.indexOf("::");
-        if (dcolIdx !== -1) {
-          attrs = afterType.slice(0, dcolIdx);
-          varPart = afterType.slice(dcolIdx + 2).trim();
-        } else {
-          attrs = afterType;
-          varPart = "";
-        }
-      } else if (afterType.startsWith("::")) {
-        varPart = afterType.slice(2).trim();
-      }
+    if (stmt.type === "DeclarationStatement") {
+      let intent: "in" | "out" | "inout" | null = null;
+      let isAllocatableAttr = false;
+      let attrDimSpec: { dims: { lower: number; upper: number }[]; deferred: boolean; rank: number } | null = null;
 
-      const intentMatch = /\bintent\s*\(\s*(in\s*out|inout|in|out)\s*\)/i.exec(attrs);
-      const intent = intentMatch ? intentMatch[1]!.replace(/\s+/g, "").toLowerCase() : null;
-      const isAllocatableAttr = /\ballocatable\b/i.test(attrs);
-      const dimAttrMatch = /\bdimension\s*\(([^)]*)\)/i.exec(attrs);
-      const attrDimSpec = dimAttrMatch ? parseDimensionSpecString(dimAttrMatch[1]!, constants) : null;
-
-      // Split top-level comma items
-      const items: string[] = [];
-      let depth = 0;
-      let cur = "";
-      for (const ch of varPart) {
-        if (ch === "(") depth++;
-        else if (ch === ")") depth = Math.max(0, depth - 1);
-        if (ch === "," && depth === 0) {
-          items.push(cur.trim());
-          cur = "";
-        } else {
-          cur += ch;
+      for (const ch of stmt.children) {
+        if (ch.type !== "AttributeSpec") continue;
+        for (const ac of ch.children) {
+          if (ac.type === "INTENT_SPEC") {
+            let normIntent = "";
+            for (let i = 0; i < ac.text.length; i++) {
+              const code = ac.text.charCodeAt(i);
+              if (code !== 32 && code !== 9) normIntent += ac.text[i]!.toLowerCase();
+            }
+            if (normIntent === "inout") intent = "inout";
+            else if (normIntent === "out") intent = "out";
+            else if (normIntent === "in") intent = "in";
+          } else if (ac.type === "ALLOCATABLE_KEYWORD") {
+            isAllocatableAttr = true;
+          } else if (ac.type === "DimensionList") {
+            attrDimSpec = extractDimensionSpecFromCst(ac, constants);
+          }
         }
       }
-      if (cur.trim()) items.push(cur.trim());
 
-      for (const item of items) {
-        const eqIdx = item.indexOf("=");
-        const nameAndDim = eqIdx !== -1 ? item.slice(0, eqIdx).trim() : item;
-        const initStr = eqIdx !== -1 ? item.slice(eqIdx + 1).trim() : undefined;
-        const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s*\(([^)]*)\))?$/.exec(nameAndDim);
-        if (!m) continue;
-        const vName = m[1]!;
-        const itemDimStr = m[2];
+      const declList = stmt.namedChildren.find((c) => c.type === "DeclaratorList");
+      if (!declList) continue;
+
+      for (const decl of declList.namedChildren) {
+        if (decl.type !== "Declarator") continue;
+        const vName = decl.children.find((c) => c.type === "IDENTIFIER")?.text.trim();
+        if (!vName) continue;
+
         if (intent === "in") {
           inputs.add(vName);
         } else if (intent === "out") {
@@ -386,24 +442,28 @@ export function extractFortranSignature(
         } else {
           locals.add(vName);
         }
-        if (initStr !== undefined) {
-          const num = Number(initStr.replace(/[dD]/g, "e"));
-          if (!Number.isNaN(num)) {
-            constants[vName] = num;
+
+        const initNode = decl.namedChildren.find((c) => c.type === "Expression");
+        if (initNode) {
+          const val = evalCstConstantExpr(initNode, constants);
+          if (val !== undefined) {
+            constants[vName] = val;
           }
         }
-        if (itemDimStr !== undefined) {
-          const parsed = parseDimensionSpecString(itemDimStr, constants);
+
+        const itemDimList = decl.namedChildren.find((c) => c.type === "DimensionList");
+        if (itemDimList) {
+          const parsed = extractDimensionSpecFromCst(itemDimList, constants);
           arrays[vName] = {
             name: vName,
-            rank: Math.max(1, itemDimStr.split(",").length),
+            rank: parsed.rank,
             allocatable: isAllocatableAttr || parsed.deferred,
             dims: parsed.dims,
           };
         } else if (attrDimSpec) {
           arrays[vName] = {
             name: vName,
-            rank: Math.max(1, dimAttrMatch![1]!.split(",").length),
+            rank: attrDimSpec.rank,
             allocatable: isAllocatableAttr || attrDimSpec.deferred,
             dims: attrDimSpec.dims.map((d) => ({ ...d })),
           };
@@ -416,6 +476,66 @@ export function extractFortranSignature(
           };
         }
       }
+    }
+  }
+}
+
+function extractSignatureFromUnitCst(
+  unitNode: SyntaxNode | null,
+  stmtNodes: readonly SyntaxNode[],
+  inheritedConstants: Record<string, number>,
+  norm?: NormalizedFortran,
+): FortranRoutineSignature {
+  let name = "main";
+  let kind: FortranRoutineSignature["kind"] = "script";
+  let returnVar: string | undefined;
+  const args: string[] = [];
+  const inputs = new Set<string>();
+  const outputs = new Set<string>();
+  const locals = new Set<string>();
+  const constants: Record<string, number> = { ...inheritedConstants };
+  const arrays: Record<string, FortranArraySpec> = {};
+  const usedModules = new Set<string>();
+
+  if (unitNode) {
+    if (unitNode.type === "SubroutineDeclaration" || unitNode.type === "SeparateModuleSubprogram") {
+      kind = "subroutine";
+      name = extractUnitNameNode(unitNode)?.text.trim() ?? "anonymous";
+      const paramList = unitNode.namedChildren.find((c) => c.type === "ParameterList");
+      if (paramList) {
+        for (const p of paramList.namedChildren) {
+          if (p.type === "IDENTIFIER") args.push(p.text.trim());
+        }
+      }
+    } else if (unitNode.type === "FunctionDeclaration") {
+      kind = "function";
+      name = extractUnitNameNode(unitNode)?.text.trim() ?? "anonymous";
+      const paramList = unitNode.namedChildren.find((c) => c.type === "ParameterList");
+      if (paramList) {
+        for (const p of paramList.namedChildren) {
+          if (p.type === "IDENTIFIER") args.push(p.text.trim());
+        }
+      }
+      const resNode = extractResultVarNode(unitNode);
+      returnVar = resNode?.text.trim() || name;
+      outputs.add(returnVar);
+    } else if (unitNode.type === "ProgramDeclaration") {
+      kind = "program";
+      name = extractUnitNameNode(unitNode)?.text.trim() ?? "main";
+    } else if (unitNode.type === "ModuleDeclaration" || unitNode.type === "SubmoduleDeclaration") {
+      kind = "module";
+      name = extractUnitNameNode(unitNode)?.text.trim() ?? "main";
+    }
+  }
+
+  collectSignatureStatements(stmtNodes, inputs, outputs, locals, constants, arrays, usedModules);
+
+  if (!unitNode && norm) {
+    for (const r of norm.localReals) {
+      if (!inputs.has(r) && !outputs.has(r)) locals.add(r);
+    }
+    for (const iv of norm.localInts) {
+      if (!inputs.has(iv) && !outputs.has(iv)) locals.add(iv);
     }
   }
 
@@ -431,6 +551,50 @@ export function extractFortranSignature(
     arrays,
     usedModules: Array.from(usedModules),
   };
+}
+
+/**
+ * Extracts subroutine/function header, intent(in)/intent(out) ports, local variables,
+ * constant initializers, and array dimension specifications from a Fortran source segment
+ * using the normalized WASM GLR CST.
+ */
+export function extractFortranSignature(
+  source: string,
+  inheritedConstants: Record<string, number> = {},
+): FortranRoutineSignature {
+  const norm = normalizeFortranSource(source);
+  const parser = getFortranWasmParser();
+  const tree = parser.parse(norm.code);
+  const root = tree?.rootNode as SyntaxNode | undefined;
+
+  if (!root) {
+    return extractSignatureFromUnitCst(null, [], inheritedConstants, norm);
+  }
+
+  let firstUnit: SyntaxNode | null = null;
+  const topStmts: SyntaxNode[] = [];
+  for (const ch of root.children) {
+    const inner = ch.type === "ProgramUnit" ? unwrapStatementNode(ch) : ch;
+    if (
+      inner &&
+      (inner.type === "SubroutineDeclaration" ||
+        inner.type === "FunctionDeclaration" ||
+        inner.type === "ProgramDeclaration" ||
+        inner.type === "ModuleDeclaration" ||
+        inner.type === "SubmoduleDeclaration")
+    ) {
+      if (!firstUnit) firstUnit = inner;
+    } else if (ch.type === "Statement") {
+      topStmts.push(ch);
+    }
+  }
+
+  if (firstUnit) {
+    const unitStmts = firstUnit.children.filter((c) => c.type === "Statement");
+    return extractSignatureFromUnitCst(firstUnit, unitStmts, inheritedConstants, norm);
+  }
+
+  return extractSignatureFromUnitCst(null, topStmts, inheritedConstants, norm);
 }
 
 // =============================================================================
@@ -1802,10 +1966,824 @@ export class FortranAstParser {
   }
 }
 
+// =============================================================================
+// WASM GLR CST-to-AST Lowerer
+// =============================================================================
+
+function lowerCstSubscriptItem(itemNode: SyntaxNode): FortranSubscript {
+  let target = itemNode;
+  if (target.type === "ArgumentItem") {
+    const kw = target.namedChildren.find((c) => c.type === "KeywordArgument");
+    if (kw) {
+      target =
+        kw.namedChildren.find((c) => c.type === "SubscriptItem") ??
+        kw.namedChildren[kw.namedChildren.length - 1] ??
+        target;
+    } else {
+      target = target.namedChildren.find((c) => c.type === "SubscriptItem") ?? target.namedChildren[0] ?? target;
+    }
+  }
+  if (target.type === "SubscriptItem") {
+    const parts = splitCstAroundColons(target);
+    if (parts.length >= 2) {
+      const start = parts[0]?.[0] ? lowerCstExpr(parts[0][0]) : undefined;
+      const end = parts[1]?.[0] ? lowerCstExpr(parts[1][0]) : undefined;
+      const stride = parts[2]?.[0] ? lowerCstExpr(parts[2][0]) : undefined;
+      return { kind: "slice", start, end, stride };
+    }
+    return { kind: "index", expr: lowerCstExpr(parts[0]?.[0]) };
+  }
+  return { kind: "index", expr: lowerCstExpr(target) };
+}
+
+function lowerCstArgumentListToSubscripts(argsNode: SyntaxNode | null | undefined): FortranSubscript[] {
+  if (!argsNode) return [];
+  const subs: FortranSubscript[] = [];
+  for (const child of argsNode.namedChildren) {
+    if (child.type === "ArgumentItem") {
+      subs.push(lowerCstSubscriptItem(child));
+    }
+  }
+  return subs;
+}
+
+function lowerCstArgumentListToExprs(argsNode: SyntaxNode | null | undefined): FortranExpr[] {
+  if (!argsNode) return [];
+  const exprs: FortranExpr[] = [];
+  for (const child of argsNode.namedChildren) {
+    if (child.type === "ArgumentItem") {
+      exprs.push(lowerCstExpr(child));
+    }
+  }
+  return exprs;
+}
+
+function mapStateArrayName(upper: string): "storf" | "stori" | "storl" | "stord" | "storc" | null {
+  switch (upper) {
+    case "STORF":
+      return "storf";
+    case "STORI":
+      return "stori";
+    case "STORL":
+      return "storl";
+    case "STORD":
+      return "stord";
+    case "STORC":
+      return "storc";
+    default:
+      return null;
+  }
+}
+
+function mapStatePointerName(upper: string): "storf" | "stori" | "storl" | "stord" | "storc" | null {
+  switch (upper) {
+    case "NSTORF":
+      return "storf";
+    case "NSTORI":
+      return "stori";
+    case "NSTORL":
+      return "storl";
+    case "NSTORD":
+      return "stord";
+    case "NSTORC":
+      return "storc";
+    default:
+      return null;
+  }
+}
+
+function lowerCstStringLiteral(raw: string): string {
+  if (raw.length >= 2) {
+    const q = raw[0];
+    if ((q === "'" || q === '"') && raw[raw.length - 1] === q) {
+      const inner = raw.slice(1, -1);
+      return inner.split(q + q).join(q);
+    }
+  }
+  return raw;
+}
+
+function lowerCstBinaryOp(
+  node: SyntaxNode,
+): "+" | "-" | "*" | "/" | "^" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" {
+  for (const ch of node.children) {
+    if (ch.type === "LOGICAL_OR") return "||";
+    if (ch.type === "LOGICAL_AND") return "&&";
+    if (ch.type === "POWER_OP") return "^";
+    if (ch.type === "CONCAT_OP") return "+";
+    if (ch.type === "EQUALITY_OP") {
+      const t = ch.text.trim().toLowerCase();
+      return t === "==" || t === ".eq." ? "==" : "!=";
+    }
+    if (ch.type === "RELATIONAL_OP") {
+      const t = ch.text.trim().toLowerCase();
+      if (t === "<" || t === ".lt.") return "<";
+      if (t === "<=" || t === ".le.") return "<=";
+      if (t === ">" || t === ".gt.") return ">";
+      return ">=";
+    }
+    if (ch.text === "+") return "+";
+    if (ch.text === "-") return "-";
+    if (ch.text === "*") return "*";
+    if (ch.text === "/") return "/";
+  }
+  return "+";
+}
+
+function lowerCstExpr(node: SyntaxNode | null | undefined): FortranExpr {
+  if (!node) return { kind: "number", value: 0 };
+
+  switch (node.type) {
+    case "Expression":
+      return lowerCstExpr(node.namedChildren[0]);
+
+    case "ArgumentItem": {
+      const kw = node.namedChildren.find((c) => c.type === "KeywordArgument");
+      if (kw) {
+        return lowerCstExpr(
+          kw.namedChildren.find((c) => c.type === "SubscriptItem") ?? kw.namedChildren[kw.namedChildren.length - 1],
+        );
+      }
+      return lowerCstExpr(node.namedChildren[0]);
+    }
+
+    case "SubscriptItem": {
+      const parts = splitCstAroundColons(node);
+      return lowerCstExpr(parts[0]?.[0]);
+    }
+
+    case "PrimaryExpression":
+      return lowerCstExpr(node.namedChildren[0]);
+
+    case "BinaryExpression": {
+      const leftNode = node.namedChildren[0];
+      const rightNode = node.namedChildren[node.namedChildren.length - 1];
+      return {
+        kind: "binary",
+        op: lowerCstBinaryOp(node),
+        left: lowerCstExpr(leftNode),
+        right: lowerCstExpr(rightNode),
+      };
+    }
+
+    case "UnaryExpression": {
+      const operand = lowerCstExpr(node.namedChildren[node.namedChildren.length - 1]);
+      for (const ch of node.children) {
+        if (ch.type === "LOGICAL_NOT" || ch.text === "!") {
+          return { kind: "unary", op: "!", expr: operand };
+        }
+        if (ch.text === "-") {
+          return { kind: "unary", op: "-", expr: operand };
+        }
+        if (ch.text === "+") {
+          return operand;
+        }
+      }
+      return operand;
+    }
+
+    case "StateRef": {
+      const arrText = (node.children.find((c) => c.type === "STATE_ARRAY")?.text ?? "").trim().toUpperCase();
+      const indexNode = node.namedChildren.find((c) => c.type === "Expression") ?? node.namedChildren[1];
+      return {
+        kind: "state",
+        array: mapStateArrayName(arrText) ?? "storf",
+        indexExpr: lowerCstExpr(indexNode),
+      };
+    }
+
+    case "PortRef": {
+      const nameNode = node.children.find((c) => c.type === "PORT_IDENTIFIER");
+      if (nameNode) {
+        const raw = nameNode.text.trim();
+        return { kind: "port", portName: raw.startsWith("$") ? raw.slice(1) : raw };
+      }
+      const dimNode = node.children.find((c) => c.type === "DIM_DIRECTIVE");
+      if (dimNode) {
+        return { kind: "var", name: dimNode.text.trim() };
+      }
+      const raw = node.text.trim();
+      return { kind: "port", portName: raw.startsWith("$") ? raw.slice(1) : raw };
+    }
+
+    case "ComponentRef": {
+      let compact = "";
+      for (let i = 0; i < node.text.length; i++) {
+        const c = node.text.charCodeAt(i);
+        if (c !== 32 && c !== 9 && c !== 10 && c !== 13) compact += node.text[i]!;
+      }
+      return { kind: "var", name: compact };
+    }
+
+    case "ArrayOrCallRef": {
+      const calleeNode =
+        node.namedChildren.find((c) => c.type === "ComponentRef" || c.type === "IDENTIFIER") ?? node.namedChildren[0];
+      let calleeName = "";
+      if (calleeNode) {
+        for (let i = 0; i < calleeNode.text.length; i++) {
+          const c = calleeNode.text.charCodeAt(i);
+          if (c !== 32 && c !== 9 && c !== 10 && c !== 13) calleeName += calleeNode.text[i]!;
+        }
+      } else {
+        calleeName = "unknown";
+      }
+      const upper = calleeName.toUpperCase();
+      const lower = calleeName.toLowerCase();
+      const argsNode = node.namedChildren.find((c) => c.type === "ArgumentList");
+
+      const stateArr = mapStateArrayName(upper);
+      if (stateArr) {
+        const firstArg = argsNode?.namedChildren.find((c) => c.type === "ArgumentItem");
+        return {
+          kind: "state",
+          array: stateArr,
+          indexExpr: lowerCstExpr(firstArg),
+        };
+      }
+
+      if (FORTRAN_MATH_FUNCS.has(lower)) {
+        return {
+          kind: "math",
+          func: lower,
+          args: lowerCstArgumentListToExprs(argsNode),
+        };
+      }
+
+      return {
+        kind: "arrayAccess",
+        name: calleeName,
+        subscripts: lowerCstArgumentListToSubscripts(argsNode),
+      };
+    }
+
+    case "ArrayConstructor": {
+      const argsNode = node.namedChildren.find((c) => c.type === "ArgumentList");
+      return {
+        kind: "arrayConstructor",
+        elements: lowerCstArgumentListToExprs(argsNode),
+      };
+    }
+
+    case "SPECIAL_CONSTANT": {
+      const upper = node.text.trim().toUpperCase();
+      if (
+        upper === "TIME" ||
+        upper === "DELT" ||
+        upper === "FIRSTSTEP" ||
+        upper === "TIMEZERO" ||
+        upper === "LASTSTEP"
+      ) {
+        return { kind: "special", name: upper };
+      }
+      return { kind: "var", name: node.text.trim() };
+    }
+
+    case "NUMBER":
+      return { kind: "number", value: parseFortranNumberLiteral(node.text) };
+
+    case "STRING":
+      return { kind: "string", value: lowerCstStringLiteral(node.text) };
+
+    case "BOOLEAN":
+      return { kind: "boolean", value: node.text.trim().toUpperCase() === ".TRUE." };
+
+    case "IDENTIFIER": {
+      const raw = node.text.trim();
+      const upper = raw.toUpperCase();
+      if (
+        upper === "TIME" ||
+        upper === "DELT" ||
+        upper === "FIRSTSTEP" ||
+        upper === "TIMEZERO" ||
+        upper === "LASTSTEP"
+      ) {
+        return { kind: "special", name: upper };
+      }
+      return { kind: "var", name: raw };
+    }
+
+    default:
+      if (node.namedChildren.length > 0) {
+        return lowerCstExpr(node.namedChildren[0]);
+      }
+      return { kind: "number", value: 0 };
+  }
+}
+
+function lowerCstAssignment(node: SyntaxNode, norm: NormalizedFortran): FortranStmt | null {
+  const line = getCstLine(node, norm);
+  const targetWrapper = node.namedChildren.find((c) => c.type === "Target") ?? node.namedChildren[0];
+  const targetInner =
+    targetWrapper?.type === "Target" ? (targetWrapper.namedChildren[0] ?? targetWrapper) : targetWrapper;
+  const valueNode =
+    node.namedChildren.find((c) => c.type === "Expression") ?? node.namedChildren[node.namedChildren.length - 1];
+  if (!targetInner || !valueNode) return null;
+
+  const rhsExpr = lowerCstExpr(valueNode);
+
+  if (targetInner.type === "PortRef") {
+    const portRaw =
+      targetInner.children.find((c) => c.type === "PORT_IDENTIFIER")?.text.trim() ?? targetInner.text.trim();
+    const portName = portRaw.startsWith("$") ? portRaw.slice(1) : portRaw;
+    return { kind: "assign", target: { type: "port", portName }, expr: rhsExpr, line };
+  }
+
+  if (targetInner.type === "StateRef") {
+    const arrText = (targetInner.children.find((c) => c.type === "STATE_ARRAY")?.text ?? "").trim().toUpperCase();
+    const indexNode = targetInner.namedChildren.find((c) => c.type === "Expression") ?? targetInner.namedChildren[1];
+    return {
+      kind: "assign",
+      target: { type: "state", array: mapStateArrayName(arrText) ?? "storf", indexExpr: lowerCstExpr(indexNode) },
+      expr: rhsExpr,
+      line,
+    };
+  }
+
+  if (targetInner.type === "ArrayOrCallRef") {
+    const calleeNode =
+      targetInner.namedChildren.find((c) => c.type === "ComponentRef" || c.type === "IDENTIFIER") ??
+      targetInner.namedChildren[0];
+    let calleeName = "";
+    if (calleeNode) {
+      for (let i = 0; i < calleeNode.text.length; i++) {
+        const c = calleeNode.text.charCodeAt(i);
+        if (c !== 32 && c !== 9 && c !== 10 && c !== 13) calleeName += calleeNode.text[i]!;
+      }
+    } else {
+      calleeName = "unknown";
+    }
+    const upper = calleeName.toUpperCase();
+    const argsNode = targetInner.namedChildren.find((c) => c.type === "ArgumentList");
+
+    const stateArr = mapStateArrayName(upper);
+    if (stateArr) {
+      const firstArg = argsNode?.namedChildren.find((c) => c.type === "ArgumentItem");
+      return {
+        kind: "assign",
+        target: { type: "state", array: stateArr, indexExpr: lowerCstExpr(firstArg) },
+        expr: rhsExpr,
+        line,
+      };
+    }
+
+    return {
+      kind: "assign",
+      target: {
+        type: "array",
+        name: calleeName,
+        subscripts: lowerCstArgumentListToSubscripts(argsNode),
+      },
+      expr: rhsExpr,
+      line,
+    };
+  }
+
+  if (targetInner.type === "ComponentRef") {
+    let compact = "";
+    for (let i = 0; i < targetInner.text.length; i++) {
+      const c = targetInner.text.charCodeAt(i);
+      if (c !== 32 && c !== 9 && c !== 10 && c !== 13) compact += targetInner.text[i]!;
+    }
+    return { kind: "assign", target: { type: "var", name: compact }, expr: rhsExpr, line };
+  }
+
+  const name = targetInner.text.trim();
+  const upper = name.toUpperCase();
+  const ptrArray = mapStatePointerName(upper);
+  if (ptrArray) {
+    if (
+      rhsExpr.kind === "binary" &&
+      rhsExpr.op === "+" &&
+      rhsExpr.left.kind === "var" &&
+      rhsExpr.left.name.toUpperCase() === upper
+    ) {
+      const deltaExpr = rhsExpr.right;
+      const delta = deltaExpr.kind === "number" ? Math.trunc(deltaExpr.value) : 1;
+      return { kind: "stateAdvance", array: ptrArray, delta, deltaExpr, line };
+    }
+    if (
+      rhsExpr.kind === "binary" &&
+      rhsExpr.op === "-" &&
+      rhsExpr.left.kind === "var" &&
+      rhsExpr.left.name.toUpperCase() === upper
+    ) {
+      const deltaExpr: FortranExpr = { kind: "unary", op: "-", expr: rhsExpr.right };
+      const delta = rhsExpr.right.kind === "number" ? -Math.trunc(rhsExpr.right.value) : -1;
+      return { kind: "stateAdvance", array: ptrArray, delta, deltaExpr, line };
+    }
+  }
+
+  return { kind: "assign", target: { type: "var", name }, expr: rhsExpr, line };
+}
+
+function lowerCstStatementNodes(
+  nodes: readonly SyntaxNode[],
+  norm: NormalizedFortran,
+  parseSubprogramsAsNodes: boolean,
+): FortranStmt[] {
+  const out: FortranStmt[] = [];
+  for (const n of nodes) {
+    lowerCstNodeInto(n, norm, parseSubprogramsAsNodes, out);
+  }
+  return out;
+}
+
+function lowerCstSubprogramUnit(
+  unitNode: SyntaxNode,
+  norm: NormalizedFortran,
+  parseSubprogramsAsNodes: boolean,
+  out: FortranStmt[],
+): void {
+  const line = getCstLine(unitNode, norm);
+  const stmtChildren: SyntaxNode[] = [];
+  const containedChildren: SyntaxNode[] = [];
+  let sawContains = false;
+  for (const c of unitNode.children) {
+    if (c.type === "CONTAINS_KEYWORD") {
+      sawContains = true;
+      continue;
+    }
+    if (
+      sawContains &&
+      (c.type === "SubroutineDeclaration" || c.type === "FunctionDeclaration" || c.type === "SeparateModuleSubprogram")
+    ) {
+      containedChildren.push(c);
+    } else if (c.type === "Statement") {
+      stmtChildren.push(c);
+    }
+  }
+
+  if (
+    parseSubprogramsAsNodes &&
+    (unitNode.type === "SubroutineDeclaration" || unitNode.type === "FunctionDeclaration")
+  ) {
+    const name = extractUnitNameNode(unitNode)?.text.trim() ?? "anonymous";
+    const paramList = unitNode.namedChildren.find((c) => c.type === "ParameterList");
+    const params: string[] = [];
+    if (paramList) {
+      for (const p of paramList.namedChildren) {
+        if (p.type === "IDENTIFIER") params.push(p.text.trim());
+      }
+    }
+    const body = lowerCstStatementNodes(stmtChildren, norm, parseSubprogramsAsNodes);
+    for (const sub of containedChildren) {
+      lowerCstSubprogramUnit(sub, norm, parseSubprogramsAsNodes, body);
+    }
+    if (unitNode.type === "SubroutineDeclaration") {
+      out.push({ kind: "subroutine", name, params, body, line });
+    } else {
+      const returnVar = extractResultVarNode(unitNode)?.text.trim();
+      out.push({ kind: "function", name, params, returnVar, body, line });
+    }
+    return;
+  }
+
+  for (const s of stmtChildren) {
+    lowerCstNodeInto(s, norm, parseSubprogramsAsNodes, out);
+  }
+  for (const sub of containedChildren) {
+    lowerCstSubprogramUnit(sub, norm, parseSubprogramsAsNodes, out);
+  }
+}
+
+function lowerCstNodeInto(
+  rawNode: SyntaxNode,
+  norm: NormalizedFortran,
+  parseSubprogramsAsNodes: boolean,
+  out: FortranStmt[],
+): void {
+  const node = rawNode.type === "Statement" || rawNode.type === "ProgramUnit" ? unwrapStatementNode(rawNode) : rawNode;
+  if (!node) return;
+  const line = getCstLine(rawNode, norm);
+
+  switch (node.type) {
+    case "SubroutineDeclaration":
+    case "FunctionDeclaration":
+    case "ProgramDeclaration":
+    case "ModuleDeclaration":
+    case "SubmoduleDeclaration":
+    case "SeparateModuleSubprogram":
+      lowerCstSubprogramUnit(node, norm, parseSubprogramsAsNodes, out);
+      return;
+
+    case "AssignmentStatement": {
+      const stmt = lowerCstAssignment(node, norm);
+      if (stmt) out.push(stmt);
+      return;
+    }
+
+    case "ParameterStatement": {
+      const list = node.namedChildren.find((c) => c.type === "ParameterAssignmentList");
+      if (list) {
+        for (const pa of list.namedChildren) {
+          if (pa.type !== "ParameterAssignment") continue;
+          const name = pa.children.find((c) => c.type === "IDENTIFIER")?.text.trim();
+          const valNode = pa.namedChildren.find((c) => c.type === "Expression");
+          if (name && valNode) {
+            out.push({
+              kind: "assign",
+              target: { type: "var", name },
+              expr: lowerCstExpr(valNode),
+              line: getCstLine(pa, norm),
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    case "BlockIfStatement": {
+      const condNode = node.namedChildren.find((c) => c.type === "Expression");
+      const condition = lowerCstExpr(condNode);
+      const thenStmts: SyntaxNode[] = [];
+      const elseIfClauses: SyntaxNode[] = [];
+      let elseClause: SyntaxNode | null = null;
+      for (const ch of node.children) {
+        if (ch.type === "Statement") thenStmts.push(ch);
+        else if (ch.type === "ElseIfClause") elseIfClauses.push(ch);
+        else if (ch.type === "ElseClause") elseClause = ch;
+      }
+      const thenBody = lowerCstStatementNodes(thenStmts, norm, parseSubprogramsAsNodes);
+      let elseBody: FortranStmt[] | undefined = elseClause
+        ? lowerCstStatementNodes(
+            elseClause.children.filter((c) => c.type === "Statement"),
+            norm,
+            parseSubprogramsAsNodes,
+          )
+        : undefined;
+
+      for (let i = elseIfClauses.length - 1; i >= 0; i--) {
+        const eic = elseIfClauses[i]!;
+        const eicCond = lowerCstExpr(eic.namedChildren.find((c) => c.type === "Expression"));
+        const eicThen = lowerCstStatementNodes(
+          eic.children.filter((c) => c.type === "Statement"),
+          norm,
+          parseSubprogramsAsNodes,
+        );
+        elseBody = [
+          {
+            kind: "if",
+            condition: eicCond,
+            thenBody: eicThen,
+            elseBody: elseBody && elseBody.length > 0 ? elseBody : undefined,
+            line: getCstLine(eic, norm),
+          },
+        ];
+      }
+
+      out.push({
+        kind: "if",
+        condition,
+        thenBody,
+        elseBody: elseBody && elseBody.length > 0 ? elseBody : undefined,
+        line,
+      });
+      return;
+    }
+
+    case "InlineIfStatement": {
+      const condNode = node.namedChildren.find((c) => c.type === "Expression");
+      const actionNode = node.namedChildren.find((c) => c.type === "InlineAction");
+      const actionInner = actionNode?.type === "InlineAction" ? actionNode.namedChildren[0] : actionNode;
+      const thenBody: FortranStmt[] = [];
+      if (actionInner) {
+        lowerCstNodeInto(actionInner, norm, parseSubprogramsAsNodes, thenBody);
+      }
+      out.push({
+        kind: "if",
+        condition: lowerCstExpr(condNode),
+        thenBody,
+        line,
+      });
+      return;
+    }
+
+    case "DoStatement":
+    case "LabeledDoStatement": {
+      const varNode = node.children.find((c) => c.type === "IDENTIFIER") ?? null;
+      const exprs = node.namedChildren.filter((c) => c.type === "Expression");
+      const body = lowerCstStatementNodes(
+        node.children.filter((c) => c.type === "Statement"),
+        norm,
+        parseSubprogramsAsNodes,
+      );
+      if (varNode) {
+        const loopVar = varNode.text.trim();
+        const startExpr = lowerCstExpr(exprs[0]);
+        const endExpr = lowerCstExpr(exprs[1]);
+        const stepExpr = exprs[2] ? lowerCstExpr(exprs[2]) : undefined;
+        out.push({ kind: "do", loopVar, startExpr, endExpr, stepExpr, body, line });
+      } else {
+        out.push({
+          kind: "doWhile",
+          condition: { kind: "boolean", value: true },
+          body,
+          line,
+        });
+      }
+      return;
+    }
+
+    case "DoWhileStatement": {
+      const condNode = node.namedChildren.find((c) => c.type === "Expression");
+      const body = lowerCstStatementNodes(
+        node.children.filter((c) => c.type === "Statement"),
+        norm,
+        parseSubprogramsAsNodes,
+      );
+      out.push({ kind: "doWhile", condition: lowerCstExpr(condNode), body, line });
+      return;
+    }
+
+    case "DoConcurrentStatement": {
+      const header = node.namedChildren.find((c) => c.type === "DoConcurrentHeader");
+      const triplets = header?.namedChildren.filter((c) => c.type === "ForallTriplet") ?? [];
+      const maskNode = header?.namedChildren.find((c) => c.type === "Expression");
+      let body = lowerCstStatementNodes(
+        node.children.filter((c) => c.type === "Statement"),
+        norm,
+        parseSubprogramsAsNodes,
+      );
+      if (maskNode) {
+        body = [{ kind: "if", condition: lowerCstExpr(maskNode), thenBody: body, line }];
+      }
+      for (let i = triplets.length - 1; i >= 0; i--) {
+        const t = triplets[i]!;
+        const loopVar = t.children.find((c) => c.type === "IDENTIFIER")?.text.trim() ?? "i";
+        const tExprs = t.namedChildren.filter((c) => c.type === "Expression");
+        const startExpr = lowerCstExpr(tExprs[0]);
+        const endExpr = lowerCstExpr(tExprs[1]);
+        const stepExpr = tExprs[2] ? lowerCstExpr(tExprs[2]) : undefined;
+        body = [{ kind: "do", loopVar, startExpr, endExpr, stepExpr, body, line }];
+      }
+      for (const s of body) out.push(s);
+      return;
+    }
+
+    case "SelectCaseStatement": {
+      const selector = lowerCstExpr(node.namedChildren.find((c) => c.type === "Expression"));
+      const cases: FortranCaseBranch[] = [];
+      let defaultBody: FortranStmt[] | undefined;
+
+      for (const ch of node.children) {
+        if (ch.type !== "CaseClause") continue;
+        const caseLine = getCstLine(ch, norm);
+        const branchBody = lowerCstStatementNodes(
+          ch.children.filter((c) => c.type === "Statement"),
+          norm,
+          parseSubprogramsAsNodes,
+        );
+        if (ch.children.some((c) => c.type === "DEFAULT_KEYWORD")) {
+          defaultBody = branchBody;
+          cases.push({ values: [], isDefault: true, body: branchBody, line: caseLine });
+        } else {
+          const selList = ch.namedChildren.find((c) => c.type === "CaseSelectorList");
+          const values: FortranCaseValue[] = [];
+          if (selList) {
+            for (const cs of selList.namedChildren) {
+              if (cs.type !== "CaseSelector") continue;
+              const parts = splitCstAroundColons(cs);
+              if (parts.length >= 2) {
+                values.push({
+                  kind: "range",
+                  lower: parts[0]?.[0] ? lowerCstExpr(parts[0][0]) : undefined,
+                  upper: parts[1]?.[0] ? lowerCstExpr(parts[1][0]) : undefined,
+                });
+              } else {
+                values.push({ kind: "value", expr: lowerCstExpr(parts[0]?.[0]) });
+              }
+            }
+          }
+          cases.push({ values, body: branchBody, line: caseLine });
+        }
+      }
+
+      out.push({ kind: "selectCase", selector, cases, defaultBody, line });
+      return;
+    }
+
+    case "BlockStatement": {
+      const inner = lowerCstStatementNodes(
+        node.children.filter((c) => c.type === "Statement"),
+        norm,
+        parseSubprogramsAsNodes,
+      );
+      for (const s of inner) out.push(s);
+      return;
+    }
+
+    case "CallStatement": {
+      const subNode = node.namedChildren.find((c) => c.type === "ComponentRef" || c.type === "IDENTIFIER");
+      let subroutine = "unknown";
+      if (subNode) {
+        subroutine = "";
+        for (let i = 0; i < subNode.text.length; i++) {
+          const c = subNode.text.charCodeAt(i);
+          if (c !== 32 && c !== 9 && c !== 10 && c !== 13) subroutine += subNode.text[i]!;
+        }
+      }
+      const argsNode = node.namedChildren.find((c) => c.type === "ArgumentList");
+      out.push({
+        kind: "call",
+        subroutine,
+        args: lowerCstArgumentListToExprs(argsNode),
+        line,
+      });
+      return;
+    }
+
+    case "AllocateStatement": {
+      const argsNode = node.namedChildren.find((c) => c.type === "ArgumentList");
+      const items: { name: string; dims: { lower?: FortranExpr | undefined; upper: FortranExpr }[] }[] = [];
+      if (argsNode) {
+        for (const argItem of argsNode.namedChildren) {
+          if (argItem.type !== "ArgumentItem") continue;
+          if (argItem.namedChildren.some((c) => c.type === "KeywordArgument")) continue;
+          const subItem = argItem.namedChildren.find((c) => c.type === "SubscriptItem");
+          const expr = subItem?.namedChildren.find((c) => c.type === "Expression");
+          const prim = expr?.namedChildren.find((c) => c.type === "PrimaryExpression");
+          const inner = prim?.namedChildren[0];
+          if (inner?.type === "ArrayOrCallRef") {
+            const arrName =
+              (
+                inner.namedChildren.find((c) => c.type === "ComponentRef" || c.type === "IDENTIFIER") ??
+                inner.namedChildren[0]
+              )?.text.trim() ?? "";
+            const dimArgs = inner.namedChildren.find((c) => c.type === "ArgumentList");
+            const subs = lowerCstArgumentListToSubscripts(dimArgs);
+            const dims: { lower?: FortranExpr | undefined; upper: FortranExpr }[] = [];
+            for (const s of subs) {
+              if (s.kind === "index") {
+                dims.push({ upper: s.expr });
+              } else {
+                dims.push({ lower: s.start, upper: s.end ?? { kind: "number", value: 1 } });
+              }
+            }
+            if (arrName) items.push({ name: arrName, dims });
+          } else if (inner?.type === "IDENTIFIER") {
+            items.push({ name: inner.text.trim(), dims: [] });
+          }
+        }
+      }
+      out.push({ kind: "allocate", items, line });
+      return;
+    }
+
+    case "DeallocateStatement": {
+      const argsNode = node.namedChildren.find((c) => c.type === "ArgumentList");
+      const names: string[] = [];
+      if (argsNode) {
+        for (const argItem of argsNode.namedChildren) {
+          if (argItem.type !== "ArgumentItem") continue;
+          if (argItem.namedChildren.some((c) => c.type === "KeywordArgument")) continue;
+          const idNode = argItem.descendantsOfType("IDENTIFIER")[0];
+          if (idNode) names.push(idNode.text.trim());
+        }
+      }
+      out.push({ kind: "deallocate", names, line });
+      return;
+    }
+
+    case "ExitStatement":
+      out.push({ kind: "exit", line });
+      return;
+
+    case "CycleStatement":
+      out.push({ kind: "cycle", line });
+      return;
+
+    case "ReturnStatement":
+      out.push({ kind: "return", line });
+      return;
+
+    case "ERROR": {
+      for (const ch of node.children) {
+        if (
+          ch.type === "ProgramUnit" ||
+          ch.type === "Statement" ||
+          ch.type === "SubroutineDeclaration" ||
+          ch.type === "FunctionDeclaration" ||
+          ch.type === "ProgramDeclaration" ||
+          ch.type === "ModuleDeclaration"
+        ) {
+          lowerCstNodeInto(ch, norm, parseSubprogramsAsNodes, out);
+        }
+      }
+      return;
+    }
+
+    default:
+      return;
+  }
+}
+
 export function parseFortranScript(code: string): FortranStmt[] {
-  const tokens = tokenizeFortran(code);
-  const parser = new FortranAstParser(tokens, false);
-  return parser.parseProgram();
+  const norm = normalizeFortranSource(code);
+  const parser = getFortranWasmParser();
+  const tree = parser.parse(norm.code);
+  const root = tree?.rootNode as SyntaxNode | undefined;
+  if (!root) return [];
+  return lowerCstStatementNodes(root.children, norm, false);
 }
 
 /**
@@ -1814,9 +2792,11 @@ export function parseFortranScript(code: string): FortranStmt[] {
  * `if`, `do`, `doWhile`, `selectCase`, `exit`, `cycle`, `return`, `call`, and `assign`.
  */
 export function parseFortranAst(code: string): FortranStmt[] {
-  const tokens = tokenizeFortran(code);
-  const parser = new FortranAstParser(tokens, true);
-  const stmts = parser.parseProgram();
+  const norm = normalizeFortranSource(code);
+  const parser = getFortranWasmParser();
+  const tree = parser.parse(norm.code);
+  const root = tree?.rootNode as SyntaxNode | undefined;
+  const stmts = root ? lowerCstStatementNodes(root.children, norm, true) : [];
   Object.defineProperty(stmts, "statements", {
     value: stmts,
     enumerable: false,
@@ -1898,164 +2878,68 @@ function collectCallsFromStmts(stmts: FortranStmt[], out: Set<string>, arrayName
 
 /**
  * Parses a Fortran file containing one or more `MODULE`, `PROGRAM`, `SUBROUTINE`, or `FUNCTION`
- * units (including `CONTAINS` subprograms) into a structured `FortranModuleAst` with call graph.
+ * units (including `CONTAINS` subprograms) into a structured `FortranModuleAst` with call graph
+ * using the unified WASM GLR CST.
  */
 export function parseFortranModule(source: string): FortranModuleAst {
-  const lines = source.split(/\r?\n/);
+  const norm = normalizeFortranSource(source);
+  const parser = getFortranWasmParser();
+  const tree = parser.parse(norm.code);
+  const root = tree?.rootNode as SyntaxNode | undefined;
+
   const units = new Map<string, FortranUnitAst>();
   const moduleConstants: Record<string, number> = {};
-
-  interface UnitSpan {
-    name: string;
-    kind: "subroutine" | "function" | "program" | "module";
-    startLine: number;
-    endLine: number;
-  }
-
-  const spans: UnitSpan[] = [];
-  let activeSubOrFunc: UnitSpan | null = null;
-  let activeProg: UnitSpan | null = null;
-  let inModuleHeader = false;
-
-  for (let idx = 0; idx < lines.length; idx++) {
-    const bangIdx = lines[idx]!.indexOf("!");
-    const clean = (bangIdx !== -1 ? lines[idx]!.slice(0, bangIdx) : lines[idx]!).trim();
-    if (!clean || clean.startsWith("#")) continue;
-
-    if (/^module\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.test(clean) && !/^module\s+procedure\b/i.test(clean)) {
-      inModuleHeader = true;
-      continue;
-    }
-    if (/^contains\b/i.test(clean)) {
-      inModuleHeader = false;
-      if (activeProg) {
-        activeProg.endLine = idx; // End executable body of program before CONTAINS
-        spans.push(activeProg);
-        activeProg = null;
-      }
-      continue;
-    }
-    if (inModuleHeader) {
-      // Extract module-level constants
-      const sig = extractFortranSignature(clean, moduleConstants);
-      Object.assign(moduleConstants, sig.constants);
-    }
-
-    const subMatch =
-      /^(?:(?:pure|elemental|recursive|real(?:\s*\([^)]*\))?|integer(?:\s*\([^)]*\))?|double\s+precision|logical)\s+)*(subroutine|function)\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.exec(
-        clean,
-      );
-    if (subMatch) {
-      if (activeSubOrFunc) {
-        activeSubOrFunc.endLine = idx;
-        spans.push(activeSubOrFunc);
-      }
-      activeSubOrFunc = {
-        name: subMatch[2]!,
-        kind: subMatch[1]!.toLowerCase() === "function" ? "function" : "subroutine",
-        startLine: idx + 1,
-        endLine: lines.length,
-      };
-      continue;
-    }
-
-    const progMatch = /^program\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.exec(clean);
-    if (progMatch) {
-      activeProg = {
-        name: progMatch[1]!,
-        kind: "program",
-        startLine: idx + 1,
-        endLine: lines.length,
-      };
-      continue;
-    }
-
-    if (/^end\s*(?:subroutine|function)\b/i.test(clean)) {
-      if (activeSubOrFunc) {
-        activeSubOrFunc.endLine = idx + 1;
-        spans.push(activeSubOrFunc);
-        activeSubOrFunc = null;
-      }
-      continue;
-    }
-
-    if (/^end\s*program\b/i.test(clean)) {
-      if (activeProg) {
-        activeProg.endLine = idx + 1;
-        spans.push(activeProg);
-        activeProg = null;
-      }
-      continue;
-    }
-
-    if (/^end\s*$/i.test(clean)) {
-      if (activeSubOrFunc) {
-        activeSubOrFunc.endLine = idx + 1;
-        spans.push(activeSubOrFunc);
-        activeSubOrFunc = null;
-      } else if (activeProg) {
-        activeProg.endLine = idx + 1;
-        spans.push(activeProg);
-        activeProg = null;
-      }
-    }
-  }
-
-  if (activeSubOrFunc) spans.push(activeSubOrFunc);
-  if (activeProg) spans.push(activeProg);
-
   const callGraph = new Map<string, string[]>();
+  const lineCount = Math.max(1, norm.lineStarts.length);
 
-  if (spans.length === 0) {
-    const sig = extractFortranSignature(source, moduleConstants);
-    const stmts = parseFortranScript(source);
-    const arrayNames = new Set(Object.keys(sig.arrays).map((k) => k.toUpperCase()));
-    const calledSet = new Set<string>();
-    collectCallsFromStmts(stmts, calledSet, arrayNames);
+  if (!root) {
+    const sig = extractSignatureFromUnitCst(null, [], moduleConstants, norm);
     const unit: FortranUnitAst = {
       name: sig.name,
       kind: sig.kind,
       returnVar: sig.returnVar,
       signature: sig,
-      stmts,
-      calledRoutines: Array.from(calledSet),
+      stmts: [],
+      calledRoutines: [],
       usedModules: sig.usedModules ?? [],
       startLine: 1,
-      endLine: lines.length,
+      endLine: lineCount,
     };
     units.set(unit.name.toUpperCase(), unit);
-    callGraph.set(unit.name.toUpperCase(), unit.calledRoutines);
-    return {
-      units,
-      moduleConstants,
-      entryUnit: unit,
-      callGraph,
-    };
+    callGraph.set(unit.name.toUpperCase(), []);
+    return { units, moduleConstants, entryUnit: unit, callGraph };
   }
 
   let entryUnit: FortranUnitAst | undefined;
-  const coveredLines = new Set<number>();
-  for (const span of spans) {
-    for (let ln = span.startLine; ln <= span.endLine; ln++) {
-      coveredLines.add(ln);
-    }
-    const paddedSource = "\n".repeat(span.startLine - 1) + lines.slice(span.startLine - 1, span.endLine).join("\n");
-    const sig = extractFortranSignature(paddedSource, moduleConstants);
-    const stmts = parseFortranScript(paddedSource);
+  let hasModuleWrapper = false;
+  const topLevelStmtNodes: SyntaxNode[] = [];
+  const moduleOnlyNodes: SyntaxNode[] = [];
+
+  const registerSubprogramOrProgram = (unitNode: SyntaxNode, inheritedConsts: Record<string, number>): void => {
+    const directStmts = unitNode.children.filter((c) => c.type === "Statement");
+    const sig = extractSignatureFromUnitCst(unitNode, directStmts, inheritedConsts, norm);
+    const stmts = lowerCstStatementNodes(directStmts, norm, false);
     const arrayNames = new Set(Object.keys(sig.arrays).map((k) => k.toUpperCase()));
     const calledSet = new Set<string>();
     collectCallsFromStmts(stmts, calledSet, arrayNames);
 
+    const kind: FortranUnitAst["kind"] =
+      unitNode.type === "FunctionDeclaration"
+        ? "function"
+        : unitNode.type === "ProgramDeclaration"
+          ? "program"
+          : "subroutine";
+
     const unit: FortranUnitAst = {
-      name: span.name,
-      kind: span.kind,
+      name: sig.name,
+      kind,
       returnVar: sig.returnVar,
       signature: sig,
       stmts,
       calledRoutines: Array.from(calledSet),
       usedModules: sig.usedModules ?? [],
-      startLine: span.startLine,
-      endLine: span.endLine,
+      startLine: getCstLine(unitNode, norm),
+      endLine: getCstEndLine(unitNode, norm),
     };
     units.set(unit.name.toUpperCase(), unit);
     callGraph.set(unit.name.toUpperCase(), unit.calledRoutines);
@@ -2063,16 +2947,88 @@ export function parseFortranModule(source: string): FortranModuleAst {
     if (unit.kind === "program" || !entryUnit) {
       entryUnit = unit;
     }
+
+    // Register internal CONTAINS subprograms if present
+    let sawContains = false;
+    for (const ch of unitNode.children) {
+      if (ch.type === "CONTAINS_KEYWORD") {
+        sawContains = true;
+        continue;
+      }
+      if (sawContains && (ch.type === "SubroutineDeclaration" || ch.type === "FunctionDeclaration")) {
+        registerSubprogramOrProgram(ch, sig.constants);
+      }
+    }
+  };
+
+  const visitTopLevelNode = (ch: SyntaxNode): void => {
+    const inner = ch.type === "ProgramUnit" ? unwrapStatementNode(ch) : ch;
+    if (!inner) return;
+
+    if (inner.type === "ModuleDeclaration" || inner.type === "SubmoduleDeclaration") {
+      hasModuleWrapper = true;
+      moduleOnlyNodes.push(inner);
+      const specStmts = inner.children.filter((c) => c.type === "Statement");
+      const modSig = extractSignatureFromUnitCst(inner, specStmts, moduleConstants, norm);
+      Object.assign(moduleConstants, modSig.constants);
+
+      let sawContains = false;
+      for (const mc of inner.children) {
+        if (mc.type === "CONTAINS_KEYWORD") {
+          sawContains = true;
+          continue;
+        }
+        if (
+          sawContains &&
+          (mc.type === "SubroutineDeclaration" ||
+            mc.type === "FunctionDeclaration" ||
+            mc.type === "SeparateModuleSubprogram")
+        ) {
+          registerSubprogramOrProgram(mc, moduleConstants);
+        }
+      }
+      return;
+    }
+
+    if (
+      inner.type === "ProgramDeclaration" ||
+      inner.type === "SubroutineDeclaration" ||
+      inner.type === "FunctionDeclaration"
+    ) {
+      registerSubprogramOrProgram(inner, moduleConstants);
+      return;
+    }
+
+    if (ch.type === "Statement") {
+      topLevelStmtNodes.push(ch);
+      return;
+    }
+
+    if (ch.type === "ERROR") {
+      for (const ec of ch.children) {
+        if (
+          ec.type === "ProgramUnit" ||
+          ec.type === "Statement" ||
+          ec.type === "SubroutineDeclaration" ||
+          ec.type === "FunctionDeclaration" ||
+          ec.type === "ProgramDeclaration" ||
+          ec.type === "ModuleDeclaration"
+        ) {
+          visitTopLevelNode(ec);
+        }
+      }
+    }
+  };
+
+  for (const ch of root.children) {
+    visitTopLevelNode(ch);
   }
 
-  // Check if there are top-level script statements outside any SUBROUTINE/FUNCTION/PROGRAM/MODULE span
-  const hasModuleWrapper = lines.some((l) => /^\s*module\s+[A-Za-z_]/i.test(l));
-  if (!hasModuleWrapper) {
-    const topLevelLines = lines.map((line, i) => (coveredLines.has(i + 1) ? "" : line));
-    const topLevelSource = topLevelLines.join("\n");
-    const topLevelStmts = parseFortranScript(topLevelSource);
-    if (topLevelStmts.length > 0) {
-      const sig = extractFortranSignature(topLevelSource, moduleConstants);
+  // Handle top-level script statements outside any SUBROUTINE/FUNCTION/PROGRAM/MODULE
+  if (!hasModuleWrapper && topLevelStmtNodes.length > 0) {
+    const topLevelStmts = lowerCstStatementNodes(topLevelStmtNodes, norm, false);
+    if (topLevelStmts.length > 0 || units.size === 0) {
+      const sig = extractSignatureFromUnitCst(null, topLevelStmtNodes, moduleConstants, norm);
       const arrayNames = new Set(Object.keys(sig.arrays).map((k) => k.toUpperCase()));
       const calledSet = new Set<string>();
       collectCallsFromStmts(topLevelStmts, calledSet, arrayNames);
@@ -2084,7 +3040,7 @@ export function parseFortranModule(source: string): FortranModuleAst {
         calledRoutines: Array.from(calledSet),
         usedModules: sig.usedModules ?? [],
         startLine: 1,
-        endLine: lines.length,
+        endLine: lineCount,
       };
       units.set("MAIN", scriptUnit);
       callGraph.set("MAIN", scriptUnit.calledRoutines);
@@ -2092,8 +3048,47 @@ export function parseFortranModule(source: string): FortranModuleAst {
     }
   }
 
+  // Fallback if only module header(s) without CONTAINS or empty/malformed source
+  if (units.size === 0) {
+    if (moduleOnlyNodes.length > 0) {
+      const modNode = moduleOnlyNodes[0]!;
+      const specStmts = modNode.children.filter((c) => c.type === "Statement");
+      const sig = extractSignatureFromUnitCst(modNode, specStmts, moduleConstants, norm);
+      const modUnit: FortranUnitAst = {
+        name: sig.name,
+        kind: "module",
+        returnVar: sig.returnVar,
+        signature: sig,
+        stmts: [],
+        calledRoutines: [],
+        usedModules: sig.usedModules ?? [],
+        startLine: getCstLine(modNode, norm),
+        endLine: getCstEndLine(modNode, norm),
+      };
+      units.set(modUnit.name.toUpperCase(), modUnit);
+      callGraph.set(modUnit.name.toUpperCase(), []);
+      entryUnit = modUnit;
+    } else {
+      const sig = extractSignatureFromUnitCst(null, topLevelStmtNodes, moduleConstants, norm);
+      const unit: FortranUnitAst = {
+        name: sig.name,
+        kind: sig.kind,
+        returnVar: sig.returnVar,
+        signature: sig,
+        stmts: [],
+        calledRoutines: [],
+        usedModules: sig.usedModules ?? [],
+        startLine: 1,
+        endLine: lineCount,
+      };
+      units.set(unit.name.toUpperCase(), unit);
+      callGraph.set(unit.name.toUpperCase(), []);
+      entryUnit = unit;
+    }
+  }
+
   // If no explicit PROGRAM or top-level script, prefer a subroutine that calls other subroutines in the module
-  if (entryUnit && entryUnit.kind !== "program" && entryUnit.kind !== "script" && spans.length > 1) {
+  if (entryUnit && entryUnit.kind !== "program" && entryUnit.kind !== "script" && units.size > 1) {
     for (const u of units.values()) {
       if (u.kind === "subroutine" && u.calledRoutines.some((c) => units.has(c))) {
         entryUnit = u;

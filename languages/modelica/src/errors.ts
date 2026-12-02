@@ -179,6 +179,44 @@ export const ModelicaErrorCode = {
     severity: "error",
     message: (partName: string, baseName: string) => `${partName} was found in base class ${baseName}.`,
   },
+  EXPECTED_CLASS_FOUND_COMPONENT: {
+    code: 2025,
+    rule: "expected-class-found-component",
+    severity: "error",
+    message: (name: string) => `Expected ${name} to be a class, but found component instead.`,
+  },
+  CLASS_FOUND_VIA_COMPONENT: {
+    code: 2026,
+    rule: "class-found-via-component",
+    severity: "error",
+    message: (name: string) =>
+      `Class name '${name}' was found via a component (only component and function call names may be accessed in this way).`,
+  },
+  EXPECTED_FUNCTION_FOUND_COMPONENT: {
+    code: 2027,
+    rule: "expected-function-found-component",
+    severity: "error",
+    message: (name: string) => `Expected ${name} to be a function, but found component instead.`,
+  },
+  FOUND_COMPONENT_IN_COMPOSITE_NAME: {
+    code: 2028,
+    rule: "found-component-in-composite-name",
+    severity: "error",
+    message: (compName: string, fullChain: string) =>
+      `Found component '${compName}' in composite name '${fullChain}', expected class.`,
+  },
+  ILLEGAL_PROTECTED_ACCESS: {
+    code: 2029,
+    rule: "illegal-protected-access",
+    severity: "error",
+    message: (elemName: string) => `Illegal access of protected element ${elemName}.`,
+  },
+  FUNCTION_NOT_FOUND_IN_SCOPE: {
+    code: 2030,
+    rule: "function-not-found-in-scope",
+    severity: "error",
+    message: (fnName: string, scopeName: string) => `Function ${fnName} not found in scope ${scopeName}.`,
+  },
   NOTIFICATION_FROM_HERE: {
     code: 2090,
     rule: "from-here",
@@ -433,6 +471,18 @@ export const ModelicaErrorCode = {
     rule: "called-function-partial",
     severity: "error",
     message: (fnName: string) => `Called function '${fnName}' is partial.`,
+  },
+  INNER_CLASS_EXPECTED_COMPONENT: {
+    code: 4155,
+    rule: "inner-class-expected-component",
+    severity: "error",
+    message: (name: string) => `Found inner class ${name} instead of expected component.`,
+  },
+  INNER_COMPONENT_EXPECTED_CLASS: {
+    code: 4156,
+    rule: "inner-component-expected-class",
+    severity: "error",
+    message: (name: string) => `Found inner component ${name} instead of expected class.`,
   },
   REDECLARE_NON_REPLACEABLE: {
     code: 4019,
@@ -1315,6 +1365,39 @@ export const ModelicaErrorCode = {
     severity: "error",
     message: (cycleList: string) => `Cyclically dependent function components found: {${cycleList}}`,
   },
+  DIMENSION_NOT_PARAMETER_OR_CONSTANT: {
+    code: 4085,
+    rule: "dimension-not-parameter-or-constant",
+    severity: "error",
+    message: (exprText: string) => `Dimensions must be parameter or constant expression (in ${exprText}).`,
+  },
+  EXTENDS_BUILTIN_WITH_ELEMENTS: {
+    code: 4086,
+    rule: "extends-builtin-with-elements",
+    severity: "error",
+    message: (baseName: string) => `A class extending from builtin type ${baseName} may not have other elements.`,
+  },
+  PARTIAL_DERIVATIVE_INVALID_INPUT: {
+    code: 4087,
+    rule: "partial-derivative-invalid-input",
+    severity: "error",
+    message: (argName: string, fnName: string) =>
+      `'${argName}' in partial derivative of '${fnName}' does not name an input parameter of the function.`,
+  },
+  PARTIAL_DERIVATIVE_NON_REAL_INPUT: {
+    code: 4088,
+    rule: "partial-derivative-non-real-input",
+    severity: "error",
+    message: (argName: string, fnName: string) =>
+      `'${argName}' in partial derivative of '${fnName}' is not a scalar Real input parameter of the function.`,
+  },
+  CONNECTIONS_ROOT_INVALID_ARG: {
+    code: 4089,
+    rule: "connections-root-invalid-arg",
+    severity: "error",
+    message: (argText: string) =>
+      `The first argument '${argText}' of Connections.root must have the form A.R, where A is a connector and R an over-determined type/record.`,
+  },
   BREAK_OUTSIDE_LOOP: {
     code: 4091,
     rule: "break-outside-loop",
@@ -1707,6 +1790,13 @@ export const ModelicaErrorCode = {
     rule: "incompatible-display-unit",
     severity: "warning",
     message: (detail: string) => `${detail}.`,
+  },
+  FUNCTION_MISSING_DEFAULT_ARG: {
+    code: 3025,
+    rule: "function-missing-default-arg",
+    severity: "error",
+    message: (paramName: string) =>
+      `Function parameter ${paramName} was not given by the function call, and does not have a default value.`,
   },
   PARAMETER_NO_VALUE: {
     code: 4146,

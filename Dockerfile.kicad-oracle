@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# ==============================================================================
+# Containerized Differential CI Oracle for @modelscript/kicad
+# Installs Node 24 + KiCad (`kicad-cli`) + `gerbv`, builds workspace dependencies,
+# and executes `scripts/ci/run-kicad-oracle.sh` against all KiCad examples and
+# the production torture-test board.
+#
+# Build from monorepo root:
+#   docker build -f Dockerfile.kicad-oracle -t modelscript/kicad-oracle:latest .
+#
+# Run:
+#   docker run --rm modelscript/kicad-oracle:latest
+# ==============================================================================
+
+FROM node:24-slim AS node-dist
+
+FROM ubuntu:24.04 AS kicad-oracle
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PNPM_HOME="/pnpm" \
+    PATH="/pnpm:$PATH" \
+    NODE_OPTIONS="--max-old-space-size=8192"
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      bash \
+      kicad \
+      gerbv \
+ && rm -rf /var/lib/apt/lists/* \
+ && kicad-cli --version \
+ && gerbv --version
+
+COPY --from=node-dist /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && ln -sf /usr/local/lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
+ && corepack enable \
+ && node --version
+
+WORKDIR /app
+
+COPY . .
+
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts \
+ && if [ ! -f packages/cad/dist/ecad/index.js ] || [ ! -f languages/kicad/dist/src/index.js ]; then \
+      pnpm --filter @modelscript/kicad... build; \
+    fi
+
+RUN chmod +x scripts/ci/run-kicad-oracle.sh
+
+CMD ["bash", "scripts/ci/run-kicad-oracle.sh"]

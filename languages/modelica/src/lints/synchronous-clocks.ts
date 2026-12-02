@@ -31,12 +31,12 @@ export const modelicaSyncLints: Record<string, CompilerLint> = {
    * unless explicitly converted via `subSample`, `superSample`, `shiftSample`, or `backSample`.
    */
   mixedClockDomains: {
-    nodes: ["expression"],
+    nodes: ["expression", "simple_equation", "connect_equation"],
     severity: "error",
     code: 6001,
     message: (target) => `Clocked expression '${target.text}' mixes signals from different clock domains.`,
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
-      // Check if left and right sub-expressions reference distinct Clock(...) definitions or mix sample() and previous()
+      // Check if operands or connected/equated signals reference distinct Clock(...) partitions or mix clocked and continuous domains
       if (hasMixedClockDomains(db, node, $)) {
         db.diagnostic(node);
       }

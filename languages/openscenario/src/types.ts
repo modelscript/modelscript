@@ -159,6 +159,7 @@ export interface ScenarioStory {
 export interface OpenScenarioDocument {
   header: OpenScenarioHeader;
   parameters: ScenarioParameter[];
+  roadNetworkFile?: string | undefined;
   entities: Map<string, ScenarioObject>;
   initActions: ScenarioAction[];
   stories: ScenarioStory[];

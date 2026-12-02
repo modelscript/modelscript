@@ -1437,217 +1437,535 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  SourceFile = 64,
-  ProgramUnit = 65,
-  ProgramDeclaration = 66,
-  SubroutineDeclaration = 67,
-  FunctionDeclaration = 68,
-  ModuleDeclaration = 69,
-  ParameterList = 70,
-  Statement = 71,
-  UseStatement = 72,
-  AllocateStatement = 73,
-  DeallocateStatement = 74,
-  DeclarationStatement = 75,
-  AttributeSpec = 76,
-  DeclaratorList = 77,
-  Declarator = 78,
-  SubscriptItem = 79,
-  DimensionList = 80,
-  DimensionStatement = 81,
-  CommonStatement = 82,
-  ParameterStatement = 83,
-  ParameterAssignmentList = 84,
-  ParameterAssignment = 85,
-  ImplicitStatement = 86,
-  IdentifierList = 87,
-  AssignmentStatement = 88,
-  Target = 89,
-  StateRef = 90,
-  PortRef = 91,
-  BlockIfStatement = 92,
-  ElseIfClause = 93,
-  ElseClause = 94,
-  InlineIfStatement = 95,
-  InlineAction = 96,
-  DoStatement = 97,
-  CallStatement = 98,
-  ReturnStatement = 99,
-  ContinueStatement = 100,
-  ArgumentList = 101,
-  Expression = 102,
-  BinaryExpression = 103,
-  UnaryExpression = 104,
-  PrimaryExpression = 105,
-  ArrayOrCallRef = 106,
-  START = 107,
-  _START = 107,
-  EmptyStatement = 110,
-  _EmptyStatement = 110,
-  PROGRAMKEYWORD = 153,
-  PROGRAM_KEYWORD = 153,
-  SUBROUTINEKEYWORD = 154,
-  SUBROUTINE_KEYWORD = 154,
-  FUNCTIONKEYWORD = 155,
-  FUNCTION_KEYWORD = 155,
-  MODULEKEYWORD = 156,
-  MODULE_KEYWORD = 156,
-  CONTAINSKEYWORD = 157,
-  CONTAINS_KEYWORD = 157,
-  USEKEYWORD = 158,
-  USE_KEYWORD = 158,
-  ALLOCATEKEYWORD = 159,
-  ALLOCATE_KEYWORD = 159,
-  DEALLOCATEKEYWORD = 160,
-  DEALLOCATE_KEYWORD = 160,
-  ENDPROGRAM = 161,
-  END_PROGRAM = 161,
-  ENDSUBROUTINE = 162,
-  END_SUBROUTINE = 162,
-  ENDFUNCTION = 163,
-  END_FUNCTION = 163,
-  ENDMODULE = 164,
-  END_MODULE = 164,
-  KINDPREFIX = 165,
-  KIND_PREFIX = 165,
-  IFKEYWORD = 166,
-  IF_KEYWORD = 166,
-  THENKEYWORD = 167,
-  THEN_KEYWORD = 167,
-  ENDIF = 168,
-  END_IF = 168,
-  ELSEIF = 169,
-  ELSE_IF = 169,
-  ELSEKEYWORD = 170,
-  ELSE_KEYWORD = 170,
-  DOKEYWORD = 171,
-  DO_KEYWORD = 171,
-  ENDDO = 172,
-  END_DO = 172,
-  CALLKEYWORD = 173,
-  CALL_KEYWORD = 173,
-  RETURNKEYWORD = 174,
-  RETURN_KEYWORD = 174,
-  CONTINUEKEYWORD = 175,
-  CONTINUE_KEYWORD = 175,
-  COMMONKEYWORD = 176,
-  COMMON_KEYWORD = 176,
-  PARAMETERKEYWORD = 177,
-  PARAMETER_KEYWORD = 177,
-  DIMENSIONKEYWORD = 178,
-  DIMENSION_KEYWORD = 178,
-  IMPLICITKEYWORD = 179,
-  IMPLICIT_KEYWORD = 179,
-  NONEKEYWORD = 180,
-  NONE_KEYWORD = 180,
-  INTENTKEYWORD = 181,
-  INTENT_KEYWORD = 181,
-  INTENTSPEC = 182,
-  INTENT_SPEC = 182,
-  SAVEKEYWORD = 183,
-  SAVE_KEYWORD = 183,
-  ALLOCATABLEKEYWORD = 184,
-  ALLOCATABLE_KEYWORD = 184,
-  OPTIONALKEYWORD = 185,
-  OPTIONAL_KEYWORD = 185,
-  VALUEKEYWORD = 186,
-  VALUE_KEYWORD = 186,
-  TYPESPECIFIER = 187,
-  TYPE_SPECIFIER = 187,
-  STATEARRAY = 188,
-  STATE_ARRAY = 188,
-  SPECIALCONSTANT = 189,
-  SPECIAL_CONSTANT = 189,
-  LOGICALOR = 190,
-  LOGICAL_OR = 190,
-  LOGICALAND = 191,
-  LOGICAL_AND = 191,
-  EQUALITYOP = 192,
-  EQUALITY_OP = 192,
-  RELATIONALOP = 193,
-  RELATIONAL_OP = 193,
-  LOGICALNOT = 194,
-  LOGICAL_NOT = 194,
-  POWEROP = 195,
-  POWER_OP = 195,
-  IDENTIFIER = 196,
-  PORTIDENTIFIER = 197,
-  PORT_IDENTIFIER = 197,
-  DIMDIRECTIVE = 198,
-  DIM_DIRECTIVE = 198,
-  NUMBER = 199,
-  STRING = 200,
-  BOOLEAN = 201,
+  SourceFile = 154,
+  ProgramUnit = 155,
+  ProcedurePrefix = 156,
+  IntrinsicTypeSpec = 157,
+  _IntrinsicTypeSpec = 157,
+  FunctionReturnType = 158,
+  BindCSpec = 159,
+  ProgramDeclaration = 160,
+  SubroutineDeclaration = 161,
+  FunctionDeclaration = 162,
+  ModuleDeclaration = 163,
+  ParentIdentifier = 164,
+  SeparateModuleSubprogram = 165,
+  SubmoduleDeclaration = 166,
+  ENDPROGRAM = 167,
+  END_PROGRAM = 167,
+  ENDSUBROUTINE = 168,
+  END_SUBROUTINE = 168,
+  ENDFUNCTION = 169,
+  END_FUNCTION = 169,
+  ENDMODULE = 170,
+  END_MODULE = 170,
+  ENDSUBMODULE = 171,
+  END_SUBMODULE = 171,
+  ENDPROCEDURE = 172,
+  END_PROCEDURE = 172,
+  ParameterList = 173,
+  Statement = 174,
+  StatementBody = 175,
+  _StatementBody = 175,
+  UseRename = 176,
+  UseOnlyItem = 177,
+  UseStatement = 178,
+  ImportStatement = 179,
+  AllocateStatement = 180,
+  DeallocateStatement = 181,
+  NullifyStatement = 182,
+  DerivedTypeSpec = 183,
+  ClassTypeSpec = 184,
+  TypeAttribute = 185,
+  TypeBoundBindingAttr = 186,
+  TypeBoundBinding = 187,
+  TypeBoundProcedureStatement = 188,
+  TypeBoundGenericStatement = 189,
+  TypeBoundFinalStatement = 190,
+  TypeBoundMember = 191,
+  TypeDeclaration = 192,
+  ProcedureDeclarationStatement = 193,
+  InterfaceGenericSpec = 194,
+  ModuleProcedureStatement = 195,
+  InterfaceBlock = 196,
+  KindSelectorItem = 197,
+  DeclarationStatement = 198,
+  CoarrayBound = 199,
+  CoarraySpec = 200,
+  AttributeSpec = 201,
+  DeclaratorList = 202,
+  Declarator = 203,
+  SubscriptItem = 204,
+  DimensionList = 205,
+  DimensionStatement = 206,
+  CodimensionStatement = 207,
+  CommonStatement = 208,
+  EquivalenceSet = 209,
+  EquivalenceStatement = 210,
+  DataTargetItem = 211,
+  DataTargetList = 212,
+  DataValue = 213,
+  DataValueList = 214,
+  DataStmtSet = 215,
+  DataStatement = 216,
+  ParameterStatement = 217,
+  ParameterAssignmentList = 218,
+  ParameterAssignment = 219,
+  ImplicitNoneSpec = 220,
+  ImplicitRange = 221,
+  ImplicitGroup = 222,
+  ImplicitStatement = 223,
+  ExternalStatement = 224,
+  IntrinsicStatement = 225,
+  PublicPrivateStatement = 226,
+  SaveStatement = 227,
+  IdentifierList = 228,
+  AssignmentStatement = 229,
+  PointerAssignmentStatement = 230,
+  Target = 231,
+  StateRef = 232,
+  PortRef = 233,
+  ComponentRef = 234,
+  BlockIfStatement = 235,
+  ElseIfClause = 236,
+  ElseClause = 237,
+  ArithmeticIfStatement = 238,
+  InlineIfStatement = 239,
+  InlineAction = 240,
+  SelectCaseStatement = 241,
+  SelectTypeStatement = 242,
+  TypeGuardClause = 243,
+  CaseClause = 244,
+  CaseSelectorList = 245,
+  CaseSelector = 246,
+  DoStatement = 247,
+  DoWhileStatement = 248,
+  DoConcurrentHeader = 249,
+  DoConcurrentStatement = 250,
+  LabeledDoStatement = 251,
+  LabeledContinueEnd = 252,
+  ElsewhereClause = 253,
+  WhereBlockBody = 254,
+  WhereStatement = 255,
+  ForallTriplet = 256,
+  ForallHeader = 257,
+  ForallBlockBody = 258,
+  ForallStatement = 259,
+  BlockStatement = 260,
+  AssociateItem = 261,
+  AssociateStatement = 262,
+  CallStatement = 263,
+  ReturnStatement = 264,
+  StopStatement = 265,
+  PauseStatement = 266,
+  ExitStatement = 267,
+  CycleStatement = 268,
+  NumberList = 269,
+  GotoStatement = 270,
+  ExpressionList = 271,
+  IoControlItem = 272,
+  IoControlList = 273,
+  PrintStatement = 274,
+  WriteStatement = 275,
+  ReadStatement = 276,
+  OpenStatement = 277,
+  CloseStatement = 278,
+  FormatItem = 279,
+  FormatParenGroup = 280,
+  FormatStatement = 281,
+  ContinueStatement = 282,
+  SyncAllStatement = 283,
+  SyncImagesStatement = 284,
+  SyncMemoryStatement = 285,
+  KeywordArgument = 286,
+  ArgumentItem = 287,
+  ArgumentList = 288,
+  Expression = 289,
+  BinaryExpression = 290,
+  UnaryExpression = 291,
+  ArrayConstructor = 292,
+  PrimaryExpression = 293,
+  ArrayOrCallRef = 294,
+  LOGICALOR = 295,
+  LOGICAL_OR = 295,
+  LOGICALAND = 296,
+  LOGICAL_AND = 296,
+  EQUALITYOP = 297,
+  EQUALITY_OP = 297,
+  RELATIONALOP = 298,
+  RELATIONAL_OP = 298,
+  LOGICALNOT = 299,
+  LOGICAL_NOT = 299,
+  CONCATOP = 300,
+  CONCAT_OP = 300,
+  POWEROP = 301,
+  POWER_OP = 301,
+  START = 302,
+  _START = 302,
+  EmptyStatement = 305,
+  _EmptyStatement = 305,
+  PROGRAMKEYWORD = 483,
+  PROGRAM_KEYWORD = 483,
+  SUBROUTINEKEYWORD = 484,
+  SUBROUTINE_KEYWORD = 484,
+  FUNCTIONKEYWORD = 485,
+  FUNCTION_KEYWORD = 485,
+  MODULEKEYWORD = 486,
+  MODULE_KEYWORD = 486,
+  SUBMODULEKEYWORD = 487,
+  SUBMODULE_KEYWORD = 487,
+  MODULEPROCEDUREKW = 488,
+  MODULE_PROCEDURE_KW = 488,
+  CONTAINSKEYWORD = 489,
+  CONTAINS_KEYWORD = 489,
+  PUREKEYWORD = 490,
+  PURE_KEYWORD = 490,
+  ELEMENTALKEYWORD = 491,
+  ELEMENTAL_KEYWORD = 491,
+  RECURSIVEKEYWORD = 492,
+  RECURSIVE_KEYWORD = 492,
+  RESULTKEYWORD = 493,
+  RESULT_KEYWORD = 493,
+  BINDKEYWORD = 494,
+  BIND_KEYWORD = 494,
+  IMPORTKEYWORD = 495,
+  IMPORT_KEYWORD = 495,
+  USEKEYWORD = 496,
+  USE_KEYWORD = 496,
+  ONLYKEYWORD = 497,
+  ONLY_KEYWORD = 497,
+  NONINTRINSICKEYWORD = 498,
+  NON_INTRINSIC_KEYWORD = 498,
+  ALLOCATEKEYWORD = 499,
+  ALLOCATE_KEYWORD = 499,
+  DEALLOCATEKEYWORD = 500,
+  DEALLOCATE_KEYWORD = 500,
+  NULLIFYKEYWORD = 501,
+  NULLIFY_KEYWORD = 501,
+  ENDKEYWORD = 502,
+  END_KEYWORD = 502,
+  ENDPROGRAMKW = 503,
+  END_PROGRAM_KW = 503,
+  ENDSUBROUTINEKW = 504,
+  END_SUBROUTINE_KW = 504,
+  ENDFUNCTIONKW = 505,
+  END_FUNCTION_KW = 505,
+  ENDMODULEKW = 506,
+  END_MODULE_KW = 506,
+  ENDSUBMODULEKW = 507,
+  END_SUBMODULE_KW = 507,
+  ENDPROCEDUREKW = 508,
+  END_PROCEDURE_KW = 508,
+  ENDTYPE = 509,
+  END_TYPE = 509,
+  ENDINTERFACE = 510,
+  END_INTERFACE = 510,
+  ENDSELECT = 511,
+  END_SELECT = 511,
+  ENDWHERE = 512,
+  END_WHERE = 512,
+  ENDFORALL = 513,
+  END_FORALL = 513,
+  ENDBLOCK = 514,
+  END_BLOCK = 514,
+  ENDASSOCIATE = 515,
+  END_ASSOCIATE = 515,
+  KINDPREFIX = 516,
+  KIND_PREFIX = 516,
+  IFKEYWORD = 517,
+  IF_KEYWORD = 517,
+  THENKEYWORD = 518,
+  THEN_KEYWORD = 518,
+  ENDIF = 519,
+  END_IF = 519,
+  ELSEIF = 520,
+  ELSE_IF = 520,
+  ELSEKEYWORD = 521,
+  ELSE_KEYWORD = 521,
+  SELECTCASEKW = 522,
+  SELECT_CASE_KW = 522,
+  SELECTTYPEKW = 523,
+  SELECT_TYPE_KW = 523,
+  TYPEISKW = 524,
+  TYPE_IS_KW = 524,
+  CLASSISKW = 525,
+  CLASS_IS_KW = 525,
+  CLASSDEFAULTKW = 526,
+  CLASS_DEFAULT_KW = 526,
+  CASEKEYWORD = 527,
+  CASE_KEYWORD = 527,
+  DEFAULTKEYWORD = 528,
+  DEFAULT_KEYWORD = 528,
+  DOKEYWORD = 529,
+  DO_KEYWORD = 529,
+  WHILEKEYWORD = 530,
+  WHILE_KEYWORD = 530,
+  CONCURRENTKEYWORD = 531,
+  CONCURRENT_KEYWORD = 531,
+  ENDDO = 532,
+  END_DO = 532,
+  WHEREKEYWORD = 533,
+  WHERE_KEYWORD = 533,
+  ELSEWHEREKEYWORD = 534,
+  ELSEWHERE_KEYWORD = 534,
+  FORALLKEYWORD = 535,
+  FORALL_KEYWORD = 535,
+  BLOCKKEYWORD = 536,
+  BLOCK_KEYWORD = 536,
+  ASSOCIATEKEYWORD = 537,
+  ASSOCIATE_KEYWORD = 537,
+  INTERFACEKEYWORD = 538,
+  INTERFACE_KEYWORD = 538,
+  PROCEDUREKEYWORD = 539,
+  PROCEDURE_KEYWORD = 539,
+  GENERICKEYWORD = 540,
+  GENERIC_KEYWORD = 540,
+  PASSKEYWORD = 541,
+  PASS_KEYWORD = 541,
+  NOPASSKEYWORD = 542,
+  NOPASS_KEYWORD = 542,
+  DEFERREDKEYWORD = 543,
+  DEFERRED_KEYWORD = 543,
+  NONOVERRIDABLEKEYWORD = 544,
+  NON_OVERRIDABLE_KEYWORD = 544,
+  FINALKEYWORD = 545,
+  FINAL_KEYWORD = 545,
+  OPERATORKEYWORD = 546,
+  OPERATOR_KEYWORD = 546,
+  ASSIGNMENTKEYWORD = 547,
+  ASSIGNMENT_KEYWORD = 547,
+  TYPEKEYWORD = 548,
+  TYPE_KEYWORD = 548,
+  CLASSKEYWORD = 549,
+  CLASS_KEYWORD = 549,
+  ABSTRACTKEYWORD = 550,
+  ABSTRACT_KEYWORD = 550,
+  EXTENDSKEYWORD = 551,
+  EXTENDS_KEYWORD = 551,
+  CODIMENSIONKEYWORD = 552,
+  CODIMENSION_KEYWORD = 552,
+  SYNCALLKW = 553,
+  SYNC_ALL_KW = 553,
+  SYNCIMAGESKW = 554,
+  SYNC_IMAGES_KW = 554,
+  SYNCMEMORYKW = 555,
+  SYNC_MEMORY_KW = 555,
+  CALLKEYWORD = 556,
+  CALL_KEYWORD = 556,
+  RETURNKEYWORD = 557,
+  RETURN_KEYWORD = 557,
+  CONTINUEKEYWORD = 558,
+  CONTINUE_KEYWORD = 558,
+  STOPKEYWORD = 559,
+  STOP_KEYWORD = 559,
+  PAUSEKEYWORD = 560,
+  PAUSE_KEYWORD = 560,
+  EXITKEYWORD = 561,
+  EXIT_KEYWORD = 561,
+  CYCLEKEYWORD = 562,
+  CYCLE_KEYWORD = 562,
+  GOTOKEYWORD = 563,
+  GOTO_KEYWORD = 563,
+  PRINTKEYWORD = 564,
+  PRINT_KEYWORD = 564,
+  WRITEKEYWORD = 565,
+  WRITE_KEYWORD = 565,
+  READKEYWORD = 566,
+  READ_KEYWORD = 566,
+  OPENKEYWORD = 567,
+  OPEN_KEYWORD = 567,
+  CLOSEKEYWORD = 568,
+  CLOSE_KEYWORD = 568,
+  FORMATKEYWORD = 569,
+  FORMAT_KEYWORD = 569,
+  COMMONKEYWORD = 570,
+  COMMON_KEYWORD = 570,
+  EQUIVALENCEKEYWORD = 571,
+  EQUIVALENCE_KEYWORD = 571,
+  DATAKEYWORD = 572,
+  DATA_KEYWORD = 572,
+  PARAMETERKEYWORD = 573,
+  PARAMETER_KEYWORD = 573,
+  DIMENSIONKEYWORD = 574,
+  DIMENSION_KEYWORD = 574,
+  IMPLICITKEYWORD = 575,
+  IMPLICIT_KEYWORD = 575,
+  NONEKEYWORD = 576,
+  NONE_KEYWORD = 576,
+  INTENTKEYWORD = 577,
+  INTENT_KEYWORD = 577,
+  INTENTSPEC = 578,
+  INTENT_SPEC = 578,
+  SAVEKEYWORD = 579,
+  SAVE_KEYWORD = 579,
+  ALLOCATABLEKEYWORD = 580,
+  ALLOCATABLE_KEYWORD = 580,
+  OPTIONALKEYWORD = 581,
+  OPTIONAL_KEYWORD = 581,
+  VALUEKEYWORD = 582,
+  VALUE_KEYWORD = 582,
+  POINTERKEYWORD = 583,
+  POINTER_KEYWORD = 583,
+  TARGETKEYWORD = 584,
+  TARGET_KEYWORD = 584,
+  PROTECTEDKEYWORD = 585,
+  PROTECTED_KEYWORD = 585,
+  VOLATILEKEYWORD = 586,
+  VOLATILE_KEYWORD = 586,
+  CONTIGUOUSKEYWORD = 587,
+  CONTIGUOUS_KEYWORD = 587,
+  PUBLICKEYWORD = 588,
+  PUBLIC_KEYWORD = 588,
+  PRIVATEKEYWORD = 589,
+  PRIVATE_KEYWORD = 589,
+  EXTERNALKEYWORD = 590,
+  EXTERNAL_KEYWORD = 590,
+  INTRINSICKEYWORD = 591,
+  INTRINSIC_KEYWORD = 591,
+  TYPESPECIFIER = 592,
+  TYPE_SPECIFIER = 592,
+  STATEARRAY = 593,
+  STATE_ARRAY = 593,
+  SPECIALCONSTANT = 594,
+  SPECIAL_CONSTANT = 594,
+  IDENTIFIER = 595,
+  PORTIDENTIFIER = 596,
+  PORT_IDENTIFIER = 596,
+  DIMDIRECTIVE = 597,
+  DIM_DIRECTIVE = 597,
+  NUMBER = 598,
+  STRING = 599,
+  BOOLEAN = 600,
   EOF = 1023,
 }
 
 export declare enum FieldId {
-  Name = 1,
-  name = 1,
-  Parameters = 2,
-  parameters = 2,
-  ReturnType = 3,
-  returnType = 3,
-  Module = 4,
-  module = 4,
-  Items = 5,
-  items = 5,
-  Type = 6,
-  type = 6,
-  Len = 7,
-  len = 7,
-  Kind = 8,
-  kind = 8,
-  Declarators = 9,
-  declarators = 9,
-  Intent = 10,
-  intent = 10,
-  Dimensions = 11,
-  dimensions = 11,
-  Init = 12,
-  init = 12,
-  Variables = 13,
-  variables = 13,
-  Assignments = 14,
-  assignments = 14,
-  Value = 15,
-  value = 15,
-  Target = 16,
-  target = 16,
-  Array = 17,
-  array = 17,
-  Index = 18,
-  index = 18,
-  Dim = 19,
-  dim = 19,
-  Condition = 20,
-  condition = 20,
-  Action = 21,
-  action = 21,
-  Label = 22,
-  label = 22,
-  Variable = 23,
-  variable = 23,
-  Start = 24,
-  start = 24,
-  End = 25,
-  end = 25,
-  Step = 26,
-  step = 26,
-  Subroutine = 27,
-  subroutine = 27,
-  Arguments = 28,
-  arguments = 28,
-  Left = 29,
-  left = 29,
-  Right = 30,
-  right = 30,
-  Operand = 31,
-  operand = 31,
-  Expr = 32,
-  expr = 32,
-  Callee = 33,
-  callee = 33,
+  Len = 1,
+  len = 1,
+  Kind = 2,
+  kind = 2,
+  BindName = 3,
+  bindName = 3,
+  Name = 4,
+  name = 4,
+  Parameters = 5,
+  parameters = 5,
+  Bind = 6,
+  bind = 6,
+  ReturnType = 7,
+  returnType = 7,
+  ResultVar = 8,
+  resultVar = 8,
+  Ancestor = 9,
+  ancestor = 9,
+  Parent = 10,
+  parent = 10,
+  EndName = 11,
+  endName = 11,
+  Local = 12,
+  local = 12,
+  Original = 13,
+  original = 13,
+  Module = 14,
+  module = 14,
+  Items = 15,
+  items = 15,
+  TypeName = 16,
+  typeName = 16,
+  Binding = 17,
+  binding = 17,
+  Target = 18,
+  target = 18,
+  InterfaceName = 19,
+  interfaceName = 19,
+  GenericSpec = 20,
+  genericSpec = 20,
+  Declarators = 21,
+  declarators = 21,
+  Type = 22,
+  type = 22,
+  Intent = 23,
+  intent = 23,
+  Dimensions = 24,
+  dimensions = 24,
+  Codimensions = 25,
+  codimensions = 25,
+  Init = 26,
+  init = 26,
+  Variables = 27,
+  variables = 27,
+  Assignments = 28,
+  assignments = 28,
+  Value = 29,
+  value = 29,
+  Pointer = 30,
+  pointer = 30,
+  Array = 31,
+  array = 31,
+  Index = 32,
+  index = 32,
+  Dim = 33,
+  dim = 33,
+  ObjectNode = 34,
+  object = 34,
+  Member = 35,
+  member = 35,
+  Condition = 36,
+  condition = 36,
+  NegLabel = 37,
+  negLabel = 37,
+  ZeroLabel = 38,
+  zeroLabel = 38,
+  PosLabel = 39,
+  posLabel = 39,
+  Action = 40,
+  action = 40,
+  Selector = 41,
+  selector = 41,
+  GuardType = 42,
+  guardType = 42,
+  Variable = 43,
+  variable = 43,
+  Start = 44,
+  start = 44,
+  End = 45,
+  end = 45,
+  Step = 46,
+  step = 46,
+  Mask = 47,
+  mask = 47,
+  Header = 48,
+  header = 48,
+  Label = 49,
+  label = 49,
+  Var = 50,
+  var = 50,
+  Stride = 51,
+  stride = 51,
+  Alias = 52,
+  alias = 52,
+  Subroutine = 53,
+  subroutine = 53,
+  Arguments = 54,
+  arguments = 54,
+  Labels = 55,
+  labels = 55,
+  Expr = 56,
+  expr = 56,
+  Key = 57,
+  key = 57,
+  Stats = 58,
+  stats = 58,
+  Images = 59,
+  images = 59,
+  Left = 60,
+  left = 60,
+  Right = 61,
+  right = 61,
+  Operand = 62,
+  operand = 62,
+  Callee = 63,
+  callee = 63,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1663,6 +1981,18 @@ export interface ProgramUnitNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ProgramUnit;
 }
 export declare function isProgramUnit(node: SyntaxNode | null | undefined): node is ProgramUnitNode;
+export interface ProcedurePrefixNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ProcedurePrefix;
+}
+export declare function isProcedurePrefix(node: SyntaxNode | null | undefined): node is ProcedurePrefixNode;
+export interface FunctionReturnTypeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FunctionReturnType;
+}
+export declare function isFunctionReturnType(node: SyntaxNode | null | undefined): node is FunctionReturnTypeNode;
+export interface BindCSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BindCSpec;
+}
+export declare function isBindCSpec(node: SyntaxNode | null | undefined): node is BindCSpecNode;
 export interface ProgramDeclarationNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ProgramDeclaration;
 }
@@ -1679,6 +2009,42 @@ export interface ModuleDeclarationNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ModuleDeclaration;
 }
 export declare function isModuleDeclaration(node: SyntaxNode | null | undefined): node is ModuleDeclarationNode;
+export interface ParentIdentifierNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ParentIdentifier;
+}
+export declare function isParentIdentifier(node: SyntaxNode | null | undefined): node is ParentIdentifierNode;
+export interface SeparateModuleSubprogramNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SeparateModuleSubprogram;
+}
+export declare function isSeparateModuleSubprogram(node: SyntaxNode | null | undefined): node is SeparateModuleSubprogramNode;
+export interface SubmoduleDeclarationNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SubmoduleDeclaration;
+}
+export declare function isSubmoduleDeclaration(node: SyntaxNode | null | undefined): node is SubmoduleDeclarationNode;
+export interface ENDPROGRAMNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDPROGRAM;
+}
+export declare function isENDPROGRAM(node: SyntaxNode | null | undefined): node is ENDPROGRAMNode;
+export interface ENDSUBROUTINENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDSUBROUTINE;
+}
+export declare function isENDSUBROUTINE(node: SyntaxNode | null | undefined): node is ENDSUBROUTINENode;
+export interface ENDFUNCTIONNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDFUNCTION;
+}
+export declare function isENDFUNCTION(node: SyntaxNode | null | undefined): node is ENDFUNCTIONNode;
+export interface ENDMODULENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDMODULE;
+}
+export declare function isENDMODULE(node: SyntaxNode | null | undefined): node is ENDMODULENode;
+export interface ENDSUBMODULENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDSUBMODULE;
+}
+export declare function isENDSUBMODULE(node: SyntaxNode | null | undefined): node is ENDSUBMODULENode;
+export interface ENDPROCEDURENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDPROCEDURE;
+}
+export declare function isENDPROCEDURE(node: SyntaxNode | null | undefined): node is ENDPROCEDURENode;
 export interface ParameterListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ParameterList;
 }
@@ -1687,10 +2053,22 @@ export interface StatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Statement;
 }
 export declare function isStatement(node: SyntaxNode | null | undefined): node is StatementNode;
+export interface UseRenameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UseRename;
+}
+export declare function isUseRename(node: SyntaxNode | null | undefined): node is UseRenameNode;
+export interface UseOnlyItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UseOnlyItem;
+}
+export declare function isUseOnlyItem(node: SyntaxNode | null | undefined): node is UseOnlyItemNode;
 export interface UseStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.UseStatement;
 }
 export declare function isUseStatement(node: SyntaxNode | null | undefined): node is UseStatementNode;
+export interface ImportStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ImportStatement;
+}
+export declare function isImportStatement(node: SyntaxNode | null | undefined): node is ImportStatementNode;
 export interface AllocateStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AllocateStatement;
 }
@@ -1699,10 +2077,82 @@ export interface DeallocateStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeallocateStatement;
 }
 export declare function isDeallocateStatement(node: SyntaxNode | null | undefined): node is DeallocateStatementNode;
+export interface NullifyStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NullifyStatement;
+}
+export declare function isNullifyStatement(node: SyntaxNode | null | undefined): node is NullifyStatementNode;
+export interface DerivedTypeSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DerivedTypeSpec;
+}
+export declare function isDerivedTypeSpec(node: SyntaxNode | null | undefined): node is DerivedTypeSpecNode;
+export interface ClassTypeSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ClassTypeSpec;
+}
+export declare function isClassTypeSpec(node: SyntaxNode | null | undefined): node is ClassTypeSpecNode;
+export interface TypeAttributeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeAttribute;
+}
+export declare function isTypeAttribute(node: SyntaxNode | null | undefined): node is TypeAttributeNode;
+export interface TypeBoundBindingAttrNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundBindingAttr;
+}
+export declare function isTypeBoundBindingAttr(node: SyntaxNode | null | undefined): node is TypeBoundBindingAttrNode;
+export interface TypeBoundBindingNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundBinding;
+}
+export declare function isTypeBoundBinding(node: SyntaxNode | null | undefined): node is TypeBoundBindingNode;
+export interface TypeBoundProcedureStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundProcedureStatement;
+}
+export declare function isTypeBoundProcedureStatement(node: SyntaxNode | null | undefined): node is TypeBoundProcedureStatementNode;
+export interface TypeBoundGenericStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundGenericStatement;
+}
+export declare function isTypeBoundGenericStatement(node: SyntaxNode | null | undefined): node is TypeBoundGenericStatementNode;
+export interface TypeBoundFinalStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundFinalStatement;
+}
+export declare function isTypeBoundFinalStatement(node: SyntaxNode | null | undefined): node is TypeBoundFinalStatementNode;
+export interface TypeBoundMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeBoundMember;
+}
+export declare function isTypeBoundMember(node: SyntaxNode | null | undefined): node is TypeBoundMemberNode;
+export interface TypeDeclarationNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeDeclaration;
+}
+export declare function isTypeDeclaration(node: SyntaxNode | null | undefined): node is TypeDeclarationNode;
+export interface ProcedureDeclarationStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ProcedureDeclarationStatement;
+}
+export declare function isProcedureDeclarationStatement(node: SyntaxNode | null | undefined): node is ProcedureDeclarationStatementNode;
+export interface InterfaceGenericSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.InterfaceGenericSpec;
+}
+export declare function isInterfaceGenericSpec(node: SyntaxNode | null | undefined): node is InterfaceGenericSpecNode;
+export interface ModuleProcedureStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ModuleProcedureStatement;
+}
+export declare function isModuleProcedureStatement(node: SyntaxNode | null | undefined): node is ModuleProcedureStatementNode;
+export interface InterfaceBlockNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.InterfaceBlock;
+}
+export declare function isInterfaceBlock(node: SyntaxNode | null | undefined): node is InterfaceBlockNode;
+export interface KindSelectorItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KindSelectorItem;
+}
+export declare function isKindSelectorItem(node: SyntaxNode | null | undefined): node is KindSelectorItemNode;
 export interface DeclarationStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeclarationStatement;
 }
 export declare function isDeclarationStatement(node: SyntaxNode | null | undefined): node is DeclarationStatementNode;
+export interface CoarrayBoundNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CoarrayBound;
+}
+export declare function isCoarrayBound(node: SyntaxNode | null | undefined): node is CoarrayBoundNode;
+export interface CoarraySpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CoarraySpec;
+}
+export declare function isCoarraySpec(node: SyntaxNode | null | undefined): node is CoarraySpecNode;
 export interface AttributeSpecNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AttributeSpec;
 }
@@ -1727,10 +2177,46 @@ export interface DimensionStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DimensionStatement;
 }
 export declare function isDimensionStatement(node: SyntaxNode | null | undefined): node is DimensionStatementNode;
+export interface CodimensionStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CodimensionStatement;
+}
+export declare function isCodimensionStatement(node: SyntaxNode | null | undefined): node is CodimensionStatementNode;
 export interface CommonStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CommonStatement;
 }
 export declare function isCommonStatement(node: SyntaxNode | null | undefined): node is CommonStatementNode;
+export interface EquivalenceSetNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EquivalenceSet;
+}
+export declare function isEquivalenceSet(node: SyntaxNode | null | undefined): node is EquivalenceSetNode;
+export interface EquivalenceStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EquivalenceStatement;
+}
+export declare function isEquivalenceStatement(node: SyntaxNode | null | undefined): node is EquivalenceStatementNode;
+export interface DataTargetItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataTargetItem;
+}
+export declare function isDataTargetItem(node: SyntaxNode | null | undefined): node is DataTargetItemNode;
+export interface DataTargetListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataTargetList;
+}
+export declare function isDataTargetList(node: SyntaxNode | null | undefined): node is DataTargetListNode;
+export interface DataValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataValue;
+}
+export declare function isDataValue(node: SyntaxNode | null | undefined): node is DataValueNode;
+export interface DataValueListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataValueList;
+}
+export declare function isDataValueList(node: SyntaxNode | null | undefined): node is DataValueListNode;
+export interface DataStmtSetNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataStmtSet;
+}
+export declare function isDataStmtSet(node: SyntaxNode | null | undefined): node is DataStmtSetNode;
+export interface DataStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DataStatement;
+}
+export declare function isDataStatement(node: SyntaxNode | null | undefined): node is DataStatementNode;
 export interface ParameterStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ParameterStatement;
 }
@@ -1743,10 +2229,38 @@ export interface ParameterAssignmentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ParameterAssignment;
 }
 export declare function isParameterAssignment(node: SyntaxNode | null | undefined): node is ParameterAssignmentNode;
+export interface ImplicitNoneSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ImplicitNoneSpec;
+}
+export declare function isImplicitNoneSpec(node: SyntaxNode | null | undefined): node is ImplicitNoneSpecNode;
+export interface ImplicitRangeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ImplicitRange;
+}
+export declare function isImplicitRange(node: SyntaxNode | null | undefined): node is ImplicitRangeNode;
+export interface ImplicitGroupNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ImplicitGroup;
+}
+export declare function isImplicitGroup(node: SyntaxNode | null | undefined): node is ImplicitGroupNode;
 export interface ImplicitStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ImplicitStatement;
 }
 export declare function isImplicitStatement(node: SyntaxNode | null | undefined): node is ImplicitStatementNode;
+export interface ExternalStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ExternalStatement;
+}
+export declare function isExternalStatement(node: SyntaxNode | null | undefined): node is ExternalStatementNode;
+export interface IntrinsicStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IntrinsicStatement;
+}
+export declare function isIntrinsicStatement(node: SyntaxNode | null | undefined): node is IntrinsicStatementNode;
+export interface PublicPrivateStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PublicPrivateStatement;
+}
+export declare function isPublicPrivateStatement(node: SyntaxNode | null | undefined): node is PublicPrivateStatementNode;
+export interface SaveStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SaveStatement;
+}
+export declare function isSaveStatement(node: SyntaxNode | null | undefined): node is SaveStatementNode;
 export interface IdentifierListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IdentifierList;
 }
@@ -1755,6 +2269,10 @@ export interface AssignmentStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AssignmentStatement;
 }
 export declare function isAssignmentStatement(node: SyntaxNode | null | undefined): node is AssignmentStatementNode;
+export interface PointerAssignmentStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PointerAssignmentStatement;
+}
+export declare function isPointerAssignmentStatement(node: SyntaxNode | null | undefined): node is PointerAssignmentStatementNode;
 export interface TargetNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Target;
 }
@@ -1767,6 +2285,10 @@ export interface PortRefNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PortRef;
 }
 export declare function isPortRef(node: SyntaxNode | null | undefined): node is PortRefNode;
+export interface ComponentRefNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ComponentRef;
+}
+export declare function isComponentRef(node: SyntaxNode | null | undefined): node is ComponentRefNode;
 export interface BlockIfStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.BlockIfStatement;
 }
@@ -1779,6 +2301,10 @@ export interface ElseClauseNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ElseClause;
 }
 export declare function isElseClause(node: SyntaxNode | null | undefined): node is ElseClauseNode;
+export interface ArithmeticIfStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ArithmeticIfStatement;
+}
+export declare function isArithmeticIfStatement(node: SyntaxNode | null | undefined): node is ArithmeticIfStatementNode;
 export interface InlineIfStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.InlineIfStatement;
 }
@@ -1787,10 +2313,94 @@ export interface InlineActionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.InlineAction;
 }
 export declare function isInlineAction(node: SyntaxNode | null | undefined): node is InlineActionNode;
+export interface SelectCaseStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SelectCaseStatement;
+}
+export declare function isSelectCaseStatement(node: SyntaxNode | null | undefined): node is SelectCaseStatementNode;
+export interface SelectTypeStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SelectTypeStatement;
+}
+export declare function isSelectTypeStatement(node: SyntaxNode | null | undefined): node is SelectTypeStatementNode;
+export interface TypeGuardClauseNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TypeGuardClause;
+}
+export declare function isTypeGuardClause(node: SyntaxNode | null | undefined): node is TypeGuardClauseNode;
+export interface CaseClauseNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CaseClause;
+}
+export declare function isCaseClause(node: SyntaxNode | null | undefined): node is CaseClauseNode;
+export interface CaseSelectorListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CaseSelectorList;
+}
+export declare function isCaseSelectorList(node: SyntaxNode | null | undefined): node is CaseSelectorListNode;
+export interface CaseSelectorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CaseSelector;
+}
+export declare function isCaseSelector(node: SyntaxNode | null | undefined): node is CaseSelectorNode;
 export interface DoStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DoStatement;
 }
 export declare function isDoStatement(node: SyntaxNode | null | undefined): node is DoStatementNode;
+export interface DoWhileStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DoWhileStatement;
+}
+export declare function isDoWhileStatement(node: SyntaxNode | null | undefined): node is DoWhileStatementNode;
+export interface DoConcurrentHeaderNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DoConcurrentHeader;
+}
+export declare function isDoConcurrentHeader(node: SyntaxNode | null | undefined): node is DoConcurrentHeaderNode;
+export interface DoConcurrentStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DoConcurrentStatement;
+}
+export declare function isDoConcurrentStatement(node: SyntaxNode | null | undefined): node is DoConcurrentStatementNode;
+export interface LabeledDoStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LabeledDoStatement;
+}
+export declare function isLabeledDoStatement(node: SyntaxNode | null | undefined): node is LabeledDoStatementNode;
+export interface LabeledContinueEndNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LabeledContinueEnd;
+}
+export declare function isLabeledContinueEnd(node: SyntaxNode | null | undefined): node is LabeledContinueEndNode;
+export interface ElsewhereClauseNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ElsewhereClause;
+}
+export declare function isElsewhereClause(node: SyntaxNode | null | undefined): node is ElsewhereClauseNode;
+export interface WhereBlockBodyNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WhereBlockBody;
+}
+export declare function isWhereBlockBody(node: SyntaxNode | null | undefined): node is WhereBlockBodyNode;
+export interface WhereStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WhereStatement;
+}
+export declare function isWhereStatement(node: SyntaxNode | null | undefined): node is WhereStatementNode;
+export interface ForallTripletNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ForallTriplet;
+}
+export declare function isForallTriplet(node: SyntaxNode | null | undefined): node is ForallTripletNode;
+export interface ForallHeaderNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ForallHeader;
+}
+export declare function isForallHeader(node: SyntaxNode | null | undefined): node is ForallHeaderNode;
+export interface ForallBlockBodyNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ForallBlockBody;
+}
+export declare function isForallBlockBody(node: SyntaxNode | null | undefined): node is ForallBlockBodyNode;
+export interface ForallStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ForallStatement;
+}
+export declare function isForallStatement(node: SyntaxNode | null | undefined): node is ForallStatementNode;
+export interface BlockStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BlockStatement;
+}
+export declare function isBlockStatement(node: SyntaxNode | null | undefined): node is BlockStatementNode;
+export interface AssociateItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AssociateItem;
+}
+export declare function isAssociateItem(node: SyntaxNode | null | undefined): node is AssociateItemNode;
+export interface AssociateStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AssociateStatement;
+}
+export declare function isAssociateStatement(node: SyntaxNode | null | undefined): node is AssociateStatementNode;
 export interface CallStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CallStatement;
 }
@@ -1799,10 +2409,98 @@ export interface ReturnStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ReturnStatement;
 }
 export declare function isReturnStatement(node: SyntaxNode | null | undefined): node is ReturnStatementNode;
+export interface StopStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StopStatement;
+}
+export declare function isStopStatement(node: SyntaxNode | null | undefined): node is StopStatementNode;
+export interface PauseStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PauseStatement;
+}
+export declare function isPauseStatement(node: SyntaxNode | null | undefined): node is PauseStatementNode;
+export interface ExitStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ExitStatement;
+}
+export declare function isExitStatement(node: SyntaxNode | null | undefined): node is ExitStatementNode;
+export interface CycleStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CycleStatement;
+}
+export declare function isCycleStatement(node: SyntaxNode | null | undefined): node is CycleStatementNode;
+export interface NumberListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NumberList;
+}
+export declare function isNumberList(node: SyntaxNode | null | undefined): node is NumberListNode;
+export interface GotoStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GotoStatement;
+}
+export declare function isGotoStatement(node: SyntaxNode | null | undefined): node is GotoStatementNode;
+export interface ExpressionListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ExpressionList;
+}
+export declare function isExpressionList(node: SyntaxNode | null | undefined): node is ExpressionListNode;
+export interface IoControlItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IoControlItem;
+}
+export declare function isIoControlItem(node: SyntaxNode | null | undefined): node is IoControlItemNode;
+export interface IoControlListNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IoControlList;
+}
+export declare function isIoControlList(node: SyntaxNode | null | undefined): node is IoControlListNode;
+export interface PrintStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PrintStatement;
+}
+export declare function isPrintStatement(node: SyntaxNode | null | undefined): node is PrintStatementNode;
+export interface WriteStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WriteStatement;
+}
+export declare function isWriteStatement(node: SyntaxNode | null | undefined): node is WriteStatementNode;
+export interface ReadStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ReadStatement;
+}
+export declare function isReadStatement(node: SyntaxNode | null | undefined): node is ReadStatementNode;
+export interface OpenStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.OpenStatement;
+}
+export declare function isOpenStatement(node: SyntaxNode | null | undefined): node is OpenStatementNode;
+export interface CloseStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CloseStatement;
+}
+export declare function isCloseStatement(node: SyntaxNode | null | undefined): node is CloseStatementNode;
+export interface FormatItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FormatItem;
+}
+export declare function isFormatItem(node: SyntaxNode | null | undefined): node is FormatItemNode;
+export interface FormatParenGroupNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FormatParenGroup;
+}
+export declare function isFormatParenGroup(node: SyntaxNode | null | undefined): node is FormatParenGroupNode;
+export interface FormatStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FormatStatement;
+}
+export declare function isFormatStatement(node: SyntaxNode | null | undefined): node is FormatStatementNode;
 export interface ContinueStatementNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ContinueStatement;
 }
 export declare function isContinueStatement(node: SyntaxNode | null | undefined): node is ContinueStatementNode;
+export interface SyncAllStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SyncAllStatement;
+}
+export declare function isSyncAllStatement(node: SyntaxNode | null | undefined): node is SyncAllStatementNode;
+export interface SyncImagesStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SyncImagesStatement;
+}
+export declare function isSyncImagesStatement(node: SyntaxNode | null | undefined): node is SyncImagesStatementNode;
+export interface SyncMemoryStatementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SyncMemoryStatement;
+}
+export declare function isSyncMemoryStatement(node: SyntaxNode | null | undefined): node is SyncMemoryStatementNode;
+export interface KeywordArgumentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KeywordArgument;
+}
+export declare function isKeywordArgument(node: SyntaxNode | null | undefined): node is KeywordArgumentNode;
+export interface ArgumentItemNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ArgumentItem;
+}
+export declare function isArgumentItem(node: SyntaxNode | null | undefined): node is ArgumentItemNode;
 export interface ArgumentListNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ArgumentList;
 }
@@ -1819,6 +2517,10 @@ export interface UnaryExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.UnaryExpression;
 }
 export declare function isUnaryExpression(node: SyntaxNode | null | undefined): node is UnaryExpressionNode;
+export interface ArrayConstructorNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ArrayConstructor;
+}
+export declare function isArrayConstructor(node: SyntaxNode | null | undefined): node is ArrayConstructorNode;
 export interface PrimaryExpressionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PrimaryExpression;
 }
@@ -1827,6 +2529,34 @@ export interface ArrayOrCallRefNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ArrayOrCallRef;
 }
 export declare function isArrayOrCallRef(node: SyntaxNode | null | undefined): node is ArrayOrCallRefNode;
+export interface LOGICALORNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LOGICALOR;
+}
+export declare function isLOGICALOR(node: SyntaxNode | null | undefined): node is LOGICALORNode;
+export interface LOGICALANDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LOGICALAND;
+}
+export declare function isLOGICALAND(node: SyntaxNode | null | undefined): node is LOGICALANDNode;
+export interface EQUALITYOPNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EQUALITYOP;
+}
+export declare function isEQUALITYOP(node: SyntaxNode | null | undefined): node is EQUALITYOPNode;
+export interface RELATIONALOPNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RELATIONALOP;
+}
+export declare function isRELATIONALOP(node: SyntaxNode | null | undefined): node is RELATIONALOPNode;
+export interface LOGICALNOTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.LOGICALNOT;
+}
+export declare function isLOGICALNOT(node: SyntaxNode | null | undefined): node is LOGICALNOTNode;
+export interface CONCATOPNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CONCATOP;
+}
+export declare function isCONCATOP(node: SyntaxNode | null | undefined): node is CONCATOPNode;
+export interface POWEROPNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.POWEROP;
+}
+export declare function isPOWEROP(node: SyntaxNode | null | undefined): node is POWEROPNode;
 export interface PROGRAMKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PROGRAMKEYWORD;
 }
@@ -1843,14 +2573,54 @@ export interface MODULEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.MODULEKEYWORD;
 }
 export declare function isMODULEKEYWORD(node: SyntaxNode | null | undefined): node is MODULEKEYWORDNode;
+export interface SUBMODULEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SUBMODULEKEYWORD;
+}
+export declare function isSUBMODULEKEYWORD(node: SyntaxNode | null | undefined): node is SUBMODULEKEYWORDNode;
+export interface MODULEPROCEDUREKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.MODULEPROCEDUREKW;
+}
+export declare function isMODULEPROCEDUREKW(node: SyntaxNode | null | undefined): node is MODULEPROCEDUREKWNode;
 export interface CONTAINSKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CONTAINSKEYWORD;
 }
 export declare function isCONTAINSKEYWORD(node: SyntaxNode | null | undefined): node is CONTAINSKEYWORDNode;
+export interface PUREKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PUREKEYWORD;
+}
+export declare function isPUREKEYWORD(node: SyntaxNode | null | undefined): node is PUREKEYWORDNode;
+export interface ELEMENTALKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ELEMENTALKEYWORD;
+}
+export declare function isELEMENTALKEYWORD(node: SyntaxNode | null | undefined): node is ELEMENTALKEYWORDNode;
+export interface RECURSIVEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RECURSIVEKEYWORD;
+}
+export declare function isRECURSIVEKEYWORD(node: SyntaxNode | null | undefined): node is RECURSIVEKEYWORDNode;
+export interface RESULTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.RESULTKEYWORD;
+}
+export declare function isRESULTKEYWORD(node: SyntaxNode | null | undefined): node is RESULTKEYWORDNode;
+export interface BINDKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BINDKEYWORD;
+}
+export declare function isBINDKEYWORD(node: SyntaxNode | null | undefined): node is BINDKEYWORDNode;
+export interface IMPORTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IMPORTKEYWORD;
+}
+export declare function isIMPORTKEYWORD(node: SyntaxNode | null | undefined): node is IMPORTKEYWORDNode;
 export interface USEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.USEKEYWORD;
 }
 export declare function isUSEKEYWORD(node: SyntaxNode | null | undefined): node is USEKEYWORDNode;
+export interface ONLYKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ONLYKEYWORD;
+}
+export declare function isONLYKEYWORD(node: SyntaxNode | null | undefined): node is ONLYKEYWORDNode;
+export interface NONINTRINSICKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NONINTRINSICKEYWORD;
+}
+export declare function isNONINTRINSICKEYWORD(node: SyntaxNode | null | undefined): node is NONINTRINSICKEYWORDNode;
 export interface ALLOCATEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ALLOCATEKEYWORD;
 }
@@ -1859,22 +2629,66 @@ export interface DEALLOCATEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DEALLOCATEKEYWORD;
 }
 export declare function isDEALLOCATEKEYWORD(node: SyntaxNode | null | undefined): node is DEALLOCATEKEYWORDNode;
-export interface ENDPROGRAMNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.ENDPROGRAM;
+export interface NULLIFYKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NULLIFYKEYWORD;
 }
-export declare function isENDPROGRAM(node: SyntaxNode | null | undefined): node is ENDPROGRAMNode;
-export interface ENDSUBROUTINENode extends SyntaxNode {
-  readonly typeId: SyntaxKind.ENDSUBROUTINE;
+export declare function isNULLIFYKEYWORD(node: SyntaxNode | null | undefined): node is NULLIFYKEYWORDNode;
+export interface ENDKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDKEYWORD;
 }
-export declare function isENDSUBROUTINE(node: SyntaxNode | null | undefined): node is ENDSUBROUTINENode;
-export interface ENDFUNCTIONNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.ENDFUNCTION;
+export declare function isENDKEYWORD(node: SyntaxNode | null | undefined): node is ENDKEYWORDNode;
+export interface ENDPROGRAMKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDPROGRAMKW;
 }
-export declare function isENDFUNCTION(node: SyntaxNode | null | undefined): node is ENDFUNCTIONNode;
-export interface ENDMODULENode extends SyntaxNode {
-  readonly typeId: SyntaxKind.ENDMODULE;
+export declare function isENDPROGRAMKW(node: SyntaxNode | null | undefined): node is ENDPROGRAMKWNode;
+export interface ENDSUBROUTINEKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDSUBROUTINEKW;
 }
-export declare function isENDMODULE(node: SyntaxNode | null | undefined): node is ENDMODULENode;
+export declare function isENDSUBROUTINEKW(node: SyntaxNode | null | undefined): node is ENDSUBROUTINEKWNode;
+export interface ENDFUNCTIONKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDFUNCTIONKW;
+}
+export declare function isENDFUNCTIONKW(node: SyntaxNode | null | undefined): node is ENDFUNCTIONKWNode;
+export interface ENDMODULEKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDMODULEKW;
+}
+export declare function isENDMODULEKW(node: SyntaxNode | null | undefined): node is ENDMODULEKWNode;
+export interface ENDSUBMODULEKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDSUBMODULEKW;
+}
+export declare function isENDSUBMODULEKW(node: SyntaxNode | null | undefined): node is ENDSUBMODULEKWNode;
+export interface ENDPROCEDUREKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDPROCEDUREKW;
+}
+export declare function isENDPROCEDUREKW(node: SyntaxNode | null | undefined): node is ENDPROCEDUREKWNode;
+export interface ENDTYPENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDTYPE;
+}
+export declare function isENDTYPE(node: SyntaxNode | null | undefined): node is ENDTYPENode;
+export interface ENDINTERFACENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDINTERFACE;
+}
+export declare function isENDINTERFACE(node: SyntaxNode | null | undefined): node is ENDINTERFACENode;
+export interface ENDSELECTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDSELECT;
+}
+export declare function isENDSELECT(node: SyntaxNode | null | undefined): node is ENDSELECTNode;
+export interface ENDWHERENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDWHERE;
+}
+export declare function isENDWHERE(node: SyntaxNode | null | undefined): node is ENDWHERENode;
+export interface ENDFORALLNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDFORALL;
+}
+export declare function isENDFORALL(node: SyntaxNode | null | undefined): node is ENDFORALLNode;
+export interface ENDBLOCKNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDBLOCK;
+}
+export declare function isENDBLOCK(node: SyntaxNode | null | undefined): node is ENDBLOCKNode;
+export interface ENDASSOCIATENode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ENDASSOCIATE;
+}
+export declare function isENDASSOCIATE(node: SyntaxNode | null | undefined): node is ENDASSOCIATENode;
 export interface KINDPREFIXNode extends SyntaxNode {
   readonly typeId: SyntaxKind.KINDPREFIX;
 }
@@ -1899,14 +2713,142 @@ export interface ELSEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ELSEKEYWORD;
 }
 export declare function isELSEKEYWORD(node: SyntaxNode | null | undefined): node is ELSEKEYWORDNode;
+export interface SELECTCASEKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SELECTCASEKW;
+}
+export declare function isSELECTCASEKW(node: SyntaxNode | null | undefined): node is SELECTCASEKWNode;
+export interface SELECTTYPEKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SELECTTYPEKW;
+}
+export declare function isSELECTTYPEKW(node: SyntaxNode | null | undefined): node is SELECTTYPEKWNode;
+export interface TYPEISKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TYPEISKW;
+}
+export declare function isTYPEISKW(node: SyntaxNode | null | undefined): node is TYPEISKWNode;
+export interface CLASSISKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CLASSISKW;
+}
+export declare function isCLASSISKW(node: SyntaxNode | null | undefined): node is CLASSISKWNode;
+export interface CLASSDEFAULTKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CLASSDEFAULTKW;
+}
+export declare function isCLASSDEFAULTKW(node: SyntaxNode | null | undefined): node is CLASSDEFAULTKWNode;
+export interface CASEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CASEKEYWORD;
+}
+export declare function isCASEKEYWORD(node: SyntaxNode | null | undefined): node is CASEKEYWORDNode;
+export interface DEFAULTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DEFAULTKEYWORD;
+}
+export declare function isDEFAULTKEYWORD(node: SyntaxNode | null | undefined): node is DEFAULTKEYWORDNode;
 export interface DOKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DOKEYWORD;
 }
 export declare function isDOKEYWORD(node: SyntaxNode | null | undefined): node is DOKEYWORDNode;
+export interface WHILEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WHILEKEYWORD;
+}
+export declare function isWHILEKEYWORD(node: SyntaxNode | null | undefined): node is WHILEKEYWORDNode;
+export interface CONCURRENTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CONCURRENTKEYWORD;
+}
+export declare function isCONCURRENTKEYWORD(node: SyntaxNode | null | undefined): node is CONCURRENTKEYWORDNode;
 export interface ENDDONode extends SyntaxNode {
   readonly typeId: SyntaxKind.ENDDO;
 }
 export declare function isENDDO(node: SyntaxNode | null | undefined): node is ENDDONode;
+export interface WHEREKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WHEREKEYWORD;
+}
+export declare function isWHEREKEYWORD(node: SyntaxNode | null | undefined): node is WHEREKEYWORDNode;
+export interface ELSEWHEREKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ELSEWHEREKEYWORD;
+}
+export declare function isELSEWHEREKEYWORD(node: SyntaxNode | null | undefined): node is ELSEWHEREKEYWORDNode;
+export interface FORALLKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FORALLKEYWORD;
+}
+export declare function isFORALLKEYWORD(node: SyntaxNode | null | undefined): node is FORALLKEYWORDNode;
+export interface BLOCKKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BLOCKKEYWORD;
+}
+export declare function isBLOCKKEYWORD(node: SyntaxNode | null | undefined): node is BLOCKKEYWORDNode;
+export interface ASSOCIATEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ASSOCIATEKEYWORD;
+}
+export declare function isASSOCIATEKEYWORD(node: SyntaxNode | null | undefined): node is ASSOCIATEKEYWORDNode;
+export interface INTERFACEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.INTERFACEKEYWORD;
+}
+export declare function isINTERFACEKEYWORD(node: SyntaxNode | null | undefined): node is INTERFACEKEYWORDNode;
+export interface PROCEDUREKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PROCEDUREKEYWORD;
+}
+export declare function isPROCEDUREKEYWORD(node: SyntaxNode | null | undefined): node is PROCEDUREKEYWORDNode;
+export interface GENERICKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GENERICKEYWORD;
+}
+export declare function isGENERICKEYWORD(node: SyntaxNode | null | undefined): node is GENERICKEYWORDNode;
+export interface PASSKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PASSKEYWORD;
+}
+export declare function isPASSKEYWORD(node: SyntaxNode | null | undefined): node is PASSKEYWORDNode;
+export interface NOPASSKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NOPASSKEYWORD;
+}
+export declare function isNOPASSKEYWORD(node: SyntaxNode | null | undefined): node is NOPASSKEYWORDNode;
+export interface DEFERREDKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DEFERREDKEYWORD;
+}
+export declare function isDEFERREDKEYWORD(node: SyntaxNode | null | undefined): node is DEFERREDKEYWORDNode;
+export interface NONOVERRIDABLEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.NONOVERRIDABLEKEYWORD;
+}
+export declare function isNONOVERRIDABLEKEYWORD(node: SyntaxNode | null | undefined): node is NONOVERRIDABLEKEYWORDNode;
+export interface FINALKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FINALKEYWORD;
+}
+export declare function isFINALKEYWORD(node: SyntaxNode | null | undefined): node is FINALKEYWORDNode;
+export interface OPERATORKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.OPERATORKEYWORD;
+}
+export declare function isOPERATORKEYWORD(node: SyntaxNode | null | undefined): node is OPERATORKEYWORDNode;
+export interface ASSIGNMENTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ASSIGNMENTKEYWORD;
+}
+export declare function isASSIGNMENTKEYWORD(node: SyntaxNode | null | undefined): node is ASSIGNMENTKEYWORDNode;
+export interface TYPEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TYPEKEYWORD;
+}
+export declare function isTYPEKEYWORD(node: SyntaxNode | null | undefined): node is TYPEKEYWORDNode;
+export interface CLASSKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CLASSKEYWORD;
+}
+export declare function isCLASSKEYWORD(node: SyntaxNode | null | undefined): node is CLASSKEYWORDNode;
+export interface ABSTRACTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ABSTRACTKEYWORD;
+}
+export declare function isABSTRACTKEYWORD(node: SyntaxNode | null | undefined): node is ABSTRACTKEYWORDNode;
+export interface EXTENDSKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EXTENDSKEYWORD;
+}
+export declare function isEXTENDSKEYWORD(node: SyntaxNode | null | undefined): node is EXTENDSKEYWORDNode;
+export interface CODIMENSIONKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CODIMENSIONKEYWORD;
+}
+export declare function isCODIMENSIONKEYWORD(node: SyntaxNode | null | undefined): node is CODIMENSIONKEYWORDNode;
+export interface SYNCALLKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SYNCALLKW;
+}
+export declare function isSYNCALLKW(node: SyntaxNode | null | undefined): node is SYNCALLKWNode;
+export interface SYNCIMAGESKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SYNCIMAGESKW;
+}
+export declare function isSYNCIMAGESKW(node: SyntaxNode | null | undefined): node is SYNCIMAGESKWNode;
+export interface SYNCMEMORYKWNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SYNCMEMORYKW;
+}
+export declare function isSYNCMEMORYKW(node: SyntaxNode | null | undefined): node is SYNCMEMORYKWNode;
 export interface CALLKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CALLKEYWORD;
 }
@@ -1919,10 +2861,62 @@ export interface CONTINUEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.CONTINUEKEYWORD;
 }
 export declare function isCONTINUEKEYWORD(node: SyntaxNode | null | undefined): node is CONTINUEKEYWORDNode;
+export interface STOPKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.STOPKEYWORD;
+}
+export declare function isSTOPKEYWORD(node: SyntaxNode | null | undefined): node is STOPKEYWORDNode;
+export interface PAUSEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PAUSEKEYWORD;
+}
+export declare function isPAUSEKEYWORD(node: SyntaxNode | null | undefined): node is PAUSEKEYWORDNode;
+export interface EXITKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EXITKEYWORD;
+}
+export declare function isEXITKEYWORD(node: SyntaxNode | null | undefined): node is EXITKEYWORDNode;
+export interface CYCLEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CYCLEKEYWORD;
+}
+export declare function isCYCLEKEYWORD(node: SyntaxNode | null | undefined): node is CYCLEKEYWORDNode;
+export interface GOTOKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GOTOKEYWORD;
+}
+export declare function isGOTOKEYWORD(node: SyntaxNode | null | undefined): node is GOTOKEYWORDNode;
+export interface PRINTKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PRINTKEYWORD;
+}
+export declare function isPRINTKEYWORD(node: SyntaxNode | null | undefined): node is PRINTKEYWORDNode;
+export interface WRITEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.WRITEKEYWORD;
+}
+export declare function isWRITEKEYWORD(node: SyntaxNode | null | undefined): node is WRITEKEYWORDNode;
+export interface READKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.READKEYWORD;
+}
+export declare function isREADKEYWORD(node: SyntaxNode | null | undefined): node is READKEYWORDNode;
+export interface OPENKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.OPENKEYWORD;
+}
+export declare function isOPENKEYWORD(node: SyntaxNode | null | undefined): node is OPENKEYWORDNode;
+export interface CLOSEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CLOSEKEYWORD;
+}
+export declare function isCLOSEKEYWORD(node: SyntaxNode | null | undefined): node is CLOSEKEYWORDNode;
+export interface FORMATKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FORMATKEYWORD;
+}
+export declare function isFORMATKEYWORD(node: SyntaxNode | null | undefined): node is FORMATKEYWORDNode;
 export interface COMMONKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.COMMONKEYWORD;
 }
 export declare function isCOMMONKEYWORD(node: SyntaxNode | null | undefined): node is COMMONKEYWORDNode;
+export interface EQUIVALENCEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EQUIVALENCEKEYWORD;
+}
+export declare function isEQUIVALENCEKEYWORD(node: SyntaxNode | null | undefined): node is EQUIVALENCEKEYWORDNode;
+export interface DATAKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DATAKEYWORD;
+}
+export declare function isDATAKEYWORD(node: SyntaxNode | null | undefined): node is DATAKEYWORDNode;
 export interface PARAMETERKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PARAMETERKEYWORD;
 }
@@ -1963,6 +2957,42 @@ export interface VALUEKEYWORDNode extends SyntaxNode {
   readonly typeId: SyntaxKind.VALUEKEYWORD;
 }
 export declare function isVALUEKEYWORD(node: SyntaxNode | null | undefined): node is VALUEKEYWORDNode;
+export interface POINTERKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.POINTERKEYWORD;
+}
+export declare function isPOINTERKEYWORD(node: SyntaxNode | null | undefined): node is POINTERKEYWORDNode;
+export interface TARGETKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TARGETKEYWORD;
+}
+export declare function isTARGETKEYWORD(node: SyntaxNode | null | undefined): node is TARGETKEYWORDNode;
+export interface PROTECTEDKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PROTECTEDKEYWORD;
+}
+export declare function isPROTECTEDKEYWORD(node: SyntaxNode | null | undefined): node is PROTECTEDKEYWORDNode;
+export interface VOLATILEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.VOLATILEKEYWORD;
+}
+export declare function isVOLATILEKEYWORD(node: SyntaxNode | null | undefined): node is VOLATILEKEYWORDNode;
+export interface CONTIGUOUSKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CONTIGUOUSKEYWORD;
+}
+export declare function isCONTIGUOUSKEYWORD(node: SyntaxNode | null | undefined): node is CONTIGUOUSKEYWORDNode;
+export interface PUBLICKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PUBLICKEYWORD;
+}
+export declare function isPUBLICKEYWORD(node: SyntaxNode | null | undefined): node is PUBLICKEYWORDNode;
+export interface PRIVATEKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PRIVATEKEYWORD;
+}
+export declare function isPRIVATEKEYWORD(node: SyntaxNode | null | undefined): node is PRIVATEKEYWORDNode;
+export interface EXTERNALKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EXTERNALKEYWORD;
+}
+export declare function isEXTERNALKEYWORD(node: SyntaxNode | null | undefined): node is EXTERNALKEYWORDNode;
+export interface INTRINSICKEYWORDNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.INTRINSICKEYWORD;
+}
+export declare function isINTRINSICKEYWORD(node: SyntaxNode | null | undefined): node is INTRINSICKEYWORDNode;
 export interface TYPESPECIFIERNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TYPESPECIFIER;
 }
@@ -1975,30 +3005,6 @@ export interface SPECIALCONSTANTNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SPECIALCONSTANT;
 }
 export declare function isSPECIALCONSTANT(node: SyntaxNode | null | undefined): node is SPECIALCONSTANTNode;
-export interface LOGICALORNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.LOGICALOR;
-}
-export declare function isLOGICALOR(node: SyntaxNode | null | undefined): node is LOGICALORNode;
-export interface LOGICALANDNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.LOGICALAND;
-}
-export declare function isLOGICALAND(node: SyntaxNode | null | undefined): node is LOGICALANDNode;
-export interface EQUALITYOPNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.EQUALITYOP;
-}
-export declare function isEQUALITYOP(node: SyntaxNode | null | undefined): node is EQUALITYOPNode;
-export interface RELATIONALOPNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.RELATIONALOP;
-}
-export declare function isRELATIONALOP(node: SyntaxNode | null | undefined): node is RELATIONALOPNode;
-export interface LOGICALNOTNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.LOGICALNOT;
-}
-export declare function isLOGICALNOT(node: SyntaxNode | null | undefined): node is LOGICALNOTNode;
-export interface POWEROPNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.POWEROP;
-}
-export declare function isPOWEROP(node: SyntaxNode | null | undefined): node is POWEROPNode;
 export interface IDENTIFIERNode extends SyntaxNode {
   readonly typeId: SyntaxKind.IDENTIFIER;
 }
@@ -2036,6 +3042,27 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ProgramUnitNode;
   };
+  export const ProcedurePrefix: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ProcedurePrefixNode;
+  };
+  export const FunctionReturnType: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FunctionReturnTypeNode;
+    kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const BindCSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BindCSpecNode;
+    bindName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bindNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const ProgramDeclaration: {
     readonly typeId: number;
     readonly type: string;
@@ -2051,6 +3078,8 @@ export declare namespace Cst {
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     parameters(node: SyntaxNode | null | undefined): SyntaxNode | null;
     parametersList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    bind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bindList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const FunctionDeclaration: {
     readonly typeId: number;
@@ -2062,6 +3091,10 @@ export declare namespace Cst {
     returnTypeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     parameters(node: SyntaxNode | null | undefined): SyntaxNode | null;
     parametersList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    resultVar(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    resultVarList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    bind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bindList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ModuleDeclaration: {
     readonly typeId: number;
@@ -2069,6 +3102,71 @@ export declare namespace Cst {
     is(node: SyntaxNode | null | undefined): node is ModuleDeclarationNode;
     name(node: SyntaxNode | null | undefined): SyntaxNode | null;
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ParentIdentifier: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ParentIdentifierNode;
+    ancestor(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    ancestorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    parent(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    parentList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SeparateModuleSubprogram: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SeparateModuleSubprogramNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SubmoduleDeclaration: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SubmoduleDeclarationNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDPROGRAM: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDPROGRAMNode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDSUBROUTINE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDSUBROUTINENode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDFUNCTION: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDFUNCTIONNode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDMODULE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDMODULENode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDSUBMODULE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDSUBMODULENode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ENDPROCEDURE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDPROCEDURENode;
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ParameterList: {
     readonly typeId: number;
@@ -2080,12 +3178,31 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is StatementNode;
   };
+  export const UseRename: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UseRenameNode;
+    local(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    localList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    original(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    originalList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const UseOnlyItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UseOnlyItemNode;
+  };
   export const UseStatement: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is UseStatementNode;
     module(node: SyntaxNode | null | undefined): SyntaxNode | null;
     moduleList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ImportStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ImportStatementNode;
   };
   export const AllocateStatement: {
     readonly typeId: number;
@@ -2101,6 +3218,112 @@ export declare namespace Cst {
     items(node: SyntaxNode | null | undefined): SyntaxNode | null;
     itemsList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const NullifyStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NullifyStatementNode;
+    items(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    itemsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DerivedTypeSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DerivedTypeSpecNode;
+    typeName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ClassTypeSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ClassTypeSpecNode;
+    typeName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    typeNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeAttribute: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeAttributeNode;
+  };
+  export const TypeBoundBindingAttr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundBindingAttrNode;
+  };
+  export const TypeBoundBinding: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundBindingNode;
+    binding(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    bindingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    target(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    targetList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeBoundProcedureStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundProcedureStatementNode;
+    interfaceName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    interfaceNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeBoundGenericStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundGenericStatementNode;
+    genericSpec(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    genericSpecList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeBoundFinalStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundFinalStatementNode;
+  };
+  export const TypeBoundMember: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeBoundMemberNode;
+  };
+  export const TypeDeclaration: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeDeclarationNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ProcedureDeclarationStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ProcedureDeclarationStatementNode;
+    declarators(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaratorsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    interfaceName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    interfaceNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const InterfaceGenericSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is InterfaceGenericSpecNode;
+  };
+  export const ModuleProcedureStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ModuleProcedureStatementNode;
+  };
+  export const InterfaceBlock: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is InterfaceBlockNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KindSelectorItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KindSelectorItemNode;
+  };
   export const DeclarationStatement: {
     readonly typeId: number;
     readonly type: string;
@@ -2109,10 +3332,20 @@ export declare namespace Cst {
     typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declarators(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaratorsList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
     kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
     kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const CoarrayBound: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CoarrayBoundNode;
+  };
+  export const CoarraySpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CoarraySpecNode;
   };
   export const AttributeSpec: {
     readonly typeId: number;
@@ -2134,6 +3367,8 @@ export declare namespace Cst {
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     dimensions(node: SyntaxNode | null | undefined): SyntaxNode | null;
     dimensionsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    codimensions(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    codimensionsList(node: SyntaxNode | null | undefined): SyntaxNode[];
     init(node: SyntaxNode | null | undefined): SyntaxNode | null;
     initList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
@@ -2152,6 +3387,11 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DimensionStatementNode;
   };
+  export const CodimensionStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CodimensionStatementNode;
+  };
   export const CommonStatement: {
     readonly typeId: number;
     readonly type: string;
@@ -2160,6 +3400,46 @@ export declare namespace Cst {
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     variables(node: SyntaxNode | null | undefined): SyntaxNode | null;
     variablesList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const EquivalenceSet: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EquivalenceSetNode;
+  };
+  export const EquivalenceStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EquivalenceStatementNode;
+  };
+  export const DataTargetItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataTargetItemNode;
+  };
+  export const DataTargetList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataTargetListNode;
+  };
+  export const DataValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataValueNode;
+  };
+  export const DataValueList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataValueListNode;
+  };
+  export const DataStmtSet: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataStmtSetNode;
+  };
+  export const DataStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DataStatementNode;
   };
   export const ParameterStatement: {
     readonly typeId: number;
@@ -2182,10 +3462,45 @@ export declare namespace Cst {
     value(node: SyntaxNode | null | undefined): SyntaxNode | null;
     valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const ImplicitNoneSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ImplicitNoneSpecNode;
+  };
+  export const ImplicitRange: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ImplicitRangeNode;
+  };
+  export const ImplicitGroup: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ImplicitGroupNode;
+  };
   export const ImplicitStatement: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ImplicitStatementNode;
+  };
+  export const ExternalStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExternalStatementNode;
+  };
+  export const IntrinsicStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IntrinsicStatementNode;
+  };
+  export const PublicPrivateStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PublicPrivateStatementNode;
+  };
+  export const SaveStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SaveStatementNode;
   };
   export const IdentifierList: {
     readonly typeId: number;
@@ -2200,6 +3515,15 @@ export declare namespace Cst {
     targetList(node: SyntaxNode | null | undefined): SyntaxNode[];
     value(node: SyntaxNode | null | undefined): SyntaxNode | null;
     valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const PointerAssignmentStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PointerAssignmentStatementNode;
+    pointer(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    pointerList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    target(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    targetList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const Target: {
     readonly typeId: number;
@@ -2224,6 +3548,15 @@ export declare namespace Cst {
     dim(node: SyntaxNode | null | undefined): SyntaxNode | null;
     dimList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const ComponentRef: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ComponentRefNode;
+    object(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    objectList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    member(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    memberList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const BlockIfStatement: {
     readonly typeId: number;
     readonly type: string;
@@ -2243,6 +3576,19 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ElseClauseNode;
   };
+  export const ArithmeticIfStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ArithmeticIfStatementNode;
+    condition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    conditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    negLabel(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    negLabelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    zeroLabel(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    zeroLabelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    posLabel(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    posLabelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const InlineIfStatement: {
     readonly typeId: number;
     readonly type: string;
@@ -2257,6 +3603,46 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is InlineActionNode;
   };
+  export const SelectCaseStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SelectCaseStatementNode;
+    selector(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    selectorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SelectTypeStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SelectTypeStatementNode;
+    selector(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    selectorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TypeGuardClause: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TypeGuardClauseNode;
+    guardType(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    guardTypeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const CaseClause: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CaseClauseNode;
+  };
+  export const CaseSelectorList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CaseSelectorListNode;
+  };
+  export const CaseSelector: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CaseSelectorNode;
+  };
   export const DoStatement: {
     readonly typeId: number;
     readonly type: string;
@@ -2267,10 +3653,119 @@ export declare namespace Cst {
     startList(node: SyntaxNode | null | undefined): SyntaxNode[];
     end(node: SyntaxNode | null | undefined): SyntaxNode | null;
     endList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
     step(node: SyntaxNode | null | undefined): SyntaxNode | null;
     stepList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DoWhileStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DoWhileStatementNode;
+    condition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    conditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DoConcurrentHeader: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DoConcurrentHeaderNode;
+    kind(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    kindList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    len(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    lenList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    mask(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    maskList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const DoConcurrentStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DoConcurrentStatementNode;
+    header(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    headerList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const LabeledDoStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LabeledDoStatementNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    variable(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    variableList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    start(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    startList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    end(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    step(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    stepList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const LabeledContinueEnd: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LabeledContinueEndNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ElsewhereClause: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ElsewhereClauseNode;
+  };
+  export const WhereBlockBody: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WhereBlockBodyNode;
+  };
+  export const WhereStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WhereStatementNode;
+    mask(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    maskList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ForallTriplet: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ForallTripletNode;
+    var(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    varList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    start(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    startList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    end(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    stride(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    strideList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ForallHeader: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ForallHeaderNode;
+  };
+  export const ForallBlockBody: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ForallBlockBodyNode;
+  };
+  export const ForallStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ForallStatementNode;
+  };
+  export const BlockStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BlockStatementNode;
+  };
+  export const AssociateItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AssociateItemNode;
+    alias(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    aliasList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    selector(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    selectorList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AssociateStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AssociateStatementNode;
   };
   export const CallStatement: {
     readonly typeId: number;
@@ -2286,12 +3781,144 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ReturnStatementNode;
   };
+  export const StopStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StopStatementNode;
+  };
+  export const PauseStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PauseStatementNode;
+  };
+  export const ExitStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExitStatementNode;
+  };
+  export const CycleStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CycleStatementNode;
+  };
+  export const NumberList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NumberListNode;
+  };
+  export const GotoStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is GotoStatementNode;
+    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    labels(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    labelsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    expr(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    exprList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ExpressionList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExpressionListNode;
+  };
+  export const IoControlItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IoControlItemNode;
+    key(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const IoControlList: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IoControlListNode;
+  };
+  export const PrintStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PrintStatementNode;
+  };
+  export const WriteStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WriteStatementNode;
+  };
+  export const ReadStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ReadStatementNode;
+  };
+  export const OpenStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is OpenStatementNode;
+    arguments(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    argumentsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const CloseStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CloseStatementNode;
+    arguments(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    argumentsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const FormatItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FormatItemNode;
+  };
+  export const FormatParenGroup: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FormatParenGroupNode;
+  };
+  export const FormatStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FormatStatementNode;
+  };
   export const ContinueStatement: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ContinueStatementNode;
-    label(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    labelList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SyncAllStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SyncAllStatementNode;
+    stats(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    statsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SyncImagesStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SyncImagesStatementNode;
+    stats(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    statsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    images(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    imagesList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SyncMemoryStatement: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SyncMemoryStatementNode;
+    stats(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    statsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KeywordArgument: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KeywordArgumentNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ArgumentItem: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ArgumentItemNode;
   };
   export const ArgumentList: {
     readonly typeId: number;
@@ -2319,6 +3946,11 @@ export declare namespace Cst {
     operand(node: SyntaxNode | null | undefined): SyntaxNode | null;
     operandList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const ArrayConstructor: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ArrayConstructorNode;
+  };
   export const PrimaryExpression: {
     readonly typeId: number;
     readonly type: string;
@@ -2334,6 +3966,41 @@ export declare namespace Cst {
     calleeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     arguments(node: SyntaxNode | null | undefined): SyntaxNode | null;
     argumentsList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const LOGICALOR: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LOGICALORNode;
+  };
+  export const LOGICALAND: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LOGICALANDNode;
+  };
+  export const EQUALITYOP: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EQUALITYOPNode;
+  };
+  export const RELATIONALOP: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RELATIONALOPNode;
+  };
+  export const LOGICALNOT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is LOGICALNOTNode;
+  };
+  export const CONCATOP: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CONCATOPNode;
+  };
+  export const POWEROP: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is POWEROPNode;
   };
   export const PROGRAMKEYWORD: {
     readonly typeId: number;
@@ -2355,15 +4022,65 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is MODULEKEYWORDNode;
   };
+  export const SUBMODULEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SUBMODULEKEYWORDNode;
+  };
+  export const MODULEPROCEDUREKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is MODULEPROCEDUREKWNode;
+  };
   export const CONTAINSKEYWORD: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CONTAINSKEYWORDNode;
   };
+  export const PUREKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PUREKEYWORDNode;
+  };
+  export const ELEMENTALKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ELEMENTALKEYWORDNode;
+  };
+  export const RECURSIVEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RECURSIVEKEYWORDNode;
+  };
+  export const RESULTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is RESULTKEYWORDNode;
+  };
+  export const BINDKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BINDKEYWORDNode;
+  };
+  export const IMPORTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IMPORTKEYWORDNode;
+  };
   export const USEKEYWORD: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is USEKEYWORDNode;
+  };
+  export const ONLYKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ONLYKEYWORDNode;
+  };
+  export const NONINTRINSICKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NONINTRINSICKEYWORDNode;
   };
   export const ALLOCATEKEYWORD: {
     readonly typeId: number;
@@ -2375,25 +4092,80 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DEALLOCATEKEYWORDNode;
   };
-  export const ENDPROGRAM: {
+  export const NULLIFYKEYWORD: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is ENDPROGRAMNode;
+    is(node: SyntaxNode | null | undefined): node is NULLIFYKEYWORDNode;
   };
-  export const ENDSUBROUTINE: {
+  export const ENDKEYWORD: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is ENDSUBROUTINENode;
+    is(node: SyntaxNode | null | undefined): node is ENDKEYWORDNode;
   };
-  export const ENDFUNCTION: {
+  export const ENDPROGRAMKW: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is ENDFUNCTIONNode;
+    is(node: SyntaxNode | null | undefined): node is ENDPROGRAMKWNode;
   };
-  export const ENDMODULE: {
+  export const ENDSUBROUTINEKW: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is ENDMODULENode;
+    is(node: SyntaxNode | null | undefined): node is ENDSUBROUTINEKWNode;
+  };
+  export const ENDFUNCTIONKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDFUNCTIONKWNode;
+  };
+  export const ENDMODULEKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDMODULEKWNode;
+  };
+  export const ENDSUBMODULEKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDSUBMODULEKWNode;
+  };
+  export const ENDPROCEDUREKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDPROCEDUREKWNode;
+  };
+  export const ENDTYPE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDTYPENode;
+  };
+  export const ENDINTERFACE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDINTERFACENode;
+  };
+  export const ENDSELECT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDSELECTNode;
+  };
+  export const ENDWHERE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDWHERENode;
+  };
+  export const ENDFORALL: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDFORALLNode;
+  };
+  export const ENDBLOCK: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDBLOCKNode;
+  };
+  export const ENDASSOCIATE: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ENDASSOCIATENode;
   };
   export const KINDPREFIX: {
     readonly typeId: number;
@@ -2425,15 +4197,175 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ELSEKEYWORDNode;
   };
+  export const SELECTCASEKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SELECTCASEKWNode;
+  };
+  export const SELECTTYPEKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SELECTTYPEKWNode;
+  };
+  export const TYPEISKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TYPEISKWNode;
+  };
+  export const CLASSISKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CLASSISKWNode;
+  };
+  export const CLASSDEFAULTKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CLASSDEFAULTKWNode;
+  };
+  export const CASEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CASEKEYWORDNode;
+  };
+  export const DEFAULTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DEFAULTKEYWORDNode;
+  };
   export const DOKEYWORD: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DOKEYWORDNode;
   };
+  export const WHILEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WHILEKEYWORDNode;
+  };
+  export const CONCURRENTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CONCURRENTKEYWORDNode;
+  };
   export const ENDDO: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is ENDDONode;
+  };
+  export const WHEREKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WHEREKEYWORDNode;
+  };
+  export const ELSEWHEREKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ELSEWHEREKEYWORDNode;
+  };
+  export const FORALLKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FORALLKEYWORDNode;
+  };
+  export const BLOCKKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BLOCKKEYWORDNode;
+  };
+  export const ASSOCIATEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ASSOCIATEKEYWORDNode;
+  };
+  export const INTERFACEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is INTERFACEKEYWORDNode;
+  };
+  export const PROCEDUREKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PROCEDUREKEYWORDNode;
+  };
+  export const GENERICKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is GENERICKEYWORDNode;
+  };
+  export const PASSKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PASSKEYWORDNode;
+  };
+  export const NOPASSKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NOPASSKEYWORDNode;
+  };
+  export const DEFERREDKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DEFERREDKEYWORDNode;
+  };
+  export const NONOVERRIDABLEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is NONOVERRIDABLEKEYWORDNode;
+  };
+  export const FINALKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FINALKEYWORDNode;
+  };
+  export const OPERATORKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is OPERATORKEYWORDNode;
+  };
+  export const ASSIGNMENTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ASSIGNMENTKEYWORDNode;
+  };
+  export const TYPEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TYPEKEYWORDNode;
+  };
+  export const CLASSKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CLASSKEYWORDNode;
+  };
+  export const ABSTRACTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ABSTRACTKEYWORDNode;
+  };
+  export const EXTENDSKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EXTENDSKEYWORDNode;
+  };
+  export const CODIMENSIONKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CODIMENSIONKEYWORDNode;
+  };
+  export const SYNCALLKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SYNCALLKWNode;
+  };
+  export const SYNCIMAGESKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SYNCIMAGESKWNode;
+  };
+  export const SYNCMEMORYKW: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SYNCMEMORYKWNode;
   };
   export const CALLKEYWORD: {
     readonly typeId: number;
@@ -2450,10 +4382,75 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CONTINUEKEYWORDNode;
   };
+  export const STOPKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is STOPKEYWORDNode;
+  };
+  export const PAUSEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PAUSEKEYWORDNode;
+  };
+  export const EXITKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EXITKEYWORDNode;
+  };
+  export const CYCLEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CYCLEKEYWORDNode;
+  };
+  export const GOTOKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is GOTOKEYWORDNode;
+  };
+  export const PRINTKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PRINTKEYWORDNode;
+  };
+  export const WRITEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is WRITEKEYWORDNode;
+  };
+  export const READKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is READKEYWORDNode;
+  };
+  export const OPENKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is OPENKEYWORDNode;
+  };
+  export const CLOSEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CLOSEKEYWORDNode;
+  };
+  export const FORMATKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FORMATKEYWORDNode;
+  };
   export const COMMONKEYWORD: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is COMMONKEYWORDNode;
+  };
+  export const EQUIVALENCEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EQUIVALENCEKEYWORDNode;
+  };
+  export const DATAKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DATAKEYWORDNode;
   };
   export const PARAMETERKEYWORD: {
     readonly typeId: number;
@@ -2505,6 +4502,51 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is VALUEKEYWORDNode;
   };
+  export const POINTERKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is POINTERKEYWORDNode;
+  };
+  export const TARGETKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TARGETKEYWORDNode;
+  };
+  export const PROTECTEDKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PROTECTEDKEYWORDNode;
+  };
+  export const VOLATILEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is VOLATILEKEYWORDNode;
+  };
+  export const CONTIGUOUSKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CONTIGUOUSKEYWORDNode;
+  };
+  export const PUBLICKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PUBLICKEYWORDNode;
+  };
+  export const PRIVATEKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PRIVATEKEYWORDNode;
+  };
+  export const EXTERNALKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EXTERNALKEYWORDNode;
+  };
+  export const INTRINSICKEYWORD: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is INTRINSICKEYWORDNode;
+  };
   export const TYPESPECIFIER: {
     readonly typeId: number;
     readonly type: string;
@@ -2519,36 +4561,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is SPECIALCONSTANTNode;
-  };
-  export const LOGICALOR: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LOGICALORNode;
-  };
-  export const LOGICALAND: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LOGICALANDNode;
-  };
-  export const EQUALITYOP: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is EQUALITYOPNode;
-  };
-  export const RELATIONALOP: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is RELATIONALOPNode;
-  };
-  export const LOGICALNOT: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is LOGICALNOTNode;
-  };
-  export const POWEROP: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is POWEROPNode;
   };
   export const IDENTIFIER: {
     readonly typeId: number;

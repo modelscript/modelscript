@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getDefaultWasmExports } from "@modelscript/runtime";
+import { legalizeBeolDetailedRouting, type PdkBeolRules } from "./detailed-route.js";
 import { getPlacedPinPosition, type PlacementResult } from "./floorplan-place.js";
+import { computeSky130PinAccessMap, getCellInteriorM1Boxes, type Sky130PinAccessEntry } from "./pin-access.js";
+
+export { computeSky130PinAccessMap, getCellInteriorM1Boxes, type Sky130PinAccessEntry };
 
 export interface RoutedWireSegment {
   net: string;
@@ -26,6 +30,7 @@ export interface RoutingResult {
   clockSinks: number;
   fallbackNetCount: number;
   shortCount: number;
+  sky130PinAccess?: ReadonlyMap<string, Sky130PinAccessEntry> | undefined;
 }
 
 export interface RouteDesignOptions {
@@ -51,6 +56,8 @@ export interface RouteDesignOptions {
   blockM1PowerRails?: boolean | undefined;
   /** Omit IO-pad tap wires out to perimeter `IO_PAD` macros when assembling a padless macro. */
   padlessMacro?: boolean | undefined;
+  /** Optional PDK BEOL rule table driving polygon-exact DRC legalization across foundry nodes. */
+  beolRules?: PdkBeolRules | undefined;
 }
 
 interface EdaRouterWasmExports {
@@ -142,752 +149,6 @@ interface PinEndpoint {
   yDb: number;
   viaXDb?: number | undefined;
   viaYDb?: number | undefined;
-}
-
-export interface Sky130PinAccessEntry {
-  cellId: string;
-  pinName: string;
-  net: string;
-  mconXDb: number;
-  mconYDb: number;
-  viaXDb: number;
-  viaYDb: number;
-  gx: number;
-  gy: number;
-  skipMcon: boolean;
-  verticalFirst?: boolean | undefined;
-  ownM1PadBox?: { x0: number; y0: number; x1: number; y1: number } | undefined;
-}
-
-interface LocalPinAccessOverride {
-  mconX: number;
-  mconY: number;
-  prefViaX: number;
-  prefViaY: number;
-  skipMcon?: boolean;
-  lockViaPos?: boolean;
-  verticalFirst?: boolean;
-}
-
-// li1-verified Sky130HD pin landing overrides eliminating same-cell pin proximity (<140nm) and interior met1 collisions.
-const SKY130_PIN_ACCESS_OVERRIDES: Record<string, Record<string, LocalPinAccessOverride>> = {
-  sky130_fd_sc_hd__nand3_1: {
-    B: { mconX: 980, mconY: 920, prefViaX: 920, prefViaY: 920 },
-    A: { mconX: 1610, mconY: 1190, prefViaX: 1380, prefViaY: 1380 },
-    Y: { mconX: 680, mconY: 1840, prefViaX: 460, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__nor3_1: {
-    B: { mconX: 695, mconY: 1530, prefViaX: 920, prefViaY: 1380 },
-    C: { mconX: 235, mconY: 1190, prefViaX: 460, prefViaY: 920, verticalFirst: true },
-    Y: { mconX: 1085, mconY: 2040, prefViaX: 1380, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__nor2_1: {
-    A: { mconX: 1150, mconY: 1190, prefViaX: 920, prefViaY: 920 },
-    B: { mconX: 230, mconY: 1190, prefViaX: 460, prefViaY: 920 },
-    Y: { mconX: 260, mconY: 1840, prefViaX: 460, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__o21ai_1: {
-    A1: { mconX: 280, mconY: 1160, prefViaX: 460, prefViaY: 920 },
-    A: { mconX: 280, mconY: 1160, prefViaX: 460, prefViaY: 920 },
-    A2: { mconX: 695, mconY: 1840, prefViaX: 460, prefViaY: 1840 },
-    B1: { mconX: 1610, mconY: 1530, prefViaX: 1380, prefViaY: 1840 },
-    B: { mconX: 1610, mconY: 1530, prefViaX: 1380, prefViaY: 1840 },
-    Y: { mconX: 1580, mconY: 920, prefViaX: 1380, prefViaY: 920 },
-  },
-  sky130_fd_sc_hd__a21oi_1: {
-    A1: { mconX: 1150, mconY: 850, prefViaX: 920, prefViaY: 920 },
-    A2: { mconX: 1610, mconY: 1190, prefViaX: 1380, prefViaY: 1380 },
-    Y: { mconX: 230, mconY: 2040, prefViaX: 460, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__and3_1: {
-    B: { mconX: 980, mconY: 2210, prefViaX: 920, prefViaY: 1840 },
-    X: { mconX: 2070, mconY: 1840, prefViaX: 1840, prefViaY: 1840 },
-    Y: { mconX: 2070, mconY: 1840, prefViaX: 1840, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__or3_1: {
-    B: { mconX: 685, mconY: 2210, prefViaX: 460, prefViaY: 1840 },
-    X: { mconX: 2065, mconY: 1870, prefViaX: 1840, prefViaY: 1840 },
-    Y: { mconX: 2065, mconY: 1870, prefViaX: 1840, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__xnor2_1: {
-    A: { mconX: 1015, mconY: 1175, prefViaX: 920, prefViaY: 1380 },
-    B: { mconX: 1840, mconY: 1530, prefViaX: 1840, prefViaY: 1380 },
-  },
-  sky130_fd_sc_hd__xor2_1: {
-    B: { mconX: 550, mconY: 1530, prefViaX: 460, prefViaY: 1380 },
-  },
-  sky130_fd_sc_hd__nand2_1: {
-    Y: { mconX: 700, mconY: 1840, prefViaX: 920, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__or2_1: {
-    X: { mconX: 1840, mconY: 1940, prefViaX: 1840, prefViaY: 1840 },
-  },
-  sky130_fd_sc_hd__dfxtp_1: {
-    D: { mconX: 1510, mconY: 920, prefViaX: 1380, prefViaY: 920 },
-    CLK: { mconX: 265, mconY: 1380, prefViaX: 460, prefViaY: 1380 },
-  },
-  sky130_fd_sc_hd__dfrtp_1: {
-    D: { mconX: 1645, mconY: 660, prefViaX: 1380, prefViaY: 660, lockViaPos: true },
-    CLK: { mconX: 265, mconY: 1380, prefViaX: 0, prefViaY: 1380 },
-    RESET_B: { mconX: 7360, mconY: 850, prefViaX: 7360, prefViaY: 850, skipMcon: true, lockViaPos: true },
-    RST: { mconX: 7360, mconY: 850, prefViaX: 7360, prefViaY: 850, skipMcon: true, lockViaPos: true },
-  },
-};
-
-// Built-in fallback interior met1 geometries (layer 68/20) for Pass-1 proxy macros before GDS streaming.
-const SKY130_INTERIOR_M1_FALLBACK: Record<string, ReadonlyArray<{ x0: number; y0: number; x1: number; y1: number }>> = {
-  sky130_fd_sc_hd__dfxtp_1: [
-    { x0: 570, y0: 1755, x1: 4530, y1: 1985 },
-    { x0: 965, y0: 1415, x1: 4965, y1: 1645 },
-  ],
-  sky130_fd_sc_hd__dfrtp_1: [
-    { x0: 955, y0: 1755, x1: 1245, y1: 1985 },
-    { x0: 5965, y0: 1755, x1: 6255, y1: 1985 },
-    { x0: 5965, y0: 1075, x1: 6255, y1: 1305 },
-    { x0: 3745, y0: 735, x1: 7635, y1: 965 },
-    { x0: 550, y0: 1075, x1: 840, y1: 1305 },
-    { x0: 1185, y0: 1755, x1: 6075, y1: 1985 },
-    { x0: 820, y0: 1075, x1: 6045, y1: 1305 },
-    { x0: 7045, y0: 910, x1: 7335, y1: 1280 },
-  ],
-};
-
-export function getCellInteriorM1Boxes(
-  macroName: string,
-  elements: PlacementResult["cells"][number]["macro"]["structure"]["elements"],
-  rowHeightDb: number,
-): Array<{ x0: number; y0: number; x1: number; y1: number }> {
-  const boxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-  let hasLayer68 = false;
-  for (const el of elements) {
-    if (el.kind === "boundary" && el.layer === 68 && el.datatype === 20 && el.xy.length >= 3) {
-      hasLayer68 = true;
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      for (const p of el.xy) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      }
-      if (maxY <= 245 || minY >= rowHeightDb - 245) continue;
-      boxes.push({ x0: minX, y0: minY, x1: maxX, y1: maxY });
-    }
-  }
-  if (!hasLayer68) {
-    const fb = SKY130_INTERIOR_M1_FALLBACK[macroName];
-    if (fb) {
-      for (const b of fb) boxes.push({ ...b });
-    }
-  }
-  return boxes;
-}
-
-/**
- * Computes deterministic, DRC-clean Sky130 M1 pin-access coordinates `(mcon -> via1)` for every
- * connected cell pin, resolving rail proximity, interior met1 bars, and inter-pin M1/via1 spacing.
- */
-export function computeSky130PinAccessMap(
-  placement: PlacementResult,
-  trackPitchDb: number,
-): Map<string, Sky130PinAccessEntry> {
-  const result = new Map<string, Sky130PinAccessEntry>();
-  const rowH = placement.rowHeightDb ?? 2720;
-  const maxGx = Math.max(4, Math.ceil(placement.dieWidthDb / trackPitchDb) + 2);
-  const maxGy = Math.max(4, Math.ceil(placement.dieHeightDb / trackPitchDb) + 2);
-  const clampGx = (gx: number): number => (gx < 0 ? 0 : gx > maxGx ? maxGx : gx);
-  const clampGy = (gy: number): number => (gy < 0 ? 0 : gy > maxGy ? maxGy : gy);
-
-  const interiorM1ByMacro = new Map<string, Array<{ x0: number; y0: number; x1: number; y1: number }>>();
-  const worldInteriorM1: Array<{ x0: number; y0: number; x1: number; y1: number; cellId: string }> = [];
-  const intM1Buckets = new Map<number, number[]>();
-
-  for (const cell of placement.cells) {
-    let boxes = interiorM1ByMacro.get(cell.macro.name);
-    if (!boxes) {
-      boxes = getCellInteriorM1Boxes(cell.macro.name, cell.macro.structure.elements, rowH);
-      interiorM1ByMacro.set(cell.macro.name, boxes);
-    }
-    for (const b of boxes) {
-      const wx0 = cell.xDb + b.x0;
-      const wx1 = cell.xDb + b.x1;
-      const wy0 = cell.reflectX ? cell.yDb - b.y1 : cell.yDb + b.y0;
-      const wy1 = cell.reflectX ? cell.yDb - b.y0 : cell.yDb + b.y1;
-      const idx = worldInteriorM1.length;
-      worldInteriorM1.push({ x0: wx0, y0: wy0, x1: wx1, y1: wy1, cellId: cell.id });
-      const b0 = Math.floor((wy0 - 400) / rowH);
-      const b1 = Math.floor((wy1 + 400) / rowH);
-      for (let bi = b0; bi <= b1; bi++) {
-        let arr = intM1Buckets.get(bi);
-        if (!arr) {
-          arr = [];
-          intM1Buckets.set(bi, arr);
-        }
-        arr.push(idx);
-      }
-    }
-  }
-
-  // Record PDN via1 pads so pin via1s never collide with PDN rail stacks
-  const m4StrapPitch = trackPitchDb * 2;
-  const numStraps = Math.max(2, Math.floor(placement.coreWidthDb / 24000) + 1);
-  const pdnMinStrapX = Math.ceil((placement.coreX0Db + m4StrapPitch) / m4StrapPitch) * m4StrapPitch;
-  const pdnMaxStrapX = Math.max(
-    pdnMinStrapX,
-    Math.floor((placement.coreX0Db + placement.coreWidthDb - m4StrapPitch) / m4StrapPitch) * m4StrapPitch,
-  );
-  const pdnVia1Pts: Array<{ x: number; y: number }> = [];
-  for (let s = 0; s < numStraps; s++) {
-    const rawSx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
-    const sx = Math.max(pdnMinStrapX, Math.min(pdnMaxStrapX, Math.round(rawSx / m4StrapPitch) * m4StrapPitch));
-    for (let r = 0; r <= placement.numRows; r++) {
-      if (r % 2 !== s % 2) continue;
-      pdnVia1Pts.push({ x: sx, y: placement.coreY0Db + r * rowH });
-    }
-  }
-
-  interface PlacedPinBox {
-    net: string;
-    ownerPinKey?: string | undefined;
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    viaCutX?: number | undefined;
-    viaCutY?: number | undefined;
-  }
-  const placedBoxesByBucket = new Map<string, PlacedPinBox[]>();
-  const usedTrackKey = new Map<string, string>(); // "gx,gy" -> net
-
-  const addPlacedBox = (b: PlacedPinBox): void => {
-    const bx0 = Math.floor(b.x0 / 1000);
-    const bx1 = Math.floor(b.x1 / 1000);
-    const by0 = Math.floor(b.y0 / 1000);
-    const by1 = Math.floor(b.y1 / 1000);
-    for (let bx = bx0; bx <= bx1; bx++) {
-      for (let by = by0; by <= by1; by++) {
-        const key = `${bx},${by}`;
-        let arr = placedBoxesByBucket.get(key);
-        if (!arr) {
-          arr = [];
-          placedBoxesByBucket.set(key, arr);
-        }
-        arr.push(b);
-      }
-    }
-  };
-
-  const nearestRailY = (y: number): number => {
-    const rIdx = Math.max(0, Math.min(placement.numRows, Math.round((y - placement.coreY0Db) / rowH)));
-    return placement.coreY0Db + rIdx * rowH;
-  };
-
-  const boxGapSq = (
-    ax0: number,
-    ay0: number,
-    ax1: number,
-    ay1: number,
-    bx0: number,
-    by0: number,
-    bx1: number,
-    by1: number,
-  ): number => {
-    const dx = Math.max(0, ax0 - bx1, bx0 - ax1);
-    const dy = Math.max(0, ay0 - by1, by0 - ay1);
-    return dx * dx + dy * dy;
-  };
-
-  const isPadClear = (
-    net: string,
-    cellId: string,
-    pinName: string,
-    px0: number,
-    py0: number,
-    px1: number,
-    py1: number,
-    viaCx: number | undefined,
-    viaCy: number | undefined,
-    isResetBOwnM1: boolean,
-  ): boolean => {
-    // 1. Power rail M1 clearance (>= 140nm from rail edges y = railY +- 240)
-    const r0 = nearestRailY(py0);
-    const r1 = nearestRailY(py1);
-    if (Math.min(py0 - (r0 + 240), r0 - 240 - py1) < 140 && py0 < r0 + 380 && py1 > r0 - 380) {
-      if (Math.abs(py0 - r0) < 380 || Math.abs(py1 - r0) < 380) return false;
-    }
-    if (r1 !== r0 && (Math.abs(py0 - r1) < 380 || Math.abs(py1 - r1) < 380)) return false;
-
-    // 2. Interior cell met1 clearance (>= 140nm)
-    const intRow = Math.floor(((py0 + py1) * 0.5) / rowH);
-    for (let rb = intRow - 1; rb <= intRow + 1; rb++) {
-      const list = intM1Buckets.get(rb);
-      if (!list) continue;
-      for (const idx of list) {
-        const im = worldInteriorM1[idx]!;
-        if (isResetBOwnM1 && im.cellId === cellId && im.y0 <= py1 && im.y1 >= py0 && im.x0 <= px1 && im.x1 >= px0) {
-          continue;
-        }
-        if (boxGapSq(px0, py0, px1, py1, im.x0, im.y0, im.x1, im.y1) < 145 * 145) {
-          return false;
-        }
-      }
-    }
-
-    // 3. PDN via1 clearance
-    if (viaCx !== undefined && viaCy !== undefined) {
-      for (const p of pdnVia1Pts) {
-        if (Math.abs(p.x - viaCx) > 600 || Math.abs(p.y - viaCy) > 600) continue;
-        if (boxGapSq(px0, py0, px1, py1, p.x - 130, p.y - 160, p.x + 130, p.y + 160) < 145 * 145) {
-          return false;
-        }
-        const vdx = Math.max(0, Math.abs(viaCx - p.x) - 150);
-        const vdy = Math.max(0, Math.abs(viaCy - p.y) - 150);
-        if (vdx * vdx + vdy * vdy < 175 * 175) return false;
-      }
-    }
-
-    // 4. Other pins' M1 pads and via1 cuts
-    const selfPinKey = `${cellId}:${pinName}`;
-    const bx0 = Math.floor((px0 - 200) / 1000);
-    const bx1 = Math.floor((px1 + 200) / 1000);
-    const by0 = Math.floor((py0 - 200) / 1000);
-    const by1 = Math.floor((py1 + 200) / 1000);
-    for (let bx = bx0; bx <= bx1; bx++) {
-      for (let by = by0; by <= by1; by++) {
-        const list = placedBoxesByBucket.get(`${bx},${by}`);
-        if (!list) continue;
-        for (const ob of list) {
-          if (ob.ownerPinKey === selfPinKey) continue;
-          const gap = boxGapSq(px0, py0, px1, py1, ob.x0, ob.y0, ob.x1, ob.y1);
-          if (ob.net === net) {
-            // Same-net metal shapes must either touch/overlap cleanly (gap === 0) or stay >= 145nm apart (no m1.2 notch)
-            if (gap > 0 && gap < 145 * 145) return false;
-            continue;
-          }
-          if (gap < 145 * 145) {
-            return false;
-          }
-          if (viaCx !== undefined && viaCy !== undefined && ob.viaCutX !== undefined && ob.viaCutY !== undefined) {
-            const vdx = Math.max(0, Math.abs(viaCx - ob.viaCutX) - 150);
-            const vdy = Math.max(0, Math.abs(viaCy - ob.viaCutY) - 150);
-            if (vdx * vdx + vdy * vdy < 175 * 175) return false;
-          }
-        }
-      }
-    }
-    void pinName;
-    return true;
-  };
-
-  interface RawPinWork {
-    cell: PlacementResult["cells"][number];
-    pinName: string;
-    net: string;
-    mconXDb: number;
-    mconYDb: number;
-    prefViaX: number;
-    prefViaY: number;
-    skipMcon: boolean;
-    lockViaPos: boolean;
-    isResetBOwnM1: boolean;
-  }
-
-  const netEndpointCount = new Map<string, number>();
-  for (const io of placement.ioPins) {
-    netEndpointCount.set(io.name, (netEndpointCount.get(io.name) ?? 0) + 1);
-  }
-  for (const cell of placement.cells) {
-    for (const pin in cell.inputs) {
-      const n = cell.inputs[pin]!;
-      netEndpointCount.set(n, (netEndpointCount.get(n) ?? 0) + 1);
-    }
-    for (const pin in cell.outputs) {
-      const n = cell.outputs[pin]!;
-      netEndpointCount.set(n, (netEndpointCount.get(n) ?? 0) + 1);
-    }
-  }
-
-  const allPins: RawPinWork[] = [];
-  for (const cell of placement.cells) {
-    const cellOverrides = SKY130_PIN_ACCESS_OVERRIDES[cell.macro.name];
-    const collectPinMap = (pinRecord: Record<string, string>, isOutput: boolean) => {
-      for (const pinName in pinRecord) {
-        const net = pinRecord[pinName]!;
-        if (isOutput && (netEndpointCount.get(net) ?? 0) < 2) continue;
-        const ov = cellOverrides?.[pinName];
-        let localMx: number;
-        let localMy: number;
-        let localVx: number;
-        let localVy: number;
-        if (ov) {
-          localMx = ov.mconX;
-          localMy = ov.mconY;
-          localVx = ov.prefViaX;
-          localVy = ov.prefViaY;
-        } else {
-          const rawPos = cell.macro.pins[pinName] ?? { xDb: 230, yDb: 1360, layer: 5 };
-          localMx = rawPos.xDb;
-          localMy = rawPos.yDb;
-          localVx = rawPos.xDb;
-          localVy = rawPos.yDb;
-        }
-        const mconXDb = Math.round((cell.xDb + localMx) / 5) * 5;
-        const mconYDb = Math.round((cell.reflectX ? cell.yDb - localMy : cell.yDb + localMy) / 5) * 5;
-        const prefViaX = Math.round((cell.xDb + localVx) / 5) * 5;
-        const prefViaY = Math.round((cell.reflectX ? cell.yDb - localVy : cell.yDb + localVy) / 5) * 5;
-        allPins.push({
-          cell,
-          pinName,
-          net,
-          mconXDb,
-          mconYDb,
-          prefViaX,
-          prefViaY,
-          skipMcon: Boolean(ov?.skipMcon),
-          lockViaPos: Boolean(ov?.lockViaPos),
-          isResetBOwnM1: cell.macro.name === "sky130_fd_sc_hd__dfrtp_1" && pinName === "RESET_B",
-        });
-      }
-    };
-    collectPinMap(cell.inputs, false);
-    collectPinMap(cell.outputs, true);
-  }
-
-  // Pre-reserve locked / mcon base boxes first so movable via1s route around them
-  for (const pw of allPins) {
-    if (!pw.skipMcon) {
-      addPlacedBox({
-        net: pw.net,
-        ownerPinKey: `${pw.cell.id}:${pw.pinName}`,
-        x0: pw.mconXDb - 115,
-        y0: pw.mconYDb - 145,
-        x1: pw.mconXDb + 115,
-        y1: pw.mconYDb + 145,
-      });
-    }
-  }
-
-  const candDx = [0, -1, 1, -2, 2] as const;
-  const candDy = [0, 1, -1, 2, -2, 3, -3] as const;
-
-  for (const pw of allPins) {
-    const rowY0 = pw.cell.reflectX ? pw.cell.yDb - rowH : pw.cell.yDb;
-    const rowY1 = rowY0 + rowH;
-    const cellMinGx = clampGx(Math.ceil((pw.cell.xDb + 130) / trackPitchDb));
-    const cellMaxGx = clampGx(Math.floor((pw.cell.xDb + pw.cell.macro.widthDb - 130) / trackPitchDb));
-    const baseGx = Math.max(cellMinGx, Math.min(cellMaxGx, clampGx(Math.round(pw.prefViaX / trackPitchDb))));
-    const baseGy = clampGy(Math.round(pw.prefViaY / trackPitchDb));
-
-    let chosenGx = baseGx;
-    let chosenGy = baseGy;
-    let chosenViaX = chosenGx * trackPitchDb;
-    let chosenViaY = chosenGy * trackPitchDb;
-    let chosenVertFirst: boolean | undefined;
-    let found = false;
-
-    if (pw.lockViaPos) {
-      chosenGx = clampGx(Math.round(pw.prefViaX / trackPitchDb));
-      chosenGy = clampGy(Math.round(pw.prefViaY / trackPitchDb));
-      chosenViaX = pw.prefViaX;
-      chosenViaY = pw.prefViaY;
-      found = true;
-    } else {
-      let bestCost = Infinity;
-      const tryCandidates = (
-        dxList: readonly number[],
-        dyList: readonly number[],
-        enforceCellBounds: boolean,
-      ): void => {
-        for (const dy of dyList) {
-          const gy = clampGy(baseGy + dy);
-          const vy = gy * trackPitchDb;
-          // Strictly keep M1 escapes inside the cell's own stdcell row so they never cross VPWR/VGND rails
-          if (vy < rowY0 + 540 || vy > rowY1 - 540) continue;
-          const railY = nearestRailY(vy);
-          if (Math.abs(vy - railY) < 540) continue;
-          for (const dx of dxList) {
-            const gx = clampGx(baseGx + dx);
-            if (enforceCellBounds && pw.cell.macro.widthDb >= trackPitchDb * 2 && (gx < cellMinGx || gx > cellMaxGx))
-              continue;
-            const vx = gx * trackPitchDb;
-            const tkOwner = usedTrackKey.get(`${gx},${gy}`);
-            if (tkOwner !== undefined && tkOwner !== pw.net) continue;
-
-            const x0 = Math.min(pw.mconXDb - 115, vx - 130);
-            const x1 = Math.max(pw.mconXDb + 115, vx + 130);
-            const y0 = Math.min(pw.mconYDb - 145, vy - 160);
-            const y1 = Math.max(pw.mconYDb + 145, vy + 160);
-            const adx = Math.abs(pw.mconXDb - vx);
-            const ady = Math.abs(pw.mconYDb - vy);
-            let ok = false;
-            let candVertFirst: boolean | undefined;
-            if (adx < 385 && ady < 445) {
-              ok =
-                adx >= 160 && ady >= 160
-                  ? isPadClear(
-                      pw.net,
-                      pw.cell.id,
-                      pw.pinName,
-                      vx - 130,
-                      Math.min(pw.mconYDb - 145, vy - 160),
-                      vx + 130,
-                      Math.max(pw.mconYDb + 145, vy + 160),
-                      vx,
-                      vy,
-                      pw.isResetBOwnM1,
-                    ) &&
-                    isPadClear(
-                      pw.net,
-                      pw.cell.id,
-                      pw.pinName,
-                      Math.min(pw.mconXDb - 115, vx - 130),
-                      pw.mconYDb - 145,
-                      Math.max(pw.mconXDb + 115, vx + 130),
-                      pw.mconYDb + 145,
-                      undefined,
-                      undefined,
-                      pw.isResetBOwnM1,
-                    )
-                  : isPadClear(pw.net, pw.cell.id, pw.pinName, x0, y0, x1, y1, vx, vy, pw.isResetBOwnM1);
-            } else {
-              const checkVert = () =>
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  vx - 130,
-                  vy - 160,
-                  vx + 130,
-                  vy + 160,
-                  vx,
-                  vy,
-                  pw.isResetBOwnM1,
-                ) &&
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  pw.mconXDb - 115,
-                  Math.min(pw.mconYDb - 145, vy - 80),
-                  pw.mconXDb + 115,
-                  Math.max(pw.mconYDb + 145, vy + 80),
-                  undefined,
-                  undefined,
-                  pw.isResetBOwnM1,
-                ) &&
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  Math.min(pw.mconXDb, vx) - 80,
-                  vy - 80,
-                  Math.max(pw.mconXDb, vx) + 80,
-                  vy + 80,
-                  undefined,
-                  undefined,
-                  pw.isResetBOwnM1,
-                );
-              const checkHoriz = () =>
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  vx - 130,
-                  vy - 160,
-                  vx + 130,
-                  vy + 160,
-                  vx,
-                  vy,
-                  pw.isResetBOwnM1,
-                ) &&
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  Math.min(pw.mconXDb - 115, vx - 80),
-                  pw.mconYDb - 145,
-                  Math.max(pw.mconXDb + 115, vx + 80),
-                  pw.mconYDb + 145,
-                  undefined,
-                  undefined,
-                  pw.isResetBOwnM1,
-                ) &&
-                isPadClear(
-                  pw.net,
-                  pw.cell.id,
-                  pw.pinName,
-                  vx - 80,
-                  Math.min(pw.mconYDb, vy) - 80,
-                  vx + 80,
-                  Math.max(pw.mconYDb, vy) + 80,
-                  undefined,
-                  undefined,
-                  pw.isResetBOwnM1,
-                );
-              if (adx >= 385) {
-                if (checkVert()) {
-                  ok = true;
-                  candVertFirst = true;
-                } else if (checkHoriz()) {
-                  ok = true;
-                  candVertFirst = false;
-                }
-              } else {
-                if (checkHoriz()) {
-                  ok = true;
-                  candVertFirst = false;
-                } else if (checkVert()) {
-                  ok = true;
-                  candVertFirst = true;
-                }
-              }
-            }
-            if (!ok) continue;
-
-            const cost = Math.abs(vx - pw.prefViaX) + Math.abs(vy - pw.prefViaY) + (dx === 0 ? 0 : 80);
-            if (cost < bestCost) {
-              bestCost = cost;
-              chosenGx = gx;
-              chosenGy = gy;
-              chosenViaX = vx;
-              chosenViaY = vy;
-              chosenVertFirst = candVertFirst;
-              found = true;
-            }
-          }
-        }
-      };
-      tryCandidates(candDx, candDy, true);
-      if (!found) {
-        tryCandidates(
-          [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5, -6, 6],
-          [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6],
-          false,
-        );
-      }
-      if (!found) {
-        // Last resort: widen search within the design grid to still preserve full M1 DRC clearance
-        const wideD = [-8, 8, -7, 7, -6, 6, -5, 5, -4, 4, -3, 3, -2, 2, -1, 1, 0];
-        tryCandidates(wideD, wideD, false);
-      }
-      if (!found) {
-        if (process.env["DEBUG_RRR"]) {
-          console.error(
-            `[PIN_FALLBACK] ${pw.cell.id}:${pw.pinName} (${pw.cell.macro.name}) net=${pw.net} mcon=(${pw.mconXDb},${pw.mconYDb}) row=[${rowY0}..${rowY1}]`,
-          );
-        }
-        // Ultimate fallback: keep nearest same-row non-rail track not already owned by a foreign pin
-        for (const dy of candDy) {
-          const gy = clampGy(baseGy + dy);
-          const vy = gy * trackPitchDb;
-          if (vy < rowY0 + 540 || vy > rowY1 - 540) continue;
-          if (Math.abs(vy - nearestRailY(vy)) < 540) continue;
-          for (const dx of candDx) {
-            const gx = clampGx(baseGx + dx);
-            const tkOwner = usedTrackKey.get(`${gx},${gy}`);
-            if (tkOwner === undefined || tkOwner === pw.net) {
-              chosenGx = gx;
-              chosenGy = gy;
-              chosenViaX = chosenGx * trackPitchDb;
-              chosenViaY = vy;
-              found = true;
-              break;
-            }
-          }
-          if (found) break;
-        }
-      }
-    }
-
-    usedTrackKey.set(`${chosenGx},${chosenGy}`, pw.net);
-    addPlacedBox({
-      net: pw.net,
-      x0: chosenViaX - 130,
-      y0: chosenViaY - 160,
-      x1: chosenViaX + 130,
-      y1: chosenViaY + 160,
-      viaCutX: chosenViaX,
-      viaCutY: chosenViaY,
-    });
-    if (!pw.skipMcon) {
-      const fadx = Math.abs(pw.mconXDb - chosenViaX);
-      const fady = Math.abs(pw.mconYDb - chosenViaY);
-      if (fadx < 385 && fady < 445) {
-        if (fadx >= 160 && fady >= 160) {
-          addPlacedBox({
-            net: pw.net,
-            x0: chosenViaX - 130,
-            y0: Math.min(pw.mconYDb - 145, chosenViaY - 160),
-            x1: chosenViaX + 130,
-            y1: Math.max(pw.mconYDb + 145, chosenViaY + 160),
-          });
-          addPlacedBox({
-            net: pw.net,
-            x0: Math.min(pw.mconXDb - 115, chosenViaX - 130),
-            y0: pw.mconYDb - 145,
-            x1: Math.max(pw.mconXDb + 115, chosenViaX + 130),
-            y1: pw.mconYDb + 145,
-          });
-        } else {
-          addPlacedBox({
-            net: pw.net,
-            x0: Math.min(pw.mconXDb - 115, chosenViaX - 130),
-            y0: Math.min(pw.mconYDb - 145, chosenViaY - 160),
-            x1: Math.max(pw.mconXDb + 115, chosenViaX + 130),
-            y1: Math.max(pw.mconYDb + 145, chosenViaY + 160),
-          });
-        }
-      } else if (chosenVertFirst ?? fadx >= 385) {
-        addPlacedBox({
-          net: pw.net,
-          x0: pw.mconXDb - 115,
-          y0: Math.min(pw.mconYDb - 145, chosenViaY - 80),
-          x1: pw.mconXDb + 115,
-          y1: Math.max(pw.mconYDb + 145, chosenViaY + 80),
-        });
-        addPlacedBox({
-          net: pw.net,
-          x0: Math.min(pw.mconXDb, chosenViaX) - 80,
-          y0: chosenViaY - 80,
-          x1: Math.max(pw.mconXDb, chosenViaX) + 80,
-          y1: chosenViaY + 80,
-        });
-      } else {
-        addPlacedBox({
-          net: pw.net,
-          x0: Math.min(pw.mconXDb - 115, chosenViaX - 80),
-          y0: pw.mconYDb - 145,
-          x1: Math.max(pw.mconXDb + 115, chosenViaX + 80),
-          y1: pw.mconYDb + 145,
-        });
-        addPlacedBox({
-          net: pw.net,
-          x0: chosenViaX - 80,
-          y0: Math.min(pw.mconYDb, chosenViaY) - 80,
-          x1: chosenViaX + 80,
-          y1: Math.max(pw.mconYDb, chosenViaY) + 80,
-        });
-      }
-    }
-
-    result.set(`${pw.cell.id}:${pw.pinName}`, {
-      cellId: pw.cell.id,
-      pinName: pw.pinName,
-      net: pw.net,
-      mconXDb: pw.mconXDb,
-      mconYDb: pw.mconYDb,
-      viaXDb: chosenViaX,
-      viaYDb: chosenViaY,
-      gx: chosenGx,
-      gy: chosenGy,
-      skipMcon: pw.skipMcon,
-      verticalFirst: chosenVertFirst,
-    });
-  }
-
-  return result;
 }
 
 const Z_MID_DY_OFFSETS = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6] as const;
@@ -1194,14 +455,30 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     wireWidthDb,
   ];
   const layerStrides: readonly [number, number, number, number] = options?.layerTrackStrides ?? [1, 1, 1, 1];
+  const m3PitchYDb = options?.beolRules?.metals[2]?.nativePitchDb ?? trackPitchDb;
+  const m4PitchXDb = options?.beolRules?.metals[3]?.nativePitchDb ?? trackPitchDb;
+  const useNativeM3Pitch = useSky130DrcHalos && m3PitchYDb > trackPitchDb;
+  const useNativeM4Pitch = useSky130DrcHalos && m4PitchXDb > trackPitchDb;
+  const useNativeBeolPitches = useNativeM3Pitch || useNativeM4Pitch;
   const widthForLayer = (gdsLayer: number): number =>
     gdsLayer === 13 && useSky130DrcHalos ? 1600 : (layerWidths[layerIndexForGdsLayer(gdsLayer)] ?? wireWidthDb);
   const snapTrack = (coord: number): number => Math.round(coord / trackPitchDb);
   const trackToDb = (track: number): number => track * trackPitchDb;
+  const layerXToDb = (lz: number, gx: number): number =>
+    gx * (lz === 3 && useNativeM4Pitch ? m4PitchXDb : trackPitchDb);
+  const layerYToDb = (lz: number, gy: number): number =>
+    gy * (lz === 2 && useNativeM3Pitch ? m3PitchYDb : trackPitchDb);
 
   const numLayers = useSky130DrcHalos ? 5 : 4;
   const maxGx = Math.max(4, Math.ceil(placement.dieWidthDb / trackPitchDb) + 2);
   const maxGy = Math.max(4, Math.ceil(placement.dieHeightDb / trackPitchDb) + 2);
+  const maxGxM4 = useNativeM4Pitch ? Math.max(4, Math.ceil(placement.dieWidthDb / m4PitchXDb) + 1) : maxGx;
+  const maxGyM3 = useNativeM3Pitch ? Math.max(4, Math.ceil(placement.dieHeightDb / m3PitchYDb) + 1) : maxGy;
+  const maxGxFor = (lz: number): number => (lz === 3 && useNativeM4Pitch ? maxGxM4 : maxGx);
+  const maxGyFor = (lz: number): number => (lz === 2 && useNativeM3Pitch ? maxGyM3 : maxGy);
+  const clampGxM4 = (gx: number): number => (gx < 0 ? 0 : gx > maxGxM4 ? maxGxM4 : gx);
+  const clampGyM3 = (gy: number): number => (gy < 0 ? 0 : gy > maxGyM3 ? maxGyM3 : gy);
+  const clampGyFor = (lz: number, gy: number): number => (lz === 2 && useNativeM3Pitch ? clampGyM3(gy) : clampGy(gy));
   const strideX = maxGx + 1;
   const strideY = maxGy + 1;
   const planeSize = strideX * strideY;
@@ -1248,6 +525,18 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
   const cellIndex = (gx: number, gy: number, lz: number): number => lz * planeSize + gy * strideX + gx;
   const clampGx = (gx: number): number => (gx < 0 ? 0 : gx > maxGx ? maxGx : gx);
   const clampGy = (gy: number): number => (gy < 0 ? 0 : gy > maxGy ? maxGy : gy);
+  const m2GyToM3 = (gyM2: number): number =>
+    useNativeM3Pitch ? clampGyM3(Math.round((gyM2 * trackPitchDb) / m3PitchYDb)) : gyM2;
+  const m3GyToM2 = (gyM3: number): number =>
+    useNativeM3Pitch ? clampGy(Math.round((gyM3 * m3PitchYDb) / trackPitchDb)) : gyM3;
+  const m3GxToM4 = (gxM3: number): number =>
+    useNativeM4Pitch ? clampGxM4(Math.round((gxM3 * trackPitchDb) / m4PitchXDb)) : gxM3;
+  const m4GxToM3 = (gxM4: number): number =>
+    useNativeM4Pitch ? clampGx(Math.round((gxM4 * m4PitchXDb) / trackPitchDb)) : gxM4;
+  const m4GxToM5 = (gxM4: number): number =>
+    useNativeM4Pitch ? clampGx(Math.round((gxM4 * m4PitchXDb) / trackPitchDb)) : gxM4;
+  const m5GxToM4 = (gxM5: number): number =>
+    useNativeM4Pitch ? clampGxM4(Math.round((gxM5 * trackPitchDb) / m4PitchXDb)) : gxM5;
 
   const beginNetStamp = (): void => {
     pool.curNetStamp += 1;
@@ -1293,10 +582,41 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     radius = 1,
   ): void => {
     const lBase = lz * planeSize;
-    if (lz === 4) {
-      // M5 tracks are already spaced 7 tracks (3220nm) apart vertically; enforce horizontal end-of-line keepout (+-6 tracks)
+    const limX = maxGxFor(lz);
+    const limY = maxGyFor(lz);
+    if (lz === 2 && useNativeM3Pitch) {
+      // M3 tracks at 690nm Y pitch clear adjacent rows by >=310nm; only enforce 1-D horizontal EOL keepout
       const rowOff = lBase + gy * strideX;
-      for (let dx = -6; dx <= 6; dx++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = gx + dx;
+        if (nx < 0 || nx > limX) continue;
+        const hIdx = rowOff + nx;
+        if (haloSeenStamp[hIdx] === pool.curNetStamp) continue;
+        haloSeenStamp[hIdx] = pool.curNetStamp;
+        outHaloCells.push(hIdx);
+        haloCount[hIdx] = haloCount[hIdx]! + 1;
+        haloXorOwner[hIdx] = haloXorOwner[hIdx]! ^ netId;
+      }
+      return;
+    }
+    if (lz === 3 && useNativeM4Pitch) {
+      // M4 tracks at 690nm X pitch clear adjacent cols by >=310nm; only enforce 1-D vertical EOL keepout
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = gy + dy;
+        if (ny < 0 || ny > limY) continue;
+        const hIdx = lBase + ny * strideX + gx;
+        if (haloSeenStamp[hIdx] === pool.curNetStamp) continue;
+        haloSeenStamp[hIdx] = pool.curNetStamp;
+        outHaloCells.push(hIdx);
+        haloCount[hIdx] = haloCount[hIdx]! + 1;
+        haloXorOwner[hIdx] = haloXorOwner[hIdx]! ^ netId;
+      }
+      return;
+    }
+    if (lz === 4) {
+      // M5 tracks are already spaced 7 tracks (3220nm) apart vertically; apply +-4 track horizontal end-of-line keepout
+      const rowOff = lBase + gy * strideX;
+      for (let dx = -4; dx <= 4; dx++) {
         const nx = gx + dx;
         if (nx < 0 || nx > maxGx) continue;
         const hIdx = rowOff + nx;
@@ -1310,11 +630,11 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     }
     for (let dy = -radius; dy <= radius; dy++) {
       const ny = gy + dy;
-      if (ny < 0 || ny > maxGy) continue;
+      if (ny < 0 || ny > limY) continue;
       const rowOff = lBase + ny * strideX;
       for (let dx = -radius; dx <= radius; dx++) {
         const nx = gx + dx;
-        if (nx < 0 || nx > maxGx) continue;
+        if (nx < 0 || nx > limX) continue;
         const hIdx = rowOff + nx;
         if (haloSeenStamp[hIdx] === pool.curNetStamp) continue;
         haloSeenStamp[hIdx] = pool.curNetStamp;
@@ -1465,7 +785,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     return Math.max(0, Math.min(maxVal, snapped));
   };
   const strideOffTrackPen = useSky130DrcHalos ? 6 : 240;
-  if ((layerStrides[2] ?? 1) > 1) {
+  if (!useNativeM3Pitch && (layerStrides[2] ?? 1) > 1) {
     const m3Stride = layerStrides[2]!;
     const m3Base = 2 * planeSize;
     for (let gy = 0; gy <= maxGy; gy++) {
@@ -1475,7 +795,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         historyPenalty[rowOff + gx] = Math.max(historyPenalty[rowOff + gx]!, strideOffTrackPen);
     }
   }
-  if ((layerStrides[3] ?? 1) > 1) {
+  if (!useNativeM4Pitch && (layerStrides[3] ?? 1) > 1) {
     const m4Stride = layerStrides[3]!;
     const m4BaseLayer = 3 * planeSize;
     for (let gx = 0; gx <= maxGx; gx++) {
@@ -1549,7 +869,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
   const strapMaxGy = clampGy(Math.ceil((placement.coreY0Db + placement.coreHeightDb + 600) / trackPitchDb));
   const m4Base = 3 * planeSize;
   const strapCols = new Set<number>();
-  const m4StrapPitch = (layerStrides[3] ?? 1) > 1 ? trackPitchDb * 2 : trackPitchDb;
+  const m4StrapPitch = useNativeM4Pitch ? m4PitchXDb : (layerStrides[3] ?? 1) > 1 ? trackPitchDb * 2 : trackPitchDb;
   const strapInset = useSky130DrcHalos ? m4StrapPitch : 0;
   const minStrapX = Math.ceil((placement.coreX0Db + strapInset) / m4StrapPitch) * m4StrapPitch;
   const maxStrapX = Math.max(
@@ -1559,13 +879,20 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
   for (let s = 0; s < numStraps; s++) {
     const rawSx = Math.round(placement.coreX0Db + (s / Math.max(1, numStraps - 1)) * placement.coreWidthDb);
     const sx = Math.max(minStrapX, Math.min(maxStrapX, Math.round(rawSx / m4StrapPitch) * m4StrapPitch));
-    const sgx = clampGx(snapTrack(sx));
+    const sgx = useNativeM4Pitch ? clampGxM4(Math.round(sx / m4PitchXDb)) : clampGx(snapTrack(sx));
+    const sgx460 = clampGx(snapTrack(sx));
     strapCols.add(sgx);
-    for (let dx = -1; dx <= 1; dx++) {
-      const gx = sgx + dx;
-      if (gx < 0 || gx > maxGx) continue;
+    if (useNativeM4Pitch) {
       for (let gy = strapMinGy; gy <= strapMaxGy; gy++) {
-        pinOwnerNetId[m4Base + gy * strideX + gx] = -1;
+        pinOwnerNetId[m4Base + gy * strideX + sgx] = -1;
+      }
+    } else {
+      for (let dx = -1; dx <= 1; dx++) {
+        const gx = sgx + dx;
+        if (gx < 0 || gx > maxGx) continue;
+        for (let gy = strapMinGy; gy <= strapMaxGy; gy++) {
+          pinOwnerNetId[m4Base + gy * strideX + gx] = -1;
+        }
       }
     }
     if (options?.blockM1PowerRails) {
@@ -1576,19 +903,32 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         const m2y0 = clampGy(Math.ceil((ry - 460) / trackPitchDb));
         const m2y1 = clampGy(Math.floor((ry + 460) / trackPitchDb));
         for (let gy = m2y0; gy <= m2y1; gy++) {
-          pinOwnerNetId[planeSize + gy * strideX + sgx] = -1;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = sgx + dx;
-            if (nx >= 0 && nx <= maxGx) {
-              pdnVia2Blocked[gy * strideX + nx] = 1;
+          pinOwnerNetId[planeSize + gy * strideX + sgx460] = -1;
+          if (!useNativeM3Pitch) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = sgx460 + dx;
+              if (nx >= 0 && nx <= maxGx) {
+                pdnVia2Blocked[gy * strideX + nx] = 1;
+              }
+            }
+          }
+        }
+        if (useNativeM3Pitch) {
+          const v2y0 = clampGyM3(Math.ceil((ry - 460) / m3PitchYDb));
+          const v2y1 = clampGyM3(Math.floor((ry + 460) / m3PitchYDb));
+          for (let gy3 = v2y0; gy3 <= v2y1; gy3++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = sgx460 + dx;
+              if (nx >= 0 && nx <= maxGx) pdnVia2Blocked[gy3 * strideX + nx] = 1;
             }
           }
         }
         // Block M3 signals colliding with PDN via2/via3 pad (400x620) + 300nm m3.2 + 190nm signal pad = 690nm X, 800nm Y
         const m3x0 = clampGx(Math.ceil((sx - 690) / trackPitchDb));
         const m3x1 = clampGx(Math.floor((sx + 690) / trackPitchDb));
-        const m3y0 = clampGy(Math.ceil((ry - 800) / trackPitchDb));
-        const m3y1 = clampGy(Math.floor((ry + 800) / trackPitchDb));
+        const m3PitchY = useNativeM3Pitch ? m3PitchYDb : trackPitchDb;
+        const m3y0 = clampGyFor(2, Math.ceil((ry - 800) / m3PitchY));
+        const m3y1 = clampGyFor(2, Math.floor((ry + 800) / m3PitchY));
         for (let gy = m3y0; gy <= m3y1; gy++) {
           const rowOff = 2 * planeSize + gy * strideX;
           for (let gx = m3x0; gx <= m3x1; gx++) {
@@ -1786,11 +1126,14 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     const coreGy1 = clampGy(snapTrack(placement.coreY0Db + placement.coreHeightDb));
     for (let lz = 1; lz <= 2; lz++) {
       const layerBase = lz * planeSize;
+      const useM3Scale = lz === 2 && useNativeM3Pitch;
       for (let gy = coreGy0; gy <= coreGy1; gy++) {
+        const lGy = useM3Scale ? m2GyToM3(gy) : gy;
         const rowBase = gy * strideX;
+        const lRowBase = layerBase + lGy * strideX;
         for (let gx = coreGx0; gx <= coreGx1; gx++) {
           if (!inChannel[rowBase + gx]) {
-            historyPenalty[layerBase + rowBase + gx] = Math.max(historyPenalty[layerBase + rowBase + gx]!, 1.5);
+            historyPenalty[lRowBase + gx] = Math.max(historyPenalty[lRowBase + gx]!, 1.5);
           }
         }
       }
@@ -1837,7 +1180,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         if (cur2 === 0) pinOwnerNetId[m2Idx] = netId;
         else if (cur2 !== netId && cur2 !== -1) pinOwnerNetId[m2Idx] = -2;
         // Gently bias M3 wires off pin via2 ceilings & M2 passing wires off immediate pin neighbors
-        const m3Idx = cellIndex(ep.gx, ep.gy, 2);
+        const m3Idx = cellIndex(ep.gx, m2GyToM3(ep.gy), 2);
         historyPenalty[m3Idx] = Math.max(historyPenalty[m3Idx]!, 12);
         for (let dy = -1; dy <= 1; dy++) {
           const ny = ep.gy + dy;
@@ -1859,7 +1202,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     const coreGx1 = clampGx(snapTrack(placement.coreX0Db + placement.coreWidthDb));
     for (let gy = 0; gy <= maxGy; gy++) {
       if (isPinRowGy[gy] === 0) continue;
-      const rowOff = m3Base + gy * strideX;
+      const rowOff = m3Base + m2GyToM3(gy) * strideX;
       for (let gx = coreGx0; gx <= coreGx1; gx++) {
         historyPenalty[rowOff + gx] = Math.max(historyPenalty[rowOff + gx]!, 3);
       }
@@ -2092,12 +1435,14 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       const m2Base = 1 * planeSize;
 
       const pickSafeClkM3Gy = (targetRawGy: number): number => {
-        const snapped = snapLayerTrack(2, targetRawGy, maxGy);
+        const snapped = useNativeM3Pitch ? m2GyToM3(targetRawGy) : snapLayerTrack(2, targetRawGy, maxGy);
         if (!useSky130DrcHalos) return snapped;
+        const m3Hi = maxGyFor(2);
         const isSafeRow = (gy: number): boolean => {
+          const yDb = layerYToDb(2, gy);
           for (let r = 0; r <= placement.numRows; r++) {
             const ry = placement.coreY0Db + r * rowH;
-            if (Math.abs(trackToDb(gy) - ry) < 800) return false;
+            if (Math.abs(yDb - ry) < 800) return false;
           }
           return true;
         };
@@ -2114,7 +1459,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         for (let d = 0; d <= 12; d++) {
           const cands = d === 0 ? [snapped] : [snapped + d, snapped - d];
           for (const g of cands) {
-            if (g < 0 || g > maxGy || !isSafeRow(g)) continue;
+            if (g < 0 || g > m3Hi || !isSafeRow(g)) continue;
             const sc = countPinHits(g) * 100 + d;
             if (sc < bestScore) {
               bestScore = sc;
@@ -2127,8 +1472,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
 
       let upperGy = pickSafeClkM3Gy(snapTrack(placement.coreY0Db + placement.coreHeightDb * 0.25));
       let lowerGy = pickSafeClkM3Gy(snapTrack(placement.coreY0Db + placement.coreHeightDb * 0.75));
-      if (useSky130DrcHalos && Math.abs(upperGy - lowerGy) < 2) {
-        lowerGy = pickSafeClkM3Gy(upperGy + 4);
+      if (useSky130DrcHalos && Math.abs(layerYToDb(2, upperGy) - layerYToDb(2, lowerGy)) < trackPitchDb * 2) {
+        lowerGy = pickSafeClkM3Gy(snapTrack(layerYToDb(2, upperGy)) + 4);
       }
 
       const isClkM2ColFree = (gx: number, gyLo: number, gyHi: number, selfEpGy: number, selfLz: number): boolean => {
@@ -2155,19 +1500,18 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         if (!seenClkVia2.has(key)) {
           seenClkVia2.add(key);
           baseVias.push({ net: clkNet, viaLayer: 8, xDb, yDb });
-          if (useSky130DrcHalos) {
-            const gx = clampGx(snapTrack(xDb));
-            const gy = clampGy(snapTrack(yDb));
-            commitGridCell(m2Base + gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
-            commitGridCell(m3Base + gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
-            commitVia2Halo3x3(gx, gy, clkNetId, clkVia2HaloCells);
-          }
           const gx = clampGx(snapTrack(xDb));
-          const gy = clampGy(snapTrack(yDb));
-          let set = clkVia2ByGy.get(gy);
+          const gy3 = useNativeM3Pitch ? clampGyM3(Math.round(yDb / m3PitchYDb)) : clampGy(snapTrack(yDb));
+          if (useSky130DrcHalos) {
+            const gy2 = clampGy(snapTrack(yDb));
+            commitGridCell(m2Base + gy2 * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
+            commitGridCell(m3Base + gy3 * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
+            commitVia2Halo3x3(gx, gy3, clkNetId, clkVia2HaloCells);
+          }
+          let set = clkVia2ByGy.get(gy3);
           if (!set) {
             set = new Set<number>();
-            clkVia2ByGy.set(gy, set);
+            clkVia2ByGy.set(gy3, set);
           }
           set.add(gx);
         }
@@ -2180,10 +1524,12 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
           seenClkVia3.add(key);
           baseVias.push({ net: clkNet, viaLayer: 10, xDb, yDb });
           if (useSky130DrcHalos) {
-            const gx = clampGx(snapTrack(xDb));
-            const gy = clampGy(snapTrack(yDb));
-            commitGridCell(m3Base + gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
-            commitGridCell(m4Base + gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
+            const gx3 = clampGx(snapTrack(xDb));
+            const gx4 = useNativeM4Pitch ? clampGxM4(Math.round(xDb / m4PitchXDb)) : gx3;
+            const gy3 = useNativeM3Pitch ? clampGyM3(Math.round(yDb / m3PitchYDb)) : clampGy(snapTrack(yDb));
+            const gy4 = clampGy(snapTrack(yDb));
+            commitGridCell(m3Base + gy3 * strideX + gx3, clkNetId, clkGridCells, clkHaloCells);
+            commitGridCell(m4Base + gy4 * strideX + gx4, clkNetId, clkGridCells, clkHaloCells);
           }
         }
       };
@@ -2191,7 +1537,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       const isClkTargetVia2Clear = (gx: number, targetGy: number): boolean => {
         if (!useSky130DrcHalos) return true;
         if (pdnVia2Blocked[targetGy * strideX + gx] !== 0) return false;
-        const pM2 = pinOwnerNetId[m2Base + targetGy * strideX + gx]!;
+        const gy2 = m3GyToM2(targetGy);
+        const pM2 = pinOwnerNetId[m2Base + gy2 * strideX + gx]!;
         if (pM2 !== 0 && pM2 !== clkNetId) return false;
         const pM3 = pinOwnerNetId[m3Base + targetGy * strideX + gx]!;
         if (pM3 !== 0 && pM3 !== clkNetId) return false;
@@ -2200,23 +1547,28 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         return true;
       };
 
-      const isClkM4ColFree = (gx: number, gyLo: number, gyHi: number): boolean => {
-        if (strapCols.has(gx) || strapCols.has(gx - 1) || strapCols.has(gx + 1)) return false;
+      const isClkM4ColFree = (gx4: number, gyLo: number, gyHi: number): boolean => {
+        if (strapCols.has(gx4) || strapCols.has(gx4 - 1) || strapCols.has(gx4 + 1)) return false;
         for (let gy = gyLo; gy <= gyHi; gy++) {
-          const idx = m4Base + gy * strideX + gx;
+          const idx = m4Base + gy * strideX + gx4;
           if (pinOwnerNetId[idx] !== 0 || occCount[idx] !== 0 || hasForeignHalo(idx, clkNetId)) return false;
         }
         return true;
       };
 
-      const emitClkBranch = (ep: PinEndpoint, targetGy: number, usedCols: { minGx: number; maxGx: number }): void => {
-        const targetY = trackToDb(targetGy);
+      const emitClkBranch = (
+        ep: PinEndpoint,
+        targetGy: number,
+        usedBounds: { minXDb: number; maxXDb: number; minGx3: number; maxGx3: number },
+      ): void => {
+        const targetY = layerYToDb(2, targetGy);
+        const targetGy2 = m3GyToM2(targetGy);
         const epX = trackToDb(ep.gx);
         const epY = trackToDb(ep.gy);
         const viaX = ep.viaXDb ?? epX;
         const viaY = ep.viaYDb ?? epY;
-        const gyLo = Math.min(targetGy, ep.gy);
-        const gyHi = Math.max(targetGy, ep.gy);
+        const gyLo = Math.min(targetGy2, ep.gy);
+        const gyHi = Math.max(targetGy2, ep.gy);
 
         const pIdx = cellIndex(ep.gx, ep.gy, ep.lz);
         if (pinOwnerNetId[pIdx] === 0) pinOwnerNetId[pIdx] = clkNetId;
@@ -2238,60 +1590,78 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         }
 
         const directM2Ok =
-          ep.gy === targetGy
+          ep.gy === targetGy2
             ? isClkTargetVia2Clear(ep.gx, targetGy)
             : isClkM2ColFree(ep.gx, gyLo, gyHi, ep.gy, ep.lz) && isClkTargetVia2Clear(ep.gx, targetGy);
 
         // Prefer M4 vertical drops on Sky130 whenever M2 is blocked or span exceeds 12 tracks, keeping M2 open for pin escapes
-        if (useSky130DrcHalos && ep.gy !== targetGy && (!directM2Ok || gyHi - gyLo > 12)) {
+        if (useSky130DrcHalos && ep.gy !== targetGy2 && (!directM2Ok || gyHi - gyLo > 12)) {
+          const epGy3 = m2GyToM3(ep.gy);
+          const epM3Y = layerYToDb(2, epGy3);
+          const epGx4 = m3GxToM4(ep.gx);
           let m4Gx = -1;
           for (let d = 0; d <= 16; d++) {
-            const cands = d === 0 ? [ep.gx] : [ep.gx + d, ep.gx - d];
+            const cands = d === 0 ? [epGx4] : [epGx4 + d, epGx4 - d];
             for (const cand of cands) {
-              if (cand < 0 || cand > maxGx) continue;
+              if (cand < 0 || cand > maxGxM4) continue;
               if (!isClkM4ColFree(cand, gyLo, gyHi)) continue;
-              if (pdnVia2Blocked[ep.gy * strideX + ep.gx] !== 0) continue;
-              const vSet = clkVia2ByGy.get(ep.gy);
+              if (pdnVia2Blocked[epGy3 * strideX + ep.gx] !== 0) continue;
+              const vSet = clkVia2ByGy.get(epGy3);
               if (vSet && (vSet.has(ep.gx - 1) || vSet.has(ep.gx + 1))) continue;
+              const candGx3 = m4GxToM3(cand);
               if (
-                cand !== ep.gx &&
-                (hasForeignHalo(m3Base + ep.gy * strideX + cand, clkNetId) ||
-                  pinOwnerNetId[m3Base + ep.gy * strideX + cand] !== 0)
-              )
+                candGx3 !== ep.gx &&
+                (hasForeignHalo(m3Base + epGy3 * strideX + candGx3, clkNetId) ||
+                  pinOwnerNetId[m3Base + epGy3 * strideX + candGx3] !== 0)
+              ) {
                 continue;
+              }
               m4Gx = cand;
               break;
             }
             if (m4Gx >= 0) break;
           }
           if (m4Gx >= 0) {
-            const m4X = trackToDb(m4Gx);
+            const m4X = layerXToDb(3, m4Gx);
+            const m4Gx3 = clampGx(snapTrack(m4X));
             if (ep.lz === 0) addClkVia1(viaX, viaY);
-            addClkVia2(epX, epY);
-            if (m4Gx !== ep.gx) {
+            if (epM3Y !== epY) {
+              baseWires.push({
+                net: clkNet,
+                layer: 7,
+                widthDb: widthForLayer(7),
+                points: [
+                  { x: epX, y: epY },
+                  { x: epX, y: epM3Y },
+                ],
+                isClock: true,
+              });
+            }
+            addClkVia2(epX, epM3Y);
+            if (m4X !== epX) {
               baseWires.push({
                 net: clkNet,
                 layer: 9,
                 widthDb: widthForLayer(9),
                 points: [
-                  { x: epX, y: epY },
-                  { x: m4X, y: epY },
+                  { x: epX, y: epM3Y },
+                  { x: m4X, y: epM3Y },
                 ],
                 isClock: true,
               });
-              const sx = ep.gx <= m4Gx ? 1 : -1;
+              const sx = ep.gx <= m4Gx3 ? 1 : -1;
               for (let gx = ep.gx; ; gx += sx) {
-                commitGridCell(m3Base + ep.gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
-                if (gx === m4Gx) break;
+                commitGridCell(m3Base + epGy3 * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
+                if (gx === m4Gx3) break;
               }
             }
-            addClkVia3(m4X, epY);
+            addClkVia3(m4X, epM3Y);
             baseWires.push({
               net: clkNet,
               layer: 11,
               widthDb: widthForLayer(11),
               points: [
-                { x: m4X, y: epY },
+                { x: m4X, y: epM3Y },
                 { x: m4X, y: targetY },
               ],
               isClock: true,
@@ -2300,14 +1670,17 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
               commitGridCell(m4Base + gy * strideX + m4Gx, clkNetId, clkGridCells, clkHaloCells);
             }
             addClkVia3(m4X, targetY);
-            if (m4Gx < usedCols.minGx) usedCols.minGx = m4Gx;
-            if (m4Gx > usedCols.maxGx) usedCols.maxGx = m4Gx;
+            if (m4X < usedBounds.minXDb) usedBounds.minXDb = m4X;
+            if (m4X > usedBounds.maxXDb) usedBounds.maxXDb = m4X;
+            if (m4Gx3 < usedBounds.minGx3) usedBounds.minGx3 = m4Gx3;
+            if (m4Gx3 > usedBounds.maxGx3) usedBounds.maxGx3 = m4Gx3;
             return;
           }
         }
 
         let branchGx = ep.gx;
         if (!directM2Ok) {
+          const epGy3 = m2GyToM3(ep.gy);
           for (let d = 1; d <= 32; d++) {
             const pRight = ep.gx + d;
             if (
@@ -2315,8 +1688,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
               isClkM2ColFree(pRight, gyLo, gyHi, -1, -1) &&
               isClkTargetVia2Clear(pRight, targetGy) &&
               (!useSky130DrcHalos ||
-                (!hasForeignHalo(m3Base + ep.gy * strideX + pRight, clkNetId) &&
-                  pinOwnerNetId[m3Base + ep.gy * strideX + pRight] === 0))
+                (!hasForeignHalo(m3Base + epGy3 * strideX + pRight, clkNetId) &&
+                  pinOwnerNetId[m3Base + epGy3 * strideX + pRight] === 0))
             ) {
               branchGx = pRight;
               break;
@@ -2327,8 +1700,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
               isClkM2ColFree(pLeft, gyLo, gyHi, -1, -1) &&
               isClkTargetVia2Clear(pLeft, targetGy) &&
               (!useSky130DrcHalos ||
-                (!hasForeignHalo(m3Base + ep.gy * strideX + pLeft, clkNetId) &&
-                  pinOwnerNetId[m3Base + ep.gy * strideX + pLeft] === 0))
+                (!hasForeignHalo(m3Base + epGy3 * strideX + pLeft, clkNetId) &&
+                  pinOwnerNetId[m3Base + epGy3 * strideX + pLeft] === 0))
             ) {
               branchGx = pLeft;
               break;
@@ -2337,44 +1710,71 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         }
 
         const branchX = trackToDb(branchGx);
-        if (branchGx < usedCols.minGx) usedCols.minGx = branchGx;
-        if (branchGx > usedCols.maxGx) usedCols.maxGx = branchGx;
+        if (branchX < usedBounds.minXDb) usedBounds.minXDb = branchX;
+        if (branchX > usedBounds.maxXDb) usedBounds.maxXDb = branchX;
+        if (branchGx < usedBounds.minGx3) usedBounds.minGx3 = branchGx;
+        if (branchGx > usedBounds.maxGx3) usedBounds.maxGx3 = branchGx;
 
         if (branchGx !== ep.gx) {
-          // Dogleg around foreign M2 signal pin via M3 at ep.gy
+          // Dogleg around foreign M2 signal pin via M3
+          const epGy3 = m2GyToM3(ep.gy);
+          const epM3Y = layerYToDb(2, epGy3);
           if (ep.lz === 0) addClkVia1(viaX, viaY);
-          addClkVia2(epX, epY);
+          if (epM3Y !== epY) {
+            baseWires.push({
+              net: clkNet,
+              layer: 7,
+              widthDb: widthForLayer(7),
+              points: [
+                { x: epX, y: epY },
+                { x: epX, y: epM3Y },
+              ],
+              isClock: true,
+            });
+          }
+          addClkVia2(epX, epM3Y);
           baseWires.push({
             net: clkNet,
             layer: 9,
             widthDb: widthForLayer(9),
             points: [
-              { x: epX, y: epY },
-              { x: branchX, y: epY },
+              { x: epX, y: epM3Y },
+              { x: branchX, y: epM3Y },
             ],
             isClock: true,
           });
-          addClkVia2(branchX, epY);
+          addClkVia2(branchX, epM3Y);
           const sx = ep.gx <= branchGx ? 1 : -1;
           for (let gx = ep.gx; ; gx += sx) {
-            commitGridCell(m3Base + ep.gy * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
+            commitGridCell(m3Base + epGy3 * strideX + gx, clkNetId, clkGridCells, clkHaloCells);
             if (gx === branchGx) break;
           }
-        } else if (ep.lz === 0) {
-          addClkVia1(viaX, viaY);
-        }
-
-        if (epY !== targetY) {
-          baseWires.push({
-            net: clkNet,
-            layer: 7,
-            widthDb: widthForLayer(7),
-            points: [
-              { x: branchX, y: targetY },
-              { x: branchX, y: epY },
-            ],
-            isClock: true,
-          });
+          if (epM3Y !== targetY) {
+            baseWires.push({
+              net: clkNet,
+              layer: 7,
+              widthDb: widthForLayer(7),
+              points: [
+                { x: branchX, y: targetY },
+                { x: branchX, y: epM3Y },
+              ],
+              isClock: true,
+            });
+          }
+        } else {
+          if (ep.lz === 0) addClkVia1(viaX, viaY);
+          if (epY !== targetY) {
+            baseWires.push({
+              net: clkNet,
+              layer: 7,
+              widthDb: widthForLayer(7),
+              points: [
+                { x: branchX, y: targetY },
+                { x: branchX, y: epY },
+              ],
+              isClock: true,
+            });
+          }
         }
         addClkVia2(branchX, targetY);
 
@@ -2385,13 +1785,17 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
 
       if (clkEndpoints.length >= 16 && upperGy !== lowerGy) {
         // 2-level balanced H-tree: 2 horizontal M3 sub-spines + central M4 vertical trunk
-        const rawCenterGx = snapLayerTrack(3, Math.round((minClkGx + maxClkGx) * 0.5), maxGx);
-        const m4Step = layerStrides[3] ?? 1;
+        const rawCenterGx = useNativeM4Pitch
+          ? m3GxToM4(Math.round((minClkGx + maxClkGx) * 0.5))
+          : snapLayerTrack(3, Math.round((minClkGx + maxClkGx) * 0.5), maxGx);
+        const m4Step = useNativeM4Pitch ? 1 : (layerStrides[3] ?? 1);
         const isCenterGxClear = (gx: number): boolean => {
           if (strapCols.has(gx)) return false;
           if (
             useSky130DrcHalos &&
-            (strapCols.has(gx - 1) || strapCols.has(gx + 1) || strapCols.has(gx - 2) || strapCols.has(gx + 2))
+            (strapCols.has(gx - 1) ||
+              strapCols.has(gx + 1) ||
+              (!useNativeM4Pitch && (strapCols.has(gx - 2) || strapCols.has(gx + 2))))
           ) {
             return false;
           }
@@ -2399,8 +1803,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         };
         let centerGx = rawCenterGx;
         if (!isCenterGxClear(centerGx)) {
-          for (let d = m4Step; d <= maxGx; d += m4Step) {
-            if (rawCenterGx + d <= maxGx && isCenterGxClear(rawCenterGx + d)) {
+          for (let d = m4Step; d <= maxGxM4; d += m4Step) {
+            if (rawCenterGx + d <= maxGxM4 && isCenterGxClear(rawCenterGx + d)) {
               centerGx = rawCenterGx + d;
               break;
             }
@@ -2411,18 +1815,25 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
           }
         }
 
-        const upperY = trackToDb(upperGy);
-        const lowerY = trackToDb(lowerGy);
-        const centerX = trackToDb(centerGx);
-        const usedCols = { minGx: Math.min(minClkGx, centerGx), maxGx: Math.max(maxClkGx, centerGx) };
+        const upperY = layerYToDb(2, upperGy);
+        const lowerY = layerYToDb(2, lowerGy);
+        const centerX = layerXToDb(3, centerGx);
+        const centerGx3 = clampGx(snapTrack(centerX));
+        const usedBounds = {
+          minXDb: Math.min(trackToDb(minClkGx), centerX),
+          maxXDb: Math.max(trackToDb(maxClkGx), centerX),
+          minGx3: Math.min(minClkGx, centerGx3),
+          maxGx3: Math.max(maxClkGx, centerGx3),
+        };
 
         for (const ep of clkEndpoints) {
-          const targetGy = Math.abs(ep.gy - upperGy) <= Math.abs(ep.gy - lowerGy) ? upperGy : lowerGy;
-          emitClkBranch(ep, targetGy, usedCols);
+          const targetGy =
+            Math.abs(trackToDb(ep.gy) - upperY) <= Math.abs(trackToDb(ep.gy) - lowerY) ? upperGy : lowerGy;
+          emitClkBranch(ep, targetGy, usedBounds);
         }
 
-        const spineMinX = trackToDb(usedCols.minGx);
-        const spineMaxX = trackToDb(usedCols.maxGx);
+        const spineMinX = usedBounds.minXDb;
+        const spineMaxX = usedBounds.maxXDb;
 
         baseWires.push({
           net: clkNet,
@@ -2457,14 +1868,14 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         baseVias.push({ net: clkNet, viaLayer: 10, xDb: centerX, yDb: upperY });
         baseVias.push({ net: clkNet, viaLayer: 10, xDb: centerX, yDb: lowerY });
 
-        for (let gx = usedCols.minGx; gx <= usedCols.maxGx; gx++) {
+        for (let gx = usedBounds.minGx3; gx <= usedBounds.maxGx3; gx++) {
           const uIdx = m3Base + upperGy * strideX + gx;
           if (pinOwnerNetId[uIdx] === 0) commitGridCell(uIdx, clkNetId, clkGridCells, clkHaloCells);
           const lIdx = m3Base + lowerGy * strideX + gx;
           if (pinOwnerNetId[lIdx] === 0) commitGridCell(lIdx, clkNetId, clkGridCells, clkHaloCells);
         }
-        const trunkGyLo = Math.min(upperGy, lowerGy);
-        const trunkGyHi = Math.max(upperGy, lowerGy);
+        const trunkGyLo = Math.min(m3GyToM2(upperGy), m3GyToM2(lowerGy));
+        const trunkGyHi = Math.max(m3GyToM2(upperGy), m3GyToM2(lowerGy));
         for (let gy = trunkGyLo; gy <= trunkGyHi; gy++) {
           const tIdx = m4Base + gy * strideX + centerGx;
           if (pinOwnerNetId[tIdx] === 0) commitGridCell(tIdx, clkNetId, clkGridCells, clkHaloCells);
@@ -2472,15 +1883,20 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       } else {
         // Single horizontal M3 spine for small clock trees (< 16 sinks)
         const spineGy = pickSafeClkM3Gy(snapTrack(placement.coreY0Db + placement.coreHeightDb * 0.5));
-        const spineY = trackToDb(spineGy);
-        const usedCols = { minGx: minClkGx, maxGx: maxClkGx };
+        const spineY = layerYToDb(2, spineGy);
+        const usedBounds = {
+          minXDb: trackToDb(minClkGx),
+          maxXDb: trackToDb(maxClkGx),
+          minGx3: minClkGx,
+          maxGx3: maxClkGx,
+        };
 
         for (const ep of clkEndpoints) {
-          emitClkBranch(ep, spineGy, usedCols);
+          emitClkBranch(ep, spineGy, usedBounds);
         }
 
-        const spineMinX = trackToDb(usedCols.minGx);
-        const spineMaxX = trackToDb(usedCols.maxGx);
+        const spineMinX = usedBounds.minXDb;
+        const spineMaxX = usedBounds.maxXDb;
 
         baseWires.push({
           net: clkNet,
@@ -2493,7 +1909,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
           isClock: true,
         });
 
-        for (let gx = usedCols.minGx; gx <= usedCols.maxGx; gx++) {
+        for (let gx = usedBounds.minGx3; gx <= usedBounds.maxGx3; gx++) {
           const idx = m3Base + spineGy * strideX + gx;
           if (pinOwnerNetId[idx] === 0) commitGridCell(idx, clkNetId, clkGridCells, clkHaloCells);
         }
@@ -2506,6 +1922,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
   let activeNetGridCells: number[] = [];
   let activeNetHaloCells: number[] = [];
   let activeNetVia2HaloCells: number[] = [];
+  let activeNetVia4Cells: number[] = [];
   let activeNetUsedFallback = false;
   let activeNetId = 0;
 
@@ -2525,6 +1942,12 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       activeNetVias.push({ net, viaLayer, xDb, yDb });
       if (useSky130DrcHalos && viaLayer === 8 && activeNetId > 0) {
         commitVia2Halo3x3(gx, gy, activeNetId, activeNetVia2HaloCells);
+      } else if (useSky130DrcHalos && viaLayer === 14 && activeNetId > 0) {
+        const pIdx = gy * strideX + gx;
+        if (!activeNetVia4Cells.includes(pIdx)) {
+          activeNetVia4Cells.push(pIdx);
+          if (via4CenterCount) via4CenterCount[pIdx] = via4CenterCount[pIdx]! + 1;
+        }
       }
     }
   };
@@ -2587,20 +2010,20 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     return false;
   };
 
-  const hasForeignVia4M4Pad = (gx: number, gy: number, netId: number): boolean => {
+  const hasForeignVia4M4Pad = (gx4: number, gy4: number, netId: number): boolean => {
     if (!via4CenterCount) return false;
-    const ym = gy % 7;
+    const ym = gy4 % 7;
     if (ym >= 2 && ym <= 5) return false;
     const m5BaseL = 4 * planeSize;
     for (let dy = -1; dy <= 1; dy++) {
-      const ny = gy + dy;
+      const ny = gy4 + dy;
       if (ny < 0 || ny > maxGy || ny % 7 !== 0) continue;
       const rowOff = ny * strideX;
       for (let dx = -1; dx <= 1; dx++) {
-        const nx = gx + dx;
-        if (nx < 0 || nx > maxGx) continue;
+        const nx = gx4 + dx;
+        if (nx < 0 || nx > maxGxM4) continue;
         if (via4CenterCount[rowOff + nx] !== 0) {
-          const m5Idx = m5BaseL + rowOff + nx;
+          const m5Idx = m5BaseL + rowOff + m4GxToM5(nx);
           if (occCount[m5Idx] !== 1 || soleOwnerNet[m5Idx] !== netId) return true;
         }
       }
@@ -3220,11 +2643,17 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       return true;
     }
 
+    const dstX = trackToDb(dst.gx);
+    const dstY = trackToDb(dst.gy);
     const manhattan = Math.abs(dst.gx - src.gx) + Math.abs(dst.gy - src.gy);
-    const minBx = Math.max(0, Math.min(src.gx, dst.gx) - boxMargin);
-    const maxBx = Math.min(maxGx, Math.max(src.gx, dst.gx) + boxMargin);
-    const minBy = Math.max(0, Math.min(src.gy, dst.gy) - boxMargin);
-    const maxBy = Math.min(maxGy, Math.max(src.gy, dst.gy) + boxMargin);
+    const minXDb = Math.min(trackToDb(src.gx), dstX) - boxMargin * trackPitchDb;
+    const maxXDb = Math.max(trackToDb(src.gx), dstX) + boxMargin * trackPitchDb;
+    const minYDb = Math.min(trackToDb(src.gy), dstY) - boxMargin * trackPitchDb;
+    const maxYDb = Math.max(trackToDb(src.gy), dstY) + boxMargin * trackPitchDb;
+    const minBx = Math.max(0, Math.floor(minXDb / trackPitchDb));
+    const maxBx = Math.min(maxGx, Math.ceil(maxXDb / trackPitchDb));
+    const minBy = Math.max(0, Math.floor(minYDb / trackPitchDb));
+    const maxBy = Math.min(maxGy, Math.ceil(maxYDb / trackPitchDb));
 
     const vStamp = pool.visitStamp;
     const gArr = pool.gScore;
@@ -3249,10 +2678,16 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       ? allowCongested
         ? isRescue
           ? 5.0
-          : 4.0
+          : isLargeDie
+            ? 4.6
+            : 4.0
         : allowHalosOnly
-          ? 3.2
-          : 2.6
+          ? isLargeDie
+            ? 3.8
+            : 3.2
+          : isLargeDie
+            ? 3.2
+            : 2.6
       : allowCongested
         ? 1.55
         : 1.35;
@@ -3282,6 +2717,11 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       const currGx = rem - currGy * strideX;
       const currG = gArr[currIdx]!;
 
+      const minCurBx = currLz === 3 && useNativeM4Pitch ? Math.max(0, Math.floor(minXDb / m4PitchXDb)) : minBx;
+      const maxCurBx = currLz === 3 && useNativeM4Pitch ? Math.min(maxGxM4, Math.ceil(maxXDb / m4PitchXDb)) : maxBx;
+      const minCurBy = currLz === 2 && useNativeM3Pitch ? Math.max(0, Math.floor(minYDb / m3PitchYDb)) : minBy;
+      const maxCurBy = currLz === 2 && useNativeM3Pitch ? Math.min(maxGyM3, Math.ceil(maxYDb / m3PitchYDb)) : maxBy;
+
       // Preferred direction: even layers (M1=0, M3=2) horizontal, odd layers (M2=1, M4=3) vertical
       // On Sky130, strongly prefer M3 (H) and M4 (V) for global routing, while keeping M2 horizontal affordable (4.0)
       // for short local detours around M3/M4 keepout halos instead of violating m3.2/m4.2.
@@ -3293,7 +2733,9 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
             ? 0.8
             : currLz === 1
               ? 4.0
-              : 10.0
+              : useNativeM4Pitch
+                ? 15.0
+                : 10.0
         : ((currLz & 1) === 0 ? 1 : 3.5) * dirPenalty;
       const vertCost = useSky130DrcHalos
         ? currLz === 3
@@ -3302,193 +2744,71 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
             ? 2.4
             : currLz === 4
               ? 16.0
-              : 10.0
+              : useNativeM3Pitch
+                ? 15.0
+                : 10.0
         : ((currLz & 1) === 0 ? 3.5 : 1) * dirPenalty;
       const minLzAllowed = useSky130DrcHalos ? 1 : 0;
+      const m3Stride = layerStrides[2] ?? 1;
+      const stridePenaltyH = 0;
+      const stridePenaltyV = 0;
 
       const m4PadBlocked = (gx: number, gy: number): boolean =>
         useSky130DrcHalos && currLz === 3 && hasForeignVia4M4Pad(gx, gy, netId);
       if (!useSky130DrcHalos || currLz >= 1) {
         const allowM5Halo = currLz !== 4;
-        if (currGx + 1 <= maxBx && !m4PadBlocked(currGx + 1, currGy)) {
-          const nbIdx = currIdx + 1;
+        const tryPlanarStep = (nbIdx: number, nx: number, ny: number, baseStepCost: number): void => {
           const pOwner = pinOwnerNetId[nbIdx]!;
-          if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-            const occ = occCount[nbIdx]!;
-            const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
-            const haloOther = useSky130DrcHalos && currLz >= 2 && hasForeignHalo(nbIdx, netId);
-            if (
-              (!sharedOther && (!haloOther || (allowHalosOnly && allowM5Halo))) ||
-              (allowCongested && (allowM5Halo || !haloOther))
-            ) {
-              const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
-              let mult =
-                nbIdx === goalIdx
-                  ? 1
-                  : sharedOther
-                    ? hCost *
-                      (useSky130DrcHalos
-                        ? isRescue
-                          ? 8 * occ
-                          : 48 + Math.min(effPen, 32) * 8 * occ
-                        : 1 + effPen * occ)
-                    : occ === 0
-                      ? hCost
-                      : 1;
-              if (haloOther)
-                mult += isRescue
-                  ? 1.5
-                  : allowHalosOnly
-                    ? 24 + Math.min(effPen, 16) * 2.0
-                    : 24 + Math.min(effPen, 16) * 4.0;
-              const nextG = currG + horizCost * mult;
-              if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
-                vStamp[nbIdx] = gen;
-                gArr[nbIdx] = nextG;
-                pArr[nbIdx] = currIdx;
-                const h =
-                  (Math.abs(dst.gx - (currGx + 1)) + Math.abs(dst.gy - currGy)) * hScale +
-                  Math.abs(dst.lz - currLz) * 3.5;
-                heap.push(nbIdx, nextG + h);
-              }
-            }
+          if (nbIdx !== goalIdx && pOwner !== 0 && pOwner !== netId) return;
+          const occ = occCount[nbIdx]!;
+          const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
+          const haloOther = useSky130DrcHalos && currLz >= 2 && hasForeignHalo(nbIdx, netId);
+          if (!(
+            (!sharedOther && (!haloOther || (allowHalosOnly && allowM5Halo))) ||
+            (allowCongested && (allowM5Halo || !haloOther))
+          )) {
+            return;
           }
+          const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
+          let mult =
+            nbIdx === goalIdx
+              ? 1
+              : sharedOther
+                ? hCost *
+                  (useSky130DrcHalos ? (isRescue ? 8 * occ : 48 + Math.min(effPen, 32) * 8 * occ) : 1 + effPen * occ)
+                : occ === 0
+                  ? hCost
+                  : 1;
+          if (haloOther) {
+            mult += isRescue ? 1.5 : allowHalosOnly ? 24 + Math.min(effPen, 16) * 2.0 : 24 + Math.min(effPen, 16) * 4.0;
+          }
+          const nextG = currG + baseStepCost * mult;
+          if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
+            vStamp[nbIdx] = gen;
+            gArr[nbIdx] = nextG;
+            pArr[nbIdx] = currIdx;
+            const h =
+              ((Math.abs(dstX - layerXToDb(currLz, nx)) + Math.abs(dstY - layerYToDb(currLz, ny))) / trackPitchDb) *
+                hScale +
+              Math.abs(dst.lz - currLz) * 3.5;
+            heap.push(nbIdx, nextG + h);
+          }
+        };
+        if (currGx + 1 <= maxCurBx && !m4PadBlocked(currGx + 1, currGy)) {
+          tryPlanarStep(currIdx + 1, currGx + 1, currGy, horizCost + stridePenaltyH);
         }
-        if (currGx - 1 >= minBx && !m4PadBlocked(currGx - 1, currGy)) {
-          const nbIdx = currIdx - 1;
-          const pOwner = pinOwnerNetId[nbIdx]!;
-          if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-            const occ = occCount[nbIdx]!;
-            const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
-            const haloOther = useSky130DrcHalos && currLz >= 2 && hasForeignHalo(nbIdx, netId);
-            if (
-              (!sharedOther && (!haloOther || (allowHalosOnly && allowM5Halo))) ||
-              (allowCongested && (allowM5Halo || !haloOther))
-            ) {
-              const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
-              let mult =
-                nbIdx === goalIdx
-                  ? 1
-                  : sharedOther
-                    ? hCost *
-                      (useSky130DrcHalos
-                        ? isRescue
-                          ? 8 * occ
-                          : 48 + Math.min(effPen, 32) * 8 * occ
-                        : 1 + effPen * occ)
-                    : occ === 0
-                      ? hCost
-                      : 1;
-              if (haloOther)
-                mult += isRescue
-                  ? 1.5
-                  : allowHalosOnly
-                    ? 24 + Math.min(effPen, 16) * 2.0
-                    : 24 + Math.min(effPen, 16) * 4.0;
-              const nextG = currG + horizCost * mult;
-              if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
-                vStamp[nbIdx] = gen;
-                gArr[nbIdx] = nextG;
-                pArr[nbIdx] = currIdx;
-                const h =
-                  (Math.abs(dst.gx - (currGx - 1)) + Math.abs(dst.gy - currGy)) * hScale +
-                  Math.abs(dst.lz - currLz) * 3.5;
-                heap.push(nbIdx, nextG + h);
-              }
-            }
-          }
+        if (currGx - 1 >= minCurBx && !m4PadBlocked(currGx - 1, currGy)) {
+          tryPlanarStep(currIdx - 1, currGx - 1, currGy, horizCost + stridePenaltyH);
         }
-        if (currGy + 1 <= maxBy && !m4PadBlocked(currGx, currGy + 1)) {
-          const nbIdx = currIdx + strideX;
-          const pOwner = pinOwnerNetId[nbIdx]!;
-          if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-            const occ = occCount[nbIdx]!;
-            const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
-            const haloOther = useSky130DrcHalos && currLz >= 2 && hasForeignHalo(nbIdx, netId);
-            if (
-              (!sharedOther && (!haloOther || (allowHalosOnly && allowM5Halo))) ||
-              (allowCongested && (allowM5Halo || !haloOther))
-            ) {
-              const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
-              let mult =
-                nbIdx === goalIdx
-                  ? 1
-                  : sharedOther
-                    ? hCost *
-                      (useSky130DrcHalos
-                        ? isRescue
-                          ? 8 * occ
-                          : 48 + Math.min(effPen, 32) * 8 * occ
-                        : 1 + effPen * occ)
-                    : occ === 0
-                      ? hCost
-                      : 1;
-              if (haloOther)
-                mult += isRescue
-                  ? 1.5
-                  : allowHalosOnly
-                    ? 24 + Math.min(effPen, 16) * 2.0
-                    : 24 + Math.min(effPen, 16) * 4.0;
-              const nextG = currG + vertCost * mult;
-              if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
-                vStamp[nbIdx] = gen;
-                gArr[nbIdx] = nextG;
-                pArr[nbIdx] = currIdx;
-                const h =
-                  (Math.abs(dst.gx - currGx) + Math.abs(dst.gy - (currGy + 1))) * hScale +
-                  Math.abs(dst.lz - currLz) * 3.5;
-                heap.push(nbIdx, nextG + h);
-              }
-            }
-          }
+        if (currGy + 1 <= maxCurBy && !m4PadBlocked(currGx, currGy + 1)) {
+          tryPlanarStep(currIdx + strideX, currGx, currGy + 1, vertCost + stridePenaltyV);
         }
-        if (currGy - 1 >= minBy && !m4PadBlocked(currGx, currGy - 1)) {
-          const nbIdx = currIdx - strideX;
-          const pOwner = pinOwnerNetId[nbIdx]!;
-          if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-            const occ = occCount[nbIdx]!;
-            const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
-            const haloOther = useSky130DrcHalos && currLz >= 2 && hasForeignHalo(nbIdx, netId);
-            if (
-              (!sharedOther && (!haloOther || (allowHalosOnly && allowM5Halo))) ||
-              (allowCongested && (allowM5Halo || !haloOther))
-            ) {
-              const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
-              let mult =
-                nbIdx === goalIdx
-                  ? 1
-                  : sharedOther
-                    ? hCost *
-                      (useSky130DrcHalos
-                        ? isRescue
-                          ? 8 * occ
-                          : 48 + Math.min(effPen, 32) * 8 * occ
-                        : 1 + effPen * occ)
-                    : occ === 0
-                      ? hCost
-                      : 1;
-              if (haloOther)
-                mult += isRescue
-                  ? 1.5
-                  : allowHalosOnly
-                    ? 24 + Math.min(effPen, 16) * 2.0
-                    : 24 + Math.min(effPen, 16) * 4.0;
-              const nextG = currG + vertCost * mult;
-              if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
-                vStamp[nbIdx] = gen;
-                gArr[nbIdx] = nextG;
-                pArr[nbIdx] = currIdx;
-                const h =
-                  (Math.abs(dst.gx - currGx) + Math.abs(dst.gy - (currGy - 1))) * hScale +
-                  Math.abs(dst.lz - currLz) * 3.5;
-                heap.push(nbIdx, nextG + h);
-              }
-            }
-          }
+        if (currGy - 1 >= minCurBy && !m4PadBlocked(currGx, currGy - 1)) {
+          tryPlanarStep(currIdx - strideX, currGx, currGy - 1, vertCost + stridePenaltyV);
         }
       }
       const isVia4Valid = (gx: number, gy: number, netId: number, checkHalo: boolean): boolean => {
-        if (gy % 7 !== 0 || (gx & 1) !== 0) return false;
+        if (gy % 7 !== 0) return false;
         if (
           strapCols.has(gx) ||
           strapCols.has(gx - 1) ||
@@ -3500,31 +2820,35 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         }
         if (via4CenterCount) {
           const rowOff = gy * strideX;
-          for (let dx = -3; dx <= 3; dx++) {
+          const cutSepCols = useNativeM4Pitch ? 2 : 3;
+          const limX = maxGxFor(3);
+          for (let dx = -cutSepCols; dx <= cutSepCols; dx++) {
             if (dx === 0) continue;
             const nx = gx + dx;
-            if (nx >= 0 && nx <= maxGx && via4CenterCount[rowOff + nx] !== 0) return false;
+            if (nx >= 0 && nx <= limX && via4CenterCount[rowOff + nx] !== 0) return false;
           }
         }
         // Physical M4 pad of via4 is 1180x1180 (+-590nm): ALWAYS block +-1 track foreign M4 wire overlap (real short)
         const m4BaseL = 3 * planeSize;
         const padRad = checkHalo ? 2 : 1;
+        const limX = maxGxFor(3);
         for (let dy = -padRad; dy <= padRad; dy++) {
           const ny = gy + dy;
           if (ny < 0 || ny > maxGy) continue;
           for (let dx = -padRad; dx <= padRad; dx++) {
             const nx = gx + dx;
-            if (nx < 0 || nx > maxGx) continue;
+            if (nx < 0 || nx > limX) continue;
             const m4Idx = m4BaseL + ny * strideX + nx;
             const o = occCount[m4Idx]!;
             if (o > 1 || (o === 1 && soleOwnerNet[m4Idx] !== netId)) return false;
           }
         }
         if (checkHalo) {
-          // M5 via4 pad is 1600x1600 -> require +-6 tracks clear horizontally on M5
+          // Enforce +-4 track M5 horizontal clearance during global pass (detailed-route enforces exact 1610nm spacing)
+          const gx5 = m4GxToM5(gx);
           const m5Row = 4 * planeSize + gy * strideX;
-          for (let dx = -6; dx <= 6; dx++) {
-            const nx = gx + dx;
+          for (let dx = -4; dx <= 4; dx++) {
+            const nx = gx5 + dx;
             if (nx < 0 || nx > maxGx) continue;
             if (hasForeignHalo(m5Row + nx, netId)) return false;
           }
@@ -3532,20 +2856,52 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         return true;
       };
       if (currLz + 1 < numLayers) {
-        const nbIdx = currIdx + planeSize;
+        const nbGx = currLz === 2 ? m3GxToM4(currGx) : currLz === 3 ? m4GxToM5(currGx) : currGx;
+        const nbGy = currLz === 1 ? m2GyToM3(currGy) : currLz === 2 ? m3GyToM2(currGy) : currGy;
+        const nbIdx = (currLz + 1) * planeSize + nbGy * strideX + nbGx;
         const pOwner = pinOwnerNetId[nbIdx]!;
         if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-          const isVia2 = useSky130DrcHalos && currLz === 1;
+          const isVia2 = (useSky130DrcHalos || m3Stride > 1) && currLz === 1;
+          const isVia3 = currLz === 2;
           const isVia4 = useSky130DrcHalos && currLz === 3;
-          const hardPdnVia2 = isVia2 && pdnVia2Blocked[currGy * strideX + currGx] !== 0;
+          const via2Gx = currGx;
+          const via2Gy = nbGy;
+          const hardPdnVia2 = useSky130DrcHalos && isVia2 && pdnVia2Blocked[via2Gy * strideX + via2Gx] !== 0;
+          const hardStrapVia3 =
+            useSky130DrcHalos &&
+            isVia3 &&
+            useNativeM4Pitch &&
+            (strapCols.has(nbGx) || strapCols.has(nbGx - 1) || strapCols.has(nbGx + 1));
           const hardVia4 = isVia4 && !isVia4Valid(currGx, currGy, netId, true);
-          const hardM4Pad = useSky130DrcHalos && currLz + 1 === 3 && hasForeignVia4M4Pad(currGx, currGy, netId);
-          if (!hardPdnVia2 && !hardVia4 && !hardM4Pad) {
-            const occ = occCount[nbIdx]!;
+          const hardM4Pad = useSky130DrcHalos && currLz + 1 === 3 && hasForeignVia4M4Pad(nbGx, nbGy, netId);
+          const offStrideVia2 =
+            isVia2 && !useNativeM3Pitch && m3Stride > 1 && currGy % m3Stride !== 0 && nbIdx !== goalIdx;
+          if (!hardPdnVia2 && !hardStrapVia3 && !hardVia4 && !hardM4Pad) {
+            let occ = occCount[nbIdx]!;
+            if (isVia2 && useNativeM3Pitch) {
+              const vyDb = layerYToDb(2, via2Gy);
+              if (vyDb % trackPitchDb !== 0) {
+                const gyLo = Math.floor(vyDb / trackPitchDb);
+                const gyHi = Math.ceil(vyDb / trackPitchDb);
+                const otherGy = gyLo === currGy ? gyHi : gyLo;
+                if (otherGy >= 0 && otherGy <= maxGy) {
+                  const oIdx = planeSize + otherGy * strideX + currGx;
+                  const po = pinOwnerNetId[oIdx]!;
+                  if (po !== 0 && po !== netId && oIdx !== goalIdx) {
+                    occ = Math.max(occ, 2);
+                  } else {
+                    const oo = occCount[oIdx]!;
+                    if (oo > 0 && !(oo === 1 && soleOwnerNet[oIdx] === netId)) occ = Math.max(occ, oo);
+                  }
+                }
+              }
+            }
             const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
             const haloOther = useSky130DrcHalos && currLz + 1 >= 2 && hasForeignHalo(nbIdx, netId);
             const via2Other =
-              isVia2 && (hasForeignVia2Halo(currGx, currGy, netId) || hasSameNetVia2Adj(currGx, currGy));
+              useSky130DrcHalos &&
+              isVia2 &&
+              (hasForeignVia2Halo(via2Gx, via2Gy, netId) || hasSameNetVia2Adj(via2Gx, via2Gy));
             const blockVia2Halo = via2Other && !allowCongested;
             const allowM5NbHalo = currLz + 1 !== 4;
             if (
@@ -3579,7 +2935,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
                   ? 4
                   : currLz === 2
                     ? 3
-                    : isVia2 && (layerStrides[2] ?? 1) > 1 && currGy % layerStrides[2]! !== 0
+                    : offStrideVia2
                       ? 12
                       : 2
                 : currLz === 2
@@ -3593,7 +2949,9 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
                 gArr[nbIdx] = nextG;
                 pArr[nbIdx] = currIdx;
                 const h =
-                  (Math.abs(dst.gx - currGx) + Math.abs(dst.gy - currGy)) * hScale +
+                  ((Math.abs(dstX - layerXToDb(currLz + 1, nbGx)) + Math.abs(dstY - layerYToDb(currLz + 1, nbGy))) /
+                    trackPitchDb) *
+                    hScale +
                   Math.abs(dst.lz - (currLz + 1)) * 3.5;
                 heap.push(nbIdx, nextG + h);
               }
@@ -3602,20 +2960,70 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         }
       }
       if (currLz - 1 >= minLzAllowed) {
-        const nbIdx = currIdx - planeSize;
+        const nbGx = currLz === 3 ? m4GxToM3(currGx) : currLz === 4 ? m5GxToM4(currGx) : currGx;
+        const nbGy = currLz === 2 ? m3GyToM2(currGy) : currLz === 3 ? m2GyToM3(currGy) : currGy;
+        const nbIdx = (currLz - 1) * planeSize + nbGy * strideX + nbGx;
         const pOwner = pinOwnerNetId[nbIdx]!;
         if (nbIdx === goalIdx || pOwner === 0 || pOwner === netId) {
-          const isVia2 = useSky130DrcHalos && currLz === 2;
+          const isVia2 = (useSky130DrcHalos || m3Stride > 1) && currLz === 2;
+          const isVia3 = currLz === 3;
           const isVia4 = useSky130DrcHalos && currLz === 4;
-          const hardPdnVia2 = isVia2 && pdnVia2Blocked[currGy * strideX + currGx] !== 0;
-          const hardVia4 = isVia4 && !isVia4Valid(currGx, currGy, netId, true);
-          const hardM4Pad = useSky130DrcHalos && currLz - 1 === 3 && hasForeignVia4M4Pad(currGx, currGy, netId);
-          if (!hardPdnVia2 && !hardVia4 && !hardM4Pad) {
-            const occ = occCount[nbIdx]!;
+          const via2Gx = currGx;
+          const via2Gy = currGy;
+          const hardPdnVia2 = useSky130DrcHalos && isVia2 && pdnVia2Blocked[via2Gy * strideX + via2Gx] !== 0;
+          const hardStrapVia3 =
+            useSky130DrcHalos &&
+            isVia3 &&
+            useNativeM4Pitch &&
+            (strapCols.has(currGx) || strapCols.has(currGx - 1) || strapCols.has(currGx + 1));
+          let hardVia4 = isVia4 && !isVia4Valid(nbGx, nbGy, netId, true);
+          if (isVia4 && !hardVia4) {
+            // Prevent same-path via4 down within min cut separation of the up-via4 entry (via4.1_b / via4.2)
+            const cutSepCols = useNativeM4Pitch ? 2 : 3;
+            let anc = pArr[currIdx]!;
+            let steps = 0;
+            while (anc >= 0 && steps < 4) {
+              const alz = (anc / planeSize) | 0;
+              if (alz === 3) {
+                const arem = anc - alz * planeSize;
+                const agy = (arem / strideX) | 0;
+                const agx = arem - agy * strideX;
+                if (Math.abs(nbGx - agx) <= cutSepCols && Math.abs(nbGy - agy) <= 3) hardVia4 = true;
+                break;
+              }
+              anc = pArr[anc]!;
+              steps += 1;
+            }
+          }
+          const hardM4Pad = useSky130DrcHalos && currLz - 1 === 3 && hasForeignVia4M4Pad(nbGx, nbGy, netId);
+          const offStrideVia2 =
+            isVia2 && !useNativeM3Pitch && m3Stride > 1 && nbGy % m3Stride !== 0 && nbIdx !== goalIdx;
+          if (!hardPdnVia2 && !hardStrapVia3 && !hardVia4 && !hardM4Pad) {
+            let occ = occCount[nbIdx]!;
+            if (isVia2 && useNativeM3Pitch) {
+              const vyDb = layerYToDb(2, via2Gy);
+              if (vyDb % trackPitchDb !== 0) {
+                const gyLo = Math.floor(vyDb / trackPitchDb);
+                const gyHi = Math.ceil(vyDb / trackPitchDb);
+                const otherGy = gyLo === nbGy ? gyHi : gyLo;
+                if (otherGy >= 0 && otherGy <= maxGy) {
+                  const oIdx = planeSize + otherGy * strideX + currGx;
+                  const po = pinOwnerNetId[oIdx]!;
+                  if (po !== 0 && po !== netId && oIdx !== goalIdx) {
+                    occ = Math.max(occ, 2);
+                  } else {
+                    const oo = occCount[oIdx]!;
+                    if (oo > 0 && !(oo === 1 && soleOwnerNet[oIdx] === netId)) occ = Math.max(occ, oo);
+                  }
+                }
+              }
+            }
             const sharedOther = nbIdx !== goalIdx && occ > 0 && !(occ === 1 && soleOwnerNet[nbIdx] === netId);
             const haloOther = useSky130DrcHalos && currLz - 1 >= 2 && hasForeignHalo(nbIdx, netId);
             const via2Other =
-              isVia2 && (hasForeignVia2Halo(currGx, currGy, netId) || hasSameNetVia2Adj(currGx, currGy));
+              useSky130DrcHalos &&
+              isVia2 &&
+              (hasForeignVia2Halo(via2Gx, via2Gy, netId) || hasSameNetVia2Adj(via2Gx, via2Gy));
             const blockVia2Halo = via2Other && !allowCongested;
             if (!blockVia2Halo && ((!sharedOther && (!haloOther || allowHalosOnly)) || allowCongested)) {
               const hCost = isUnweightedRescue ? 1.0 : 1.0 + historyPenalty[nbIdx]!;
@@ -3639,20 +3047,16 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
                     ? 24 + Math.min(effPen, 16) * 2.0
                     : 24 + Math.min(effPen, 16) * 4.0;
               if (via2Other) mult += isRescue ? 2 : 40 + Math.min(effPen, 32) * 8;
-              const downViaCost = useSky130DrcHalos
-                ? currLz === 4
-                  ? 4
-                  : isVia2 && (layerStrides[2] ?? 1) > 1 && currGy % layerStrides[2]! !== 0
-                    ? 12
-                    : 2
-                : 4;
+              const downViaCost = useSky130DrcHalos ? (currLz === 4 ? 4 : offStrideVia2 ? 12 : 2) : 4;
               const nextG = currG + downViaCost * mult;
               if (vStamp[nbIdx] !== closedGen && (vStamp[nbIdx] !== gen || nextG < gArr[nbIdx]!)) {
                 vStamp[nbIdx] = gen;
                 gArr[nbIdx] = nextG;
                 pArr[nbIdx] = currIdx;
                 const h =
-                  (Math.abs(dst.gx - currGx) + Math.abs(dst.gy - currGy)) * hScale +
+                  ((Math.abs(dstX - layerXToDb(currLz - 1, nbGx)) + Math.abs(dstY - layerYToDb(currLz - 1, nbGy))) /
+                    trackPitchDb) *
+                    hScale +
                   Math.abs(dst.lz - (currLz - 1)) * 3.5;
                 heap.push(nbIdx, nextG + h);
               }
@@ -3701,24 +3105,108 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
             layer: METAL_LAYERS[prevLz]!,
             widthDb: widthForLayer(METAL_LAYERS[prevLz]!),
             points: [
-              { x: trackToDb(pathGx[runStart]!), y: trackToDb(pathGy[runStart]!) },
-              { x: trackToDb(pathGx[i - 1]!), y: trackToDb(pathGy[i - 1]!) },
+              { x: layerXToDb(prevLz, pathGx[runStart]!), y: layerYToDb(prevLz, pathGy[runStart]!) },
+              { x: layerXToDb(prevLz, pathGx[i - 1]!), y: layerYToDb(prevLz, pathGy[i - 1]!) },
             ],
           });
         }
-        const viaIdx = prevLz < currLz ? prevLz : currLz;
-        const vx = pathGx[i - 1]!;
-        const vy = pathGy[i - 1]!;
-        activeNetVias.push({
-          net,
-          viaLayer: VIA_LAYERS[viaIdx]!,
-          xDb: trackToDb(vx),
-          yDb: trackToDb(vy),
-        });
-        if (useSky130DrcHalos && VIA_LAYERS[viaIdx] === 8) {
-          commitVia2Halo3x3(vx, vy, netId, activeNetVia2HaloCells);
-        } else if (useSky130DrcHalos && VIA_LAYERS[viaIdx] === 14) {
-          commitHalo3x3(vx, vy, 3, netId, activeNetHaloCells, 2);
+        const loLz = prevLz < currLz ? prevLz : currLz;
+        if (!useNativeBeolPitches) {
+          const vx = pathGx[i - 1]!;
+          const vy = pathGy[i - 1]!;
+          activeNetVias.push({
+            net,
+            viaLayer: VIA_LAYERS[loLz]!,
+            xDb: trackToDb(vx),
+            yDb: trackToDb(vy),
+          });
+          if (useSky130DrcHalos && VIA_LAYERS[loLz] === 8) {
+            commitVia2Halo3x3(vx, vy, netId, activeNetVia2HaloCells);
+          } else if (useSky130DrcHalos && VIA_LAYERS[loLz] === 14) {
+            commitHalo3x3(vx, vy, 3, netId, activeNetHaloCells, 2);
+          }
+        } else if (loLz === 0) {
+          activeNetVias.push({
+            net,
+            viaLayer: 6,
+            xDb: layerXToDb(prevLz, pathGx[i - 1]!),
+            yDb: layerYToDb(prevLz, pathGy[i - 1]!),
+          });
+        } else if (loLz === 1) {
+          const m2Idx = prevLz === 1 ? i - 1 : i;
+          const m3Idx = prevLz === 2 ? i - 1 : i;
+          const vxDb = layerXToDb(2, pathGx[m3Idx]!);
+          const vyDb = layerYToDb(2, pathGy[m3Idx]!);
+          const m2YDb = layerYToDb(1, pathGy[m2Idx]!);
+          if (m2YDb !== vyDb) {
+            activeNetWires.push({
+              net,
+              layer: 7,
+              widthDb: widthForLayer(7),
+              points: [
+                { x: vxDb, y: m2YDb },
+                { x: vxDb, y: vyDb },
+              ],
+            });
+          }
+          activeNetVias.push({ net, viaLayer: 8, xDb: vxDb, yDb: vyDb });
+          if (useSky130DrcHalos) commitVia2Halo3x3(pathGx[m3Idx]!, pathGy[m3Idx]!, netId, activeNetVia2HaloCells);
+        } else if (loLz === 2) {
+          const m3Idx = prevLz === 2 ? i - 1 : i;
+          const m4Idx = prevLz === 3 ? i - 1 : i;
+          const vxDb = layerXToDb(3, pathGx[m4Idx]!);
+          const vyDb = layerYToDb(2, pathGy[m3Idx]!);
+          const m3XDb = layerXToDb(2, pathGx[m3Idx]!);
+          const m4YDb = layerYToDb(3, pathGy[m4Idx]!);
+          if (m3XDb !== vxDb) {
+            activeNetWires.push({
+              net,
+              layer: 9,
+              widthDb: widthForLayer(9),
+              points: [
+                { x: m3XDb, y: vyDb },
+                { x: vxDb, y: vyDb },
+              ],
+            });
+          }
+          if (m4YDb !== vyDb) {
+            activeNetWires.push({
+              net,
+              layer: 11,
+              widthDb: widthForLayer(11),
+              points: [
+                { x: vxDb, y: vyDb },
+                { x: vxDb, y: m4YDb },
+              ],
+            });
+          }
+          activeNetVias.push({ net, viaLayer: 10, xDb: vxDb, yDb: vyDb });
+        } else {
+          const m4Idx = prevLz === 3 ? i - 1 : i;
+          const m5Idx = prevLz === 4 ? i - 1 : i;
+          const vxDb = layerXToDb(3, pathGx[m4Idx]!);
+          const vyDb = layerYToDb(4, pathGy[m5Idx]!);
+          const m5XDb = layerXToDb(4, pathGx[m5Idx]!);
+          if (m5XDb !== vxDb) {
+            activeNetWires.push({
+              net,
+              layer: 13,
+              widthDb: widthForLayer(13),
+              points: [
+                { x: vxDb, y: vyDb },
+                { x: m5XDb, y: vyDb },
+              ],
+            });
+          }
+          activeNetVias.push({ net, viaLayer: 14, xDb: vxDb, yDb: vyDb });
+          if (useSky130DrcHalos) {
+            commitHalo3x3(pathGx[m4Idx]!, pathGy[m4Idx]!, 3, netId, activeNetHaloCells, 2);
+            const pIdx4 = pathGy[m4Idx]! * strideX + pathGx[m4Idx]!;
+            if (!activeNetVia4Cells.includes(pIdx4)) {
+              activeNetVia4Cells.push(pIdx4);
+              if (via4CenterCount) via4CenterCount[pIdx4] = via4CenterCount[pIdx4]! + 1;
+            }
+          }
         }
         runStart = i;
         runDx = 0;
@@ -3732,8 +3220,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
           layer: METAL_LAYERS[currLz]!,
           widthDb: widthForLayer(METAL_LAYERS[currLz]!),
           points: [
-            { x: trackToDb(pathGx[runStart]!), y: trackToDb(pathGy[runStart]!) },
-            { x: trackToDb(pathGx[i - 1]!), y: trackToDb(pathGy[i - 1]!) },
+            { x: layerXToDb(currLz, pathGx[runStart]!), y: layerYToDb(currLz, pathGy[runStart]!) },
+            { x: layerXToDb(currLz, pathGx[i - 1]!), y: layerYToDb(currLz, pathGy[i - 1]!) },
           ],
         });
         runStart = i - 1;
@@ -3748,8 +3236,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         layer: METAL_LAYERS[lastLz]!,
         widthDb: widthForLayer(METAL_LAYERS[lastLz]!),
         points: [
-          { x: trackToDb(pathGx[runStart]!), y: trackToDb(pathGy[runStart]!) },
-          { x: trackToDb(pathGx[pLen - 1]!), y: trackToDb(pathGy[pLen - 1]!) },
+          { x: layerXToDb(lastLz, pathGx[runStart]!), y: layerYToDb(lastLz, pathGy[runStart]!) },
+          { x: layerXToDb(lastLz, pathGx[pLen - 1]!), y: layerYToDb(lastLz, pathGy[pLen - 1]!) },
         ],
       });
     }
@@ -3986,12 +3474,22 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
         vStamp[nb] = gen;
         if (qt < 96) escQueue[qt++] = nb;
       };
-      if (gx + 1 <= maxGx) tryPush(cur + 1, false, 0, 0);
+      if (gx + 1 <= maxGxFor(lz)) tryPush(cur + 1, false, 0, 0);
       if (gx - 1 >= 0) tryPush(cur - 1, false, 0, 0);
-      if (gy + 1 <= maxGy) tryPush(cur + strideX, false, 0, 0);
+      if (gy + 1 <= maxGyFor(lz)) tryPush(cur + strideX, false, 0, 0);
       if (gy - 1 >= 0) tryPush(cur - strideX, false, 0, 0);
-      if (lz + 1 < (useSky130DrcHalos ? 4 : numLayers)) tryPush(cur + planeSize, useSky130DrcHalos && lz === 1, gx, gy);
-      if (lz - 1 >= minLzAllowed) tryPush(cur - planeSize, useSky130DrcHalos && lz === 2, gx, gy);
+      if (lz + 1 < (useSky130DrcHalos ? 4 : numLayers)) {
+        const uGx = lz === 2 ? m3GxToM4(gx) : gx;
+        const uGy = lz === 1 ? m2GyToM3(gy) : lz === 2 ? m3GyToM2(gy) : gy;
+        const isV2 = useSky130DrcHalos && lz === 1;
+        tryPush((lz + 1) * planeSize + uGy * strideX + uGx, isV2, isV2 ? gx : 0, isV2 ? uGy : 0);
+      }
+      if (lz - 1 >= minLzAllowed) {
+        const dGx = lz === 3 ? m4GxToM3(gx) : gx;
+        const dGy = lz === 2 ? m3GyToM2(gy) : lz === 3 ? m2GyToM3(gy) : gy;
+        const isV2 = useSky130DrcHalos && lz === 2;
+        tryPush((lz - 1) * planeSize + dGy * strideX + dGx, isV2, isV2 ? gx : 0, isV2 ? gy : 0);
+      }
     }
     return qt >= 96;
   };
@@ -4012,39 +3510,41 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
 
     // Fast path: when Sky130 DRC halos are active, all pins are pre-escaped to M2, so route M2/M3/M4 only.
     const manhattan = Math.abs(dst.gx - src.gx) + Math.abs(dst.gy - src.gy);
-    if (!useSky130DrcHalos && manhattan <= 16) {
-      if (tryPatternRouteL(netId, net, src, dst, 0, 1, true)) return;
-      if (tryPatternRouteL(netId, net, src, dst, 0, 1, false)) return;
-    }
-    if (tryPatternRouteL(netId, net, src, dst, 2, 1, true)) return;
-    if (tryPatternRouteL(netId, net, src, dst, 2, 1, false)) return;
-    if (!useSky130DrcHalos && manhattan <= 48) {
-      // Off-pin M1 horizontal Z-channels route local & inter-row connections cleanly on M1+M2
-      for (let i = 0; i < Z_M1_DY_OFFSETS.length; i++) {
-        const dy = Z_M1_DY_OFFSETS[i]!;
-        const gyA = src.gy + dy;
-        if (gyA >= 0 && gyA <= maxGy && isPinRowGy[gyA] === 0) {
-          if (tryPatternRouteZ(netId, net, src, dst, 0, 1, gyA)) return;
-        }
-        const gyB = dst.gy + dy;
-        if (gyB >= 0 && gyB <= maxGy && isPinRowGy[gyB] === 0) {
-          if (tryPatternRouteZ(netId, net, src, dst, 0, 1, gyB)) return;
+    if (!useNativeBeolPitches) {
+      if (!useSky130DrcHalos && manhattan <= 16) {
+        if (tryPatternRouteL(netId, net, src, dst, 0, 1, true)) return;
+        if (tryPatternRouteL(netId, net, src, dst, 0, 1, false)) return;
+      }
+      if (tryPatternRouteL(netId, net, src, dst, 2, 1, true)) return;
+      if (tryPatternRouteL(netId, net, src, dst, 2, 1, false)) return;
+      if (!useSky130DrcHalos && manhattan <= 48) {
+        // Off-pin M1 horizontal Z-channels route local & inter-row connections cleanly on M1+M2
+        for (let i = 0; i < Z_M1_DY_OFFSETS.length; i++) {
+          const dy = Z_M1_DY_OFFSETS[i]!;
+          const gyA = src.gy + dy;
+          if (gyA >= 0 && gyA <= maxGy && isPinRowGy[gyA] === 0) {
+            if (tryPatternRouteZ(netId, net, src, dst, 0, 1, gyA)) return;
+          }
+          const gyB = dst.gy + dy;
+          if (gyB >= 0 && gyB <= maxGy && isPinRowGy[gyB] === 0) {
+            if (tryPatternRouteZ(netId, net, src, dst, 0, 1, gyB)) return;
+          }
         }
       }
-    }
-    for (let i = 0; i < Z_MID_DY_OFFSETS.length; i++) {
-      const dy = Z_MID_DY_OFFSETS[i]!;
-      if (tryPatternRouteZ(netId, net, src, dst, 2, 1, src.gy + dy)) return;
-      if (tryPatternRouteZ(netId, net, src, dst, 2, 1, dst.gy + dy)) return;
-    }
-    for (let i = 0; i < Z_MID_DX_OFFSETS.length; i++) {
-      const dx = Z_MID_DX_OFFSETS[i]!;
-      if (tryPatternRouteZX(netId, net, src, dst, 2, 1, src.gx + dx)) return;
-      if (tryPatternRouteZX(netId, net, src, dst, 2, 1, dst.gx + dx)) return;
-    }
-    if ((isEco && manhattan > 64) || (useSky130DrcHalos && manhattan > 24)) {
-      if (tryPatternRouteL(netId, net, src, dst, 2, 3, true)) return;
-      if (tryPatternRouteL(netId, net, src, dst, 2, 3, false)) return;
+      for (let i = 0; i < Z_MID_DY_OFFSETS.length; i++) {
+        const dy = Z_MID_DY_OFFSETS[i]!;
+        if (tryPatternRouteZ(netId, net, src, dst, 2, 1, src.gy + dy)) return;
+        if (tryPatternRouteZ(netId, net, src, dst, 2, 1, dst.gy + dy)) return;
+      }
+      for (let i = 0; i < Z_MID_DX_OFFSETS.length; i++) {
+        const dx = Z_MID_DX_OFFSETS[i]!;
+        if (tryPatternRouteZX(netId, net, src, dst, 2, 1, src.gx + dx)) return;
+        if (tryPatternRouteZX(netId, net, src, dst, 2, 1, dst.gx + dx)) return;
+      }
+      if ((isEco && manhattan > 64) || (useSky130DrcHalos && manhattan > 24)) {
+        if (tryPatternRouteL(netId, net, src, dst, 2, 3, true)) return;
+        if (tryPatternRouteL(netId, net, src, dst, 2, 3, false)) return;
+      }
     }
 
     const tryBestCongestedPatternRoute = (): boolean => {
@@ -4163,19 +3663,21 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       return;
     }
     const narrowExp = isEco ? 220 : useSky130DrcHalos ? 2400 : 480;
-    if (!negotiationActive || (useSky130DrcHalos && !isLargeDie) || haloCleanupOnly) {
+    if (!negotiationActive || useSky130DrcHalos || haloCleanupOnly) {
       if (useSky130DrcHalos) {
         const skyEscOk = haloCleanupOnly
           ? true
           : canEscapeCleanly(dst, netId, src) && canEscapeCleanly(src, netId, dst);
         if (!skyEscOk) dbgStats.escFail++;
         if (skyEscOk) {
-          const cleanMargin = Math.max(28, Math.min(isLargeDie ? 48 : 80, manhattan + 16));
-          if (
-            runAStar(netId, net, src, dst, false, 0, cleanMargin, haloCleanupOnly ? 8000 : isLargeDie ? 4500 : 12000)
-          ) {
-            dbgStats.cleanAStar++;
-            return;
+          if (!negotiationActive || !isLargeDie) {
+            const cleanMargin = Math.max(28, Math.min(isLargeDie ? 48 : 80, manhattan + 16));
+            if (
+              runAStar(netId, net, src, dst, false, 0, cleanMargin, haloCleanupOnly ? 8000 : isLargeDie ? 6000 : 12000)
+            ) {
+              dbgStats.cleanAStar++;
+              return;
+            }
           }
           if (haloCleanupOnly) {
             if (
@@ -4197,8 +3699,8 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
             activeNetUsedFallback = true;
             return;
           }
-          const haloMargin = Math.max(24, Math.min(isLargeDie ? 56 : 96, manhattan + 16));
-          if (runAStar(netId, net, src, dst, false, presentPenalty, haloMargin, isLargeDie ? 3500 : 8000, true)) {
+          const haloMargin = Math.max(24, Math.min(isLargeDie ? 64 : 96, manhattan + 16));
+          if (runAStar(netId, net, src, dst, false, presentPenalty, haloMargin, isLargeDie ? 6500 : 8000, true)) {
             dbgStats.haloOnly++;
             return;
           }
@@ -4223,26 +3725,26 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       return;
     }
     if (useSky130DrcHalos) {
-      const tightMargin = Math.max(10, Math.min(isLargeDie ? 24 : 24, manhattan));
+      const tightMargin = Math.max(10, Math.min(24, manhattan));
       const tightExp = isLargeDie ? 4500 : 12000;
       if (runAStar(netId, net, src, dst, allowCong, pen, tightMargin, tightExp)) {
         dbgStats.shortsTight++;
         return;
       }
       const fullMargin = Math.max(maxGx, maxGy);
-      if (runAStar(netId, net, src, dst, true, pen, fullMargin, isLargeDie ? 8000 : 16000)) {
+      if (runAStar(netId, net, src, dst, true, Math.max(pen, 1.5), fullMargin, isLargeDie ? 16000 : 16000)) {
         dbgStats.congFull++;
         return;
       }
-      if (runAStar(netId, net, src, dst, true, -1, fullMargin, isLargeDie ? 16000 : 24000)) {
+      if (!isLargeDie && runAStar(netId, net, src, dst, true, -2, fullMargin, 32000)) {
         dbgStats.congFull++;
         return;
       }
-      if (allowCong && tryBestCongestedPatternRoute()) {
+      if (!useNativeBeolPitches && allowCong && tryBestCongestedPatternRoute()) {
         dbgStats.congPat++;
         return;
       }
-      if (runAStar(netId, net, src, dst, true, -2, fullMargin, Math.max(planeSize, isLargeDie ? 32000 : 40000))) {
+      if (runAStar(netId, net, src, dst, true, -2, fullMargin, Math.max(planeSize, isLargeDie ? 36000 : 40000))) {
         dbgStats.congFull++;
         return;
       }
@@ -4449,6 +3951,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     activeNetGridCells = [];
     activeNetHaloCells = [];
     activeNetVia2HaloCells = [];
+    activeNetVia4Cells = [];
     activeNetUsedFallback = false;
     activeNetId = netId;
     beginNetStamp();
@@ -4548,18 +4051,20 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     }
 
     const via2Cells: number[] = [];
-    const via4Cells: number[] = [];
+    const via4Cells = activeNetVia4Cells;
     if (useSky130DrcHalos) {
       for (let vi = 0; vi < activeNetVias.length; vi++) {
         const v = activeNetVias[vi]!;
         if (v.viaLayer === 8) {
-          const pIdx = clampGy(snapTrack(v.yDb)) * strideX + clampGx(snapTrack(v.xDb));
+          const gy3 = useNativeM3Pitch ? clampGyM3(Math.round(v.yDb / m3PitchYDb)) : clampGy(snapTrack(v.yDb));
+          const pIdx = gy3 * strideX + clampGx(snapTrack(v.xDb));
           if (!via2Cells.includes(pIdx)) {
             via2Cells.push(pIdx);
             if (via2CenterCount) via2CenterCount[pIdx] = via2CenterCount[pIdx]! + 1;
           }
         } else if (v.viaLayer === 14) {
-          const pIdx = clampGy(snapTrack(v.yDb)) * strideX + clampGx(snapTrack(v.xDb));
+          const gx4 = useNativeM4Pitch ? clampGxM4(Math.round(v.xDb / m4PitchXDb)) : clampGx(snapTrack(v.xDb));
+          const pIdx = clampGy(snapTrack(v.yDb)) * strideX + gx4;
           if (!via4Cells.includes(pIdx)) {
             via4Cells.push(pIdx);
             if (via4CenterCount) via4CenterCount[pIdx] = via4CenterCount[pIdx]! + 1;
@@ -4609,7 +4114,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     console.error(`[Pass0 stats]`, dbgStats);
   }
   const ripupBudgetMs = useSky130DrcHalos
-    ? Math.max(effectiveRipupBudgetMs, isLargeDie ? 18000 : 6500)
+    ? Math.max(effectiveRipupBudgetMs, isLargeDie ? 30000 : 6500)
     : effectiveRipupBudgetMs;
   if (useSky130DrcHalos) {
     const phaseADeadline = tRipupStart + ripupBudgetMs;
@@ -4729,6 +4234,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
 
       targets.sort((a, b) => b.score - a.score);
       presentPenalty = Math.min(presentPenalty * 2.0, 2048);
+      const maxTargetsThisIter = isLargeDie ? Math.min(targets.length, 320) : targets.length;
 
       // When sequential 1-by-1 RRR hits a deadlock plateau, rip up colliding nets plus immediate blocking neighbors together
       if (plateauCount === 1 && targets.length <= 48) {
@@ -4809,7 +4315,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
       }
       if (plateauCount >= 2) break;
 
-      for (let ti = 0; ti < targets.length; ti++) {
+      for (let ti = 0; ti < maxTargetsThisIter; ti++) {
         if ((ti & 15) === 0) {
           options?.checkCancelled?.();
           if (phaseADeadline - performance.now() <= 40) break;
@@ -5036,13 +4542,31 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     }
   }
 
+  let finalWires = wires;
+  let finalVias = vias;
+  let finalShortCount = shortCount;
+  if ((useSky130DrcHalos || options?.beolRules) && !isEco) {
+    const detailed = legalizeBeolDetailedRouting(placement, wires, vias, {
+      trackPitchDb,
+      sky130PinAccess,
+      padlessMacro: options?.padlessMacro,
+      beolRules: options?.beolRules,
+      checkCancelled: options?.checkCancelled,
+    });
+    finalWires = detailed.wires;
+    finalVias = detailed.vias;
+    finalShortCount = detailed.remainingBeolShorts;
+    wirelengthDb = Math.round(detailed.wirelengthUm * 1000);
+  }
+
   return {
-    wires,
-    vias,
+    wires: finalWires,
+    vias: finalVias,
     totalWirelengthUm: Number((wirelengthDb * 1e-3).toFixed(2)),
-    viaCount: vias.length,
+    viaCount: finalVias.length,
     clockSinks,
     fallbackNetCount,
-    shortCount,
+    shortCount: finalShortCount,
+    sky130PinAccess,
   };
 }

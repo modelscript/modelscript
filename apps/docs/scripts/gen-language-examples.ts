@@ -1578,6 +1578,114 @@ Link "Cylinder1" -> "ExhaustTurbine"`,
 </OpenSCENARIO>`,
   },
 
+  "asam-osi": {
+    filename: "HighwayGroundTruth.json",
+    title: "ASAM OSI 3.x GroundTruth & SensorView Stream",
+    description:
+      "ASAM Open Simulation Interface (OSI) ground-truth frame tracking ego vehicle state, lead traffic object kinematics, and lane boundaries.",
+    viewLabel: "ASAM OSI GroundTruth & OpenSCENARIO Bridge",
+    code: `{
+  "version": { "versionMajor": 3, "versionMinor": 5, "versionPatch": 0 },
+  "timestamp": { "seconds": 12, "nanos": 500000000 },
+  "hostVehicleId": { "value": 1 },
+  "movingObject": [
+    {
+      "id": { "value": 1 },
+      "type": "TYPE_VEHICLE",
+      "base": {
+        "dimension": { "length": 4.72, "width": 1.88, "height": 1.46 },
+        "position": { "x": 142.5, "y": -1.75, "z": 0.0 },
+        "velocity": { "x": 28.4, "y": 0.0, "z": 0.0 }
+      }
+    },
+    {
+      "id": { "value": 42 },
+      "type": "TYPE_VEHICLE",
+      "base": {
+        "dimension": { "length": 8.20, "width": 2.45, "height": 3.10 },
+        "position": { "x": 196.0, "y": -1.75, "z": 0.0 },
+        "velocity": { "x": 23.1, "y": 0.0, "z": 0.0 }
+      }
+    }
+  ]
+}`,
+  },
+
+  "can-dbc": {
+    filename: "PowertrainBus.dbc",
+    title: "Vector CAN / CAN-FD Powertrain Signal Database",
+    description:
+      "CAN bus specification defining inverter torque command, motor speed, and battery pack telemetry frames for DAE lowering and AUTOSAR export.",
+    viewLabel: "CAN DBC Frame Layout & Signal Packing",
+    code: `VERSION ""
+NS_ :
+BS_:
+
+BU_: VCU Inverter BMS
+
+BO_ 256 VCU_TorqueCmd: 8 VCU
+ SG_ TargetTorque_Nm : 0|16@1- (0.1,0) [-400|400] "Nm" Inverter
+ SG_ DriveEnable : 16|1@1+ (1,0) [0|1] "" Inverter
+ SG_ AliveCounter : 24|4@1+ (1,0) [0|15] "" Inverter
+
+BO_ 512 Inverter_Status: 8 Inverter
+ SG_ MotorSpeed_rpm : 0|16@1- (1,0) [-18000|18000] "rpm" VCU
+ SG_ DCBusVoltage_V : 16|16@1+ (0.1,0) [0|1000] "V" VCU,BMS
+ SG_ IGBT_Temp_C : 32|8@1+ (1,-40) [-40|215] "degC" VCU`,
+  },
+
+  mcap: {
+    filename: "AutonomyDriveLog.mcap.json",
+    title: "MCAP / ROS 2 Bag Telemetry & STL Safety Trace",
+    description:
+      "MCAP binary log manifest defining ROS 2 CDR schemas, odometry channels, and Signal Temporal Logic monitoring targets.",
+    viewLabel: "MCAP Channel Schema & STL Monitor Pipeline",
+    code: `{
+  "profile": "ros2",
+  "library": "@modelscript/mcap",
+  "schemas": [
+    { "id": 1, "name": "nav_msgs/msg/Odometry", "encoding": "ros2msg" },
+    { "id": 2, "name": "sensor_msgs/msg/Imu", "encoding": "ros2msg" }
+  ],
+  "channels": [
+    { "id": 1, "topic": "/ego/odom", "messageEncoding": "cdr", "schemaId": 1 },
+    { "id": 2, "topic": "/ego/imu", "messageEncoding": "cdr", "schemaId": 2 }
+  ],
+  "stlContracts": [
+    "G_[0,10] (ego_speed <= 35.0)",
+    "G_[0,10] (ttc_front >= 1.5)"
+  ]
+}`,
+  },
+
+  mdf4: {
+    filename: "DynoCalibrationSweep.mf4.json",
+    title: "ASAM MDF4 Vehicle Measurement Channel Group",
+    description:
+      "ASAM MDF4 measurement configuration capturing high-rate CAN frames, inverter current, and battery thermal channels.",
+    viewLabel: "MDF4 Channel Group & CAN Decode Graph",
+    code: `{
+  "format": "MDF4.1",
+  "author": "ModelScript Testbench",
+  "channelGroups": [
+    {
+      "name": "Powertrain_100Hz",
+      "timeChannel": "Time_s",
+      "channels": [
+        { "name": "MotorSpeed_rpm", "unit": "rpm", "dataType": "float64" },
+        { "name": "PhaseCurrent_A", "unit": "A", "dataType": "float64" },
+        { "name": "PackTemp_C", "unit": "degC", "dataType": "float64" }
+      ]
+    },
+    {
+      "name": "CAN_RawFrames",
+      "bus": "PowertrainBus.dbc",
+      "channels": ["CAN_ID", "CAN_DLC", "CAN_Payload"]
+    }
+  ]
+}`,
+  },
+
   gensys: {
     filename: "HighSpeedPassengerBogie.calc",
     title: "GENSYS High-Speed Railway Vehicle & Bogie Suspension",
@@ -8313,6 +8421,10 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
     case "srec":
     case "jedec":
     case "asn1":
+    case "asam-osi":
+    case "can-dbc":
+    case "mcap":
+    case "mdf4":
     case "optical":
     case "ran":
     case "fiber":
@@ -9667,6 +9779,54 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
           e3: "encode BER TLV",
           e4: "decode PDU",
           e5: "bind SCL GOOSE",
+        },
+        "asam-osi": {
+          n1: ["GroundTruth Frame", "«ASAM OSI 3.5»", ["Host vehicle ID 1", "MovingObject list"]],
+          n2: ["OSI Proto / JSON", "«ISO 8859/8855»", ["Monotonic timestamp", "Finite kinematics"]],
+          n3: ["DAE Kinematic State", "«Arena Lowering»", ["Position & velocity", "Lane offset bounds"]],
+          n4: ["OpenSCENARIO Sync", "«XOSC Trajectory»", ["Actor maneuvers", "TTC / RSS envelope"]],
+          n5: ["AV Safety Report", "«Verified Stream»", ["Zero lint errors", "XOSC exported"]],
+          e1: "parse OSI",
+          e2: "check ISO rules",
+          e3: "lower DAE",
+          e4: "project XOSC",
+          e5: "verify safety",
+        },
+        "can-dbc": {
+          n1: ["PowertrainBus.dbc", "«Vector CAN / FD»", ["VCU, Inverter, BMS", "BO_ 256 / BO_ 512"]],
+          n2: ["Signal Bit Matrix", "«Intel / Motorola»", ["TargetTorque_Nm", "DCBusVoltage_V"]],
+          n3: ["Bit & DLC Linter", "«Frame Integrity»", ["Zero bit overlaps", "DLC <= 8 / 64 B"]],
+          n4: ["AUTOSAR / Modelica", "«Cross-Projection»", ["ARXML system spec", "Bus connectors"]],
+          n5: ["DAE Signal Bindings", "«HIL Ready»", ["Physical scaling", "Simulation verified"]],
+          e1: "parse DBC",
+          e2: "check bit layout",
+          e3: "pack/unpack",
+          e4: "export ARXML/MO",
+          e5: "lower to DAE",
+        },
+        mcap: {
+          n1: ["AutonomyDriveLog", "«MCAP Container»", ["ros2msg schemas", "/ego/odom, /ego/imu"]],
+          n2: ["CDR Decoder", "«ROS 2 Payload»", ["Chunk index scan", "Monotonic log time"]],
+          n3: ["STL Safety Monitor", "«Temporal Logic»", ["speed <= 35.0 m/s", "ttc_front >= 1.5 s"]],
+          n4: ["OpenSCENARIO Link", "«Scenario Replay»", ["Extracted trajectory", "Entity timelines"]],
+          n5: ["Verified Drive Trace", "«DAE & Report»", ["Zero framing errors", "STL satisfied"]],
+          e1: "read MCAP",
+          e2: "decode CDR",
+          e3: "evaluate STL",
+          e4: "extract XOSC",
+          e5: "lower trace",
+        },
+        mdf4: {
+          n1: ["DynoSweep.mf4", "«ASAM MDF 4.1»", ["ID/HD/DG/CG/CN", "Powertrain_100Hz"]],
+          n2: ["CAN Frame Decoder", "«PowertrainBus.dbc»", ["CAN_ID & DLC", "Physical units"]],
+          n3: ["MDF4 Block Linter", "«Timebase Audit»", ["Monotonic Time_s", "Valid conversions"]],
+          n4: ["STL & Signal Audit", "«Bounds Monitor»", ["PackTemp_C limits", "PhaseCurrent_A"]],
+          n5: ["DAE State Table", "«Calibration Ready»", ["Float64 signals", "Verified export"]],
+          e1: "parse blocks",
+          e2: "decode CAN",
+          e3: "lint timebase",
+          e4: "check STL",
+          e5: "lower to DAE",
         },
       };
       const meta = domainMeta[slug] ?? {

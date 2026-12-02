@@ -23,6 +23,7 @@ import type { DigitalThreadProofManifest } from "@modelscript/runtime";
 import { kicadBoardToPcbLayout } from "../cad-bridge.js";
 import { KiCadErrorCode } from "../errors.js";
 import { exportToKiCadPcb } from "../export.js";
+import { insertLengthTuningMeander } from "../layout/routing-ops.js";
 import { lintKiCadBoard } from "../lints/index.js";
 import { extractAdjacentTraceCoupling, extractBoardParasitics } from "../parasitics.js";
 import type { KiCadBoard, KiCadSegment } from "../types.js";
@@ -39,6 +40,7 @@ export interface KiCadRepairOptions {
   minTraceWidthMm?: number;
   pourZones?: boolean;
   checkDrc?: boolean;
+  useMeanderLengthTuning?: boolean;
 }
 
 export interface KiCadRepairIteration {
@@ -225,7 +227,11 @@ function applyWidthToNets(
   return changed;
 }
 
-function applyDiffPairLengthRepair(board: KiCadBoard, repair: KiCadParameterRepair): string | undefined {
+function applyDiffPairLengthRepair(
+  board: KiCadBoard,
+  repair: KiCadParameterRepair,
+  useMeanderLengthTuning = false,
+): string | undefined {
   const pair = resolveDiffPairNets(board, repair.target);
   const parasitics = extractBoardParasitics(board);
 
@@ -241,6 +247,18 @@ function applyDiffPairLengthRepair(board: KiCadBoard, repair: KiCadParameterRepa
   }
 
   if (delta <= 1e-6) return undefined;
+
+  if (useMeanderLengthTuning) {
+    const currentLen = parasitics.nets[targetNet]?.totalLengthMm ?? 0;
+    const meander = insertLengthTuningMeander(board, {
+      net: targetNet,
+      targetLengthMm: currentLen + delta,
+    });
+    if (meander.lobesInserted > 0 && meander.addedLengthMm > 1e-6) {
+      board.segments = meander.board.segments;
+      return `Inserted ${meander.lobesInserted} meander lobe(s) on '${targetNet}' (+${meander.addedLengthMm.toFixed(4)} mm) to match diff-pair length.`;
+    }
+  }
 
   let lastSeg: KiCadSegment | undefined;
   let fallbackDir: [number, number] | undefined;
@@ -437,6 +455,7 @@ export function repairKiCadBoard(
   const pourZones = options?.pourZones !== false;
   const checkDrc = options?.checkDrc !== false;
   const minTraceWidthMm = options?.minTraceWidthMm;
+  const useMeanderLengthTuning = options?.useMeanderLengthTuning === true;
   const drcMinWidthFloor = minTraceWidthMm ?? DEFAULT_DESIGN_RULES.minTraceWidth;
 
   let current: KiCadBoard = structuredClone(board);
@@ -536,10 +555,10 @@ export function repairKiCadBoard(
       }
     }
 
-    // 4. Apply diff_pair_length repairs by extending the shorter net's last segment
+    // 4. Apply diff_pair_length repairs by meander length tuning or extending the shorter net's last segment
     for (const repair of report.repairs) {
       if (repair.kind !== "diff_pair_length") continue;
-      const action = applyDiffPairLengthRepair(current, repair);
+      const action = applyDiffPairLengthRepair(current, repair, useMeanderLengthTuning);
       if (action) {
         geometryModified = true;
         appliedActions.push(action);

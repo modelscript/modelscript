@@ -4,6 +4,10 @@ import Box from "@modelscript/editor/internal/Box";
 import {
   BeakerIcon,
   CheckCircleFillIcon,
+  CheckIcon,
+  CopyIcon,
+  CpuIcon,
+  DownloadIcon,
   FileCodeIcon,
   GraphIcon,
   LinkExternalIcon,
@@ -27,8 +31,25 @@ const API_BASE = API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 
 export type DomainSweepTier = "1A" | "1B" | "2A" | "2B" | "2C" | "3";
 export type DoEStrategy = "lhs" | "sobol" | "grid" | "random";
+export type PolyglotExecutionMode = "local" | "cluster-array";
 export type ShardStatus = "pending" | "queued" | "running" | "completed" | "failed" | "cancelled";
 export type SweepStatus = "queued" | "running" | "completed" | "partial_success" | "failed" | "cancelled";
+
+export interface PolyglotSurrogateResult {
+  success?: boolean | undefined;
+  modelName?: string | undefined;
+  packageName?: string | undefined;
+  modelicaCode: string;
+  metrics?:
+    | {
+        capturedEnergy?: number | undefined;
+        numModes?: number | undefined;
+        r2?: number | undefined;
+        fieldRrmse?: number | undefined;
+        maxPointwiseError?: number | undefined;
+      }
+    | undefined;
+}
 
 export interface SweepParameterSpec {
   name: string;
@@ -457,6 +478,7 @@ export const PolyglotSweepDashboard: React.FC = () => {
   // Sweep configuration state
   const [title, setTitle] = useState<string>("");
   const [strategy, setStrategy] = useState<DoEStrategy>("lhs");
+  const [executionMode, setExecutionMode] = useState<PolyglotExecutionMode>("local");
   const [sampleCount, setSampleCount] = useState<number>(24);
   const [shardSize, setShardSize] = useState<number>(8);
   const [maxParallelShards, setMaxParallelShards] = useState<number>(4);
@@ -472,6 +494,12 @@ export const PolyglotSweepDashboard: React.FC = () => {
   const [summary, setSummary] = useState<ReducedSweepSummary | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState<boolean>(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  // Surrogate ROM training state
+  const [isTrainingSurrogate, setIsTrainingSurrogate] = useState<boolean>(false);
+  const [surrogateError, setSurrogateError] = useState<string | null>(null);
+  const [surrogateResult, setSurrogateResult] = useState<PolyglotSurrogateResult | null>(null);
+  const [surrogateCopied, setSurrogateCopied] = useState<boolean>(false);
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -798,6 +826,9 @@ export const PolyglotSweepDashboard: React.FC = () => {
     setExecutionError(null);
     setSummary(null);
     setSummaryError(null);
+    setSurrogateResult(null);
+    setSurrogateError(null);
+    setSurrogateCopied(false);
     setProgressPercent(0);
     setIsSubmitting(true);
 
@@ -844,7 +875,8 @@ export const PolyglotSweepDashboard: React.FC = () => {
         {
           method: "POST",
           credentials: "include",
-          headers: getCsrfHeaders(),
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ executionMode }),
         },
       );
       if (!execRes.ok) {
@@ -858,6 +890,69 @@ export const PolyglotSweepDashboard: React.FC = () => {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleTrainSurrogate = async () => {
+    if (!sweepState) return;
+    setIsTrainingSurrogate(true);
+    setSurrogateError(null);
+    setSurrogateCopied(false);
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/v1/cae/sweeps/polyglot/${encodeURIComponent(sweepState.sweepId)}/train-surrogate`,
+        {
+          method: "POST",
+          credentials: "include",
+          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({}),
+        },
+      );
+      if (!res.ok) {
+        throw new Error(await readApiError(res, "Failed to train surrogate ROM"));
+      }
+      const data = (await res.json()) as PolyglotSurrogateResult;
+      const inferredFromCode =
+        typeof data.modelicaCode === "string"
+          ? data.modelicaCode.match(/^\s*model\s+([A-Za-z_][A-Za-z0-9_]*)/m)?.[1]
+          : undefined;
+      const resolvedModelName =
+        (typeof data.modelName === "string" && data.modelName.trim()) ||
+        inferredFromCode ||
+        `Surrogate_${sweepState.templateId.replace(/[^A-Za-z0-9_]/g, "_")}_${sweepState.sweepId.slice(0, 8)}`;
+      setSurrogateResult({
+        ...data,
+        modelName: resolvedModelName,
+      });
+    } catch (err) {
+      setSurrogateError(err instanceof Error ? err.message : "Failed to train surrogate ROM.");
+    } finally {
+      setIsTrainingSurrogate(false);
+    }
+  };
+
+  const handleCopySurrogateCode = async () => {
+    if (!surrogateResult?.modelicaCode) return;
+    try {
+      await navigator.clipboard.writeText(surrogateResult.modelicaCode);
+      setSurrogateCopied(true);
+      setTimeout(() => setSurrogateCopied(false), 2000);
+    } catch {
+      setSurrogateError("Failed to copy Modelica surrogate code to clipboard.");
+    }
+  };
+
+  const handleDownloadSurrogateCode = () => {
+    if (!surrogateResult?.modelicaCode) return;
+    const fileBase = (surrogateResult.modelName || "SurrogateROM").replace(/[^A-Za-z0-9._-]/g, "_");
+    const blob = new Blob([surrogateResult.modelicaCode], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${fileBase}.mo`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
   };
 
   const handleCancelSweep = async () => {
@@ -1290,6 +1385,22 @@ export const PolyglotSweepDashboard: React.FC = () => {
                 onChange={(e) => setMaxParallelShards(Math.max(1, Number(e.target.value) || 1))}
               />
             </Box>
+
+            <Box display="flex" flexDirection="column" gap={1}>
+              <label htmlFor="polyglot-sweep-execution-mode">
+                <Text fontSize="12px" fontWeight="bold" color="var(--ms-text-2)">
+                  Execution Mode
+                </Text>
+              </label>
+              <StyledSelect
+                id="polyglot-sweep-execution-mode"
+                value={executionMode}
+                onChange={(e) => setExecutionMode(e.target.value as PolyglotExecutionMode)}
+              >
+                <option value="local">Local / Live Domain Runners</option>
+                <option value="cluster-array">Cluster Array (Slurm / K8s)</option>
+              </StyledSelect>
+            </Box>
           </FormGrid>
 
           {executionError && <Flash variant="danger">{executionError}</Flash>}
@@ -1407,17 +1518,30 @@ export const PolyglotSweepDashboard: React.FC = () => {
                 5. Sweep Results &amp; Metric Distribution
               </Text>
             </Box>
-            <a
-              href={`${API_BASE}/api/v1/cae/sweeps/polyglot/${encodeURIComponent(sweepState.sweepId)}/report.html`}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ textDecoration: "none" }}
-            >
-              <Button size="small" leadingVisual={LinkExternalIcon}>
-                Open HTML Report
+            <Box display="flex" alignItems="center" gap={2} flexWrap="wrap">
+              <Button
+                size="small"
+                variant="primary"
+                leadingVisual={CpuIcon}
+                disabled={isTrainingSurrogate}
+                onClick={() => void handleTrainSurrogate()}
+              >
+                {isTrainingSurrogate ? "Training Surrogate ROM..." : "Train Surrogate ROM"}
               </Button>
-            </a>
+              <a
+                href={`${API_BASE}/api/v1/cae/sweeps/polyglot/${encodeURIComponent(sweepState.sweepId)}/report.html`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none" }}
+              >
+                <Button size="small" leadingVisual={LinkExternalIcon}>
+                  Open HTML Report
+                </Button>
+              </a>
+            </Box>
           </Box>
+
+          {surrogateError && <Flash variant="danger">{surrogateError}</Flash>}
 
           {isLoadingSummary ? (
             <Text fontSize="13px" color="var(--ms-text-2)">
@@ -1490,6 +1614,52 @@ export const PolyglotSweepDashboard: React.FC = () => {
               </Box>
             </Box>
           ) : null}
+
+          {surrogateResult && (
+            <Box
+              p={3}
+              borderRadius="10px"
+              border="1px solid var(--ms-border)"
+              bg="var(--ms-bg)"
+              display="flex"
+              flexDirection="column"
+              gap={2}
+            >
+              <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={2}>
+                <Box display="flex" alignItems="center" gap={2} flexWrap="wrap">
+                  <CpuIcon size={16} />
+                  <Text fontWeight="bold" fontSize="13px">
+                    Trained Surrogate ROM: {surrogateResult.modelName}
+                  </Text>
+                  {typeof surrogateResult.metrics?.r2 === "number" && (
+                    <BadgePill $tone="success">R² = {surrogateResult.metrics.r2.toFixed(4)}</BadgePill>
+                  )}
+                  {typeof surrogateResult.metrics?.numModes === "number" && (
+                    <BadgePill $tone="accent">{surrogateResult.metrics.numModes} modes</BadgePill>
+                  )}
+                </Box>
+                <Box display="flex" gap={2} flexWrap="wrap">
+                  <Button
+                    size="small"
+                    leadingVisual={surrogateCopied ? CheckIcon : CopyIcon}
+                    onClick={() => void handleCopySurrogateCode()}
+                  >
+                    {surrogateCopied ? "Copied" : "Copy Modelica"}
+                  </Button>
+                  <Button size="small" leadingVisual={DownloadIcon} onClick={handleDownloadSurrogateCode}>
+                    Download .mo
+                  </Button>
+                </Box>
+              </Box>
+
+              <StyledTextarea
+                readOnly
+                value={surrogateResult.modelicaCode}
+                aria-label="Trained Surrogate ROM Modelica Code"
+                style={{ minHeight: "180px" }}
+              />
+            </Box>
+          )}
         </SectionCard>
       )}
     </Box>

@@ -128,6 +128,7 @@ const WorkspacePage = lazyWithRetry(() => import("./pages/WorkspacePage"));
 const SpaceChatPage = lazyWithRetry(() => import("./pages/SpaceChatPage"));
 const NamespaceItemPage = lazyWithRetry(() => import("./pages/NamespaceItemPage"));
 const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"));
+const ScadaConsolePage = lazyWithRetry(() => import("./pages/ScadaConsolePage"));
 
 function isModelScriptRoute(pathname: string): boolean {
   return /^\/(?:embed\/)?(?:editor|modelscript|sketch|modelscript)(?:\/|$)/.test(pathname);
@@ -635,6 +636,7 @@ function App() {
                     <Route path="/editor" element={<ModelScriptEditorPage />} />
                     <Route path="/canvas" element={<SpatialCanvasPage />} />
                     <Route path="/canvas/:boardId" element={<SpatialCanvasPage />} />
+                    <Route path="/scada" element={<ScadaConsolePage />} />
                     <Route path="/solutions/:username/:slug" element={<SolutionPage />} />
 
                     {/* Social shell routes */}

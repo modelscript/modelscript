@@ -110,6 +110,12 @@ export const UNIQUE_EXT_TO_SLUG: Record<string, string> = {
   ".pol": "plscadd",
   ".loa": "plscadd",
   ".plscadd": "plscadd",
+  ".dbc": "can-dbc",
+  ".mf4": "mdf4",
+  ".mdf": "mdf4",
+  ".mcap": "mcap",
+  ".osi": "asam-osi",
+  ".osi.json": "asam-osi",
 };
 
 const CONTENT_PATTERNS: ReadonlyArray<{
@@ -273,6 +279,23 @@ const CONTENT_PATTERNS: ReadonlyArray<{
     test: (s) => /^\s*#include\s+[<"][^">]+[>"]/m.test(s) && /\bint\s+main\s*\(/.test(s),
     match: { slug: "c", reason: "C translation unit" },
   },
+  // Automotive bus, measurement & perception formats
+  {
+    test: (s) => /(?:^|\s)BO_\s+\d+/.test(s) && /(?:^|\s)SG_\s+/.test(s),
+    match: { slug: "can-dbc", reason: "Vector CAN DBC message & signal definitions" },
+  },
+  {
+    test: (s) => s.includes("hostVehicleId") && s.includes("movingObjects"),
+    match: { slug: "asam-osi", reason: "ASAM OSI 3.x GroundTruth JSON" },
+  },
+  {
+    test: (s) => s.startsWith("MDF     "),
+    match: { slug: "mdf4", reason: "ASAM MDF4 file header" },
+  },
+  {
+    test: (s) => s.startsWith("\x89MCAP0\r\n"),
+    match: { slug: "mcap", reason: "MCAP magic header" },
+  },
 ];
 
 export function detectPolyglotLanguage(content: string, fileName?: string): DetectedLanguageMatch | null {
@@ -286,6 +309,12 @@ export function detectPolyglotLanguage(content: string, fileName?: string): Dete
   }
 
   if (fileName) {
+    const lowerName = fileName.toLowerCase();
+    for (const [ext, slug] of Object.entries(UNIQUE_EXT_TO_SLUG)) {
+      if (ext.indexOf(".", 1) !== -1 && lowerName.endsWith(ext)) {
+        return { slug, reason: `File extension ${ext}` };
+      }
+    }
     const extIdx = fileName.lastIndexOf(".");
     if (extIdx >= 0) {
       const ext = fileName.slice(extIdx).toLowerCase();

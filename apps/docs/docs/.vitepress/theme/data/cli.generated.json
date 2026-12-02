@@ -976,6 +976,56 @@
     "subcommands": []
   },
   {
+    "name": "billing",
+    "specs": [
+      "billing <action>"
+    ],
+    "aliases": [],
+    "describe": "Inspect compute credit wallet, usage, transactions, and billing summary",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: wallet | usage | transactions | summary",
+        "choices": [
+          "wallet",
+          "usage",
+          "transactions",
+          "summary"
+        ]
+      }
+    ],
+    "options": [
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of transactions to fetch (for transactions)"
+      },
+      {
+        "name": "offset",
+        "aliases": [],
+        "type": "number",
+        "description": "Pagination offset (for transactions)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "btx",
     "specs": [
       "btx <action> [target]"
@@ -1102,6 +1152,52 @@
         "aliases": [],
         "type": "string",
         "description": "Header include directive name for Modelica external annotation"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "cae",
+    "specs": [
+      "cae <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Inspect CAE compute profiles, cluster status, HPC jobs, and parametric sweeps (profiles, status, jobs, job, sweeps, cancel)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: profiles | status | jobs | job | sweeps | cancel",
+        "choices": [
+          "profiles",
+          "status",
+          "jobs",
+          "job",
+          "sweeps",
+          "cancel"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "CAE Job ID (for job, cancel)"
+      }
+    ],
+    "options": [
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -1313,6 +1409,111 @@
         "type": "string",
         "description": "Solver algorithm for solve action: nr, helm, dc-opf, ac-opf",
         "default": "ac-opf"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "ci",
+    "specs": [
+      "ci <action> [paths..]"
+    ],
+    "aliases": [],
+    "describe": "Run headless polyglot CI/CD verification gates, SARIF/JUnit/dossier reports, and air-gap bundles (gate, airgap-bundle)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "CI action to execute: gate | airgap-bundle | verify-dossier",
+        "choices": [
+          "gate",
+          "airgap-bundle",
+          "verify-dossier"
+        ]
+      },
+      {
+        "name": "paths",
+        "aliases": [],
+        "type": "string",
+        "description": "Model files, directories, or dossier JSON file (for verify-dossier)",
+        "array": true,
+        "default": []
+      }
+    ],
+    "options": [
+      {
+        "name": "config",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to CI gate configuration file (default: modelscript.ci.json)"
+      },
+      {
+        "name": "preset",
+        "aliases": [],
+        "type": "string",
+        "description": "Preset profile: gate domain (power-grid, mbse, pcb, pipeline, aerospace, medical) or airgap-bundle (stdlib-core)"
+      },
+      {
+        "name": "sarif",
+        "aliases": [],
+        "type": "string",
+        "description": "Write SARIF 2.1.0 diagnostic report to path"
+      },
+      {
+        "name": "junit",
+        "aliases": [],
+        "type": "string",
+        "description": "Write JUnit XML test report to path"
+      },
+      {
+        "name": "dossier",
+        "aliases": [],
+        "type": "string",
+        "description": "Path to verification dossier JSON (output for gate, input for verify-dossier)"
+      },
+      {
+        "name": "strict",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Enforce strict gate checks (treat warnings as failures)"
+      },
+      {
+        "name": "fail-on-warning",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Exit non-zero if any warning diagnostics are emitted"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON output to stdout",
+        "default": false
+      },
+      {
+        "name": "source",
+        "aliases": [],
+        "type": "string",
+        "description": "Source directory for airgap-bundle"
+      },
+      {
+        "name": "out",
+        "aliases": [],
+        "type": "string",
+        "description": "Output directory for airgap-bundle"
+      },
+      {
+        "name": "public-key",
+        "aliases": [],
+        "type": "string",
+        "description": "Ed25519 public key PEM path (or inline PEM) for verify-dossier"
+      },
+      {
+        "name": "print-html",
+        "aliases": [],
+        "type": "string",
+        "description": "Write zero-CDN printable HTML dossier to path during verify-dossier"
       }
     ],
     "subcommands": []
@@ -2196,6 +2397,55 @@
         "aliases": [],
         "type": "string",
         "description": "Admin password for step-up sudo verification (or set MODELSCRIPT_SUDO_PASSWORD)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "dbc",
+    "specs": [
+      "dbc <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "Inspect, lint, lower to DAE, and export Vector CAN / CAN-FD signal databases (.dbc)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: inspect | summary | lint | to-dae | to-arxml | to-modelica",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "to-dae",
+          "to-arxml",
+          "to-modelica"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Input Vector CAN DBC file(s) (.dbc)",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output destination file path"
+      },
+      {
+        "name": "baudrate",
+        "aliases": [],
+        "type": "number",
+        "description": "Override CAN bus baudrate [bps] for bus utilization checks"
       }
     ],
     "subcommands": []
@@ -5922,6 +6172,13 @@
         ],
         "options": [
           {
+            "name": "max-skew",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum differential pair length skew in mm (K5002)",
+            "default": 0.5
+          },
+          {
             "name": "format",
             "aliases": [
               "f"
@@ -6028,6 +6285,33 @@
         ],
         "options": [
           {
+            "name": "project",
+            "aliases": [
+              "p"
+            ],
+            "type": "string",
+            "description": "Optional path to .kicad_pro project file (auto-detected if sibling exists)"
+          },
+          {
+            "name": "dru",
+            "aliases": [],
+            "type": "string",
+            "description": "Optional path to .kicad_dru custom rules file (auto-detected if sibling exists)"
+          },
+          {
+            "name": "max-skew",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum differential pair length skew in mm (K5002)",
+            "default": 0.5
+          },
+          {
+            "name": "solder-mask-bridge",
+            "aliases": [],
+            "type": "number",
+            "description": "Minimum solder mask bridge/web width between adjacent same-layer pads in mm"
+          },
+          {
             "name": "format",
             "aliases": [
               "f"
@@ -6038,6 +6322,1235 @@
               "json"
             ],
             "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "verify",
+        "specs": [
+          "verify <file>"
+        ],
+        "aliases": [],
+        "describe": "Run Nelson-Oppen 8-corner formal ECAD verification and repair synthesis on a .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "target-z0",
+            "aliases": [],
+            "type": "number",
+            "description": "Target single-ended characteristic impedance in ohm"
+          },
+          {
+            "name": "z0-tol",
+            "aliases": [],
+            "type": "number",
+            "description": "Allowed Z0 tolerance in ohm"
+          },
+          {
+            "name": "max-skew",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum differential pair length skew in mm"
+          },
+          {
+            "name": "max-crosstalk",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum allowed NEXT crosstalk coefficient"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "repair",
+        "specs": [
+          "repair <file>"
+        ],
+        "aliases": [],
+        "describe": "Run closed-loop CEGIS auto-repair on a KiCad .kicad_pcb board and certify against DRC/formal specs",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output repaired .kicad_pcb path"
+          },
+          {
+            "name": "target-z0",
+            "aliases": [],
+            "type": "number",
+            "description": "Target single-ended impedance in ohm"
+          },
+          {
+            "name": "z0-tol",
+            "aliases": [],
+            "type": "number",
+            "description": "Impedance tolerance band in ohm"
+          },
+          {
+            "name": "max-skew",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum differential pair skew in mm"
+          },
+          {
+            "name": "max-crosstalk",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum NEXT crosstalk coupling ratio"
+          },
+          {
+            "name": "min-trace-width",
+            "aliases": [],
+            "type": "number",
+            "description": "Minimum DRC copper trace width floor in mm"
+          },
+          {
+            "name": "max-iterations",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum CEGIS repair iterations"
+          },
+          {
+            "name": "pour-zones",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Pour unpoured copper zones during repair",
+            "default": true
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "autoroute",
+        "specs": [
+          "autoroute <file>"
+        ],
+        "aliases": [],
+        "describe": "Run multi-layer PathFinder negotiated-congestion autorouting on a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output routed .kicad_pcb path"
+          },
+          {
+            "name": "grid-step",
+            "aliases": [],
+            "type": "number",
+            "description": "Routing grid step in mm (default: 0.25)"
+          },
+          {
+            "name": "max-iterations",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum PathFinder congestion iterations (default: 16)"
+          },
+          {
+            "name": "track-width",
+            "aliases": [],
+            "type": "number",
+            "description": "Routed track width in mm (default: 0.25)"
+          },
+          {
+            "name": "via-diameter",
+            "aliases": [],
+            "type": "number",
+            "description": "Via outer pad diameter in mm (default: 0.6)"
+          },
+          {
+            "name": "via-drill",
+            "aliases": [],
+            "type": "number",
+            "description": "Via drill hole diameter in mm (default: 0.3)"
+          },
+          {
+            "name": "clearance",
+            "aliases": [],
+            "type": "number",
+            "description": "Minimum copper clearance in mm (default: 0.2)"
+          },
+          {
+            "name": "layers",
+            "aliases": [],
+            "type": "string",
+            "description": "Comma-separated copper layers (e.g. F.Cu,B.Cu)"
+          },
+          {
+            "name": "nets",
+            "aliases": [],
+            "type": "string",
+            "description": "Comma-separated net names to route"
+          },
+          {
+            "name": "skip-routed",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Skip nets that already have routed tracks",
+            "default": false
+          },
+          {
+            "name": "preserve-existing",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Preserve existing board tracks and vias as obstacles",
+            "default": true
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "supply-chain",
+        "specs": [
+          "supply-chain <file>"
+        ],
+        "aliases": [],
+        "describe": "Enrich KiCad BOM with distributor pricing, stock, JLCPCB feeder fees, and supply-chain risks",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "quantity",
+            "aliases": [
+              "q"
+            ],
+            "type": "number",
+            "description": "Board build quantity for price breaks and stock checks",
+            "default": 1
+          },
+          {
+            "name": "jlcpcb-csv",
+            "aliases": [],
+            "type": "string",
+            "description": "Output path for JLCPCB BOM CSV"
+          },
+          {
+            "name": "digikey-csv",
+            "aliases": [],
+            "type": "string",
+            "description": "Output path for DigiKey BOM CSV"
+          },
+          {
+            "name": "extended-fees",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Include JLCPCB Extended feeder fees",
+            "default": true
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "via-em",
+        "specs": [
+          "via-em <file>"
+        ],
+        "aliases": [],
+        "describe": "Run 3D full-wave via discontinuity & stub resonance EM audit on a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "nyquist",
+            "aliases": [],
+            "type": "number",
+            "description": "Nyquist frequency in GHz",
+            "default": 5
+          },
+          {
+            "name": "nets",
+            "aliases": [],
+            "type": "string",
+            "description": "Comma-separated signal net names to analyze"
+          },
+          {
+            "name": "s2p-output",
+            "aliases": [],
+            "type": "string",
+            "description": "Optional Touchstone v1 (.s2p) output path for the first critical or analyzed via"
+          },
+          {
+            "name": "strict",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Exit with code 1 if any critical vias are detected",
+            "default": false
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "constraints",
+        "specs": [
+          "constraints <file>"
+        ],
+        "aliases": [],
+        "describe": "Audit high-speed net-class, impedance, diff-pair skew, match-group, and XSignal delay constraints on a .kicad_pcb",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "constraints",
+            "aliases": [
+              "c"
+            ],
+            "type": "string",
+            "description": "Path to HighSpeedConstraintSet JSON file"
+          },
+          {
+            "name": "target-z0",
+            "aliases": [],
+            "type": "number",
+            "description": "Default single-ended impedance target in ohm (when no JSON provided)"
+          },
+          {
+            "name": "z0-tol",
+            "aliases": [],
+            "type": "number",
+            "description": "Single-ended impedance tolerance in ohm"
+          },
+          {
+            "name": "max-skew",
+            "aliases": [],
+            "type": "number",
+            "description": "Default max diff-pair skew in mm"
+          },
+          {
+            "name": "strict",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Exit non-zero when constraint violations exist",
+            "default": false
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "ibis",
+        "specs": [
+          "ibis <ibisFile>"
+        ],
+        "aliases": [],
+        "describe": "Simulate a high-speed PCB channel eye diagram using a clean-room IBIS (.ibs) buffer model",
+        "positionals": [
+          {
+            "name": "ibisFile",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .ibs IBIS file"
+          }
+        ],
+        "options": [
+          {
+            "name": "driver",
+            "aliases": [],
+            "type": "string",
+            "description": "Driver [Model] name"
+          },
+          {
+            "name": "receiver",
+            "aliases": [],
+            "type": "string",
+            "description": "Optional receiver [Model] name"
+          },
+          {
+            "name": "corner",
+            "aliases": [],
+            "type": "string",
+            "description": "PVT corner",
+            "choices": [
+              "typ",
+              "min",
+              "max"
+            ],
+            "default": "typ"
+          },
+          {
+            "name": "rate",
+            "aliases": [],
+            "type": "number",
+            "description": "Data rate in Gbps",
+            "default": 5
+          },
+          {
+            "name": "length",
+            "aliases": [],
+            "type": "number",
+            "description": "Channel trace length in mm",
+            "default": 40
+          },
+          {
+            "name": "z0",
+            "aliases": [],
+            "type": "number",
+            "description": "Channel characteristic impedance in ohm",
+            "default": 50
+          },
+          {
+            "name": "loss",
+            "aliases": [],
+            "type": "number",
+            "description": "Attenuation in dB/mm at 10 GHz"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "pkg-index",
+        "specs": [
+          "pkg-index [dir]"
+        ],
+        "aliases": [],
+        "describe": "Discover & index KiCad libraries installed as ModelScript packages (.modelscript/packages + modelscript.yaml)",
+        "positionals": [
+          {
+            "name": "dir",
+            "aliases": [],
+            "type": "string",
+            "description": "Workspace directory (default: cwd)"
+          }
+        ],
+        "options": [
+          {
+            "name": "query",
+            "aliases": [
+              "q"
+            ],
+            "type": "string",
+            "description": "Optional search filter string"
+          },
+          {
+            "name": "kind",
+            "aliases": [],
+            "type": "string",
+            "choices": [
+              "all",
+              "symbol",
+              "footprint",
+              "model3d"
+            ],
+            "default": "all"
+          },
+          {
+            "name": "include-system",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Also scan standard system KiCad directories",
+            "default": false
+          },
+          {
+            "name": "sym-table-out",
+            "aliases": [],
+            "type": "string",
+            "description": "Write generated sym-lib-table path"
+          },
+          {
+            "name": "fp-table-out",
+            "aliases": [],
+            "type": "string",
+            "description": "Write generated fp-lib-table path"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "panelize",
+        "specs": [
+          "panelize <file>"
+        ],
+        "aliases": [],
+        "describe": "Tile a KiCad .kicad_pcb board into an N×M manufacturing panel with V-score or mouse-bites, tooling holes, and fiducials",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "rows",
+            "aliases": [
+              "r"
+            ],
+            "type": "number",
+            "description": "Number of panel rows",
+            "default": 2
+          },
+          {
+            "name": "cols",
+            "aliases": [
+              "c"
+            ],
+            "type": "number",
+            "description": "Number of panel columns",
+            "default": 2
+          },
+          {
+            "name": "style",
+            "aliases": [],
+            "type": "string",
+            "description": "Board separation style",
+            "choices": [
+              "v-score",
+              "mouse-bites"
+            ],
+            "default": "v-score"
+          },
+          {
+            "name": "rail-width",
+            "aliases": [],
+            "type": "number",
+            "description": "Breakaway edge rail width in mm (default: 5.0)"
+          },
+          {
+            "name": "gap",
+            "aliases": [],
+            "type": "number",
+            "description": "Inter-board spacing in mm"
+          },
+          {
+            "name": "rotate-alternate",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Rotate alternate rows by 180 degrees",
+            "default": false
+          },
+          {
+            "name": "output-dir",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output directory for panelized Gerber & Excellon files"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "fab-drawing",
+        "specs": [
+          "fab-drawing <file>"
+        ],
+        "aliases": [],
+        "describe": "Generate IPC-6012 Fabrication Drawing & IPC-A-610 Assembly Drawing SVGs from a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "title",
+            "aliases": [],
+            "type": "string",
+            "description": "Title block board/drawing name"
+          },
+          {
+            "name": "revision",
+            "aliases": [],
+            "type": "string",
+            "description": "Drawing revision (e.g. A1)"
+          },
+          {
+            "name": "ipc-class",
+            "aliases": [],
+            "type": "string",
+            "description": "IPC-6012 fabrication class",
+            "choices": [
+              "Class 2",
+              "Class 3"
+            ],
+            "default": "Class 2"
+          },
+          {
+            "name": "fab-output",
+            "aliases": [],
+            "type": "string",
+            "description": "Output SVG path for Fabrication Drawing (Sheet 1/2)"
+          },
+          {
+            "name": "assembly-output",
+            "aliases": [],
+            "type": "string",
+            "description": "Output SVG path for Assembly Drawing (Sheet 2/2)"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "eco",
+        "specs": [
+          "eco <schematic> <pcb>"
+        ],
+        "aliases": [],
+        "describe": "Compute schematic-to-PCB ECO delta, build TGG correspondences, and optionally apply ECO to PCB",
+        "positionals": [
+          {
+            "name": "schematic",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_sch"
+          },
+          {
+            "name": "pcb",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output .kicad_pcb path after applying ECO"
+          },
+          {
+            "name": "modelica-prefix",
+            "aliases": [],
+            "type": "string",
+            "description": "Prefix for projected Modelica parameter bindings"
+          },
+          {
+            "name": "json",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Output JSON summary",
+            "default": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "touchstone",
+        "specs": [
+          "touchstone <file>"
+        ],
+        "aliases": [],
+        "describe": "Export 2-port (.s2p) or 4-port (.s4p) Touchstone S-parameters from a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "net-a",
+            "aliases": [],
+            "type": "string",
+            "description": "Primary signal net name"
+          },
+          {
+            "name": "net-b",
+            "aliases": [],
+            "type": "string",
+            "description": "Coupled victim/aggressor net name for 4-port .s4p export"
+          },
+          {
+            "name": "zref",
+            "aliases": [],
+            "type": "number",
+            "description": "Port reference impedance in ohm"
+          },
+          {
+            "name": "fstart",
+            "aliases": [],
+            "type": "number",
+            "description": "Start frequency in Hz"
+          },
+          {
+            "name": "fstop",
+            "aliases": [],
+            "type": "number",
+            "description": "Stop frequency in Hz"
+          },
+          {
+            "name": "points",
+            "aliases": [],
+            "type": "number",
+            "description": "Number of frequency points"
+          },
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output .s2p or .s4p Touchstone file path"
+          },
+          {
+            "name": "json",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Output JSON summary",
+            "default": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "thermal",
+        "specs": [
+          "thermal <file>"
+        ],
+        "aliases": [],
+        "describe": "Solve coupled 2D steady-state electro-thermal co-simulation on a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "ambient",
+            "aliases": [],
+            "type": "number",
+            "description": "Ambient temperature in deg C"
+          },
+          {
+            "name": "current",
+            "aliases": [],
+            "type": "number",
+            "description": "Default signal net current in A"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "stl",
+        "specs": [
+          "stl <file>"
+        ],
+        "aliases": [],
+        "describe": "Verify post-layout SI/PI transient waveforms against Signal Temporal Logic (STL) specs",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "drive-v",
+            "aliases": [],
+            "type": "number",
+            "description": "Signal driver voltage in V"
+          },
+          {
+            "name": "min-high-v",
+            "aliases": [],
+            "type": "number",
+            "description": "Minimum settled signal high voltage in V"
+          },
+          {
+            "name": "max-overshoot-v",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum allowed signal overshoot voltage in V"
+          },
+          {
+            "name": "power-v",
+            "aliases": [],
+            "type": "number",
+            "description": "Nominal PDN supply voltage in V"
+          },
+          {
+            "name": "max-droop-v",
+            "aliases": [],
+            "type": "number",
+            "description": "Maximum allowed PDN voltage droop in V"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "pretty",
+              "json"
+            ],
+            "default": "pretty"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "dataset",
+        "specs": [
+          "dataset <file>"
+        ],
+        "aliases": [],
+        "describe": "Compile a KiCad multi-domain training hypergraph or synthetic fault-repair dataset",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "mode",
+            "aliases": [],
+            "type": "string",
+            "description": "Dataset generation mode",
+            "choices": [
+              "hypergraph",
+              "fault-repair"
+            ],
+            "default": "hypergraph"
+          },
+          {
+            "name": "schematic",
+            "aliases": [],
+            "type": "string",
+            "description": "Optional paired .kicad_sch path for hypergraph sch_pcb_link edges"
+          },
+          {
+            "name": "seed",
+            "aliases": [],
+            "type": "number",
+            "description": "Deterministic PRNG seed for fault-repair dataset generation"
+          },
+          {
+            "name": "count",
+            "aliases": [],
+            "type": "number",
+            "description": "Number of synthetic fault-repair samples to generate"
+          },
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output JSON file path"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "fill-zones",
+        "specs": [
+          "fill-zones <file>"
+        ],
+        "aliases": [],
+        "describe": "Pour unpoured copper zones (.Cu) on a KiCad .kicad_pcb board with clearances and thermal reliefs",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output .kicad_pcb path for the poured board"
+          },
+          {
+            "name": "clearance",
+            "aliases": [],
+            "type": "number",
+            "description": "Zone clearance override in mm"
+          },
+          {
+            "name": "keep-islands",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Keep isolated copper islands not anchored to the zone net",
+            "default": false
+          },
+          {
+            "name": "json",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Output JSON summary",
+            "default": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "plot",
+        "specs": [
+          "plot <file>"
+        ],
+        "aliases": [],
+        "describe": "Render a KiCad .kicad_pcb board or .kicad_sch schematic to SVG",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb or .kicad_sch"
+          }
+        ],
+        "options": [
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output SVG file path"
+          },
+          {
+            "name": "theme",
+            "aliases": [],
+            "type": "string",
+            "description": "SVG color theme",
+            "choices": [
+              "dark",
+              "light"
+            ],
+            "default": "dark"
+          },
+          {
+            "name": "width",
+            "aliases": [],
+            "type": "number",
+            "description": "SVG viewport width in px"
+          },
+          {
+            "name": "height",
+            "aliases": [],
+            "type": "number",
+            "description": "SVG viewport height in px"
+          },
+          {
+            "name": "show-courtyards",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Include F.CrtYd/B.CrtYd courtyard boxes",
+            "default": false
+          },
+          {
+            "name": "silkscreen",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Include silkscreen layer graphics and reference designators",
+            "default": true
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "bom",
+        "specs": [
+          "bom <file>"
+        ],
+        "aliases": [],
+        "describe": "Extract Bill of Materials (BOM) from a KiCad .kicad_pcb or .kicad_sch file",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb or .kicad_sch"
+          }
+        ],
+        "options": [
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "csv",
+              "json"
+            ],
+            "default": "csv"
+          },
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output BOM file path"
+          },
+          {
+            "name": "exclude-dnp",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Exclude Do-Not-Populate (DNP) components",
+            "default": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "pos",
+        "specs": [
+          "pos <file>"
+        ],
+        "aliases": [],
+        "describe": "Export Pick-and-Place (POS) centroid table from a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "type": "string",
+            "choices": [
+              "csv",
+              "json"
+            ],
+            "default": "csv"
+          },
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Output pick-and-place file path"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "gerber",
+        "specs": [
+          "gerber <file>"
+        ],
+        "aliases": [],
+        "describe": "Generate RS-274X Gerber and Excellon drill manufacturing files from a KiCad .kicad_pcb board",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .kicad_pcb"
+          }
+        ],
+        "options": [
+          {
+            "name": "output-dir",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Directory to write generated Gerber/Excellon files"
+          },
+          {
+            "name": "json",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Output JSON manifest summary",
+            "default": false
           }
         ],
         "subcommands": []
@@ -6820,6 +8333,152 @@
           "js"
         ],
         "default": "wasm"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "mcap",
+    "specs": [
+      "mcap <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "Inspect, lint, evaluate STL, mine OpenSCENARIO, and lower MCAP / ROS 2 logs (.mcap)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: inspect | summary | lint | to-dae | to-xosc | stl",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "to-dae",
+          "to-xosc",
+          "stl"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Input MCAP file(s) (.mcap)",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "signal",
+        "aliases": [],
+        "type": "string",
+        "description": "Target signal name for `stl` verification"
+      },
+      {
+        "name": "min",
+        "aliases": [],
+        "type": "number",
+        "description": "Minimum allowed signal threshold (Always >= min) for `stl`"
+      },
+      {
+        "name": "max",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum allowed signal threshold (Always <= max) for `stl`"
+      },
+      {
+        "name": "ego-topic",
+        "aliases": [],
+        "type": "string",
+        "description": "Override ego odometry/pose topic for `to-xosc`"
+      },
+      {
+        "name": "start-time",
+        "aliases": [],
+        "type": "number",
+        "description": "Scenario extraction start time in seconds for `to-xosc`"
+      },
+      {
+        "name": "end-time",
+        "aliases": [],
+        "type": "number",
+        "description": "Scenario extraction end time in seconds for `to-xosc`"
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output destination file path"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "mdf4",
+    "specs": [
+      "mdf4 <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "Inspect, lint, decode CAN frames, evaluate STL, and lower ASAM MDF4 logs (.mf4, .mdf)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: inspect | summary | lint | to-dae | decode-can | stl",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "to-dae",
+          "decode-can",
+          "stl"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Input MDF4 file(s) (.mf4, .mdf)",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "dbc",
+        "aliases": [],
+        "type": "string",
+        "description": "CAN DBC file (.dbc) for `decode-can` or CAN-decoded `stl` checks"
+      },
+      {
+        "name": "signal",
+        "aliases": [],
+        "type": "string",
+        "description": "Target signal name for `stl` verification"
+      },
+      {
+        "name": "min",
+        "aliases": [],
+        "type": "number",
+        "description": "Minimum allowed signal threshold (Always >= min) for `stl`"
+      },
+      {
+        "name": "max",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum allowed signal threshold (Always <= max) for `stl`"
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output destination file path"
       }
     ],
     "subcommands": []
@@ -7822,12 +9481,14 @@
         "name": "action",
         "aliases": [],
         "type": "string",
-        "description": "Action to perform (inspect, lint, simulate, to-dae, to-modelica)",
+        "description": "Action to perform (inspect, lint, simulate, falsify, prove, to-dae, to-modelica)",
         "choices": [
           "inspect",
           "summary",
           "lint",
           "simulate",
+          "falsify",
+          "prove",
           "to-dae",
           "to-modelica"
         ]
@@ -7848,7 +9509,7 @@
           "output"
         ],
         "type": "string",
-        "description": "Output file path (e.g. for Modelica export)"
+        "description": "Output file path (e.g. for Modelica export, counterexample .xosc, or proof manifest JSON)"
       },
       {
         "name": "duration",
@@ -7857,6 +9518,43 @@
         ],
         "type": "number",
         "description": "Simulation duration in seconds (default: 10.0)"
+      },
+      {
+        "name": "road",
+        "aliases": [],
+        "type": "string",
+        "description": "OpenDRIVE road network file (.xodr) to couple into simulation/verification"
+      },
+      {
+        "name": "param",
+        "aliases": [],
+        "type": "string",
+        "description": "Parameter domain for falsification (name=min:max)",
+        "array": true
+      },
+      {
+        "name": "max-evals",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum evaluations for STL falsification (default: 80)"
+      },
+      {
+        "name": "mu",
+        "aliases": [],
+        "type": "number",
+        "description": "Tire-road friction coefficient mu (default: 0.85)"
+      },
+      {
+        "name": "ego-speed",
+        "aliases": [],
+        "type": "string",
+        "description": "Ego speed range min:max (m/s) for ODD reachability proof"
+      },
+      {
+        "name": "gap",
+        "aliases": [],
+        "type": "string",
+        "description": "Initial gap range min:max (m) for ODD reachability proof"
       }
     ],
     "subcommands": []
@@ -8178,6 +9876,76 @@
     "subcommands": []
   },
   {
+    "name": "org",
+    "specs": [
+      "org <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Manage organizations and organization memberships (list, create, show, members, add-member)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: list | create | show | members | add-member",
+        "choices": [
+          "list",
+          "create",
+          "show",
+          "members",
+          "add-member"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Organization slug (required for create, show, members, add-member)"
+      }
+    ],
+    "options": [
+      {
+        "name": "name",
+        "aliases": [],
+        "type": "string",
+        "description": "Organization display name (for create)"
+      },
+      {
+        "name": "description",
+        "aliases": [],
+        "type": "string",
+        "description": "Organization description (for create)"
+      },
+      {
+        "name": "username",
+        "aliases": [],
+        "type": "string",
+        "description": "Username of member to add or update (for add-member)"
+      },
+      {
+        "name": "role",
+        "aliases": [],
+        "type": "string",
+        "description": "Member role: owner | maintainer | contributor (for add-member)",
+        "default": "contributor"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "oscal",
     "specs": [
       "oscal <action> [files..]"
@@ -8229,6 +9997,54 @@
           "xml"
         ],
         "default": "json"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "osi",
+    "specs": [
+      "osi <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "Inspect, lint, convert to OpenSCENARIO, and lower ASAM OSI 3.x traces (.osi, .osi.json)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: inspect | summary | lint | to-dae | to-xosc",
+        "choices": [
+          "inspect",
+          "summary",
+          "lint",
+          "to-dae",
+          "to-xosc"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Input ASAM OSI file(s) (.osi, .osi.json)",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "ego-name",
+        "aliases": [],
+        "type": "string",
+        "description": "Override ego entity name in `to-xosc` projection"
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output destination file path"
       }
     ],
     "subcommands": []
@@ -8498,96 +10314,78 @@
     "subcommands": []
   },
   {
-    "name": "pf",
+    "name": "pkg-admin",
     "specs": [
-      "pf <action> [files..]"
+      "pkg-admin <action> [target] [subtarget]"
     ],
     "aliases": [],
-    "describe": "Alias for 'powerfactory' command",
+    "describe": "Manage package collaborators and ownership transfers (collaborators, add-collaborator, rm-collaborator, transfer, transfers, accept-transfer, cancel-transfer)",
     "positionals": [
       {
         "name": "action",
         "aliases": [],
         "type": "string",
-        "description": "Action to perform (inspect, diagram, solve, fault, modes, dlr, harmonics, qdsl, opf, gridcode, to-psse, to-modelica)",
+        "description": "Action to perform: collaborators | add-collaborator | rm-collaborator | transfer | transfers | accept-transfer | cancel-transfer",
         "choices": [
-          "inspect",
-          "diagram",
-          "solve",
-          "fault",
-          "modes",
-          "dlr",
-          "harmonics",
-          "qdsl",
-          "opf",
-          "cable",
-          "reliability",
-          "scl",
-          "gridcode",
-          "to-psse",
-          "to-modelica"
+          "collaborators",
+          "add-collaborator",
+          "rm-collaborator",
+          "transfer",
+          "transfers",
+          "accept-transfer",
+          "cancel-transfer"
         ]
       },
       {
-        "name": "files",
+        "name": "target",
         "aliases": [],
         "type": "string",
-        "description": "PowerFactory file(s) to process (.dz, .pfd, .xml)",
-        "array": true
+        "description": "Package name (e.g. Modelica or @scope/pkg) or transfer ID"
+      },
+      {
+        "name": "subtarget",
+        "aliases": [],
+        "type": "string",
+        "description": "Collaborator user ID (for rm-collaborator)"
       }
     ],
     "options": [
       {
-        "name": "out",
-        "aliases": [
-          "o",
-          "output"
-        ],
-        "type": "string",
-        "description": "Output file path (e.g. for SVG diagram, PSS/E RAW, or Modelica code)"
-      },
-      {
-        "name": "formulation",
+        "name": "username",
         "aliases": [],
         "type": "string",
-        "description": "OPF mathematical formulation: 'dc' (linearized) or 'ac' (nonlinear)",
-        "choices": [
-          "dc",
-          "ac"
-        ],
-        "default": "dc"
+        "description": "Collaborator username (for add-collaborator)"
       },
       {
-        "name": "method",
+        "name": "user-id",
+        "aliases": [],
+        "type": "number",
+        "description": "Collaborator numeric user ID (for add-collaborator)"
+      },
+      {
+        "name": "permission",
         "aliases": [],
         "type": "string",
-        "description": "Small-signal eigensolver method: 'arnoldi' (sparse Krylov) or 'qr' (dense)",
-        "choices": [
-          "arnoldi",
-          "qr"
-        ],
-        "default": "arnoldi"
+        "description": "Collaborator permission: admin | write | read (for add-collaborator)"
       },
       {
-        "name": "temp",
+        "name": "to",
         "aliases": [],
-        "type": "number",
-        "description": "Ambient temperature for Dynamic Line Rating in degrees Celsius (default: 35)",
-        "default": 35
+        "type": "string",
+        "description": "Target username to transfer package ownership to (for transfer)"
       },
       {
-        "name": "wind",
+        "name": "api-url",
         "aliases": [],
-        "type": "number",
-        "description": "Wind speed for Dynamic Line Rating in m/s (default: 0.6)",
-        "default": 0.6
+        "type": "string",
+        "description": "ModelScript API server URL"
       },
       {
-        "name": "duration",
+        "name": "json",
         "aliases": [],
-        "type": "number",
-        "description": "Quasi-Dynamic simulation duration in hours (default: 24)",
-        "default": 24
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -8917,7 +10715,9 @@
     "specs": [
       "powerfactory <action> [files..]"
     ],
-    "aliases": [],
+    "aliases": [
+      "pf"
+    ],
     "describe": "Inspect, solve, lint, and visualize DIgSILENT PowerFactory models (.dz, .pfd, .xml)",
     "positionals": [
       {
@@ -9616,6 +11416,107 @@
     "subcommands": []
   },
   {
+    "name": "qualify",
+    "specs": [
+      "qualify <action>"
+    ],
+    "aliases": [],
+    "describe": "Classify ISO 26262 TCL (TI/TD) and generate ASIL-D / SOTIF tool qualification dossiers",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: classify | dossier",
+        "choices": [
+          "classify",
+          "dossier"
+        ]
+      }
+    ],
+    "options": [
+      {
+        "name": "ti",
+        "aliases": [],
+        "type": "string",
+        "description": "Tool Impact level (ISO 26262-8): TI1 | TI2",
+        "choices": [
+          "TI1",
+          "TI2"
+        ],
+        "default": "TI2"
+      },
+      {
+        "name": "td",
+        "aliases": [],
+        "type": "string",
+        "description": "Tool Error Detection level (ISO 26262-8): TD1 | TD2 | TD3",
+        "choices": [
+          "TD1",
+          "TD2",
+          "TD3"
+        ],
+        "default": "TD3"
+      },
+      {
+        "name": "asil",
+        "aliases": [],
+        "type": "string",
+        "description": "Target Automotive Safety Integrity Level: QM | ASIL_A | ASIL_B | ASIL_C | ASIL_D",
+        "choices": [
+          "QM",
+          "ASIL_A",
+          "ASIL_B",
+          "ASIL_C",
+          "ASIL_D"
+        ],
+        "default": "ASIL_D"
+      },
+      {
+        "name": "out",
+        "aliases": [
+          "o",
+          "output"
+        ],
+        "type": "string",
+        "description": "Output file path for generated report"
+      },
+      {
+        "name": "format",
+        "aliases": [
+          "f"
+        ],
+        "type": "string",
+        "description": "Output format: json | md",
+        "choices": [
+          "json",
+          "md"
+        ],
+        "default": "md"
+      },
+      {
+        "name": "sign-ed25519",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Cryptographically sign the dossier DigitalThreadProofManifest using Ed25519",
+        "default": false
+      },
+      {
+        "name": "tool-name",
+        "aliases": [],
+        "type": "string",
+        "description": "Override software tool name in qualification dossier"
+      },
+      {
+        "name": "tool-version",
+        "aliases": [],
+        "type": "string",
+        "description": "Override software tool version in qualification dossier"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "ran",
     "specs": [
       "ran <action> [files..]"
@@ -9782,6 +11683,57 @@
         "type": "number",
         "description": "Longitude in decimal degrees",
         "default": -74.006
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "ref",
+    "specs": [
+      "ref <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Search scholarly references, resolve citation URNs, and inspect reference libraries (search, facets, resolve, library, collections)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: search | facets | resolve | library | collections",
+        "choices": [
+          "search",
+          "facets",
+          "resolve",
+          "library",
+          "collections"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Search query (for search) or citation URN/identifier (for resolve)"
+      }
+    ],
+    "options": [
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of search results to return (for search)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -10026,6 +11978,119 @@
         ],
         "type": "string",
         "description": "output SVG file path (defaults to stdout)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "repo",
+    "specs": [
+      "repo <action> [target] [subtarget]"
+    ],
+    "aliases": [],
+    "describe": "Manage linked Git repositories and CI/CD webhooks (popular, list, link, unlink, webhooks, add-webhook, rm-webhook)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: popular | list | link | unlink | webhooks | add-webhook | rm-webhook",
+        "choices": [
+          "popular",
+          "list",
+          "link",
+          "unlink",
+          "webhooks",
+          "add-webhook",
+          "rm-webhook"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Repository ID (for unlink, webhooks, add-webhook, rm-webhook)"
+      },
+      {
+        "name": "subtarget",
+        "aliases": [],
+        "type": "string",
+        "description": "Webhook ID (for rm-webhook)"
+      }
+    ],
+    "options": [
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of popular repositories to return (for popular)"
+      },
+      {
+        "name": "username",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter linked repositories by username (for list)"
+      },
+      {
+        "name": "provider",
+        "aliases": [],
+        "type": "string",
+        "description": "Git provider: github | gitlab | local | custom (for link, add-webhook)"
+      },
+      {
+        "name": "external-id",
+        "aliases": [],
+        "type": "string",
+        "description": "External provider repository ID (for link)"
+      },
+      {
+        "name": "name",
+        "aliases": [],
+        "type": "string",
+        "description": "Full repository name, e.g. owner/repo (for link)"
+      },
+      {
+        "name": "branch",
+        "aliases": [],
+        "type": "string",
+        "description": "Default Git branch name (for link)"
+      },
+      {
+        "name": "description",
+        "aliases": [],
+        "type": "string",
+        "description": "Repository description (for link)"
+      },
+      {
+        "name": "events",
+        "aliases": [],
+        "type": "string",
+        "description": "Comma-separated webhook events, e.g. push,release (for add-webhook)"
+      },
+      {
+        "name": "tag-pattern",
+        "aliases": [],
+        "type": "string",
+        "description": "Regex pattern for release tags (for add-webhook)"
+      },
+      {
+        "name": "secret",
+        "aliases": [],
+        "type": "string",
+        "description": "Webhook shared secret (for add-webhook)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -10292,6 +12357,75 @@
     ]
   },
   {
+    "name": "rlhf",
+    "specs": [
+      "rlhf <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Inspect RLHF arena challenges, annotation queue, campaigns, leaderboard, and reputation (challenges, queue, campaigns, leaderboard, reputation)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: challenges | queue | campaigns | leaderboard | reputation",
+        "choices": [
+          "challenges",
+          "queue",
+          "campaigns",
+          "leaderboard",
+          "reputation"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Optional target argument"
+      }
+    ],
+    "options": [
+      {
+        "name": "dialect",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter by engineering dialect (for challenges, queue)"
+      },
+      {
+        "name": "status",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter challenges by status, e.g. open | resolved (for challenges)"
+      },
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of challenges to return (for challenges)"
+      },
+      {
+        "name": "domain",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter leaderboard by domain/dialect (for leaderboard)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "rlvr",
     "specs": [
       "rlvr <action> [envDir]"
@@ -10508,6 +12642,61 @@
     "subcommands": []
   },
   {
+    "name": "rlvr-hub",
+    "specs": [
+      "rlvr-hub <action> [env]"
+    ],
+    "aliases": [],
+    "describe": "Browse ModelScript RLVR Hub environments and certified leaderboards",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: envs | info | leaderboard",
+        "choices": [
+          "envs",
+          "info",
+          "leaderboard"
+        ]
+      },
+      {
+        "name": "env",
+        "aliases": [],
+        "type": "string",
+        "description": "Environment identifier (<org/name>) for info and leaderboard"
+      }
+    ],
+    "options": [
+      {
+        "name": "modality",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter environments by modality (for envs)"
+      },
+      {
+        "name": "q",
+        "aliases": [],
+        "type": "string",
+        "description": "Search query filter (for envs)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "rlvr-serve",
     "specs": [
       "rlvr-serve"
@@ -10660,6 +12849,83 @@
         "aliases": [],
         "type": "boolean",
         "description": "Emit JSON output",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "ros2",
+    "specs": [
+      "ros2 <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Inspect live ROS 2 robots via rosbridge, echo topics, and run sim-to-real trajectory diffs",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: inspect | echo | sim2real-diff",
+        "choices": [
+          "inspect",
+          "echo",
+          "sim2real-diff"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Topic name for `echo`"
+      }
+    ],
+    "options": [
+      {
+        "name": "url",
+        "aliases": [],
+        "type": "string",
+        "description": "rosbridge v2 WebSocket URL",
+        "default": "ws://localhost:9090"
+      },
+      {
+        "name": "count",
+        "aliases": [],
+        "type": "number",
+        "description": "Number of messages to capture for `echo`",
+        "default": 5
+      },
+      {
+        "name": "timeout",
+        "aliases": [],
+        "type": "number",
+        "description": "Timeout in milliseconds",
+        "default": 3000
+      },
+      {
+        "name": "sim",
+        "aliases": [],
+        "type": "string",
+        "description": "Simulated trajectory file (.json or .mcap) for `sim2real-diff`"
+      },
+      {
+        "name": "real",
+        "aliases": [],
+        "type": "string",
+        "description": "Measured ROS 2 trajectory file (.json or .mcap) for `sim2real-diff`"
+      },
+      {
+        "name": "threshold",
+        "aliases": [],
+        "type": "number",
+        "description": "RMSE pass/fail threshold for `sim2real-diff`",
+        "default": 0.05
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit machine-readable JSON output",
         "default": false
       }
     ],
@@ -10826,6 +13092,92 @@
         ],
         "type": "number",
         "description": "Simulation duration in seconds (default: 10.0)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "scada",
+    "specs": [
+      "scada <action> [files..]"
+    ],
+    "aliases": [],
+    "describe": "Compile Electric SCADA workspaces, verify supervisory commands, and run what-if surrogates",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform (compile, verify-cmd, what-if)",
+        "choices": [
+          "compile",
+          "verify-cmd",
+          "what-if"
+        ]
+      },
+      {
+        "name": "files",
+        "aliases": [],
+        "type": "string",
+        "description": "Engineering files (.scd, .cid, .raw, .dnp3, .xml, .json)",
+        "array": true
+      }
+    ],
+    "options": [
+      {
+        "name": "substation",
+        "aliases": [],
+        "type": "string",
+        "description": "Substation name override"
+      },
+      {
+        "name": "ba",
+        "aliases": [],
+        "type": "string",
+        "description": "Balancing authority identifier (default: ERCOT)"
+      },
+      {
+        "name": "out-svg",
+        "aliases": [],
+        "type": "string",
+        "description": "Write compiled ISA-101 SLD SVG to file"
+      },
+      {
+        "name": "out-opcua",
+        "aliases": [],
+        "type": "string",
+        "description": "Write OPC UA NodeSet2 XML to file"
+      },
+      {
+        "name": "out-ignition",
+        "aliases": [],
+        "type": "string",
+        "description": "Write Ignition UDT JSON to file"
+      },
+      {
+        "name": "device",
+        "aliases": [],
+        "type": "string",
+        "description": "Target device ID for verify-cmd or genId for what-if"
+      },
+      {
+        "name": "kind",
+        "aliases": [],
+        "type": "string",
+        "description": "Supervisory command kind (BREAKER_CLOSE, BREAKER_OPEN, SETPOINT_P_MW, etc.)"
+      },
+      {
+        "name": "value",
+        "aliases": [],
+        "type": "number",
+        "description": "Numeric value or MW delta"
+      },
+      {
+        "name": "ac",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Enable full Newton-Raphson AC power flow in Safety Shield",
+        "default": true
       }
     ],
     "subcommands": []
@@ -11526,6 +13878,232 @@
     "subcommands": []
   },
   {
+    "name": "skills",
+    "specs": [
+      "skills <action> [name]"
+    ],
+    "aliases": [],
+    "describe": "List and install packaged ModelScript AI agent skills (Claude, Codex, Cursor)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "description": "Skill management action",
+        "choices": [
+          "list",
+          "install"
+        ]
+      },
+      {
+        "name": "name",
+        "aliases": [],
+        "type": "string",
+        "description": "Skill name or 'all' (for install)"
+      }
+    ],
+    "options": [
+      {
+        "name": "target",
+        "aliases": [
+          "t"
+        ],
+        "description": "Target agent harness directory (.claude/skills, .codex/skills, .cursor/skills)",
+        "choices": [
+          "claude",
+          "codex",
+          "cursor"
+        ],
+        "default": "claude"
+      },
+      {
+        "name": "dir",
+        "aliases": [
+          "d"
+        ],
+        "type": "string",
+        "description": "Custom destination directory (overrides --target)"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Emit JSON output",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "social",
+    "specs": [
+      "social <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Browse social timelines, trending topics, notifications, bookmarks, and publish posts (explore, timeline, trending, post, notifications, bookmarks)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: explore | timeline | trending | post | notifications | bookmarks",
+        "choices": [
+          "explore",
+          "timeline",
+          "trending",
+          "post",
+          "notifications",
+          "bookmarks"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Post text content (for post) or optional search query (for explore)"
+      }
+    ],
+    "options": [
+      {
+        "name": "query",
+        "aliases": [],
+        "type": "string",
+        "description": "Search query filter (for explore)"
+      },
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of posts to return (for explore, timeline)"
+      },
+      {
+        "name": "visibility",
+        "aliases": [],
+        "type": "string",
+        "description": "Post visibility: public | unlisted | followers | direct (for post)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "space",
+    "specs": [
+      "space <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Manage engineering spaces, issues, and ECOs (list, my, create, show, issues, ecos)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: list | my | create | show | issues | ecos",
+        "choices": [
+          "list",
+          "my",
+          "create",
+          "show",
+          "issues",
+          "ecos"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Space identifier (<namespace/slug>) or slug (for create)"
+      }
+    ],
+    "options": [
+      {
+        "name": "slug",
+        "aliases": [],
+        "type": "string",
+        "description": "Space URL slug (for create)"
+      },
+      {
+        "name": "name",
+        "aliases": [],
+        "type": "string",
+        "description": "Space display name (for create)"
+      },
+      {
+        "name": "tagline",
+        "aliases": [],
+        "type": "string",
+        "description": "Short one-line summary (for create)"
+      },
+      {
+        "name": "description",
+        "aliases": [],
+        "type": "string",
+        "description": "Detailed markdown description (for create)"
+      },
+      {
+        "name": "visibility",
+        "aliases": [],
+        "type": "string",
+        "description": "Space visibility: public | unlisted (for create)"
+      },
+      {
+        "name": "namespace",
+        "aliases": [],
+        "type": "string",
+        "description": "Organization namespace/slug (for create under an org, or filter in list)"
+      },
+      {
+        "name": "domain-preset",
+        "aliases": [],
+        "type": "string",
+        "description": "Domain preset identifier (for create or list)"
+      },
+      {
+        "name": "default-branch",
+        "aliases": [],
+        "type": "string",
+        "description": "Default Git branch name (for create)"
+      },
+      {
+        "name": "search",
+        "aliases": [],
+        "type": "string",
+        "description": "Search filter query (for list)"
+      },
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of spaces to return (for list)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "spice",
     "specs": [
       "spice <action>"
@@ -11869,6 +14447,67 @@
     ]
   },
   {
+    "name": "ssh-key",
+    "specs": [
+      "ssh-key <action> [target]"
+    ],
+    "aliases": [],
+    "describe": "Manage SSH/PEM public keys for account authentication (list, add, delete)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: list | add | delete",
+        "choices": [
+          "list",
+          "add",
+          "delete"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Public key numeric ID (for delete)"
+      }
+    ],
+    "options": [
+      {
+        "name": "key-id",
+        "aliases": [],
+        "type": "string",
+        "description": "Key identifier string (for add)"
+      },
+      {
+        "name": "public-key",
+        "aliases": [],
+        "type": "string",
+        "description": "Raw PEM/public key string or path to a public key file on disk (for add)"
+      },
+      {
+        "name": "device",
+        "aliases": [],
+        "type": "string",
+        "description": "Human-readable device name (for add)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "stdlib",
     "specs": [
       "stdlib [action] [pack]"
@@ -12107,6 +14746,106 @@
         "type": "string",
         "description": "output report JSON file",
         "default": "report.json"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "sweep",
+    "specs": [
+      "sweep <action> [paths..]"
+    ],
+    "aliases": [],
+    "describe": "Plan, shard, and dispatch headless polyglot parameter sweeps locally or to ModelScript HPC (templates, run)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Sweep action: templates | estimate | run",
+        "choices": [
+          "templates",
+          "estimate",
+          "run"
+        ]
+      },
+      {
+        "name": "paths",
+        "aliases": [],
+        "type": "string",
+        "description": "Polyglot workspace files or directories to sweep",
+        "array": true,
+        "default": []
+      }
+    ],
+    "options": [
+      {
+        "name": "template",
+        "aliases": [],
+        "type": "string",
+        "description": "Sweep template ID (see 'msx sweep templates')",
+        "default": "modelica-uq"
+      },
+      {
+        "name": "samples",
+        "aliases": [],
+        "type": "number",
+        "description": "Total number of sweep samples to generate"
+      },
+      {
+        "name": "shard-size",
+        "aliases": [],
+        "type": "number",
+        "description": "Number of samples per execution shard"
+      },
+      {
+        "name": "max-parallel",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of parallel shards per execution wave"
+      },
+      {
+        "name": "profile",
+        "aliases": [],
+        "type": "string",
+        "description": "Compute profile ID (standard, high-memory, gpu-a100, hpc-mpi-64, emt-distributed-cluster)"
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Execution target: local | appliance | hpc",
+        "choices": [
+          "local",
+          "appliance",
+          "hpc"
+        ],
+        "default": "local"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript Appliance or Cloud HPC API URL"
+      },
+      {
+        "name": "out",
+        "aliases": [],
+        "type": "string",
+        "description": "Output directory for local sweep artifacts (default: .modelscript-sweep/<id>)"
+      },
+      {
+        "name": "report-html",
+        "aliases": [],
+        "type": "string",
+        "description": "Write a self-contained HTML sweep summary report to path"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output machine-readable JSON",
+        "default": false
       }
     ],
     "subcommands": []
@@ -13332,6 +16071,94 @@
     "subcommands": []
   },
   {
+    "name": "twin",
+    "specs": [
+      "twin <action> [target] [subtarget]"
+    ],
+    "aliases": [],
+    "describe": "Manage operational digital twins and Physics PR proposals (list, create, show, proposals, approve, reject)",
+    "positionals": [
+      {
+        "name": "action",
+        "aliases": [],
+        "type": "string",
+        "description": "Action to perform: list | create | show | proposals | approve | reject",
+        "choices": [
+          "list",
+          "create",
+          "show",
+          "proposals",
+          "approve",
+          "reject"
+        ]
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Digital twin ID (for show, proposals, approve, reject)"
+      },
+      {
+        "name": "subtarget",
+        "aliases": [],
+        "type": "string",
+        "description": "Proposal ID (for approve, reject)"
+      }
+    ],
+    "options": [
+      {
+        "name": "limit",
+        "aliases": [],
+        "type": "number",
+        "description": "Maximum number of twins to return (for list)"
+      },
+      {
+        "name": "serial",
+        "aliases": [],
+        "type": "string",
+        "description": "Hardware instance serial number (for create)"
+      },
+      {
+        "name": "name",
+        "aliases": [],
+        "type": "string",
+        "description": "Digital twin display name (for create)"
+      },
+      {
+        "name": "model",
+        "aliases": [],
+        "type": "string",
+        "description": "Modelica class path (for create)"
+      },
+      {
+        "name": "status",
+        "aliases": [],
+        "type": "string",
+        "description": "Filter proposals by status: open | approved | rejected (for proposals)"
+      },
+      {
+        "name": "notes",
+        "aliases": [],
+        "type": "string",
+        "description": "Review notes (for approve, reject)"
+      },
+      {
+        "name": "api-url",
+        "aliases": [],
+        "type": "string",
+        "description": "ModelScript API server URL"
+      },
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output result as JSON",
+        "default": false
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "unparse",
     "specs": [
       "unparse <file>"
@@ -13910,6 +16737,72 @@
         "aliases": [],
         "type": "string",
         "description": "publish verification run evidence to a remote ALM dependency in modelscript.yaml (package name or 'all')"
+      },
+      {
+        "name": "misra",
+        "aliases": [],
+        "type": "boolean",
+        "description": "run MISRA C:2012/2023 compliance analysis with Green/Red/Orange/Gray tallies and deviations",
+        "default": false
+      },
+      {
+        "name": "compile-commands",
+        "aliases": [],
+        "type": "string",
+        "description": "path to Clang/CMake compile_commands.json to ingest C translation units and -D/-I flags"
+      },
+      {
+        "name": "level",
+        "aliases": [],
+        "type": "number",
+        "description": "verification ladder depth: 0=fast, 1=ownership+FFI (default), 2=+CEGAR, 3=+ACSL+dimensional+manifest",
+        "choices": [
+          "0",
+          "1",
+          "2",
+          "3"
+        ]
+      },
+      {
+        "name": "cegar",
+        "aliases": [],
+        "type": "boolean",
+        "description": "enable CFG -> CHC CEGAR refinement (Orange -> Green/Red)",
+        "default": false
+      },
+      {
+        "name": "acsl",
+        "aliases": [],
+        "type": "boolean",
+        "description": "enable inline ACSL contract and termination verification for C and Fortran",
+        "default": false
+      },
+      {
+        "name": "proof-manifest",
+        "aliases": [],
+        "type": "string",
+        "description": "write SHA-256 tamper-evident proof manifest JSON to specified file path"
+      },
+      {
+        "name": "equiv",
+        "aliases": [],
+        "type": "boolean",
+        "description": "verify relational equivalence |ref(x) - target(x)| <= eps across two C/Fortran/Modelica files",
+        "default": false
+      },
+      {
+        "name": "eps",
+        "aliases": [],
+        "type": "number",
+        "description": "maximum allowable tolerance epsilon for --equiv relational verification",
+        "default": 0.0001
+      },
+      {
+        "name": "closed-loop",
+        "aliases": [],
+        "type": "boolean",
+        "description": "verify closed-loop safety of a Modelica plant coupled with a C/Fortran controller and emit ProofManifest",
+        "default": false
       }
     ],
     "subcommands": []

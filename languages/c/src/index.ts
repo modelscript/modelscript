@@ -27,7 +27,19 @@ import {
 import { lowerCToDae, type CDaeLoweringResult } from "./dae/lowering.js";
 import { CErrorCode, type CErrorCodeKey } from "./errors.js";
 import {
+  analyzeCOwnershipAndBorrows,
+  createCCfgTransferFunctions,
+  CtoCFGLowerer,
+  formatCExpr,
+  type CCfgEdgeCondition,
+  type CCfgTransferFunctions,
+  type CCfgTransferOptions,
+  type COwnershipAnalysisResult,
+} from "./formal/c-cfg-lowerer.js";
+import {
+  needsWasmC11Cst,
   verifyCRoutine,
+  verifyCRoutineCFG,
   type CVerificationDiagnostic,
   type CVerificationDiagnosticCode,
   type CVerificationOptions,
@@ -42,13 +54,17 @@ import { lintC, lintCSource, type CDiagnostic, type CLintOptions } from "./lints
 import { evaluateCondition, preprocessCSegment, type PreprocessedC } from "./preprocessor.js";
 
 export {
+  analyzeCOwnershipAndBorrows,
   bindCHeaderToModelica,
   buildCStepFunction,
   CAstParser,
   CErrorCode,
   cLanguage,
   compileCStep,
+  createCCfgTransferFunctions,
+  CtoCFGLowerer,
   evaluateCondition,
+  formatCExpr,
   generateModelicaFunction,
   generateModelicaRecord,
   getCLanguageConfiguration,
@@ -58,16 +74,21 @@ export {
   lintCSource,
   lowerCToDae,
   mapCTypeToModelica,
+  needsWasmC11Cst,
   parseCScript,
   preprocessCSegment,
   scrapeCHeader,
   tokenizeC,
   verifyCRoutine,
+  verifyCRoutineCFG,
 };
 
 export * from "./lsp.js";
 
 export type {
+  CCfgEdgeCondition,
+  CCfgTransferFunctions,
+  CCfgTransferOptions,
   CDaeLoweringResult,
   CDiagnostic,
   CErrorCodeKey,
@@ -77,6 +98,7 @@ export type {
   CFunctionPrototype,
   CLintOptions,
   CompiledCComponent,
+  COwnershipAnalysisResult,
   CStepFunction,
   CStmt,
   CStructDefinition,
@@ -123,5 +145,13 @@ export async function parseC(source: string): Promise<SyntaxNode | null> {
   return tree?.rootNode ?? null;
 }
 
+export * from "./formal/acsl-contract-verifier.js";
+export * from "./formal/compile-commands.js";
+export * from "./formal/cst-to-cfg-lowerer.js";
+export * from "./formal/embedded-concurrency-verifier.js";
+export * from "./formal/misra-compliance.js";
+export * from "./formal/misra-essential-types.js";
+export * from "./formal/misra-semantic-checks.js";
+export * from "./formal/workspace-verifier.js";
 export * from "./lints/workspace.js";
 export * from "./lsp-actions.js";

@@ -205,6 +205,138 @@ msx cloud download job_01j8x9k2m -o ./artifacts
 
 ---
 
+## 6. Turnkey `msx ci gate` & 6 Domain Presets
+
+For zero-configuration polyglot gating across heterogeneous engineering repositories, `msx ci gate [paths..]` auto-discovers supported models, runs deep language-specific static and formal checks, evaluates safety-gate policies, and writes **SARIF 2.1.0** (`--sarif`), **JUnit XML** (`--junit`), and **SHA-256 hashed verification dossiers** (`--dossier`).
+
+```bash
+# Run the turnkey Power Grid compliance gate with SARIF, JUnit, and dossier outputs
+msx ci gate ./substation --preset power-grid \
+  --sarif results.sarif \
+  --junit junit.xml \
+  --dossier dossier.json
+```
+
+You can also layer project-specific thresholds (such as `maxErrors`, `maxWarnings`, `exclude`, or `safetyGate.requiredLanguages`) via `modelscript.ci.json` or `--config <path>`, or package offline standard-library and PDK assets with `msx ci airgap-bundle --preset stdlib-core --out ./airgap-bundle`.
+
+### Domain Presets
+
+| Preset (`--preset`) | Domain                               | Languages                                              | File Extensions                                     | Compliance Standards                                          | Default `strict` |
+| :------------------ | :----------------------------------- | :----------------------------------------------------- | :-------------------------------------------------- | :------------------------------------------------------------ | :--------------- |
+| `power-grid`        | Power Grid & EMT Compliance          | `psse`, `pscad`, `opendss`                             | `.raw`, `.dyr`, `.pscx`, `.dss`                     | `NERC-MOD-032`, `NERC-PRC-024`, `IEEE-2800-2022`, `FERC-CEII` | `true`           |
+| `mbse`              | MBSE & Systems Engineering           | `modelica`, `sysml2`, `magicdraw`, `reqif`, `ssp`      | `.mo`, `.sysml`, `.kerml`, `.reqif`, `.ssp`, `.ssd` | `OMG-SysML-v2`, `OMG-ReqIF-1.2`, `ISO-80000`                  | `false`          |
+| `pcb`               | PCB, Analog SPICE & Hardware         | `kicad`, `spice`, `atopile`                            | `.kicad_sch`, `.kicad_pcb`, `.cir`, `.sp`, `.ato`   | `IPC-2581`, `ERC/DRC`                                         | `false`          |
+| `pipeline`          | Pipeline & Flow Assurance            | `olga`, `lps`                                          | `.opi`, `.lps`                                      | `ASME-B31.4`, `ASME-B31.8`, `NACE-MR0175`                     | `true`           |
+| `aerospace`         | Aerospace, Autonomy & Digital Thread | `simulink`, `opendrive`, `openscenario`, `step`, `qif` | `.xodr`, `.xosc`, `.step`, `.stp`, `.qif`           | `DO-178C`, `IEEE-2846-RSS`, `ISO-23952-QIF`                   | `true`           |
+| `medical`           | Medical Devices, Radiotherapy & QSP  | `dicom-rt`, `three-mf`, `sbml`                         | `.inp`, `.xml`, `.3mf`                              | `FDA-21-CFR-Part-11`, `QUANTEC`                               | `true`           |
+
+### Deterministic Exit Codes
+
+`msx ci gate` emits deterministic exit codes so CI/CD runners can distinguish syntax/lint issues from safety policy violations and runner misconfiguration:
+
+| Exit Code | Meaning                                    | Trigger Conditions                                                                                                                                                                                                                                      |
+| :-------- | :----------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`       | **Pass**                                   | Zero blocking errors, zero safety-gate violations, and (when `--strict` or `--fail-on-warning` is active) zero warnings.                                                                                                                                |
+| `1`       | **Lint / Diagnostic Fail**                 | One or more error diagnostics emitted, or one or more warnings emitted when `--strict` or `--fail-on-warning` is set.                                                                                                                                   |
+| `2`       | **Safety / Gate Policy Fail**              | Any safety diagnostic (`M7xxx`, `S7xxx`, `X7xxx`, `SAFETY`, `formal-proof-defect`, `safety-*`) or `safetyGate` policy breach (`disallowEmptyWorkspace`, `requiredLanguages`, `requireAllDomainsPass`, `requireZeroErrors`, `maxErrors`, `maxWarnings`). |
+| `3`       | **Runtime / Infra / Invalid Preset Error** | Unknown `--preset`, missing input path or `--config` file, unknown `ci` action, or unexpected execution error.                                                                                                                                          |
+
+---
+
+## 7. Air-Gapped GitLab CI & Scoped CI Workload Tokens
+
+In air-gapped enclaves and regulated intranets, Enterprise Edition (`ee/`) provides non-interactive HMAC-SHA256 CI workload service tokens (`msx_ci_<payload>.<sig>`, signed with `MSX_CI_TOKEN_SECRET` or `JWT_SECRET`) so headless runners never rely on interactive user sessions.
+
+### Minting & Verifying CI Workload Tokens
+
+| Endpoint                      | Method | Purpose & Payload Fields                                                                                                                                                                                                                                                                                                             |
+| :---------------------------- | :----- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/v1/ee/ci-tokens/mint`   | `POST` | Mints a scoped `msx_ci_...` token (requires `saml_oidc_sso` license feature and admin/auditor role in production). Body: `sub` (required), `scopes` (required non-empty array), optional `orgId`, `repoAllowlist` (`["*"]`, `["org/*"]`, or exact repo slugs), and `ttlSeconds` (default `3600`). Returns `201` `{ token, claims }`. |
+| `/api/v1/ee/ci-tokens/verify` | `POST` | Verifies signature, expiration, optional `requiredScope`, and optional `repo` against `repoAllowlist`. Returns `200` `{ valid: true, claims }` or `401`/`403` `{ valid: false, reason }`.                                                                                                                                            |
+
+Pass the minted token to `msx` CLI commands via `MODELSCRIPT_CI_TOKEN`, or to Enterprise HTTP APIs via either `Authorization: Bearer <token>` or the `X-MSX-CI-Token: <token>` header (alongside `X-MSX-CI-Repo` when enforcing `repoAllowlist`).
+
+| Scope              | Permitted Operations                                                                               |
+| :----------------- | :------------------------------------------------------------------------------------------------- |
+| `ci:gate`          | Execute automated verification gates and submit models to `/api/v1/grid-gatekeeper/evaluate`.      |
+| `airgap:verify`    | Run air-gap runtime posture checks and verify offline bundle manifests against the appliance.      |
+| `hpc:sweep:submit` | Package and submit sharded polyglot sweeps (`msx sweep run --target appliance` or `--target hpc`). |
+| `dossier:read`     | Fetch generated compliance dossiers, RSAW worksheets, and HTML sweep reports (`report.html`).      |
+
+### Self-Hosted Air-Gapped `.gitlab-ci.yml` Example
+
+```yaml
+stages:
+  - verify
+
+variables:
+  NO_COLOR: "1"
+  MODELSCRIPT_API_URL: "https://modelscript.internal.corp"
+
+modelscript_power_grid_gate:
+  stage: verify
+  image: registry.internal.corp/modelscript/cli-runner:latest
+  tags:
+    - airgap-enclave
+  script:
+    # Verify the masked MODELSCRIPT_CI_TOKEN against the internal appliance before gating
+    - |
+      curl -fsSL -X POST "${MODELSCRIPT_API_URL}/api/v1/ee/ci-tokens/verify" \
+        -H "Content-Type: application/json" \
+        -d "{\"token\":\"${MODELSCRIPT_CI_TOKEN}\",\"requiredScope\":\"ci:gate\",\"repo\":\"${CI_PROJECT_PATH}\"}"
+    # Run turnkey power-grid gate offline and emit SARIF, JUnit, and SHA-256 dossier artifacts
+    - |
+      msx ci gate ./models \
+        --preset power-grid \
+        --sarif results.sarif \
+        --junit junit.xml \
+        --dossier dossier.json
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
+    paths:
+      - results.sarif
+      - junit.xml
+      - dossier.json
+```
+
+---
+
+## 8. Live Power Grid ISO Gatekeeper (`POST /api/v1/grid-gatekeeper/evaluate`)
+
+Transmission planners and generator interconnection teams can submit raw PSS/E and PSCAD source artifacts directly to the Enterprise **Grid Code Gatekeeper** API using a `ci:gate`-scoped token (`X-MSX-CI-Token` or `Authorization: Bearer`).
+
+When `rawPowerFlowContent` (`.raw`), `dyrDynamicsContent` (`.dyr`), or `pscadModelContent` (`.pscx`) are supplied, the service runs the automated **5-stage Model Quality Test (MQT)** screening pipeline (`GET /api/v1/grid-gatekeeper/health` lists supported standards and stages):
+
+1. **Stage 1 — MOD-032 Static Completeness & Parameter Bounds:** Validates `.raw` / `.dyr` presence, bus topology, and reactive power limits.
+2. **Stage 2 — Flat-Start Equilibrium & Initialization:** Checks 10 s no-disturbance steady-state drift (`flatStartMaxDriftPercent <= 1.0%`).
+3. **Stage 3 — Short-Circuit Ratio (SCR) Weak-Grid Stability:** Screens weak-grid stability across SCR = `5.0` down to `1.2` (`lowestStableScr`).
+4. **Stage 4 — IEEE 2800 / PRC-024 Ride-Through Verification:** Evaluates LVRT (`lvrtPass`) and HVRT (`hvrtPass`) compliance without momentary cessation.
+5. **Stage 5 — EMT vs. RMS Model Parity (FERC Order 901):** Verifies PSCAD EMT vs. PSS/E RMS active-power NRMSE (`emtRmsNrmse <= 0.10`).
+
+The response returns a structured `GatekeeperScorecard` (`APPROVED`, `NEEDS_REVISION`, or `REJECTED` with per-stage verdicts and remediation advice), which feeds directly into ModelScript's **Ed25519-signed regulatory dossier** compiler (generating NERC RSAWs, NIST OSCAL 1.1 `assessment-results`, and FERC CEII watermarks):
+
+```bash
+curl -fsSL -X POST "https://modelscript.internal.corp/api/v1/grid-gatekeeper/evaluate" \
+  -H "Content-Type: application/json" \
+  -H "X-MSX-CI-Token: ${MODELSCRIPT_CI_TOKEN}" \
+  -H "X-MSX-CI-Repo: ${CI_PROJECT_PATH}" \
+  -d '{
+    "submissionId": "SUB-2026-0412",
+    "developerOrganization": "Sunridge Renewables LLC",
+    "plantName": "Sunridge Solar + BESS",
+    "gridInterconnection": "Western",
+    "ratedMva": 250.0,
+    "poiKv": 230.0,
+    "rawPowerFlowContent": "...",
+    "dyrDynamicsContent": "...",
+    "pscadModelContent": "..."
+  }' -o gatekeeper-scorecard.json
+```
+
+---
+
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.

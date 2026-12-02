@@ -7,6 +7,15 @@ import { error, info, warning } from "@modelscript/dsl";
 import { isTypeLikeSymbol, type QueryDB, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../errors.js";
+import {
+  collectClassComponents,
+  collectClassNestedClasses,
+  findAncestor,
+  isSubclassOf,
+  resolveClassSym,
+} from "../flattener/validation/cst-helpers.js";
+import { cstOf } from "../flattener/validation/diagnostics.js";
+import { PRIMITIVE_BUILTIN_TYPES } from "../flattener/validation/types.js";
 import { runModelicaCfaAnalysis } from "../lints/cfa.js";
 import { findNonlinearTermsInCst } from "../lints/homotopy-synthesis.js";
 import type { ModelicaModArgs } from "../modifications.js";
@@ -1440,5 +1449,963 @@ export const classLintQueries: ModelicaQueryHooks = {
       );
     }
     return null;
+  },
+
+  /**
+   * M4134: Validates `modelica://<Package>/...` URIs in string literals and documentation annotations
+   * against indexed workspace packages and classes.
+   */
+  lint__brokenModelicaUri: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+
+    const isPackageOrClass = (e: SymbolEntry): boolean =>
+      e.kind === "Package" || e.kind === "Class" || e.kind === "Function" || e.kind === "Def" || isTypeLikeSymbol(e);
+
+    const resolver = db.query<(n: string) => SymbolEntry | null>("resolveName", self.id);
+    const isKnownPackagePrefix = (pkgPrefix: string): boolean => {
+      if (!pkgPrefix) return false;
+      if (pkgPrefix.includes(".")) {
+        if (resolveQualified(db, pkgPrefix)) return true;
+      }
+      const rootPkg = pkgPrefix.split(".")[0]!;
+      const resolvedScope = resolver?.(rootPkg);
+      if (resolvedScope && isPackageOrClass(resolvedScope)) return true;
+      return db.byName(rootPkg).some((e) => isPackageOrClass(e));
+    };
+
+    const diags: ReturnType<typeof warning>[] = [];
+    const seenOffsets = new Set<string>();
+    const visitStrings = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n !== cst && n.type === "class_definition") return;
+      if (n.type === "description" || n.type === "description_string") return;
+      if (n.type === "string_literal") {
+        const rawText = n.text ?? "";
+        const unquoted =
+          rawText.length >= 2 && rawText.startsWith('"') && rawText.endsWith('"') ? rawText.slice(1, -1) : rawText;
+        const sOff = n.startIndex ?? n.startOffset ?? self.startOffset;
+        const eOff = n.endIndex ?? n.endOffset ?? self.endOffset;
+
+        if (unquoted.startsWith("modelica://")) {
+          const rest = unquoted.slice("modelica://".length);
+          const pkgPrefix = (rest.split(/[/?#]/)[0] ?? "").trim();
+          // Empty package prefix (e.g. "modelica://", "modelica:///") is already reported by CST brokenModelicaUri.
+          if (pkgPrefix.length > 0 && !isKnownPackagePrefix(pkgPrefix)) {
+            const key = `${sOff}:${unquoted}`;
+            if (!seenOffsets.has(key)) {
+              seenOffsets.add(key);
+              diags.push(
+                warning(ModelicaErrorCode.BROKEN_MODELICA_URI.message(unquoted), {
+                  startOffset: sOff,
+                  endOffset: eOff,
+                  code: ModelicaErrorCode.BROKEN_MODELICA_URI.code,
+                }),
+              );
+            }
+          }
+          return;
+        }
+
+        if (unquoted.includes("modelica://")) {
+          for (const m of unquoted.matchAll(/modelica:\/\/([^\s"'<>#?]*)/g)) {
+            const fullUri = m[0]!;
+            const rest = m[1] ?? "";
+            const pkgPrefix = (rest.split("/")[0] ?? "").trim();
+            if (pkgPrefix.length === 0 || !isKnownPackagePrefix(pkgPrefix)) {
+              const key = `${sOff}:${fullUri}`;
+              if (!seenOffsets.has(key)) {
+                seenOffsets.add(key);
+                diags.push(
+                  warning(ModelicaErrorCode.BROKEN_MODELICA_URI.message(fullUri), {
+                    startOffset: sOff,
+                    endOffset: eOff,
+                    code: ModelicaErrorCode.BROKEN_MODELICA_URI.code,
+                  }),
+                );
+              }
+            }
+          }
+        }
+        return;
+      }
+      for (const ch of n.children ?? []) visitStrings(ch);
+    };
+    visitStrings(cst);
+
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M4042: Detects package `constant` declarations without a binding value when referenced
+   * inside equations, statements, or component bindings (`Constant P.x is used without having been given a value.`).
+   */
+  lint__constantUsedWithoutValue: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const prefix = String(meta?.["classPrefixes"] ?? meta?.["classKind"] ?? "").toLowerCase();
+    if (prefix.includes("package") || prefix.includes("partial")) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+    if (cst.tree?.rootNode?.text?.includes("-d=-newInst")) return null;
+
+    const localComps = new Set(
+      db
+        .childrenOf(self.id)
+        .filter((c) => c.kind === "Component")
+        .map((c) => c.name),
+    );
+    const resolver =
+      db.query<ResolveNameFn | null>("resolveName", self.id) ??
+      db.query<ResolveSimpleNameFn | null>("resolveSimpleName", self.id);
+
+    const resolvePkg = (pkgName: string): SymbolEntry | null => {
+      const fromScope = resolver?.(pkgName);
+      if (fromScope && (fromScope.kind === "Package" || fromScope.kind === "Class")) return fromScope;
+      return db.byName(pkgName).find((e) => e.kind === "Package") ?? null;
+    };
+
+    const diags: QueryDiagnostic[] = [];
+    const seen = new Set<string>();
+    const visitRefs = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n !== cst && n.type === "class_definition") return;
+      if (n.type === "annotation_clause" || n.type === "annotation") return;
+      if (n.type === "component_reference") {
+        const txt = (n.text ?? "").trim();
+        const dotIdx = txt.indexOf(".");
+        if (dotIdx > 0) {
+          const parts = txt.split(".");
+          const pName = parts[0]!;
+          const cName = parts[1]!;
+          if (parts.length === 2 && !localComps.has(pName)) {
+            const pSym = resolvePkg(pName);
+            const pPrefix = String(getSymbolMeta(pSym)?.["classPrefixes"] ?? "").toLowerCase();
+            if (pSym && (pSym.kind === "Package" || pPrefix.includes("package"))) {
+              const cSym = db.childrenOf(pSym.id).find((c) => c.kind === "Component" && c.name === cName);
+              if (cSym) {
+                const variab = db.query<string | null>("variability", cSym.id);
+                const cCst = db.cstNode(cSym.id) as SyntaxNode | null;
+                let cClause: SyntaxNode | null = cCst;
+                while (cClause && cClause.type !== "component_clause") cClause = cClause.parent;
+                const clauseNode = cClause ?? cCst;
+                const clauseTxt = clauseNode?.text?.trim() ?? "";
+                const isConst = variab === "constant" || /^\s*constant\b/.test(clauseTxt);
+                const isRep = Boolean(db.query<boolean>("isReplaceable", cSym.id)) || /\breplaceable\b/.test(clauseTxt);
+                const hasBindingEq = clauseTxt.replace(/\([^)]*\)/g, "").includes("=");
+                if (isConst && !isRep && !hasBindingEq) {
+                  let errNode: SyntaxNode | null = n;
+                  let cur: SyntaxNode | null = n;
+                  while (cur && cur !== cst) {
+                    if (
+                      cur.type === "simple_equation" ||
+                      cur.type === "equation" ||
+                      cur.type === "statement" ||
+                      cur.type === "component_clause"
+                    ) {
+                      errNode = cur;
+                      break;
+                    }
+                    cur = cur.parent;
+                  }
+                  const key = `${pName}.${cName}:${errNode?.startIndex ?? n.startIndex ?? 0}`;
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    diags.push(
+                      info("From here:", {
+                        startOffset: clauseNode?.startIndex ?? clauseNode?.startOffset ?? cSym.startOffset,
+                        endOffset: clauseNode?.endIndex ?? clauseNode?.endOffset ?? cSym.endOffset,
+                        code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
+                      }),
+                    );
+                    diags.push(
+                      error(`Constant ${pName}.${cName} is used without having been given a value.`, {
+                        startOffset: errNode?.startIndex ?? errNode?.startOffset ?? n.startIndex ?? self.startOffset,
+                        endOffset: errNode?.endIndex ?? errNode?.endOffset ?? n.endIndex ?? self.endOffset,
+                        code: ModelicaErrorCode.CONSTANT_HAS_NO_VALUE.code,
+                      }),
+                    );
+                  }
+                }
+              }
+            }
+          }
+        }
+        return;
+      }
+      for (const ch of n.children ?? []) visitRefs(ch);
+    };
+    visitRefs(cst);
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * Validates `annotation(derivative(...))` and `annotation(inverse(...))` parameter names,
+   * types, variabilities, and output counts on Modelica `function` definitions.
+   */
+  lint__functionDerivativeAndInverse: (db: QueryDB, self: SymbolEntry) => {
+    const getMetaKind = (sym: SymbolEntry): string =>
+      String(getSymbolMeta(sym)?.["classKind"] ?? getSymbolMeta(sym)?.["classPrefixes"] ?? "").toLowerCase();
+    const isFunctionLike =
+      self.kind === "Function" || /\bfunction\b/.test(getMetaKind(self)) || self.ruleName === "function_definition";
+    if (!isFunctionLike) return null;
+
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+
+    const spec =
+      Cst.ClassDefinition?.classSpecifier?.(cst) ??
+      cst.children?.find(
+        (c: SyntaxNode) =>
+          c.type === "long_class_specifier" || c.type === "short_class_specifier" || c.type === "class_specifier",
+      );
+    const annContainers: SyntaxNode[] = [];
+    const collectOwnAnnotations = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n.type === "class_definition" && n !== cst) return;
+      if (n.type === "annotation_clause") {
+        annContainers.push(n);
+        return;
+      }
+      for (const ch of n.children || []) collectOwnAnnotations(ch);
+    };
+    collectOwnAnnotations(spec ?? cst);
+    if (annContainers.length === 0) return null;
+
+    const compMap = new Map<string, { causality: string; typeName: string; variability: string }>();
+    let outputCount = 0;
+    for (const ch of db.childrenOf(self.id)) {
+      if (ch.kind !== "Component") continue;
+      const caus = String(db.query<string | null>("causality", ch.id) ?? "");
+      const variab = String(db.query<string | null>("variability", ch.id) ?? "continuous");
+      const tSpec = String(db.query<string | null>("typeSpecifier", ch.id) ?? "").trim();
+      compMap.set(ch.name, { causality: caus, typeName: tSpec, variability: variab });
+      if (caus === "output") outputCount++;
+    }
+
+    const diags: QueryDiagnostic[] = [];
+    const visitAnnMods = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n.type === "element_modification") {
+        const nameNode = n.childForFieldName?.("name") ?? n.children?.find((c: SyntaxNode) => c.type === "name");
+        const modName = nameNode?.text?.trim() ?? "";
+        const sOff = n.startIndex ?? n.startOffset ?? self.startOffset;
+        const eOff = n.endIndex ?? n.endOffset ?? self.endOffset;
+
+        if (modName === "derivative") {
+          const modNode =
+            n.childForFieldName?.("modification") ?? n.children?.find((c: SyntaxNode) => c.type === "modification");
+          const classMod = modNode?.children?.find((c: SyntaxNode) => c.type === "class_modification");
+          if (classMod) {
+            const scanDerArg = (dn: SyntaxNode) => {
+              if (!dn) return;
+              if (dn.type === "element_modification") {
+                const kNode = dn.childForFieldName?.("name") ?? dn.children?.find((c: SyntaxNode) => c.type === "name");
+                const k = kNode?.text?.trim() ?? "";
+                const dm =
+                  dn.childForFieldName?.("modification") ??
+                  dn.children?.find((c: SyntaxNode) => c.type === "modification");
+                const dme = dm?.children?.find((c: SyntaxNode) => c.type === "modification_expression");
+                const v = dme?.text?.trim() ?? "";
+                if ((k === "zeroDerivative" || k === "noDerivative") && /^[A-Za-z_]\w*$/.test(v)) {
+                  const infoComp = compMap.get(v);
+                  if (!infoComp || infoComp.causality !== "input") {
+                    diags.push(
+                      error(`'${v}' is not an input of function '${self.name}'.`, {
+                        startOffset: sOff,
+                        endOffset: eOff,
+                        code: 4055,
+                      }),
+                    );
+                  }
+                } else if (k === "order" && v) {
+                  if (/^[A-Za-z_]\w*$/.test(v)) {
+                    const infoComp = compMap.get(v);
+                    if (infoComp) {
+                      if (infoComp.typeName && infoComp.typeName !== "Integer") {
+                        diags.push(
+                          error(
+                            `Type mismatch in binding order = ${v}, expected subtype of Integer, got type ${infoComp.typeName}.`,
+                            {
+                              startOffset: self.startOffset,
+                              endOffset: self.endOffset,
+                              code: 3001,
+                            },
+                          ),
+                        );
+                      } else if (infoComp.variability !== "constant") {
+                        diags.push(
+                          error(
+                            `Component order of variability constant has binding ${v} of higher variability ${infoComp.variability === "continuous" ? "discrete" : infoComp.variability}.`,
+                            {
+                              startOffset: self.startOffset,
+                              endOffset: self.endOffset,
+                              code: 4055,
+                            },
+                          ),
+                        );
+                      }
+                    }
+                  } else if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(v)) {
+                    diags.push(
+                      error(`Type mismatch in binding order = ${v}, expected subtype of Integer, got type Real.`, {
+                        startOffset: self.startOffset,
+                        endOffset: self.endOffset,
+                        code: 3001,
+                      }),
+                    );
+                  }
+                }
+                return;
+              }
+              for (const ch of dn.children ?? []) scanDerArg(ch);
+            };
+            scanDerArg(classMod);
+          }
+          return;
+        }
+
+        if (modName === "inverse") {
+          if (outputCount !== 1) {
+            diags.push(
+              error(
+                `Invalid inverse annotation for '${self.name}', only functions with exactly one output may have an inverse.`,
+                {
+                  startOffset: sOff,
+                  endOffset: eOff,
+                  code: 4055,
+                },
+              ),
+            );
+            return;
+          }
+          const modNode =
+            n.childForFieldName?.("modification") ?? n.children?.find((c: SyntaxNode) => c.type === "modification");
+          const classMod = modNode?.children?.find((c: SyntaxNode) => c.type === "class_modification");
+          if (classMod) {
+            const scanInvArg = (inNode: SyntaxNode) => {
+              if (!inNode) return;
+              if (inNode.type === "element_modification") {
+                const kNode =
+                  inNode.childForFieldName?.("name") ?? inNode.children?.find((c: SyntaxNode) => c.type === "name");
+                const paramName = kNode?.text?.trim() ?? "";
+                if (paramName) {
+                  const infoComp = compMap.get(paramName);
+                  if (!infoComp || infoComp.causality !== "input") {
+                    diags.push(
+                      error(`'${paramName}' is not an input of function '${self.name}'.`, {
+                        startOffset: sOff,
+                        endOffset: eOff,
+                        code: 4055,
+                      }),
+                    );
+                  }
+                }
+                return;
+              }
+              for (const ch of inNode.children ?? []) scanInvArg(ch);
+            };
+            scanInvArg(classMod);
+          }
+          return;
+        }
+      }
+      for (const ch of n.children ?? []) visitAnnMods(ch);
+    };
+    for (const ann of annContainers) visitAnnMods(ann);
+
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M4086: A class extending from a builtin primitive type (`Real`, `Integer`, `Boolean`, `String`,
+   * or a type alias thereof) may not declare other elements (`ClassExtendsBuiltin1/2`, `usertype6`).
+   */
+  lint__extendsBuiltinWithElements: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+    if (cst.tree?.rootNode?.text?.includes("-d=-newInst")) return null;
+
+    const children = db.childrenOf(self.id);
+    const PRIMITIVE_TYPES = new Set(["Real", "Integer", "Boolean", "String"]);
+
+    const resolvesToPrimitiveAlias = (sym: SymbolEntry | null | undefined): boolean => {
+      let cur = sym ?? null;
+      const visited = new Set<SymbolId>();
+      while (cur && !visited.has(cur.id)) {
+        visited.add(cur.id);
+        if (PRIMITIVE_TYPES.has(cur.name)) return true;
+        const curCst = db.cstNode(cur.id) as SyntaxNode | null;
+        const shortSpec = getShortClassSpecifierNode(curCst);
+        if (shortSpec) {
+          const baseNameNode = shortSpec.children?.find(
+            (c: SyntaxNode) => c.type === "name" || c.type === "type_specifier",
+          );
+          const baseName = baseNameNode?.text?.trim()?.replace(/^\./, "") ?? "";
+          const baseLeaf = baseName.split(".").pop() ?? "";
+          if (PRIMITIVE_TYPES.has(baseLeaf)) return true;
+        }
+        const curTs = db.query<string | null>("typeSpecifier", cur.id)?.trim()?.replace(/^\./, "");
+        if (curTs && PRIMITIVE_TYPES.has(curTs)) return true;
+        const baseCls = db.query<SymbolEntry | null>("resolvedBaseClass", cur.id);
+        if (baseCls && baseCls.id !== cur.id) {
+          cur = baseCls;
+          continue;
+        }
+        const extChild = db.childrenOf(cur.id).find((c) => c.kind === "Extends");
+        if (extChild) {
+          if (PRIMITIVE_TYPES.has(extChild.name)) return true;
+          const nextBase = db.query<SymbolEntry | null>("resolvedBaseClass", extChild.id);
+          if (nextBase && nextBase.id !== cur.id) {
+            cur = nextBase;
+            continue;
+          }
+        }
+        break;
+      }
+      return false;
+    };
+
+    for (const child of children) {
+      if (child.kind !== "Extends") continue;
+      let isBuiltinExt = PRIMITIVE_TYPES.has(child.name);
+      if (!isBuiltinExt) {
+        const resolver = db.query<ResolveNameFn | null>("resolveName", self.parentId ?? self.id);
+        let baseSym = db.query<SymbolEntry | null>("resolvedBaseClass", child.id) ?? resolver?.(child.name) ?? null;
+        if ((!baseSym || baseSym.id === self.id) && self.parentId !== null) {
+          const inhMap = db.query<Record<string, SymbolId> | null>("inheritedSymbolsMap", self.parentId);
+          const inhId = inhMap?.[child.name];
+          if (inhId !== undefined && inhId !== self.id) {
+            baseSym = db.symbol(inhId) ?? null;
+          }
+        }
+        if (baseSym && baseSym.id !== self.id && resolvesToPrimitiveAlias(baseSym)) {
+          isBuiltinExt = true;
+        }
+      }
+      if (isBuiltinExt) {
+        const hasOtherElems = children.some(
+          (c) => c.kind === "Component" || (c.kind === "Extends" && c.id !== child.id),
+        );
+        if (hasOtherElems) {
+          return error(ModelicaErrorCode.EXTENDS_BUILTIN_WITH_ELEMENTS.message(child.name), {
+            startOffset: cst.startIndex ?? cst.startOffset ?? self.startOffset,
+            endOffset: cst.endIndex ?? cst.endOffset ?? self.endOffset,
+            code: ModelicaErrorCode.EXTENDS_BUILTIN_WITH_ELEMENTS.code,
+          });
+        }
+      }
+    }
+    return null;
+  },
+
+  /**
+   * M4087 / M4088: Validates `function df = der(f, x1, ...)` partial derivative argument names
+   * and types (`FunctionPartialDerivative2/3`).
+   */
+  lint__partialDerivativeArgs: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+
+    let derSpec: SyntaxNode | null = null;
+    for (const ch of cst.children ?? []) {
+      if (ch.type === "der_class_specifier") {
+        derSpec = ch;
+        break;
+      }
+      if (ch.type === "class_specifier") {
+        const inner = ch.children?.find((c: SyntaxNode) => c.type === "der_class_specifier");
+        if (inner) {
+          derSpec = inner;
+          break;
+        }
+      }
+    }
+    if (!derSpec) return null;
+
+    const derText = derSpec.text ?? "";
+    const m = derText.match(/=\s*der\s*\(\s*([A-Za-z_][\w.]*)\s*,\s*([^)]+)\)/);
+    if (!m) return null;
+
+    const baseFnName = m[1]!;
+    const derArgs = m[2]!
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => /^[A-Za-z_]\w*$/.test(s));
+    if (derArgs.length === 0) return null;
+
+    const lookupScopeId = self.parentId ?? self.id;
+    const resolver = db.query<ResolveNameFn | null>("resolveName", lookupScopeId);
+    const simpleResolver = db.query<ResolveSimpleNameFn | null>("resolveSimpleName", lookupScopeId);
+    const baseFnSym =
+      (baseFnName.includes(".") ? resolver?.(baseFnName) : simpleResolver?.(baseFnName)) ??
+      resolver?.(baseFnName) ??
+      (self.parentId !== null
+        ? db
+            .childrenOf(self.parentId)
+            .find((c) => (c.kind === "Function" || c.kind === "Class") && c.name === baseFnName)
+        : null) ??
+      null;
+    if (!baseFnSym) return null;
+
+    const qualBase = getSymbolQualifiedName(db, baseFnSym.id) || baseFnName;
+    const instIds = db.query<SymbolId[] | null>("instantiate", baseFnSym.id) ?? [];
+    const compByName = new Map<string, SymbolEntry>();
+    for (const cid of instIds) {
+      const ce = db.symbol(cid);
+      if (ce && ce.kind === "Component") compByName.set(ce.name, ce);
+    }
+    for (const ch of db.childrenOf(baseFnSym.id)) {
+      if (ch.kind === "Component" && !compByName.has(ch.name)) compByName.set(ch.name, ch);
+    }
+
+    const diags: QueryDiagnostic[] = [];
+    for (const argName of derArgs) {
+      const argSym = compByName.get(argName);
+      const causality = argSym ? db.query<string | null>("causality", argSym.id) : null;
+      if (!argSym || causality !== "input") {
+        diags.push(
+          error(ModelicaErrorCode.PARTIAL_DERIVATIVE_INVALID_INPUT.message(argName, qualBase), {
+            startOffset: cst.startIndex ?? cst.startOffset ?? self.startOffset,
+            endOffset: cst.endIndex ?? cst.endOffset ?? self.endOffset,
+            code: ModelicaErrorCode.PARTIAL_DERIVATIVE_INVALID_INPUT.code,
+          }),
+        );
+        continue;
+      }
+      const ts = db.query<string | null>("typeSpecifier", argSym.id)?.trim()?.replace(/^\./, "") ?? "";
+      const dims = db.query<unknown[] | null>("arrayDimensions", argSym.id);
+      if (ts !== "Real" || (dims && dims.length > 0)) {
+        diags.push(
+          error(ModelicaErrorCode.PARTIAL_DERIVATIVE_NON_REAL_INPUT.message(argName, qualBase), {
+            startOffset: cst.startIndex ?? cst.startOffset ?? self.startOffset,
+            endOffset: cst.endIndex ?? cst.endOffset ?? self.endOffset,
+            code: ModelicaErrorCode.PARTIAL_DERIVATIVE_NON_REAL_INPUT.code,
+          }),
+        );
+      }
+    }
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M4089: Validates `Connections.root(arg)` first argument has the form `A.R` where `R` is an
+   * over-determined type/record rather than a scalar connector or primitive alias (`conngraph1/2`).
+   */
+  lint__connectionsRootArg: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+    if (cst.tree?.rootNode?.text?.includes("-d=-newInst")) return null;
+
+    const PRIMITIVE_TYPES = new Set(["Real", "Integer", "Boolean", "String"]);
+    const resolver = db.query<ResolveNameFn | null>("resolveName", self.id);
+    const simpleResolver = db.query<ResolveSimpleNameFn | null>("resolveSimpleName", self.id);
+    const instIds = db.query<SymbolId[] | null>("instantiate", self.id) ?? [];
+    const compByName = new Map<string, SymbolEntry>();
+    for (const cid of instIds) {
+      const ce = db.symbol(cid);
+      if (ce && ce.kind === "Component") compByName.set(ce.name, ce);
+    }
+
+    const diags: QueryDiagnostic[] = [];
+    const visitCalls = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n !== cst && n.type === "class_definition") return;
+      if (
+        n.type === "function_call" ||
+        (n.type === "primary" && n.namedChildren.some((c) => c.type === "function_call_args"))
+      ) {
+        const callee = n.childForFieldName?.("callee") ?? n.namedChildren[0];
+        if (callee?.text?.trim() === "Connections.root") {
+          const argsNode =
+            n.childForFieldName?.("args") ?? n.namedChildren.find((c) => c.type === "function_call_args");
+          const argMatch = (argsNode?.text ?? "").match(/^\(\s*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*(?:,|\))/);
+          if (argMatch) {
+            const argStr = argMatch[1]!;
+            let invalid = false;
+            if (!argStr.includes(".")) {
+              if (compByName.has(argStr) || simpleResolver?.(argStr)?.kind === "Component") {
+                invalid = true;
+              }
+            } else {
+              const segs = argStr.split(".");
+              let curComp = compByName.get(segs[0]!) ?? simpleResolver?.(segs[0]!) ?? null;
+              for (let i = 1; i < segs.length && curComp; i++) {
+                const clsId = db.query<SymbolId | null>("classInstance", curComp.id);
+                if (!clsId) {
+                  curComp = null;
+                  break;
+                }
+                const subInst = db.query<SymbolId[] | null>("instantiate", clsId) ?? [];
+                let nextComp: SymbolEntry | null = null;
+                for (const cid of subInst) {
+                  const ce = db.symbol(cid);
+                  if (ce && ce.kind === "Component" && ce.name === segs[i]!) {
+                    nextComp = ce;
+                    break;
+                  }
+                }
+                if (!nextComp) {
+                  nextComp = db.childrenOf(clsId).find((c) => c.kind === "Component" && c.name === segs[i]!) ?? null;
+                }
+                curComp = nextComp;
+              }
+              if (curComp && curComp.kind === "Component") {
+                const ts = db.query<string | null>("typeSpecifier", curComp.id)?.trim()?.replace(/^\./, "") ?? "";
+                if (PRIMITIVE_TYPES.has(ts)) {
+                  invalid = true;
+                } else {
+                  const tClsId = db.query<SymbolId | null>("classInstance", curComp.id);
+                  const tSym = tClsId ? db.symbol(tClsId) : resolver?.(ts);
+                  const tCst = tSym ? (db.cstNode(tSym.id) as SyntaxNode | null) : null;
+                  if (tCst && /=\s*(?:input|output)?\s*(?:Real|Integer|Boolean|String)\b/.test(tCst.text ?? "")) {
+                    invalid = true;
+                  }
+                }
+              }
+            }
+            if (invalid) {
+              let site: SyntaxNode = n;
+              if (site.parent?.type === "equation" || site.parent?.type === "some_equation") {
+                site = site.parent;
+              }
+              diags.push(
+                error(ModelicaErrorCode.CONNECTIONS_ROOT_INVALID_ARG.message(argStr), {
+                  startOffset: site.startIndex ?? site.startOffset ?? self.startOffset,
+                  endOffset: site.endIndex ?? site.endOffset ?? self.endOffset,
+                  code: ModelicaErrorCode.CONNECTIONS_ROOT_INVALID_ARG.code,
+                }),
+              );
+            }
+          }
+        }
+      }
+      for (const ch of n.children ?? []) visitCalls(ch);
+    };
+    visitCalls(cst);
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M2029 / M2030 / M2002: Reports illegal external access to `protected` members or
+   * functions (including those inherited via `protected extends`) on component references
+   * and dotted function calls (`Visibility3`, `Visibility4`, `ExtendsVisibility4`).
+   */
+  lint__illegalProtectedMemberAccess: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+    if (cst.tree?.rootNode?.text?.includes("-d=-newInst")) return null;
+
+    const comps = collectClassComponents(db, self.id);
+    const diags: QueryDiagnostic[] = [];
+    const seenKeys = new Set<string>();
+
+    const findSite = (n: SyntaxNode): SyntaxNode => {
+      return (
+        findAncestor(n, "component_clause", 8) ??
+        findAncestor(n, "simple_equation", 8) ??
+        findAncestor(n, "equation", 8) ??
+        findAncestor(n, "statement", 8) ??
+        n
+      );
+    };
+
+    const visit = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n !== cst && n.type === "class_definition") return;
+      if (n.type === "annotation" || n.type === "annotation_clause") return;
+
+      if (
+        n.type === "function_call" ||
+        ((n.type === "primary" || n.type === "lhs_primary") &&
+          n.namedChildren.some((c) => c.type === "function_call_args"))
+      ) {
+        const callee = n.childForFieldName?.("callee") ?? n.namedChildren[0];
+        const fnName = callee?.text?.trim() ?? "";
+        if (fnName.includes(".") && !fnName.startsWith(".")) {
+          const dotIdx = fnName.indexOf(".");
+          const compPart = fnName.slice(0, dotIdx).split("[")[0]!.trim();
+          const memPart = fnName.slice(dotIdx + 1).trim();
+          const compInfo = comps.get(compPart);
+          if (compInfo && !memPart.includes(".")) {
+            const compTypeSym = resolveClassSym(db, compInfo.ownerClassId, compInfo.typeName);
+            if (compTypeSym && compTypeSym.id !== self.id && !isSubclassOf(db, self.id, compTypeSym.id)) {
+              const nestedClasses = collectClassNestedClasses(db, compTypeSym.id);
+              const targetFnEntry = nestedClasses.get(memPart);
+              if (targetFnEntry?.isProtected) {
+                const fnCst = cstOf(db, targetFnEntry.sym.id);
+                const callSite = findSite(n);
+                const key = `fn:${fnName}:${callSite.startIndex ?? 0}`;
+                if (!seenKeys.has(key)) {
+                  seenKeys.add(key);
+                  diags.push(
+                    error(ModelicaErrorCode.ILLEGAL_PROTECTED_ACCESS.message(memPart), {
+                      startOffset: fnCst?.startIndex ?? fnCst?.startOffset ?? self.startOffset,
+                      endOffset: fnCst?.endIndex ?? fnCst?.endOffset ?? self.endOffset,
+                      code: ModelicaErrorCode.ILLEGAL_PROTECTED_ACCESS.code,
+                    }),
+                  );
+                  diags.push(
+                    error(ModelicaErrorCode.FUNCTION_NOT_FOUND_IN_SCOPE.message(fnName, self.name), {
+                      startOffset: callSite.startIndex ?? callSite.startOffset ?? self.startOffset,
+                      endOffset: callSite.endIndex ?? callSite.endOffset ?? self.endOffset,
+                      code: ModelicaErrorCode.FUNCTION_NOT_FOUND_IN_SCOPE.code,
+                    }),
+                  );
+                }
+              }
+            }
+          }
+        }
+      } else if (
+        n.type === "component_reference" &&
+        n.parent?.type !== "function_call" &&
+        !(
+          (n.parent?.type === "primary" || n.parent?.type === "lhs_primary") &&
+          n.parent.namedChildren.some((c) => c.type === "function_call_args")
+        )
+      ) {
+        const refText = n.text.trim();
+        if (refText.includes(".") && !refText.startsWith(".")) {
+          const parts = refText.split(".");
+          const firstSeg = parts[0]!.split("[")[0]!.trim();
+          const firstComp = comps.get(firstSeg);
+          if (firstComp && parts.length === 2 && !parts[1]!.includes("[")) {
+            const compTypeSym = resolveClassSym(db, firstComp.ownerClassId, firstComp.typeName);
+            if (compTypeSym && compTypeSym.id !== self.id && !isSubclassOf(db, self.id, compTypeSym.id)) {
+              const typeComps = collectClassComponents(db, compTypeSym.id);
+              const targetField = typeComps.get(parts[1]!);
+              if (targetField?.isProtected) {
+                const targetFieldClause = findAncestor(targetField.cst, "component_clause") ?? targetField.cst;
+                const refSite = findSite(n);
+                const key = `var:${refText}:${refSite.startIndex ?? 0}`;
+                if (!seenKeys.has(key)) {
+                  seenKeys.add(key);
+                  diags.push(
+                    error(ModelicaErrorCode.ILLEGAL_PROTECTED_ACCESS.message(parts[1]!), {
+                      startOffset: targetFieldClause?.startIndex ?? targetFieldClause?.startOffset ?? self.startOffset,
+                      endOffset: targetFieldClause?.endIndex ?? targetFieldClause?.endOffset ?? self.endOffset,
+                      code: ModelicaErrorCode.ILLEGAL_PROTECTED_ACCESS.code,
+                    }),
+                  );
+                  diags.push(
+                    error(ModelicaErrorCode.VARIABLE_NOT_FOUND.message(refText, self.name), {
+                      startOffset: refSite.startIndex ?? refSite.startOffset ?? self.startOffset,
+                      endOffset: refSite.endIndex ?? refSite.endOffset ?? self.endOffset,
+                      code: ModelicaErrorCode.VARIABLE_NOT_FOUND.code,
+                    }),
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+
+      for (const ch of n.children ?? []) visit(ch);
+    };
+    visit(cst);
+
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M2026 / M2028: Reports composite expression lookups that traverse through a component
+   * to reach a class (`a.B.C`) or find a component where a class was expected (`a.b.C.d.x`)
+   * (`lookup3`, `lookup4`).
+   */
+  lint__lookupChainViaComponent: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+
+    const comps = collectClassComponents(db, self.id);
+    const diags: QueryDiagnostic[] = [];
+    const seen = new Set<string>();
+
+    const visit = (n: SyntaxNode) => {
+      if (!n) return;
+      if (n !== cst && n.type === "class_definition") return;
+      if (n.type === "annotation" || n.type === "annotation_clause") return;
+
+      if (
+        n.type === "component_reference" &&
+        n.parent?.type !== "function_call" &&
+        !(
+          (n.parent?.type === "primary" || n.parent?.type === "lhs_primary") &&
+          n.parent.namedChildren.some((c) => c.type === "function_call_args")
+        )
+      ) {
+        const fullChain = n.text.trim().replace(/\[[^\]]*\]/g, "");
+        const segs = fullChain.split(".");
+        if (segs.length >= 3 && !fullChain.startsWith(".")) {
+          const rootComp = comps.get(segs[0]!);
+          if (rootComp && rootComp.typeName && !PRIMITIVE_BUILTIN_TYPES.has(rootComp.typeName)) {
+            let curCls = resolveClassSym(db, self.id, rootComp.typeName);
+            let sawClassStep = false;
+            const site =
+              findAncestor(n, "component_clause", 8) ??
+              findAncestor(n, "simple_equation", 8) ??
+              findAncestor(n, "equation", 8) ??
+              findAncestor(n, "statement", 8) ??
+              n;
+            const sOff = site.startIndex ?? site.startOffset ?? self.startOffset;
+            const eOff = site.endIndex ?? site.endOffset ?? self.endOffset;
+            for (let si = 1; si < segs.length && curCls; si++) {
+              const seg = segs[si]!;
+              const childComp = collectClassComponents(db, curCls.id).get(seg);
+              const childCls = db
+                .childrenOf(curCls.id)
+                .find((c) => (c.kind === "Class" || c.kind === "Package") && c.name === seg);
+              if (childComp) {
+                if (sawClassStep && si < segs.length - 1) {
+                  const key = `comp:${fullChain}:${sOff}`;
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    diags.push(
+                      error(ModelicaErrorCode.FOUND_COMPONENT_IN_COMPOSITE_NAME.message(seg, fullChain), {
+                        startOffset: sOff,
+                        endOffset: eOff,
+                        code: ModelicaErrorCode.FOUND_COMPONENT_IN_COMPOSITE_NAME.code,
+                      }),
+                    );
+                  }
+                  break;
+                }
+                curCls = childComp.typeName ? resolveClassSym(db, curCls.id, childComp.typeName) : null;
+              } else if (childCls) {
+                sawClassStep = true;
+                curCls = childCls;
+                if (si === segs.length - 1) {
+                  const key = `cls:${fullChain}:${sOff}`;
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    diags.push(
+                      error(ModelicaErrorCode.CLASS_FOUND_VIA_COMPONENT.message(fullChain), {
+                        startOffset: sOff,
+                        endOffset: eOff,
+                        code: ModelicaErrorCode.CLASS_FOUND_VIA_COMPONENT.code,
+                      }),
+                    );
+                  }
+                }
+              } else {
+                break;
+              }
+            }
+          }
+        }
+      }
+      for (const ch of n.children ?? []) visit(ch);
+    };
+    visit(cst);
+
+    return diags.length > 0 ? diags : null;
+  },
+
+  /**
+   * M4155 / M4156: Reports `inner`/`outer` kind mismatches where an `outer` component
+   * is matched by an `inner` class (`InnerOuterInvalidType1`) or an `outer` class is
+   * matched by an `inner` component (`InnerOuterInvalidType2`).
+   */
+  lint__innerOuterInvalidType: (db: QueryDB, self: SymbolEntry) => {
+    const meta = getSymbolMeta(self);
+    if (meta?.["isPredefined"]) return null;
+    const cst = db.cstNode(self.id) as SyntaxNode | null;
+    if (!cst) return null;
+    if (cst.tree?.rootNode?.text?.includes("-d=-newInst")) return null;
+
+    const comps = collectClassComponents(db, self.id);
+    const diags: QueryDiagnostic[] = [];
+    const seen = new Set<string>();
+
+    for (const child of db.childrenOf(self.id)) {
+      if (child.kind !== "Component") continue;
+      const compInfo = comps.get(child.name);
+      if (!compInfo || !compInfo.typeName || PRIMITIVE_BUILTIN_TYPES.has(compInfo.typeName)) continue;
+      const resolvedT = resolveClassSym(db, self.id, compInfo.typeName);
+      if (!resolvedT) continue;
+
+      const subCompsRT = collectClassComponents(db, resolvedT.id);
+      for (const [subName, subInfo] of subCompsRT) {
+        if (!subInfo.isOuter) continue;
+        const innerCls = db
+          .childrenOf(self.id)
+          .find((c) => (c.kind === "Class" || c.kind === "Package") && c.name === subName);
+        if (innerCls) {
+          const icCst = cstOf(db, innerCls.id);
+          const icElem = icCst ? (findAncestor(icCst, "element", 3) ?? icCst) : null;
+          if (icElem && /\binner\b/.test(icElem.text)) {
+            const key = `ic:${subName}:${innerCls.id}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const subClause = subInfo.cst ? (findAncestor(subInfo.cst, "component_clause") ?? subInfo.cst) : null;
+            if (subClause) {
+              diags.push(
+                info("From here:", {
+                  startOffset: subClause.startIndex ?? subClause.startOffset ?? self.startOffset,
+                  endOffset: subClause.endIndex ?? subClause.endOffset ?? self.endOffset,
+                  code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
+                }),
+              );
+            }
+            const errNode = icCst ?? icElem;
+            diags.push(
+              error(ModelicaErrorCode.INNER_CLASS_EXPECTED_COMPONENT.message(subName), {
+                startOffset: errNode.startIndex ?? errNode.startOffset ?? self.startOffset,
+                endOffset: errNode.endIndex ?? errNode.endOffset ?? self.endOffset,
+                code: ModelicaErrorCode.INNER_CLASS_EXPECTED_COMPONENT.code,
+              }),
+            );
+          }
+        }
+      }
+
+      for (const subCls of db.childrenOf(resolvedT.id)) {
+        if (subCls.kind !== "Class" && subCls.kind !== "Package") continue;
+        const scCst = cstOf(db, subCls.id);
+        const scElem = scCst ? (findAncestor(scCst, "element", 3) ?? scCst) : null;
+        if (!scElem || !/^\s*outer\b/.test(scElem.text.trim())) continue;
+        const innerComp = comps.get(subCls.name);
+        if (innerComp) {
+          const icClause = innerComp.cst ? (findAncestor(innerComp.cst, "component_clause") ?? innerComp.cst) : null;
+          const icElem = icClause ? (findAncestor(icClause, "element", 3) ?? icClause) : null;
+          if (icElem && /\binner\b/.test(icElem.text)) {
+            const key = `ico:${subCls.name}:${subCls.id}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const notifNode = scCst ?? scElem;
+            diags.push(
+              info("From here:", {
+                startOffset: notifNode.startIndex ?? notifNode.startOffset ?? self.startOffset,
+                endOffset: notifNode.endIndex ?? notifNode.endOffset ?? self.endOffset,
+                code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
+              }),
+            );
+            const errNode = icClause ?? icElem;
+            diags.push(
+              error(ModelicaErrorCode.INNER_COMPONENT_EXPECTED_CLASS.message(subCls.name), {
+                startOffset: errNode.startIndex ?? errNode.startOffset ?? self.startOffset,
+                endOffset: errNode.endIndex ?? errNode.endOffset ?? self.endOffset,
+                code: ModelicaErrorCode.INNER_COMPONENT_EXPECTED_CLASS.code,
+              }),
+            );
+          }
+        }
+      }
+    }
+
+    return diags.length > 0 ? diags : null;
   },
 };

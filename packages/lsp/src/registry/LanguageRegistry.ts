@@ -414,12 +414,14 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   apdl: "alpha",
   apt: "alpha",
   arinc429: "alpha",
+  "asam-osi": "alpha",
   asm: "alpha",
   asn1: "alpha",
   atopile: "alpha",
   atp: "alpha",
   bufr: "alpha",
   c: "alpha",
+  "can-dbc": "alpha",
   cantera: "alpha",
   ccsds: "alpha",
   cea: "alpha",
@@ -470,7 +472,9 @@ const PACKAGE_LANGUAGE_TIERS: Record<string, PackageMaturityTier> = {
   lsdyna: "alpha",
   lustre: "alpha",
   magicdraw: "alpha",
+  mcap: "alpha",
   mcnp: "alpha",
+  mdf4: "alpha",
   melcor: "alpha",
   mlxtran: "alpha",
   modelica: "alpha",
@@ -930,6 +934,7 @@ export class LanguageRegistry {
     if (lowerUri.endsWith(".dcm.json") || lowerUri.endsWith(".dcm.xml")) return this.getPluginById("dicom-rt");
     if (lowerUri.endsWith(".nii.json")) return this.getPluginById("nifti");
     if (lowerUri.endsWith(".igtl.json")) return this.getPluginById("igtl");
+    if (lowerUri.endsWith(".osi.json")) return this.getPluginById("asam-osi");
 
     for (const [candidateExt, plugin] of this.extMap.entries()) {
       if (candidateExt.indexOf(".", 1) !== -1 && lowerUri.endsWith(candidateExt)) {

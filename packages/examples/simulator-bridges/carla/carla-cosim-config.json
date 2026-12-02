@@ -1,0 +1,51 @@
+{
+  "simulator": "carla",
+  "rosbridgeUrl": "ws://localhost:9090",
+  "stepSizeSec": 0.05,
+  "durationSec": 2.0,
+  "egoVehicleId": 1,
+  "leadVehicleId": 2,
+  "initialEgo": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0,
+    "vx": 15.0,
+    "yaw": 0.0
+  },
+  "initialLead": {
+    "x": 28.0,
+    "y": 0.0,
+    "z": 0.0,
+    "vx": 5.0,
+    "yaw": 0.0
+  },
+  "aeb": {
+    "triggerDistanceM": 24.0,
+    "maxDecelMps2": 6.0,
+    "targetStopDistanceM": 6.0
+  },
+  "topics": {
+    "cmdVel": {
+      "variableName": "ego_vx_cmd",
+      "topic": "/carla/ego_vehicle/cmd_vel",
+      "msgType": "geometry_msgs/msg/Twist",
+      "fieldPath": "linear.x"
+    },
+    "odom": {
+      "variableName": "ego_vx_meas",
+      "topic": "/carla/ego_vehicle/odom",
+      "msgType": "nav_msgs/msg/Odometry",
+      "fieldPath": "twist.twist.linear.x"
+    }
+  },
+  "safetyPolicy": {
+    "maxLinearSpeedMps": 20.0,
+    "maxAngularSpeedRadps": 2.0,
+    "allowedTopics": ["/carla/ego_vehicle/cmd_vel", "/carla/ego_vehicle/odom"]
+  },
+  "mcap": {
+    "profile": "ros2",
+    "library": "modelscript-carla-bridge",
+    "chunked": false
+  }
+}

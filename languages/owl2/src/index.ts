@@ -11,6 +11,7 @@ export { default, default as owl2Language } from "./language.js";
 export * from "./lints.js";
 export * from "./lsp-providers.js";
 export * from "./lsp-queries.js";
+export * from "./ml/owl2-rlvr-benchmark.js";
 export * from "./parser/index.js";
 export * from "./profiles/ontospm.js";
 export * from "./reasoner/tableau.js";

@@ -36,6 +36,68 @@ describe("@modelscript/vhdl — Workspace Indexing & LSP Services", () => {
     const broken = SAMPLE_VHDL.replace("state_q <= d;", "d <= state_q;");
     const errDiags = validateVhdl(broken);
     assert.ok(errDiags.some((d) => d.code === "VHDL3001" && d.source === "modelscript-vhdl"));
+
+    const maskedClean = validateVhdl(`
+library ieee;
+use ieee.std_logic_1164.all;
+entity m_mask is
+  port (x : in std_logic_vector(7 downto 0); y : out std_logic_vector(3 downto 0));
+end entity m_mask;
+architecture rtl of m_mask is
+begin
+  y <= x and x"0F";
+end architecture rtl;
+`);
+    assert.equal(
+      maskedClean.filter((d) => d.source === "vhdl-verifier").length,
+      0,
+      `Unexpected vhdl-verifier diagnostics on masked assignment: ${JSON.stringify(maskedClean)}`,
+    );
+
+    const protoAndCounterBad = validateVhdl(`
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+entity bad_vhdl_rtl is
+  port (
+    clk   : in  std_logic;
+    rst   : in  std_logic;
+    full  : in  std_logic;
+    req   : in  std_logic;
+    wr_en : out std_logic;
+    q     : out unsigned(2 downto 0)
+  );
+end entity bad_vhdl_rtl;
+architecture rtl of bad_vhdl_rtl is
+  signal cnt : unsigned(2 downto 0) := (others => '0');
+begin
+  process(clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        wr_en <= '0';
+        cnt <= (others => '0');
+      else
+        if req = '1' then
+          wr_en <= '1';
+        end if;
+        if cnt < 10 then
+          cnt <= cnt + 1;
+        end if;
+      end if;
+    end if;
+  end process;
+  q <= cnt;
+end architecture rtl;
+`);
+    assert.ok(
+      protoAndCounterBad.some((d) => d.code === "VHDL_PROTOCOL_VIOLATION" && d.source === "vhdl-verifier"),
+      `Expected VHDL_PROTOCOL_VIOLATION in LSP diagnostics: ${JSON.stringify(protoAndCounterBad)}`,
+    );
+    assert.ok(
+      protoAndCounterBad.some((d) => d.code === "VHDL_COUNTER_OVERFLOW" && d.source === "vhdl-verifier"),
+      `Expected VHDL_COUNTER_OVERFLOW in LSP diagnostics: ${JSON.stringify(protoAndCounterBad)}`,
+    );
   });
 
   it("extracts hierarchical document symbols (entity, ports, architecture, signals, processes)", () => {

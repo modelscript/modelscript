@@ -17,6 +17,9 @@
  *     layer `l` occupying `d_{l+1}` elements.
  */
 
+import { dotF64Simd as dotProductSimd } from "../../wasm-core/assembly/linalg/simd";
+import { ensureScratchSlot } from "../../wasm-core/assembly/memory/buffer";
+
 const ADAM_BETA1: f64 = 0.9;
 const ADAM_BETA2: f64 = 0.999;
 const ADAM_ONE_MINUS_BETA1: f64 = 0.1;
@@ -24,36 +27,11 @@ const ADAM_ONE_MINUS_BETA2: f64 = 0.001;
 const ADAM_EPS: f64 = 1e-8;
 
 // Growable module-level scratch buffer to avoid per-call heap churn across epochs.
-let _scratchPtr: usize = 0;
-let _scratchBytes: usize = 0;
+const _scratchSlot: usize = memory.data(16);
 
 @inline
 function ensureScratch(bytes: usize): usize {
-  if (bytes > _scratchBytes) {
-    if (_scratchPtr != 0) {
-      heap.free(_scratchPtr);
-    }
-    _scratchPtr = heap.alloc(bytes);
-    _scratchBytes = bytes;
-  }
-  return _scratchPtr;
-}
-
-@inline
-function dotProductSimd(aPtr: usize, bPtr: usize, n: i32): f64 {
-  let acc = f64x2.splat(0.0);
-  let i: i32 = 0;
-  const limit = n & ~1;
-  for (; i < limit; i += 2) {
-    const off = <usize>i << 3;
-    acc = f64x2.add(acc, f64x2.mul(v128.load(aPtr + off), v128.load(bPtr + off)));
-  }
-  let sum = f64x2.extract_lane(acc, 0) + f64x2.extract_lane(acc, 1);
-  if (i < n) {
-    const off = <usize>i << 3;
-    sum += load<f64>(aPtr + off) * load<f64>(bPtr + off);
-  }
-  return sum;
+  return ensureScratchSlot(_scratchSlot, bytes);
 }
 
 @inline

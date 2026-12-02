@@ -2,6 +2,11 @@
 
 import type { Tet4Mesh } from "../fea/tet4-types.js";
 import {
+  wasmCfdEnforcePositivity,
+  wasmCfdSspRk3Update,
+  wasmCfdUnstructuredComputeResidual,
+} from "../wasm/simulate-wasm.js";
+import {
   DEFAULT_GAMMA,
   DEFAULT_GAS_CONSTANT_R,
   MIN_DENSITY,
@@ -89,6 +94,7 @@ export interface UnstructuredCompressibleFvmOptions extends UnstructuredBoundary
 }
 
 const NVARS = 5;
+const WASM_UNSTRUCTURED_CELL_THRESHOLD = 64;
 
 const TET_LOCAL_FACES: readonly [number, number, number, number][] = [
   [0, 1, 2, 3],
@@ -510,6 +516,8 @@ export class UnstructuredCompressibleFvmSolver {
   private readonly uLBuf = new Float64Array(NVARS);
   private readonly uRBuf = new Float64Array(NVARS);
   private readonly fluxBuf = new Float64Array(NVARS);
+  private readonly musclUL: Float64Array | null;
+  private readonly musclUR: Float64Array | null;
 
   // Prescribed boundary states (conserved)
   private farfieldConserved: Float64Array | null = null;
@@ -604,6 +612,17 @@ export class UnstructuredCompressibleFvmSolver {
     this.limiterPhi = new Float64Array(totalVars);
 
     this.spectralRadius = new Float64Array(this.numCells);
+    if (
+      this.reconstructionOrder === 2 &&
+      this.numCells >= WASM_UNSTRUCTURED_CELL_THRESHOLD &&
+      this.numInternalFaces > 0
+    ) {
+      this.musclUL = new Float64Array(this.numInternalFaces * NVARS);
+      this.musclUR = new Float64Array(this.numInternalFaces * NVARS);
+    } else {
+      this.musclUL = null;
+      this.musclUR = null;
+    }
 
     if (options.farfieldState) {
       this.setFarfieldState(options.farfieldState);
@@ -827,6 +846,54 @@ export class UnstructuredCompressibleFvmSolver {
     }
   }
 
+  private reconstructMusclCellState(
+    state: Float64Array,
+    cellIdx: number,
+    fcx: number,
+    fcy: number,
+    fcz: number,
+    invGm1: number,
+    out: Float64Array,
+    outOffset: number,
+  ): void {
+    const n = this.numCells;
+    const dx = fcx - this.centroids[cellIdx * 3]!;
+    const dy = fcy - this.centroids[cellIdx * 3 + 1]!;
+    const dz = fcz - this.centroids[cellIdx * 3 + 2]!;
+
+    const rho =
+      this.primBuf[cellIdx]! +
+      this.limiterPhi[cellIdx]! * (this.gradX[cellIdx]! * dx + this.gradY[cellIdx]! * dy + this.gradZ[cellIdx]! * dz);
+    const u =
+      this.primBuf[n + cellIdx]! +
+      this.limiterPhi[n + cellIdx]! *
+        (this.gradX[n + cellIdx]! * dx + this.gradY[n + cellIdx]! * dy + this.gradZ[n + cellIdx]! * dz);
+    const v =
+      this.primBuf[2 * n + cellIdx]! +
+      this.limiterPhi[2 * n + cellIdx]! *
+        (this.gradX[2 * n + cellIdx]! * dx + this.gradY[2 * n + cellIdx]! * dy + this.gradZ[2 * n + cellIdx]! * dz);
+    const w =
+      this.primBuf[3 * n + cellIdx]! +
+      this.limiterPhi[3 * n + cellIdx]! *
+        (this.gradX[3 * n + cellIdx]! * dx + this.gradY[3 * n + cellIdx]! * dy + this.gradZ[3 * n + cellIdx]! * dz);
+    const p =
+      this.primBuf[4 * n + cellIdx]! +
+      this.limiterPhi[4 * n + cellIdx]! *
+        (this.gradX[4 * n + cellIdx]! * dx + this.gradY[4 * n + cellIdx]! * dy + this.gradZ[4 * n + cellIdx]! * dz);
+
+    if (rho > MIN_DENSITY && p > MIN_PRESSURE) {
+      out[outOffset] = rho;
+      out[outOffset + 1] = rho * u;
+      out[outOffset + 2] = rho * v;
+      out[outOffset + 3] = rho * w;
+      out[outOffset + 4] = p * invGm1 + 0.5 * rho * (u * u + v * v + w * w);
+    } else {
+      for (let m = 0; m < NVARS; m++) {
+        out[outOffset + m] = state[m * n + cellIdx]!;
+      }
+    }
+  }
+
   /**
    * Compute the finite-volume spatial residual `R(U) = -(1/V_i) sum_f A_f F_f`
    * for all cells and conserved variables.
@@ -837,11 +904,65 @@ export class UnstructuredCompressibleFvmSolver {
     const invGm1 = 1.0 / gm1;
     const useMuscl = this.reconstructionOrder === 2;
 
-    rhsOut.fill(0.0);
-
     if (useMuscl) {
       this.computeGreenGaussGradients(state);
     }
+
+    if (n >= WASM_UNSTRUCTURED_CELL_THRESHOLD) {
+      let musclUL: Float64Array | null = null;
+      let musclUR: Float64Array | null = null;
+      if (useMuscl && this.musclUL && this.musclUR) {
+        musclUL = this.musclUL;
+        musclUR = this.musclUR;
+        for (let f = 0; f < this.numInternalFaces; f++) {
+          const iL = this.intLeft[f]!;
+          const iR = this.intRight[f]!;
+          const fcx = this.intCx[f]!;
+          const fcy = this.intCy[f]!;
+          const fcz = this.intCz[f]!;
+          const off = f * NVARS;
+          this.reconstructMusclCellState(state, iL, fcx, fcy, fcz, invGm1, musclUL, off);
+          this.reconstructMusclCellState(state, iR, fcx, fcy, fcz, invGm1, musclUR, off);
+        }
+      }
+
+      if (
+        wasmCfdUnstructuredComputeResidual(
+          n,
+          this.numInternalFaces,
+          this.numBoundaryFaces,
+          this.fluxType === "roe" ? 1 : 0,
+          this.gamma,
+          MIN_DENSITY,
+          MIN_PRESSURE,
+          this.entropyFixDelta,
+          state,
+          musclUL,
+          musclUR,
+          this.intLeft,
+          this.intRight,
+          this.intNx,
+          this.intNy,
+          this.intNz,
+          this.intArea,
+          this.bndCell,
+          this.bndNx,
+          this.bndNy,
+          this.bndNz,
+          this.bndArea,
+          this.bndTypeCode,
+          this.farfieldConserved,
+          this.inletConserved,
+          this.outletPressure,
+          this.volumes,
+          rhsOut,
+        )
+      ) {
+        return rhsOut;
+      }
+    }
+
+    rhsOut.fill(0.0);
 
     // 1. Internal faces
     for (let f = 0; f < this.numInternalFaces; f++) {
@@ -856,78 +977,8 @@ export class UnstructuredCompressibleFvmSolver {
         const fcx = this.intCx[f]!;
         const fcy = this.intCy[f]!;
         const fcz = this.intCz[f]!;
-
-        const dxL = fcx - this.centroids[iL * 3]!;
-        const dyL = fcy - this.centroids[iL * 3 + 1]!;
-        const dzL = fcz - this.centroids[iL * 3 + 2]!;
-
-        const rhoL =
-          this.primBuf[iL]! +
-          this.limiterPhi[iL]! * (this.gradX[iL]! * dxL + this.gradY[iL]! * dyL + this.gradZ[iL]! * dzL);
-        const uL =
-          this.primBuf[n + iL]! +
-          this.limiterPhi[n + iL]! *
-            (this.gradX[n + iL]! * dxL + this.gradY[n + iL]! * dyL + this.gradZ[n + iL]! * dzL);
-        const vL =
-          this.primBuf[2 * n + iL]! +
-          this.limiterPhi[2 * n + iL]! *
-            (this.gradX[2 * n + iL]! * dxL + this.gradY[2 * n + iL]! * dyL + this.gradZ[2 * n + iL]! * dzL);
-        const wL =
-          this.primBuf[3 * n + iL]! +
-          this.limiterPhi[3 * n + iL]! *
-            (this.gradX[3 * n + iL]! * dxL + this.gradY[3 * n + iL]! * dyL + this.gradZ[3 * n + iL]! * dzL);
-        const pL =
-          this.primBuf[4 * n + iL]! +
-          this.limiterPhi[4 * n + iL]! *
-            (this.gradX[4 * n + iL]! * dxL + this.gradY[4 * n + iL]! * dyL + this.gradZ[4 * n + iL]! * dzL);
-
-        if (rhoL > MIN_DENSITY && pL > MIN_PRESSURE) {
-          this.uLBuf[0] = rhoL;
-          this.uLBuf[1] = rhoL * uL;
-          this.uLBuf[2] = rhoL * vL;
-          this.uLBuf[3] = rhoL * wL;
-          this.uLBuf[4] = pL * invGm1 + 0.5 * rhoL * (uL * uL + vL * vL + wL * wL);
-        } else {
-          for (let m = 0; m < NVARS; m++) {
-            this.uLBuf[m] = state[m * n + iL]!;
-          }
-        }
-
-        const dxR = fcx - this.centroids[iR * 3]!;
-        const dyR = fcy - this.centroids[iR * 3 + 1]!;
-        const dzR = fcz - this.centroids[iR * 3 + 2]!;
-
-        const rhoR =
-          this.primBuf[iR]! +
-          this.limiterPhi[iR]! * (this.gradX[iR]! * dxR + this.gradY[iR]! * dyR + this.gradZ[iR]! * dzR);
-        const uR =
-          this.primBuf[n + iR]! +
-          this.limiterPhi[n + iR]! *
-            (this.gradX[n + iR]! * dxR + this.gradY[n + iR]! * dyR + this.gradZ[n + iR]! * dzR);
-        const vR =
-          this.primBuf[2 * n + iR]! +
-          this.limiterPhi[2 * n + iR]! *
-            (this.gradX[2 * n + iR]! * dxR + this.gradY[2 * n + iR]! * dyR + this.gradZ[2 * n + iR]! * dzR);
-        const wR =
-          this.primBuf[3 * n + iR]! +
-          this.limiterPhi[3 * n + iR]! *
-            (this.gradX[3 * n + iR]! * dxR + this.gradY[3 * n + iR]! * dyR + this.gradZ[3 * n + iR]! * dzR);
-        const pR =
-          this.primBuf[4 * n + iR]! +
-          this.limiterPhi[4 * n + iR]! *
-            (this.gradX[4 * n + iR]! * dxR + this.gradY[4 * n + iR]! * dyR + this.gradZ[4 * n + iR]! * dzR);
-
-        if (rhoR > MIN_DENSITY && pR > MIN_PRESSURE) {
-          this.uRBuf[0] = rhoR;
-          this.uRBuf[1] = rhoR * uR;
-          this.uRBuf[2] = rhoR * vR;
-          this.uRBuf[3] = rhoR * wR;
-          this.uRBuf[4] = pR * invGm1 + 0.5 * rhoR * (uR * uR + vR * vR + wR * wR);
-        } else {
-          for (let m = 0; m < NVARS; m++) {
-            this.uRBuf[m] = state[m * n + iR]!;
-          }
-        }
+        this.reconstructMusclCellState(state, iL, fcx, fcy, fcz, invGm1, this.uLBuf, 0);
+        this.reconstructMusclCellState(state, iR, fcx, fcy, fcz, invGm1, this.uRBuf, 0);
       } else {
         for (let m = 0; m < NVARS; m++) {
           const base = m * n;
@@ -1112,6 +1163,12 @@ export class UnstructuredCompressibleFvmSolver {
 
   private enforcePositivity(state: Float64Array): void {
     const n = this.numCells;
+    if (
+      n >= WASM_UNSTRUCTURED_CELL_THRESHOLD &&
+      wasmCfdEnforcePositivity(n, NVARS, this.gamma, MIN_DENSITY, MIN_PRESSURE, state)
+    ) {
+      return;
+    }
     const invGm1 = 1.0 / (this.gamma - 1.0);
     for (let i = 0; i < n; i++) {
       let rho = state[i] ?? MIN_DENSITY;
@@ -1137,27 +1194,34 @@ export class UnstructuredCompressibleFvmSolver {
   public stepSspRk3(dtOverride?: number | undefined): number {
     const dt = dtOverride ?? this.computeCflTimestep(this.defaultCfl);
     const len = this.state.length;
+    const useWasm = this.numCells >= WASM_UNSTRUCTURED_CELL_THRESHOLD;
 
     this.u0.set(this.state);
 
     // Stage 1: u1 = u0 + dt * R(u0)
     this.computeResidual(this.u0, this.rhs);
-    for (let i = 0; i < len; i++) {
-      this.u1[i] = this.u0[i]! + dt * this.rhs[i]!;
+    if (!useWasm || !wasmCfdSspRk3Update(1, dt, this.u0, this.u1, this.state, this.rhs)) {
+      for (let i = 0; i < len; i++) {
+        this.u1[i] = this.u0[i]! + dt * this.rhs[i]!;
+      }
     }
     this.enforcePositivity(this.u1);
 
     // Stage 2: u2 = 3/4 u0 + 1/4 u1 + 1/4 dt * R(u1)
     this.computeResidual(this.u1, this.rhs);
-    for (let i = 0; i < len; i++) {
-      this.state[i] = 0.75 * this.u0[i]! + 0.25 * this.u1[i]! + 0.25 * dt * this.rhs[i]!;
+    if (!useWasm || !wasmCfdSspRk3Update(2, dt, this.u0, this.u1, this.state, this.rhs)) {
+      for (let i = 0; i < len; i++) {
+        this.state[i] = 0.75 * this.u0[i]! + 0.25 * this.u1[i]! + 0.25 * dt * this.rhs[i]!;
+      }
     }
     this.enforcePositivity(this.state);
 
     // Stage 3: u^{n+1} = 1/3 u0 + 2/3 u2 + 2/3 dt * R(u2)
     this.computeResidual(this.state, this.rhs);
-    for (let i = 0; i < len; i++) {
-      this.state[i] = (1.0 / 3.0) * this.u0[i]! + (2.0 / 3.0) * this.state[i]! + (2.0 / 3.0) * dt * this.rhs[i]!;
+    if (!useWasm || !wasmCfdSspRk3Update(3, dt, this.u0, this.u1, this.state, this.rhs)) {
+      for (let i = 0; i < len; i++) {
+        this.state[i] = (1.0 / 3.0) * this.u0[i]! + (2.0 / 3.0) * this.state[i]! + (2.0 / 3.0) * dt * this.rhs[i]!;
+      }
     }
     this.enforcePositivity(this.state);
 

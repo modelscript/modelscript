@@ -3,9 +3,11 @@
 import type { ReachabilityTubeSegment } from "@modelscript/cad";
 import React, { useEffect, useMemo } from "react";
 import * as THREE from "three";
+import { oddTubeToReachabilitySegments, type OddReachabilityTubeStepLike } from "./odd-reachability-adapter";
 
 export interface ReachabilityTubeOverlayProps {
   segments?: ReachabilityTubeSegment[] | undefined;
+  oddTube?: readonly OddReachabilityTubeStepLike[] | undefined;
   color?: string | undefined;
   opacity?: number | undefined;
   visible?: boolean | undefined;
@@ -21,15 +23,21 @@ export interface ReachabilityTubeOverlayProps {
  */
 export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = ({
   segments,
+  oddTube,
   color,
   opacity = 0.45,
   visible = true,
   baseRadius,
 }) => {
-  const geometry = useMemo(() => {
-    if (!visible || !segments || segments.length < 2) return null;
+  const resolvedSegments = useMemo(
+    () => segments ?? (oddTube ? oddTubeToReachabilitySegments(oddTube) : undefined),
+    [segments, oddTube],
+  );
 
-    const points = segments.map((s) => new THREE.Vector3(s.center[0], s.center[1], s.center[2]));
+  const geometry = useMemo(() => {
+    if (!visible || !resolvedSegments || resolvedSegments.length < 2) return null;
+
+    const points = resolvedSegments.map((s) => new THREE.Vector3(s.center[0], s.center[1], s.center[2]));
     const curve = new THREE.CatmullRomCurve3(points);
 
     // Compute average radius from segments
@@ -38,13 +46,13 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
       avgRadius = baseRadius;
     } else {
       let sum = 0;
-      for (const s of segments) {
+      for (const s of resolvedSegments) {
         sum += (s.radii[0] + s.radii[1] + s.radii[2]) / 3;
       }
-      avgRadius = Math.max(0.005, sum / segments.length);
+      avgRadius = Math.max(0.005, sum / resolvedSegments.length);
     }
 
-    const tubularSegments = Math.max(32, segments.length * 4);
+    const tubularSegments = Math.max(32, resolvedSegments.length * 4);
     const radialSegments = 12;
     const geo = new THREE.TubeGeometry(curve, tubularSegments, avgRadius, radialSegments, false);
 
@@ -59,8 +67,8 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
       for (let i = 0; i < pos.count; i++) {
         // Approximate time fraction along the tube
         const u = Math.min(1.0, Math.max(0.0, i / pos.count));
-        const segIdx = Math.min(segments.length - 1, Math.floor(u * segments.length));
-        const rho = segments[segIdx]?.robustness ?? 1.0;
+        const segIdx = Math.min(resolvedSegments.length - 1, Math.floor(u * resolvedSegments.length));
+        const rho = resolvedSegments[segIdx]?.robustness ?? 1.0;
 
         let col = safeColor;
         if (rho < 0) {
@@ -77,7 +85,7 @@ export const ReachabilityTubeOverlay: React.FC<ReachabilityTubeOverlayProps> = (
     }
 
     return geo;
-  }, [segments, visible, baseRadius]);
+  }, [resolvedSegments, visible, baseRadius]);
 
   useEffect(() => {
     return () => {

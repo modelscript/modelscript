@@ -16,6 +16,7 @@ import type { DiagramEditAction } from "@modelscript/diagram/protocol";
 import type React from "react";
 import type { GalleryComponentItem } from "./componentGalleryCatalog.js";
 import type { RotundaLibraryProvider } from "./glass-library-logic.js";
+import type { SpatialAuthoringHost, SpatialSourceDiffPayload } from "./spatial-authoring.js";
 import type { SpatialDiagramSnapMode, SpatialNodePose3D } from "./spatial-diagram-state.js";
 import type { ExtrudedWaferStyle } from "./svg-extruder.js";
 
@@ -1458,4 +1459,8 @@ export interface EngineeringRotundaProps {
   cameraTour?: CameraTour | null | undefined;
   /** Optional initial flythrough playback state (e.g. seamless handoff from 3D CAD viewer). */
   initialTourPlaying?: boolean | undefined;
+  /** Optional polyglot Spatial Authoring Host driving the stereo-native 3D VR Authoring Wing & Diff Card. */
+  spatialAuthoringHost?: SpatialAuthoringHost | null | undefined;
+  /** Optional callback fired when a pure-3D VR authoring action commits a source diff. */
+  onSpatialAuthoringDiff?: ((diff: SpatialSourceDiffPayload) => void) | undefined;
 }

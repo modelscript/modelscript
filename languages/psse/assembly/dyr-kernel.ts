@@ -53,18 +53,7 @@ let ptrSpanEnd: usize = 0;      // u32[nRec]
 let ptrSpanLine: usize = 0;     // u32[nRec]
 let ptrUsrMeta: usize = 0;      // i32[nRec * 6] (ic, it, ni, nc, ns, nv; -1 if not USRMDL)
 
-@inline
-function align8(v: usize): usize {
-  return (v + 7) & ~(<usize>7);
-}
-
-function ensureMemoryEnd(neededBytes: usize): void {
-  const curBytes = (<usize>memory.size()) << 16;
-  if (neededBytes <= curBytes) return;
-  const delta = neededBytes - curBytes;
-  const pages = <i32>((delta + 65535) >> 16);
-  memory.grow(pages);
-}
+import { align8, ensureMemoryEnd } from "../../../packages/wasm-core/assembly/memory/allocator";
 
 export function dyr_allocInput(byteLen: i32): usize {
   const heapStart = align8(__heap_base + 1024);

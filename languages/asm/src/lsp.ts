@@ -7,6 +7,7 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
+import { verifyAsmFormal } from "./formal/asm-verifier.js";
 import { lintAsmPlant } from "./lints/index.js";
 import { parseAsmPlant } from "./parser/asm-parser.js";
 import type { AsmPlantModel } from "./types.js";
@@ -315,6 +316,31 @@ export function getAsmDiagnostics(content: string, cstTree?: { rootNode?: unknow
   const cstIndex = buildAsmCstIndex(content, cstTree);
 
   if (!cstIndex.hasPlantOrReactor) {
+    try {
+      const formalResult = verifyAsmFormal(content);
+      if (formalResult.instructionsChecked > 0) {
+        const lines = content.split(/\r?\n/);
+        return formalResult.diagnostics.map((d) => {
+          const lineIdx = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+          const lineText = lines[lineIdx] ?? "";
+          const startChar = Math.max(0, lineText.search(/\S/));
+          const endChar = Math.max(startChar + 1, lineText.length);
+          return {
+            range: {
+              start: { line: lineIdx, character: startChar },
+              end: { line: lineIdx, character: endChar },
+            },
+            severity: d.severity === "error" ? 1 : 2,
+            code: d.code,
+            source: "asm-formal",
+            message: d.message,
+          };
+        });
+      }
+    } catch {
+      // Formal assembly verification is best-effort and must not disrupt baseline ASM diagnostics.
+    }
+
     return [
       {
         range: cstIndex.firstToken,

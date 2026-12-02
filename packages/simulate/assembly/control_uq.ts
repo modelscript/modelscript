@@ -162,33 +162,7 @@ function choleskySolveFromFactor(lPtr: usize, bPtr: usize, n: i32, outXPtr: usiz
   }
 }
 
-/** Dense row-major matrix multiply: out = op(A) * op(B) of shape (m x kDim) * (kDim x n). */
-function matMul(
-  aPtr: usize,
-  bPtr: usize,
-  m: i32,
-  kDim: i32,
-  n: i32,
-  transA: bool,
-  transB: bool,
-  outPtr: usize,
-): void {
-  for (let i: i32 = 0; i < m; i++) {
-    for (let j: i32 = 0; j < n; j++) {
-      let sum: f64 = 0.0;
-      for (let k: i32 = 0; k < kDim; k++) {
-        const aVal = transA
-          ? load<f64>(aPtr + (<usize>(k * m + i) << 3))
-          : load<f64>(aPtr + (<usize>(i * kDim + k) << 3));
-        const bVal = transB
-          ? load<f64>(bPtr + (<usize>(j * kDim + k) << 3))
-          : load<f64>(bPtr + (<usize>(k * n + j) << 3));
-        sum += aVal * bVal;
-      }
-      store<f64>(outPtr + (<usize>(i * n + j) << 3), sum);
-    }
-  }
-}
+import { matMulF64 as matMul } from "../../wasm-core/assembly/linalg/dense";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. CARE Solver (Hamiltonian Matrix Sign Function for H_inf / LQR)

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "package": "@modelscript/mcp",
+  "skills": [
+    {
+      "name": "parametric-cad",
+      "path": "parametric-cad",
+      "entry": "parametric-cad/SKILL.md",
+      "description": "Structured 5-pass Text/Image-to-Parametric-CAD workflow using ModelScript OpenSCAD, multi-view orthographic SVG/PNG visual critique, CST parameter patching, DFM verification, and STEP/STL/3MF/USD export.",
+      "targets": ["claude", "codex", "cursor"],
+      "tools": [
+        "cad_scad_evaluate",
+        "cad_scad_patch_params",
+        "cad_scad_render_views",
+        "cad_scad_verify_dfm",
+        "cad_scad_export",
+        "cad_fea_closed_loop_size"
+      ]
+    },
+    {
+      "name": "ros2-sim-to-real",
+      "path": "ros2-sim-to-real",
+      "entry": "ros2-sim-to-real/SKILL.md",
+      "description": "Safe live ROS 2 robot introspection, URDF-guarded command publishing via rosbridge v2, and Modelica/URDF vs. MCAP sim-to-real trajectory calibration.",
+      "targets": ["claude", "codex", "cursor"],
+      "tools": ["ros2_connect", "ros2_introspect", "ros2_topic_echo", "ros2_topic_publish", "ros2_sim_to_real_diff"]
+    },
+    {
+      "name": "ecad-pcb",
+      "path": "ecad-pcb",
+      "entry": "ecad-pcb/SKILL.md",
+      "description": "End-to-end KiCad and atopile PCB schematic/layout analysis, autorouting, formal electrical verification, SI/thermal STL export, supply-chain BOM scrubbing, and Gerber/IPC-2581 manufacturing tapeout.",
+      "targets": ["claude", "codex", "cursor"],
+      "tools": [
+        "ecad_kicad_analyze",
+        "ecad_atopile_analyze",
+        "ecad_kicad_autoroute",
+        "ecad_kicad_repair",
+        "ecad_kicad_eco_tgg",
+        "ecad_kicad_verify_formal",
+        "ecad_kicad_si_thermal_stl",
+        "supply_chain_scrub_bom",
+        "ecad_dfm_audit",
+        "ecad_generate_manufacturing_bundle",
+        "ecad_ipc2581_convert"
+      ]
+    },
+    {
+      "name": "embedded-fpga",
+      "path": "embedded-fpga",
+      "entry": "embedded-fpga/SKILL.md",
+      "description": "Incremental Verilog/VHDL RTL-to-GDSII tapeout, AIG logic synthesis, SAT-based logic equivalence checking (LEC), affine static timing/thermal closure, and formal safety verification.",
+      "targets": ["claude", "codex", "cursor"],
+      "tools": [
+        "workspace_lint",
+        "formal_verify_safety_and_mcdc",
+        "eda_incremental_tapeout",
+        "eda_tapeout_session_reset"
+      ]
+    },
+    {
+      "name": "manufacturing-3dp",
+      "path": "manufacturing-3dp",
+      "entry": "manufacturing-3dp/SKILL.md",
+      "description": "Additive manufacturing (FDM/SLA/SLS) readiness workflow combining OpenSCAD modeling, multi-view PNG/SVG visual inspection, DFM wall/envelope/manifold checks, FEA sizing, and 3MF/STL export.",
+      "targets": ["claude", "codex", "cursor"],
+      "tools": [
+        "cad_scad_evaluate",
+        "cad_scad_render_views",
+        "cad_scad_patch_params",
+        "cad_scad_verify_dfm",
+        "cad_fea_closed_loop_size",
+        "cad_scad_export"
+      ]
+    }
+  ]
+}

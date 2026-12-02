@@ -13,6 +13,7 @@
 
 import { Dual, evalDualExpr } from "../autodiff/dual";
 import { ChunkedInt32Array, atomicChunkAlloc, atomicChunkFree } from "../core/array";
+import { smSeed, smNextU64, smUniform, smNormal, smSamplePoisson } from "../core/rng";
 import { DaeBuilder } from "./builder";
 import { evalExpr } from "./eval";
 import { dae_evalExprInterval } from "./interval_eval";
@@ -92,35 +93,26 @@ function unpackF64(hi: i32, lo: i32): f64 {
 
 // ── Deterministic PRNG (SplitMix64 + Box-Muller) for WASM SDE & SSA ──
 
-let _rngState: u64 = 0x9e3779b97f4a7c15;
+const _rngSlot: usize = memory.data(8);
 
 @inline
 function rngSeed(seed: u32): void {
-  _rngState = (seed as u64) ^ 0x9e3779b97f4a7c15;
-  if (_rngState == 0) _rngState = 0x9e3779b97f4a7c15;
+  smSeed(_rngSlot, seed);
 }
 
 @inline
 function rngNextU64(): u64 {
-  _rngState += 0x9e3779b97f4a7c15;
-  let z = _rngState;
-  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
-  z = (z ^ (z >> 27)) * 0x94d049bb133111eb;
-  return z ^ (z >> 31);
+  return smNextU64(_rngSlot);
 }
 
 @inline
 function rngUniform(): f64 {
-  // Returns U in (0, 1)
-  let u = ((rngNextU64() >> 11) as f64) * (1.0 / 9007199254740992.0);
-  return u > 1e-15 ? (u < 1.0 - 1e-15 ? u : 1.0 - 1e-15) : 1e-15;
+  return smUniform(_rngSlot);
 }
 
 @inline
 function rngNormal(): f64 {
-  let u1 = rngUniform();
-  let u2 = rngUniform();
-  return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(6.283185307179586 * u2);
+  return smNormal(_rngSlot);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -869,20 +861,7 @@ export function dae_inv_checkStateMargin(daePtr: u32, stateId: u32, valsPtr: usi
 
 @inline
 function samplePoisson(lambda: f64): i32 {
-  if (lambda <= 0.0) return 0;
-  if (lambda < 30.0) {
-    let L = Math.exp(-lambda);
-    let k: i32 = 0;
-    let p: f64 = 1.0;
-    do {
-      k++;
-      p *= rngUniform();
-    } while (p > L && k < 10000);
-    return k - 1;
-  }
-  // Normal approximation for large lambda
-  let z = Math.round(lambda + Math.sqrt(lambda) * rngNormal());
-  return z > 0.0 ? (z as i32) : 0;
+  return smSamplePoisson(_rngSlot, lambda);
 }
 
 /**

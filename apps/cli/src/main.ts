@@ -804,6 +804,46 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
+      "dbc <action> [files..]",
+      "Inspect, lint, lower to DAE, and export Vector CAN / CAN-FD signal databases (.dbc)",
+      () => import("./commands/dbc.js"),
+      "DbcCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "mdf4 <action> [files..]",
+      "Inspect, lint, decode CAN frames, evaluate STL, and lower ASAM MDF4 logs (.mf4, .mdf)",
+      () => import("./commands/mdf4.js"),
+      "Mdf4Command",
+    ),
+  )
+  .command(
+    lazy(
+      "mcap <action> [files..]",
+      "Inspect, lint, evaluate STL, mine OpenSCENARIO, and lower MCAP / ROS 2 logs (.mcap)",
+      () => import("./commands/mcap.js"),
+      "McapCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "osi <action> [files..]",
+      "Inspect, lint, convert to OpenSCENARIO, and lower ASAM OSI 3.x traces (.osi, .osi.json)",
+      () => import("./commands/osi.js"),
+      "OsiCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "qualify <action>",
+      "Classify ISO 26262 TCL (TI/TD) and generate ASIL-D / SOTIF tool qualification dossiers",
+      () => import("./commands/qualify.js"),
+      "QualifyCommand",
+    ),
+  )
+  .command(
+    lazy(
       "scl <action> [files..]",
       "Inspect, lint, audit, and convert IEC 61850 Substation Configuration files (.scd, .cid, .ssd)",
       () => import("./commands/scl.js"),
@@ -832,6 +872,14 @@ await yargs(rawArgs)
       "Inspect, lint, process telemetry, and convert IEEE 1815 / DNP3 device profiles (.dnp3, .xml, .json)",
       () => import("./commands/dnp3.js"),
       "Dnp3Command",
+    ),
+  )
+  .command(
+    lazy(
+      "scada <action> [files..]",
+      "Compile Electric SCADA workspaces, verify supervisory commands, and run what-if surrogates",
+      () => import("./commands/scada.js"),
+      "ScadaCommand",
     ),
   )
   .command(
@@ -1025,6 +1073,22 @@ await yargs(rawArgs)
       "Inspect, validate, solve kinematics, and project ROS URDF & SDFormat robot models (.urdf, .sdf, .xacro)",
       () => import("./commands/urdf.js"),
       "UrdfCommand",
+    ),
+  )
+  .command(
+    lazy(
+      "ros2 <action> [target]",
+      "Inspect live ROS 2 robots via rosbridge, echo topics, and run sim-to-real trajectory diffs",
+      () => import("./commands/ros2.js"),
+      "Ros2Command",
+    ),
+  )
+  .command(
+    lazy(
+      "skills <action> [name]",
+      "List and install packaged ModelScript AI agent skills (Claude, Codex, Cursor)",
+      () => import("./commands/skills.js"),
+      "SkillsCommand",
     ),
   )
   .command(

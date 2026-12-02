@@ -1033,6 +1033,16 @@ export const modelicaLanguage = language({
           ")",
           field("description", $["description"]!),
         ),
+        seq(
+          semanticToken("class", field("name", $["identifier"]!), ["declaration"]),
+          "=",
+          "$overload",
+          "(",
+          $["type_specifier"]!,
+          repeat(seq(",", $["type_specifier"]!)),
+          ")",
+          field("description", $["description"]!),
+        ),
       ),
 
     der_class_specifier: ($) =>
@@ -1507,6 +1517,7 @@ export const modelicaLanguage = language({
         "false",
         "true",
         "time",
+        seq("time", $["array_subscripts"]!),
         "end",
         seq(field("callee", $["component_reference"]!), field("args", $["function_call_args"]!)),
         seq("der", "(", field("argument", $["expression_list"]!), ")"),
@@ -1581,6 +1592,7 @@ export const modelicaLanguage = language({
         "false",
         "true",
         "time",
+        seq("time", $["array_subscripts"]!),
         seq(field("callee", $["component_reference"]!), field("args", $["function_call_args"]!)),
         seq("der", "(", field("argument", $["expression_list"]!), ")"),
         seq("pure", "(", optional(field("args", $["function_arguments"]!)), ")"),

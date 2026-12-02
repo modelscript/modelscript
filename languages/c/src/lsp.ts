@@ -9,7 +9,16 @@
 
 import { collectWasmSyntaxErrors, getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
+import { parseCScript, type CStmt } from "./ast.js";
 import { scrapeCHeader } from "./bridge/header-scraper.js";
+import { verifyAcslContracts } from "./formal/acsl-contract-verifier.js";
+import { analyzeCOwnershipAndBorrows } from "./formal/c-cfg-lowerer.js";
+import { verifyMisraPreprocessor } from "./formal/cst-to-cfg-lowerer.js";
+import { verifyControlLoopStability, verifyEmbeddedConcurrency } from "./formal/embedded-concurrency-verifier.js";
+import { buildMisraComplianceReport, type MisraInputDiagnostic } from "./formal/misra-compliance.js";
+import { checkMisraEssentialTypes } from "./formal/misra-essential-types.js";
+import { verifyMisraSemanticRules } from "./formal/misra-semantic-checks.js";
+import { verifyCRoutine } from "./formal/verifier.js";
 import { lintCSource, type CDiagnostic, type CLintOptions } from "./lints/rules.js";
 
 /**
@@ -52,6 +61,8 @@ function unwrapDeclaratorName(declNode: SyntaxNode | null): { name: string; node
       child.type === "VariableDeclarator" ||
       child.type === "ArrayDeclarator" ||
       child.type === "FunctionDeclarator" ||
+      child.type === "FunctionPointerDeclarator" ||
+      child.type === "StructDeclarator" ||
       child.type === "Declarator" ||
       child.type === "IDENTIFIER"
     ) {
@@ -254,7 +265,12 @@ export interface LspCompletionItem {
  */
 export function validateC(
   source: string,
-  options: CLintOptions = {},
+  options: CLintOptions & {
+    misra?: boolean | undefined;
+    acsl?: boolean | undefined;
+    ownership?: boolean | undefined;
+    controlLoop?: boolean | undefined;
+  } = {},
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
   const diags: LspDiagnostic[] = [];
@@ -288,7 +304,228 @@ export function validateC(
     });
   }
 
-  // 2. Structural syntax check via WASM GLR CST (with clean fallback if WASM is unavailable)
+  // 1b. Run formal memory/pointer/overflow abstract interpreter diagnostics (and optional ACSL via verifyCRoutine)
+  try {
+    const verifyRes = verifyCRoutine(source, {
+      arraySizes: options.declaredBounds,
+      ...(options.acsl === true ? { acsl: true } : {}),
+    });
+    const surfacedCodes = new Set([
+      "C_VERIFY_DIV_BY_ZERO",
+      "C_VERIFY_MATH_DOMAIN",
+      "C_VERIFY_ARRAY_OUT_OF_BOUNDS",
+      "C_VERIFY_NULL_DEREF",
+      "C_VERIFY_UNINIT_PTR_DEREF",
+      "C_VERIFY_USE_AFTER_FREE",
+      "C_VERIFY_DOUBLE_FREE",
+      "C_VERIFY_STACK_ESCAPE",
+      "C_VERIFY_INT_OVERFLOW",
+      "C_VERIFY_SHIFT_UB",
+      "C_VERIFY_PTR_OOB",
+    ]);
+    if (options.acsl === true) {
+      surfacedCodes.add("ACSL_PARSE_ERROR");
+      surfacedCodes.add("ACSL_ASSIGNS_VIOLATION");
+      surfacedCodes.add("ACSL_ENSURES_VIOLATION");
+      surfacedCodes.add("ACSL_LOOP_INVARIANT_VIOLATION");
+      surfacedCodes.add("ACSL_TERMINATION_VIOLATION");
+    }
+    for (const vDiag of verifyRes.diagnostics) {
+      if (!surfacedCodes.has(vDiag.code)) continue;
+      const lineNum = Math.min(Math.max(0, (vDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+      // Avoid duplicating M8402 / M8403 / M8407 on the exact same line
+      if (
+        vDiag.code === "C_VERIFY_DIV_BY_ZERO" &&
+        diags.some((d) => d.code === "M8402" && d.range.start.line === lineNum)
+      ) {
+        continue;
+      }
+      if (
+        vDiag.code === "C_VERIFY_ARRAY_OUT_OF_BOUNDS" &&
+        diags.some((d) => d.code === "M8403" && d.range.start.line === lineNum)
+      ) {
+        continue;
+      }
+      if (
+        vDiag.code === "C_VERIFY_NULL_DEREF" &&
+        diags.some((d) => d.code === "M8407" && d.range.start.line === lineNum)
+      ) {
+        continue;
+      }
+      const lineText = lines[lineNum] ?? "";
+      const colNum = Math.max(0, Math.min((vDiag.col ?? 1) - 1, lineText.length));
+      const endCol = Math.min(lineText.length, Math.max(colNum + 1, lineText.length));
+      diags.push({
+        range: {
+          start: { line: lineNum, character: colNum },
+          end: { line: lineNum, character: endCol },
+        },
+        severity: vDiag.severity === "error" ? 1 : 2,
+        code: vDiag.code,
+        source: vDiag.code.startsWith("ACSL_") ? "c-acsl" : "c-verifier",
+        message: vDiag.message,
+      });
+    }
+  } catch {
+    // Formal verifier is best-effort on incomplete/malformed LSP buffers
+  }
+
+  // 1c. Optional MISRA C:2012/2023 semantic, preprocessor, and concurrency diagnostics (with deviation permits)
+  if (options.misra) {
+    try {
+      const misraInputs: MisraInputDiagnostic[] = [];
+      const semRep = verifyMisraSemanticRules(source);
+      for (const sd of semRep.diagnostics) {
+        misraInputs.push({
+          code: sd.code,
+          severity: sd.severity === "error" ? "error" : "warning",
+          line: sd.line,
+          message: sd.message,
+        });
+      }
+      const ppDiags = verifyMisraPreprocessor(source);
+      for (const pd of ppDiags) {
+        misraInputs.push({
+          code: pd.code,
+          severity: pd.severity,
+          line: pd.line,
+          message: pd.message,
+        });
+      }
+      const concRep = verifyEmbeddedConcurrency(source);
+      for (const cd of concRep.diagnostics) {
+        misraInputs.push({
+          code: cd.code,
+          severity: cd.severity === "error" ? "error" : "warning",
+          line: cd.line,
+          message: cd.message,
+        });
+      }
+      const essDiags = checkMisraEssentialTypes(source);
+      for (const ed of essDiags) {
+        misraInputs.push({
+          code: ed.code,
+          severity: ed.severity === "error" ? "error" : "warning",
+          line: ed.line,
+          col: ed.col,
+          message: ed.message,
+        });
+      }
+
+      const complianceReport = buildMisraComplianceReport(source, misraInputs);
+      for (const finding of complianceReport.activeFindings) {
+        const lineNum = Math.min(Math.max(0, (finding.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const lineText = lines[lineNum] ?? "";
+        diags.push({
+          range: {
+            start: { line: lineNum, character: 0 },
+            end: { line: lineNum, character: Math.max(1, lineText.length) },
+          },
+          severity: finding.severity === "error" ? 1 : 2,
+          code: finding.code,
+          source: "c-misra",
+          message: finding.message,
+        });
+      }
+    } catch {
+      // MISRA verifier is best-effort on incomplete/malformed LSP buffers
+    }
+  }
+
+  // 1d. Ownership, borrow & aliasing diagnostics (default: enabled)
+  if (options.ownership !== false) {
+    try {
+      const preservedLines = blankPreprocessorDirectives(source);
+      const stmts = parseCScript(preservedLines);
+      const funcs = stmts.filter((s): s is Extract<CStmt, { kind: "func" }> => s.kind === "func");
+      const ownershipResults =
+        funcs.length > 0
+          ? funcs.map((fn) => analyzeCOwnershipAndBorrows([fn], fn.name))
+          : stmts.length > 0
+            ? [analyzeCOwnershipAndBorrows(stmts)]
+            : [];
+
+      for (const res of ownershipResults) {
+        for (const v of res.violations) {
+          const lineNum = Math.min(Math.max(0, (v.line ?? 1) - 1), Math.max(0, lines.length - 1));
+          const lineText = lines[lineNum] ?? "";
+          if (diags.some((d) => d.range.start.line === lineNum && d.code === v.code && d.message === v.message)) {
+            continue;
+          }
+          const trimmedStart = lineText.search(/\S/);
+          const startChar = trimmedStart >= 0 ? trimmedStart : 0;
+          diags.push({
+            range: {
+              start: { line: lineNum, character: startChar },
+              end: { line: lineNum, character: Math.max(startChar + 1, lineText.length) },
+            },
+            severity: v.severity === "error" ? 1 : 2,
+            code: v.code,
+            source: "c-ownership",
+            message: v.message,
+          });
+        }
+      }
+    } catch {
+      // Ownership analyzer is best-effort on incomplete/malformed LSP buffers
+    }
+  }
+
+  // 1e. Inline ACSL contract & termination diagnostics
+  if (options.acsl !== false && (options.acsl === true || /\/\*@|\/\/@/.test(source))) {
+    try {
+      const acslRes = verifyAcslContracts(source, "c");
+      for (const aDiag of acslRes.diagnostics) {
+        const lineNum = Math.min(Math.max(0, (aDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        if (diags.some((d) => d.range.start.line === lineNum && d.code === aDiag.code && d.message === aDiag.message)) {
+          continue;
+        }
+        const lineText = lines[lineNum] ?? "";
+        const colNum = Math.max(0, Math.min((aDiag.col ?? 1) - 1, lineText.length));
+        diags.push({
+          range: {
+            start: { line: lineNum, character: colNum },
+            end: { line: lineNum, character: Math.max(colNum + 1, lineText.length) },
+          },
+          severity: aDiag.severity === "error" ? 1 : 2,
+          code: aDiag.code,
+          source: "c-acsl",
+          message: aDiag.message,
+        });
+      }
+    } catch {
+      // ACSL verifier is best-effort on incomplete/malformed LSP buffers
+    }
+  }
+
+  // 1f. Opt-in control-loop numerical stability diagnostics (CONTROL_LOOP_*)
+  if (options.controlLoop === true) {
+    try {
+      const clRes = verifyControlLoopStability(source);
+      for (const clDiag of clRes.diagnostics) {
+        const lineNum = Math.min(Math.max(0, (clDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const lineText = lines[lineNum] ?? "";
+        const colNum = Math.max(0, Math.min((clDiag.col ?? 1) - 1, lineText.length));
+        diags.push({
+          range: {
+            start: { line: lineNum, character: colNum },
+            end: { line: lineNum, character: Math.max(colNum + 1, lineText.length) },
+          },
+          severity: clDiag.severity === "error" ? 1 : 2,
+          code: clDiag.code,
+          source: "c-control-loop",
+          message: clDiag.message,
+        });
+      }
+    } catch {
+      // Control-loop stability verifier is best-effort on incomplete/malformed LSP buffers
+    }
+  }
+
+  // 2. Structural syntax check via WASM GLR CST (deduplicated against M8400 from lintCSource)
+  if (diags.some((d) => d.code === "M8400")) {
+    return diags;
+  }
   const root = tryParseCWasm(source, cstTree);
   if (root) {
     const syntaxErrors = collectWasmSyntaxErrors(root);
@@ -638,7 +875,15 @@ export function getCCompletions(_source: string, _pos: LspPosition): LspCompleti
  * Unified C Language Server Protocol Service.
  */
 export class CLspService {
-  validate(source: string, options?: CLintOptions): LspDiagnostic[] {
+  validate(
+    source: string,
+    options?: CLintOptions & {
+      misra?: boolean | undefined;
+      acsl?: boolean | undefined;
+      ownership?: boolean | undefined;
+      controlLoop?: boolean | undefined;
+    },
+  ): LspDiagnostic[] {
     return validateC(source, options);
   }
 

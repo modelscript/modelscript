@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+export {
+  EmbeddedDebugProbe,
+  computeGdbChecksum,
+  createTcpGdbTransport,
+  decodeGdbPacket,
+  defaultPortForBackend,
+  encodeGdbPacket,
+  escapeGdbBinary,
+  parseIntelHex,
+  type BreakpointResult,
+  type DebugProbeBackend,
+  type DebugProbeConnectionInfo,
+  type DebugProbeTarget,
+  type DebugProbeTransport,
+  type DebugProbeTransportFactory,
+  type DecodedGdbPacket,
+  type EmbeddedDebugProbeOptions,
+  type FirmwareSegment,
+  type FlashFirmwareOptions,
+  type FlashFirmwareResult,
+  type GdbStopReply,
+  type MemoryReadResult,
+  type MemoryWriteResult,
+  type RegisterDumpResult,
+  type RttReadResult,
+} from "./debug-probe.js";

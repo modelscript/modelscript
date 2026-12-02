@@ -14,6 +14,7 @@ import {
   type SymbolId,
 } from "@modelscript/runtime";
 import { ModelicaErrorCode } from "../../../errors.js";
+import { findNonParamDimRef } from "../../../queries/dimensions.js";
 import {
   castToRealExpr,
   checkIfExprTypeMismatch,
@@ -344,6 +345,40 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
       if (resolvedDims[i]! <= 0 || rawDims?.[i]?.kind === "expression") {
         const dimName = dimNames[i];
         if (dimName) {
+          const rawCstBytes = rawDims?.[i]?.cstBytes;
+          if (rawCstBytes && dae.classKind !== "function" && !_isEnclosingFunction) {
+            const targetScopeId =
+              rawDims?.[i]?.evaluationScopeId ?? elemId ?? flattener.currentClassId ?? flattener.currentRootClassId;
+            const scopeSym = targetScopeId ? flattener.db.symbol(targetScopeId) : undefined;
+            const rawDimCst = getCstNodeRange(flattener.db, rawCstBytes[0], rawCstBytes[1], scopeSym ?? undefined);
+            const scopeClsId = scopeSym?.kind === "Component" ? scopeSym.parentId : (targetScopeId ?? null);
+            if (
+              rawDimCst &&
+              findNonParamDimRef(
+                flattener.db,
+                scopeClsId,
+                rawDimCst as unknown as Parameters<typeof findNonParamDimRef>[2],
+              )
+            ) {
+              let clauseNode: SyntaxNode | null = elemCst;
+              while (clauseNode && clauseNode.type !== "component_clause") {
+                clauseNode = clauseNode.parent;
+              }
+              const diagNode = clauseNode ?? elemCst;
+              dae.diagnostics.push({
+                severity: "error",
+                code: ModelicaErrorCode.DIMENSION_NOT_PARAMETER_OR_CONSTANT.code,
+                message: ModelicaErrorCode.DIMENSION_NOT_PARAMETER_OR_CONSTANT.message(dimName),
+                range: {
+                  startOffset: diagNode?.startIndex ?? diagNode?.startOffset,
+                  endOffset: diagNode?.endIndex ?? diagNode?.endOffset,
+                  startPosition: diagNode?.startPosition,
+                  endPosition: diagNode?.endPosition,
+                },
+              });
+              return "return";
+            }
+          }
           const prefixedDim = prefix ? `${prefix}.${dimName}` : dimName;
           let varIdx = dae.getVarIdxByName(prefixedDim);
           if (varIdx < 0) varIdx = dae.getVarIdxByName(dimName);
@@ -406,6 +441,34 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
                 const scopeSym = targetScopeId ? flattener.db.symbol(targetScopeId) : undefined;
                 const dimCst = getCstNodeRange(flattener.db, dimCstBytes[0], dimCstBytes[1], scopeSym ?? undefined);
                 if (dimCst) {
+                  const scopeClsId = scopeSym?.kind === "Component" ? scopeSym.parentId : (targetScopeId ?? null);
+                  if (
+                    dae.classKind !== "function" &&
+                    !_isEnclosingFunction &&
+                    findNonParamDimRef(
+                      flattener.db,
+                      scopeClsId,
+                      dimCst as unknown as Parameters<typeof findNonParamDimRef>[2],
+                    )
+                  ) {
+                    let clauseNode: SyntaxNode | null = elemCst;
+                    while (clauseNode && clauseNode.type !== "component_clause") {
+                      clauseNode = clauseNode.parent;
+                    }
+                    const diagNode = clauseNode ?? elemCst;
+                    dae.diagnostics.push({
+                      severity: "error",
+                      code: ModelicaErrorCode.DIMENSION_NOT_PARAMETER_OR_CONSTANT.code,
+                      message: ModelicaErrorCode.DIMENSION_NOT_PARAMETER_OR_CONSTANT.message(dimName),
+                      range: {
+                        startOffset: diagNode?.startIndex ?? diagNode?.startOffset,
+                        endOffset: diagNode?.endIndex ?? diagNode?.endOffset,
+                        startPosition: diagNode?.startPosition,
+                        endPosition: diagNode?.endPosition,
+                      },
+                    });
+                    return "return";
+                  }
                   let loweredId = flattener.lowerExpr(dimCst, dae, prefix);
                   if (loweredId >= 0) {
                     const ev = evalDaeExpr(loweredId, dae);
@@ -496,16 +559,50 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
                 clauseNode = clauseNode.parent;
               }
               const diagNode = clauseNode ?? elemCst;
+              const diagRange = {
+                startOffset: diagNode?.startIndex ?? diagNode?.startOffset,
+                endOffset: diagNode?.endIndex ?? diagNode?.endOffset,
+                startPosition: diagNode?.startPosition,
+                endPosition: diagNode?.endPosition,
+              };
+              const trimmedDim = (dimName ?? "").trim();
+              if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmedDim)) {
+                dae.diagnostics.push({
+                  severity: "error",
+                  code: ModelicaErrorCode.ARRAY_INDEX_TYPE_MISMATCH.code,
+                  message: `Dimension '${trimmedDim}' of type Real is not an integer expression or an enumeration or Boolean type name.`,
+                  range: diagRange,
+                });
+                return "return";
+              }
+              if (trimmedDim.startsWith("{") && trimmedDim.endsWith("}")) {
+                const elems = trimmedDim
+                  .slice(1, -1)
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                if (elems.length > 0) {
+                  const elType = elems.every((e) => /^[+-]?\d+$/.test(e))
+                    ? "Integer"
+                    : elems.every((e) => e === "true" || e === "false")
+                      ? "Boolean"
+                      : elems.every((e) => e.startsWith('"') && e.endsWith('"'))
+                        ? "String"
+                        : "Real";
+                  dae.diagnostics.push({
+                    severity: "error",
+                    code: ModelicaErrorCode.ARRAY_INDEX_TYPE_MISMATCH.code,
+                    message: `Dimension '${trimmedDim}' of type ${elType}[${elems.length}] is not an integer expression or an enumeration or Boolean type name.`,
+                    range: diagRange,
+                  });
+                  return "return";
+                }
+              }
               const arrayName = getDaeExtMeta(dae)?.hasOldInstOption ? `${compInst.name}[${dimName}]` : compInst.name;
               dae.diagnostics.push({
                 severity: "error",
                 message: `Could not evaluate structural parameter (or constant): ${dimName} which gives dimensions of array: ${arrayName}. Array dimensions must be known at compile time.`,
-                range: {
-                  startOffset: diagNode?.startIndex ?? diagNode?.startOffset,
-                  endOffset: diagNode?.endIndex ?? diagNode?.endOffset,
-                  startPosition: diagNode?.startPosition,
-                  endPosition: diagNode?.endPosition,
-                },
+                range: diagRange,
               });
               return "return";
             }
@@ -811,16 +908,32 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
       rawDims.some((d) => d?.text?.trim() === ":" || d?.kind === "colon" || d?.kind === "flexible")
     ) {
       if (flattener.options.omcCompatibility && !getDaeExtMeta(dae)?.hasOldInstOption) {
+        if (
+          dae.diagnostics.some(
+            (d) => d.severity === "error" && d.code === ModelicaErrorCode.FAILED_TO_DEDUCE_DIMENSION.code,
+          )
+        ) {
+          return "return";
+        }
         for (let i = 0; i < resolvedDims.length; i++) {
           const rd = rawDims[i];
           const isColon = rd?.text?.trim() === ":" || rd?.kind === "colon" || rd?.kind === "flexible";
           if (isColon && resolvedDims[i]! <= 0 && !dae.diagnostics.some((d) => d.severity === "error")) {
+            const cleanB = effectiveBinding?.text ? stripLeadingEquals(effectiveBinding.text).trim() : "";
+            const isScalarBinding =
+              Boolean(cleanB) &&
+              (isSignedAsciiNumberText(cleanB) ||
+                cleanB === "true" ||
+                cleanB === "false" ||
+                (cleanB.startsWith('"') && cleanB.endsWith('"')));
             const startB = elemCst?.startIndex ?? elemCst?.startOffset;
             const endB = elemCst?.endIndex ?? elemCst?.endOffset;
             dae.diagnostics.push({
               severity: "error",
               code: ModelicaErrorCode.FAILED_TO_DEDUCE_DIMENSION.code,
-              message: ModelicaErrorCode.FAILED_TO_DEDUCE_DIMENSION.message(String(i + 1), name),
+              message: isScalarBinding
+                ? `Dimension ${i + 1} of '${compInst.name}' could not be deduced from the component's binding equation '${cleanB}'.`
+                : ModelicaErrorCode.FAILED_TO_DEDUCE_DIMENSION.message(String(i + 1), name),
               range: {
                 startOffset: startB,
                 endOffset: endB,
@@ -1370,10 +1483,10 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
         isSignedAsciiNumberText(cleanB) ||
         cleanB === "true" ||
         cleanB === "false" ||
-        (cleanB.startsWith('"') && cleanB.endsWith('"'))
+        (cleanB.startsWith('"') && cleanB.endsWith('"') && !cleanB.slice(1, -1).includes('"'))
       ) {
         const hasEach = Boolean(compInst.modification?.isEach || matchingParentArg?.isEach || matchingClassArg?.isEach);
-        if (!hasEach) {
+        if (!hasEach && !dae.diagnostics.some((d) => d.severity === "error")) {
           let clauseNode: SyntaxNode | null = elemCst;
           while (clauseNode && clauseNode.type !== "component_clause") {
             clauseNode = clauseNode.parent;

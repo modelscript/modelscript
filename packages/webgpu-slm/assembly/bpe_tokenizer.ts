@@ -99,13 +99,11 @@ export function bpe_init(maxVocab: i32): void {
   memory.fill(g_pairKeyPtr, 0xFF, (PAIR_MAP_CAP as usize) << 3);
 }
 
+import { nextPow2Bounded } from "../../wasm-core/assembly/ds/hash";
+
 @inline
 function nextPow2(v: i32): i32 {
-  let p: i32 = 1024;
-  while (p < v && p < 262144) {
-    p <<= 1;
-  }
-  return p;
+  return nextPow2Bounded(v, 1024, 262144);
 }
 
 export function bpe_train(textPtr: usize, textLen: i32, targetVocabSize: i32): i32 {

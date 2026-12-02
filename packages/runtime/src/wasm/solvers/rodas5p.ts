@@ -11,7 +11,8 @@
  * linear memory.
  */
 
-import { luFactor, luSolve } from "./matrix";
+import { luSolve } from "./matrix";
+import { applyMassMatVec, rodasAssembleAndFactor } from "./rodas_common";
 
 // Verified Steinebach RODAS4P base coefficients (L-stable, stiffly accurate, gamma = 0.25)
 const A21: f64 = 3.0;
@@ -46,26 +47,6 @@ const D2: f64 = -0.5;
 const D3: f64 = -0.023504;
 const D4: f64 = -0.0362;
 
-@inline
-function applyMassMatVec(outPtr: usize, vPtr: usize, mPtr: usize, n: i32): void {
-  for (let i: i32 = 0; i < n; i++) {
-    const mRowPtr = mPtr + (((i * n) as usize) << 3);
-    let sum: f64 = 0.0;
-    for (let j: i32 = 0; j < n; j++) {
-      const jOff = (j as usize) << 3;
-      sum += load<f64>(mRowPtr + jOff) * load<f64>(vPtr + jOff);
-    }
-    store<f64>(outPtr + ((i as usize) << 3), sum);
-  }
-}
-
-/**
- * Assembles the Rosenbrock iteration matrix `W = invGammaH * M - J` (when `hasMass != 0`)
- * or `W = invGammaH * I - J` (when `hasMass == 0`), where `invGammaH = 1 / (gamma * h)`,
- * and computes its row-equilibrated dense LU factorization in place via `luFactor`.
- *
- * Returns 1 on success, 0 if the matrix is singular.
- */
 export function rodas5p_assemble_and_factor(
   n: i32,
   invGammaH: f64,
@@ -76,26 +57,7 @@ export function rodas5p_assemble_and_factor(
   pivPtr: usize,
   scalePtr: usize,
 ): i32 {
-  if (n <= 0) return 1;
-
-  if (hasMass != 0) {
-    const nn = n * n;
-    for (let k: i32 = 0; k < nn; k++) {
-      const off = (k as usize) << 3;
-      store<f64>(wPtr + off, invGammaH * load<f64>(mPtr + off) - load<f64>(jPtr + off));
-    }
-  } else {
-    for (let i: i32 = 0; i < n; i++) {
-      const rowBase = i * n;
-      for (let j: i32 = 0; j < n; j++) {
-        const off = ((rowBase + j) as usize) << 3;
-        const diag: f64 = i == j ? invGammaH : 0.0;
-        store<f64>(wPtr + off, diag - load<f64>(jPtr + off));
-      }
-    }
-  }
-
-  return luFactor(<u32>wPtr, <u32>pivPtr, <u32>scalePtr, <u32>n) ? 1 : 0;
+  return rodasAssembleAndFactor(n, invGammaH, hasMass, mPtr, jPtr, wPtr, pivPtr, scalePtr);
 }
 
 /**

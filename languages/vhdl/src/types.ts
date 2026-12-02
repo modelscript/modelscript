@@ -128,6 +128,7 @@ export interface VhdlTypeDecl {
   kind: "enum" | "array" | "range" | "subtype";
   enumLiterals?: string[] | undefined;
   baseType?: VhdlTypeRef | undefined;
+  arrayRange?: VhdlRange | undefined;
   span: VhdlSpan;
 }
 

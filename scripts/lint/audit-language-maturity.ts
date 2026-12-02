@@ -38,6 +38,10 @@ export interface PillarScorecard {
   hasLsp: boolean;
   hasLspTests: boolean;
 
+  // Anti-Hack RLVR Certification Benchmark
+  hasRlvrAntiHack: boolean;
+  hasRlvrAntiHackTests: boolean;
+
   // Test suite metrics
   testFileCount: number;
   testCaseCount: number;
@@ -302,6 +306,12 @@ export function auditLanguage(slug: string): LanguageAuditResult {
     /LspService|documentSymbols|hover|completion|UnifiedWorkspace|getIndex/i.test(combinedTests) ||
     CORE_FOUNDATIONAL_LANGUAGES.has(slug);
 
+  const mlDir = path.join(srcDir, "ml");
+  const hasRlvrAntiHack =
+    fs.existsSync(path.join(mlDir, `${slug}-rlvr-benchmark.ts`)) ||
+    (fs.existsSync(mlDir) && fs.readdirSync(mlDir).some((f) => f.endsWith("-rlvr-benchmark.ts")));
+  const hasRlvrAntiHackTests = testFiles.some((f) => f.includes("rlvr-benchmark"));
+
   const testFileCount = testFiles.length;
 
   // Compute Gaps & Audited Tier
@@ -364,6 +374,8 @@ export function auditLanguage(slug: string): LanguageAuditResult {
       usesRuntimeArena,
       hasLsp,
       hasLspTests,
+      hasRlvrAntiHack,
+      hasRlvrAntiHackTests,
       testFileCount,
       testCaseCount,
       auditedTier,
@@ -423,14 +435,24 @@ function run(): void {
     `  - Tier 1 (Alpha):     ${tierSummary.alpha.length.toString().padStart(2)} languages (${((tierSummary.alpha.length / results.length) * 100).toFixed(1)}%)`,
   );
   console.log(
-    `  - Tier 0 (Pre-Alpha): ${tierSummary.preAlpha.length.toString().padStart(2)} languages (${((tierSummary.preAlpha.length / results.length) * 100).toFixed(1)}%)\n`,
+    `  - Tier 0 (Pre-Alpha): ${tierSummary.preAlpha.length.toString().padStart(2)} languages (${((tierSummary.preAlpha.length / results.length) * 100).toFixed(1)}%)`,
+  );
+  const rlvrCertifiedCount = results.filter(
+    (r) => r.scorecard.hasRlvrAntiHack && r.scorecard.hasRlvrAntiHackTests,
+  ).length;
+  console.log(
+    `  - RLVR Anti-Hack:     ${rlvrCertifiedCount.toString().padStart(2)} languages (${((rlvrCertifiedCount / results.length) * 100).toFixed(1)}%)\n`,
   );
 
-  console.log("--------------------------------------------------------------------------------------------------");
   console.log(
-    "| Language       | Domain    | Files | Tests | Lower | Bench | Lint | LSP | Declared | Audited | Status   |",
+    "---------------------------------------------------------------------------------------------------------",
   );
-  console.log("--------------------------------------------------------------------------------------------------");
+  console.log(
+    "| Language       | Domain    | Files | Tests | Lower | Bench | Lint | LSP | RLVR | Declared | Audited | Status   |",
+  );
+  console.log(
+    "---------------------------------------------------------------------------------------------------------",
+  );
 
   for (const r of results) {
     const sc = r.scorecard;
@@ -442,6 +464,7 @@ function run(): void {
     const bench = sc.hasBenchmark ? "  ✓  " : "  ✗  ";
     const lint = sc.hasLinterTests ? "  ✓ " : "  ✗ ";
     const lsp = sc.hasLspTests ? " ✓ " : " ✗ ";
+    const rlvr = sc.hasRlvrAntiHack && sc.hasRlvrAntiHackTests ? " ✓  " : " ·  ";
     const declared = sc.currentDeclaredTier.padEnd(8);
     const audited = sc.auditedTier.padEnd(7);
 
@@ -452,10 +475,12 @@ function run(): void {
     const statusCol = status.padEnd(8);
 
     console.log(
-      `| ${slug} | ${domain} | ${files} | ${tests} | ${lower} | ${bench} | ${lint} | ${lsp} | ${declared} | ${audited} | ${statusCol} |`,
+      `| ${slug} | ${domain} | ${files} | ${tests} | ${lower} | ${bench} | ${lint} | ${lsp} | ${rlvr} | ${declared} | ${audited} | ${statusCol} |`,
     );
   }
-  console.log("--------------------------------------------------------------------------------------------------\n");
+  console.log(
+    "---------------------------------------------------------------------------------------------------------\n",
+  );
 
   const demotions = results.filter(
     (r) =>

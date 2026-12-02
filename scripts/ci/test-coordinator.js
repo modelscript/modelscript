@@ -74,7 +74,11 @@ export function computeOptimalAllocation(options = {}) {
   } else if (targetCount === 1) {
     // Single package targeted: give all concurrency to intra-task workers (capped at 12 to avoid fs contention)
     tasks = 1;
-    workers = Math.min(totalBudget, 12);
+    workers = options.isolationNoneOnly ? 1 : Math.min(totalBudget, 12);
+  } else if (options.isolationNoneOnly) {
+    // All targeted packages run in-process (--test-isolation=none): maximize parallel package tasks
+    tasks = Math.max(1, Math.min(targetCount || totalBudget, totalBudget));
+    workers = 1;
   } else {
     // Multi-package run: balanced factorization
     // P = clamp(floor(sqrt(totalBudget)), 2, totalBudget)
@@ -192,11 +196,13 @@ export function partitionProjectsIntoShards(
   totalShards,
   projectDirMap = buildWorkspaceTestProjectMap(),
   durationsMap = loadProjectDurations(),
+  options = {},
 ) {
+  const splitHeavy = Boolean(options.splitHeavy) && totalShards > 1;
   const weighted = projects.map((name) => {
     let weight = durationsMap ? durationsMap[name] : undefined;
+    const pkgDir = projectDirMap.get(name);
     if (typeof weight !== "number" || weight <= 0) {
-      const pkgDir = projectDirMap.get(name);
       if (pkgDir) {
         const testsCount = countTestFiles(path.join(pkgDir, "tests")) + countTestFiles(path.join(pkgDir, "validation"));
         // Fallback: estimate 4s per test file when empirical baseline duration is not recorded
@@ -205,33 +211,193 @@ export function partitionProjectsIntoShards(
         weight = 1;
       }
     }
-    return { name, weight: Math.round(weight) };
+    return { name, weight: Math.round(weight), pkgDir };
   });
 
-  // Sort deterministically: largest test suites first, tie-break alphabetically
-  weighted.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
+  const totalWeight = weighted.reduce((sum, w) => sum + w.weight, 0);
+  const avgShardWeight = totalShards > 0 ? totalWeight / totalShards : totalWeight;
+  const heavyThreshold = Math.max(60, avgShardWeight * 1.15);
 
-  const shards = Array.from({ length: totalShards }, () => ({ weight: 0, projects: [] }));
-  for (const item of weighted) {
+  const items = [];
+  for (const entry of weighted) {
+    if (splitHeavy && entry.weight > heavyThreshold && entry.pkgDir) {
+      const testsCount =
+        countTestFiles(path.join(entry.pkgDir, "tests")) + countTestFiles(path.join(entry.pkgDir, "validation"));
+      if (testsCount >= 4) {
+        const chunkCount = Math.min(
+          totalShards,
+          testsCount,
+          Math.max(2, Math.ceil(entry.weight / Math.max(45, avgShardWeight))),
+        );
+        const chunkWeight = Math.max(1, Math.round(entry.weight / chunkCount));
+        for (let i = 1; i <= chunkCount; i++) {
+          items.push({ name: entry.name, weight: chunkWeight, fileShard: `${i}/${chunkCount}` });
+        }
+        continue;
+      }
+    }
+    items.push({ name: entry.name, weight: entry.weight, fileShard: null });
+  }
+
+  // Sort deterministically: largest test chunks first, tie-break alphabetically
+  items.sort(
+    (a, b) =>
+      b.weight - a.weight || a.name.localeCompare(b.name) || (a.fileShard || "").localeCompare(b.fileShard || ""),
+  );
+
+  const shards = Array.from({ length: totalShards }, () => ({ weight: 0, projects: [], items: [] }));
+  for (const item of items) {
     let bestIdx = 0;
     for (let i = 1; i < totalShards; i++) {
       if (
         shards[i].weight < shards[bestIdx].weight ||
-        (shards[i].weight === shards[bestIdx].weight && shards[i].projects.length < shards[bestIdx].projects.length)
+        (shards[i].weight === shards[bestIdx].weight && shards[i].items.length < shards[bestIdx].items.length)
       ) {
         bestIdx = i;
       }
     }
-    shards[bestIdx].projects.push(item.name);
+    shards[bestIdx].items.push(item);
+    if (!shards[bestIdx].projects.includes(item.name)) {
+      shards[bestIdx].projects.push(item.name);
+    }
     shards[bestIdx].weight += item.weight;
   }
 
   return shards;
 }
 
-export function runCoordinator(argv = process.argv.slice(2)) {
+function isPackageIsolationNone(pkgDir) {
+  if (!pkgDir) return false;
+  const rel = path.relative(repoRoot, pkgDir).replace(/\\/g, "/");
+  if (!rel.startsWith("languages/")) return false;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
+    return !String(pkg.scripts?.test || "").includes("--test-isolation=process");
+  } catch {
+    return true;
+  }
+}
+
+function runCommandAsync(cmd, args, options) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    const append = (chunk) => {
+      output += chunk.toString();
+      if (output.length > 512 * 1024) {
+        output = output.slice(-512 * 1024);
+      }
+    };
+    child.stdout?.on("data", append);
+    child.stderr?.on("data", append);
+    child.on("error", (err) => {
+      resolve({ status: 1, output: `${output}\n${err.message}` });
+    });
+    child.on("exit", (code, signal) => {
+      resolve({ status: code ?? (signal ? 1 : 0), output });
+    });
+  });
+}
+
+async function runItemsDirectPool(items, projectDirMap, concurrency, baseEnv) {
+  let nextIdx = 0;
+  const failures = [];
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+
+  const runOne = async (item) => {
+    const label = item.fileShard ? `${item.name} [shard ${item.fileShard}]` : item.name;
+    const pkgDir = projectDirMap.get(item.name);
+    if (!pkgDir) {
+      failures.push({ label, status: 1, output: `Package directory not found for ${item.name}` });
+      console.error(`[test-coordinator] ✖ ${label} (package directory not found)`);
+      return;
+    }
+
+    const pkgJsonPath = path.join(pkgDir, "package.json");
+    let pkg = {};
+    try {
+      pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+    } catch {}
+
+    const itemEnv = {
+      ...baseEnv,
+      ...(item.fileShard ? { TEST_FILE_SHARD: item.fileShard } : {}),
+    };
+
+    // Safety fallback: build package if it declares a build script and has no dist/ or build/ outputs yet
+    if (pkg.scripts?.build && !fs.existsSync(path.join(pkgDir, "dist")) && !fs.existsSync(path.join(pkgDir, "build"))) {
+      console.log(`[test-coordinator] 🔨 ${label}: missing build output, running pnpm run build...`);
+      const buildRes = await runCommandAsync("pnpm", ["run", "build"], {
+        cwd: pkgDir,
+        env: itemEnv,
+        shell: process.platform === "win32",
+      });
+      if (buildRes.status !== 0) {
+        failures.push({ label: `${label} (build)`, status: buildRes.status, output: buildRes.output });
+        console.error(`[test-coordinator] ✖ ${label} pre-test build failed (exit ${buildRes.status})`);
+        if (buildRes.output) process.stderr.write(buildRes.output + "\n");
+        return;
+      }
+    }
+
+    const start = Date.now();
+    const testScript = String(pkg.scripts?.test || "").trim();
+    const directMatch = testScript.match(/^node\s+((?:\.\.\/)+scripts\/ci\/test-runner\.js)(?:\s+(.*))?$/);
+    const hasShellChars = Boolean(directMatch?.[2] && /[;&|'"$`*?()[\]{}<>]/.test(directMatch[2]));
+
+    let res;
+    if (directMatch && !hasShellChars) {
+      const runnerPath = path.resolve(pkgDir, directMatch[1]);
+      const extraArgs = directMatch[2] ? directMatch[2].trim().split(/\s+/).filter(Boolean) : [];
+      res = await runCommandAsync(process.execPath, [runnerPath, ...extraArgs], {
+        cwd: pkgDir,
+        env: itemEnv,
+      });
+    } else {
+      res = await runCommandAsync("pnpm", ["run", "test"], {
+        cwd: pkgDir,
+        env: itemEnv,
+        shell: process.platform === "win32",
+      });
+    }
+
+    const elapsedSec = ((Date.now() - start) / 1000).toFixed(1);
+    if (res.status === 0) {
+      console.log(`[test-coordinator] ✔ ${label} (${elapsedSec}s)`);
+    } else {
+      failures.push({ label, status: res.status, output: res.output });
+      console.error(`[test-coordinator] ✖ ${label} (exit ${res.status}, ${elapsedSec}s)`);
+      if (res.output) {
+        process.stderr.write(`\n--- Output from ${label} ---\n${res.output}\n--- End ${label} ---\n`);
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= items.length) break;
+        await runOne(items[idx]);
+      }
+    }),
+  );
+
+  if (failures.length > 0) {
+    console.error(`[test-coordinator] ❌ ${failures.length}/${items.length} test task(s) failed:`);
+    for (const f of failures) {
+      console.error(`  - ${f.label} (exit ${f.status})`);
+    }
+    process.exit(1);
+  }
+  console.log(`[test-coordinator] ✅ All ${items.length} test task(s) passed.`);
+}
+
+export async function runCoordinator(argv = process.argv.slice(2)) {
   let mode = "affected"; // "affected" or "run-many"
   let dryRun = false;
+  let noBuild = process.env.TEST_SKIP_BUILD === "1";
+  let splitHeavy = false;
   let userTasks = null;
   let userWorkers = null;
   let shardSpec = null;
@@ -243,6 +409,10 @@ export function runCoordinator(argv = process.argv.slice(2)) {
       mode = arg;
     } else if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--no-build") {
+      noBuild = true;
+    } else if (arg === "--split-heavy") {
+      splitHeavy = true;
     } else if (arg.startsWith("--shard=")) {
       shardSpec = arg.split("=")[1];
     } else if (arg === "--shard" && argv[i + 1]) {
@@ -320,11 +490,18 @@ export function runCoordinator(argv = process.argv.slice(2)) {
         timeout: 30000,
       });
       if (showCmd.status === 0 && showCmd.stdout !== null) {
-        discoveredProjects = showCmd.stdout
-          .trim()
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean);
+        const trimmed = showCmd.stdout.trim();
+        if (!trimmed) {
+          discoveredProjects = [];
+        } else if (trimmed.startsWith("[")) {
+          const parsed = JSON.parse(trimmed);
+          discoveredProjects = Array.isArray(parsed) ? parsed.map((s) => String(s).trim()).filter(Boolean) : [];
+        } else {
+          discoveredProjects = trimmed
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        }
       } else if (mode === "run-many") {
         discoveredProjects = Array.from(projectDirMap.keys());
       }
@@ -367,18 +544,23 @@ export function runCoordinator(argv = process.argv.slice(2)) {
 
   let effectivePassThroughArgs = [...passThroughArgs];
   let effectiveMode = mode;
+  let shardItems = null;
 
   if (shardIndex !== null && totalShards !== null) {
     const candidateProjects = discoveredProjects ?? Array.from(projectDirMap.keys());
-    const shards = partitionProjectsIntoShards(candidateProjects, totalShards, projectDirMap);
-    const chosenShard = shards[shardIndex - 1] || { weight: 0, projects: [] };
+    const shards = partitionProjectsIntoShards(candidateProjects, totalShards, projectDirMap, undefined, {
+      splitHeavy,
+    });
+    const chosenShard = shards[shardIndex - 1] || { weight: 0, projects: [], items: [] };
+    shardItems = chosenShard.items;
+    const itemDesc = chosenShard.items.map((it) => (it.fileShard ? `${it.name}(${it.fileShard})` : it.name));
     console.log(
-      `[test-coordinator] 🧩 Shard ${shardIndex}/${totalShards}: assigned ${chosenShard.projects.length}/${candidateProjects.length} projects ` +
-        `(~${chosenShard.weight}s / ${(chosenShard.weight / 60).toFixed(1)}m est. execution time): ${chosenShard.projects.join(", ") || "(none)"}`,
+      `[test-coordinator] 🧩 Shard ${shardIndex}/${totalShards}: assigned ${chosenShard.items.length} task(s) / ${chosenShard.projects.length} project(s) of ${candidateProjects.length} ` +
+        `(~${chosenShard.weight}s / ${(chosenShard.weight / 60).toFixed(1)}m est. execution time): ${itemDesc.join(", ") || "(none)"}`,
     );
-    if (chosenShard.projects.length === 0) {
+    if (chosenShard.items.length === 0) {
       if (dryRun) {
-        console.log(JSON.stringify({ shardIndex, totalShards, projects: [], weight: 0 }, null, 2));
+        console.log(JSON.stringify({ shardIndex, totalShards, projects: [], items: [], weight: 0 }, null, 2));
       }
       return;
     }
@@ -391,16 +573,26 @@ export function runCoordinator(argv = process.argv.slice(2)) {
     effectivePassThroughArgs.push(`--projects=${chosenShard.projects.join(",")}`);
   }
 
-  const targetCount = discoveredProjects ? discoveredProjects.length : null;
+  const targetCount = shardItems ? shardItems.length : discoveredProjects ? discoveredProjects.length : null;
   if (discoveredProjects && discoveredProjects.length === 0) {
-    console.log("[test-coordinator] No target projects with 'test' found. Exiting cleanly.");
+    if (dryRun) {
+      console.log(JSON.stringify({ projects: [], items: [] }, null, 2));
+    } else {
+      console.log("[test-coordinator] No target projects with 'test' found. Exiting cleanly.");
+    }
     return;
   }
+
+  const targetItems =
+    shardItems ?? (discoveredProjects ? discoveredProjects.map((name) => ({ name, weight: 1, fileShard: null })) : []);
+  const isolationNoneOnly =
+    targetItems.length > 0 && targetItems.every((item) => isPackageIsolationNone(projectDirMap.get(item.name)));
 
   const alloc = computeOptimalAllocation({
     userTasks,
     userWorkers,
     targetCount,
+    isolationNoneOnly,
   });
 
   const banner =
@@ -408,12 +600,12 @@ export function runCoordinator(argv = process.argv.slice(2)) {
     `${alloc.cpus} CPUs, ${(alloc.freeMemMB / 1024).toFixed(1)} GB free RAM -> ` +
     `Budget: ${alloc.totalBudget} workers -> ` +
     `${alloc.tasks} parallel tasks × ${alloc.workers} workers/task ` +
-    `(${alloc.totalConcurrency} total concurrent workers${targetCount ? `, ${targetCount} projects targeted` : ""})`;
+    `(${alloc.totalConcurrency} total concurrent workers${targetCount ? `, ${targetCount} tasks targeted` : ""}${isolationNoneOnly ? ", isolation=none mode" : ""})`;
 
   console.log(banner);
 
   if (dryRun) {
-    console.log(JSON.stringify({ ...alloc, projects: discoveredProjects }, null, 2));
+    console.log(JSON.stringify({ ...alloc, projects: discoveredProjects, items: targetItems }, null, 2));
     return;
   }
 
@@ -426,6 +618,15 @@ export function runCoordinator(argv = process.argv.slice(2)) {
     SHARD_HANDLED_BY_COORDINATOR: "1",
     NODE_OPTIONS: process.env.NODE_OPTIONS || "--max-old-space-size=2048",
   };
+
+  if (noBuild) {
+    const itemsToRun =
+      targetItems.length > 0
+        ? targetItems
+        : Array.from(projectDirMap.keys()).map((name) => ({ name, weight: 1, fileShard: null }));
+    await runItemsDirectPool(itemsToRun, projectDirMap, alloc.tasks, env);
+    return;
+  }
 
   if (!effectivePassThroughArgs.some((a) => a.startsWith("--output-style"))) {
     effectivePassThroughArgs.push("--output-style=stream");
@@ -457,5 +658,8 @@ export function runCoordinator(argv = process.argv.slice(2)) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename)) {
-  runCoordinator();
+  runCoordinator().catch((err) => {
+    console.error("[test-coordinator] Fatal error:", err);
+    process.exit(1);
+  });
 }

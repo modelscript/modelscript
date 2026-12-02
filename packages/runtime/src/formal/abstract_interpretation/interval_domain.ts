@@ -4,12 +4,15 @@ import type { AbstractDomain } from "./domain.js";
 
 /**
  * Single numerical interval [low, high].
- * Supports ±Infinity and precise integer / floating-point bounds.
+ * Supports ±Infinity, IEEE-754 special-value flags (`canBeNaN`, `canBeInf`),
+ * and precise integer / floating-point bounds.
  */
 export class NumericalInterval {
   constructor(
     public readonly low: number,
     public readonly high: number,
+    public readonly canBeNaN: boolean = false,
+    public readonly canBeInf: boolean = !Number.isFinite(low) || !Number.isFinite(high),
   ) {}
 
   static readonly TOP = new NumericalInterval(-Infinity, Infinity);
@@ -60,19 +63,25 @@ export class NumericalInterval {
   equals(other: NumericalInterval): boolean {
     if (this.isBottom() && other.isBottom()) return true;
     if (this.isBottom() !== other.isBottom()) return false;
-    return this.low === other.low && this.high === other.high;
+    return this.low === other.low && this.high === other.high && this.canBeNaN === other.canBeNaN;
   }
 
   isLeq(other: NumericalInterval): boolean {
     if (this.isBottom()) return true;
     if (other.isBottom()) return false;
+    if (this.canBeNaN && !other.canBeNaN) return false;
     return this.low >= other.low && this.high <= other.high;
   }
 
   join(other: NumericalInterval): NumericalInterval {
     if (this.isBottom()) return other;
     if (other.isBottom()) return this;
-    return new NumericalInterval(Math.min(this.low, other.low), Math.max(this.high, other.high));
+    return new NumericalInterval(
+      Math.min(this.low, other.low),
+      Math.max(this.high, other.high),
+      this.canBeNaN || other.canBeNaN,
+      this.canBeInf || other.canBeInf,
+    );
   }
 
   meet(other: NumericalInterval): NumericalInterval {
@@ -80,7 +89,7 @@ export class NumericalInterval {
     const l = Math.max(this.low, other.low);
     const h = Math.min(this.high, other.high);
     if (l > h) return NumericalInterval.BOTTOM;
-    return new NumericalInterval(l, h);
+    return new NumericalInterval(l, h, this.canBeNaN && other.canBeNaN, this.canBeInf && other.canBeInf);
   }
 
   widen(other: NumericalInterval, thresholds?: number[]): NumericalInterval {
@@ -501,4 +510,128 @@ export class IntervalDomain implements AbstractDomain<IntervalEnvironment> {
     }
     return true;
   }
+}
+
+// =============================================================================
+// Integer Bit-Width Overflow, Shift UB & IEEE-754 Float Special-Value Helpers
+// =============================================================================
+
+export interface IntegerBitWidthSpec {
+  readonly bits: 8 | 16 | 32 | 64;
+  readonly signed: boolean;
+}
+
+export const INTEGER_TYPE_SPECS: Record<string, IntegerBitWidthSpec> = {
+  char: { bits: 8, signed: true },
+  int8_t: { bits: 8, signed: true },
+  "signed char": { bits: 8, signed: true },
+  uint8_t: { bits: 8, signed: false },
+  "unsigned char": { bits: 8, signed: false },
+  short: { bits: 16, signed: true },
+  int16_t: { bits: 16, signed: true },
+  uint16_t: { bits: 16, signed: false },
+  "unsigned short": { bits: 16, signed: false },
+  int: { bits: 32, signed: true },
+  int32_t: { bits: 32, signed: true },
+  signed: { bits: 32, signed: true },
+  "signed int": { bits: 32, signed: true },
+  uint32_t: { bits: 32, signed: false },
+  "unsigned int": { bits: 32, signed: false },
+  unsigned: { bits: 32, signed: false },
+  long: { bits: 64, signed: true },
+  int64_t: { bits: 64, signed: true },
+  size_t: { bits: 64, signed: false },
+  uint64_t: { bits: 64, signed: false },
+  "unsigned long": { bits: 64, signed: false },
+};
+
+export interface IntegerOverflowCheck {
+  readonly mayOverflow: boolean;
+  readonly definiteOverflow: boolean;
+  readonly minAllowed: number;
+  readonly maxAllowed: number;
+  readonly clamped: NumericalInterval;
+}
+
+export function integerBoundsForSpec(spec: IntegerBitWidthSpec): { min: number; max: number } {
+  if (spec.bits === 64) {
+    return spec.signed
+      ? { min: -Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER }
+      : { min: 0, max: Number.MAX_SAFE_INTEGER };
+  }
+  if (spec.signed) {
+    const half = 2 ** (spec.bits - 1);
+    return { min: -half, max: half - 1 };
+  }
+  return { min: 0, max: 2 ** spec.bits - 1 };
+}
+
+/**
+ * Checks whether an abstract interval can overflow or underflow a fixed-width integer type.
+ */
+export function checkIntegerOverflow(interval: NumericalInterval, spec: IntegerBitWidthSpec): IntegerOverflowCheck {
+  const { min: minAllowed, max: maxAllowed } = integerBoundsForSpec(spec);
+  if (interval.isBottom()) {
+    return { mayOverflow: false, definiteOverflow: false, minAllowed, maxAllowed, clamped: NumericalInterval.BOTTOM };
+  }
+  const mayOverflow = interval.low < minAllowed || interval.high > maxAllowed;
+  const definiteOverflow = interval.high < minAllowed || interval.low > maxAllowed;
+  const clamped = mayOverflow
+    ? new NumericalInterval(minAllowed, maxAllowed)
+    : new NumericalInterval(Math.max(minAllowed, interval.low), Math.min(maxAllowed, interval.high));
+  return { mayOverflow, definiteOverflow, minAllowed, maxAllowed, clamped };
+}
+
+/**
+ * Checks C/Fortran/HDL bit-shift undefined behavior:
+ * negative shift count, shift count >= bitwidth, or left-shifting negative signed values.
+ */
+export function checkShiftUB(
+  lhs: NumericalInterval,
+  rhs: NumericalInterval,
+  bits: number = 32,
+  isLeftShift: boolean = true,
+  signed: boolean = true,
+): { mayBeUB: boolean; reason?: string } {
+  if (rhs.isBottom() || lhs.isBottom()) return { mayBeUB: false };
+  if (rhs.low < 0) {
+    return { mayBeUB: true, reason: `shift count interval [${rhs.low}, ${rhs.high}] may be negative` };
+  }
+  if (rhs.high >= bits) {
+    return { mayBeUB: true, reason: `shift count interval [${rhs.low}, ${rhs.high}] >= bit-width ${bits}` };
+  }
+  if (isLeftShift && signed && lhs.low < 0) {
+    return { mayBeUB: true, reason: `left-shifting potentially negative signed value [${lhs.low}, ${lhs.high}]` };
+  }
+  return { mayBeUB: false };
+}
+
+/**
+ * Checks for potential IEEE-754 NaN or ±Inf propagation (e.g., 0/0, Inf - Inf, sqrt(<0)).
+ */
+export function checkFloatSpecial(interval: NumericalInterval): { mayBeNaN: boolean; mayBeInf: boolean } {
+  if (interval.isBottom()) return { mayBeNaN: false, mayBeInf: false };
+  return {
+    mayBeNaN: interval.canBeNaN,
+    mayBeInf: interval.canBeInf || !Number.isFinite(interval.low) || !Number.isFinite(interval.high),
+  };
+}
+
+/**
+ * Detects potential catastrophic cancellation in `a - b` when both operands have large
+ * overlapping magnitudes relative to their difference width.
+ */
+export function checkCatastrophicCancellation(
+  a: NumericalInterval,
+  b: NumericalInterval,
+  magnitudeThreshold = 1e6,
+): boolean {
+  if (a.isBottom() || b.isBottom()) return false;
+  if (!Number.isFinite(a.low) || !Number.isFinite(a.high) || !Number.isFinite(b.low) || !Number.isFinite(b.high)) {
+    return false;
+  }
+  const magA = Math.min(Math.abs(a.low), Math.abs(a.high));
+  const magB = Math.min(Math.abs(b.low), Math.abs(b.high));
+  const overlap = a.meet(b);
+  return !overlap.isBottom() && magA >= magnitudeThreshold && magB >= magnitudeThreshold;
 }

@@ -46,6 +46,43 @@ export interface StToken {
   endOffset: number;
 }
 
+const ST_TYPED_LITERAL_PREFIXES = new Set([
+  "byte",
+  "word",
+  "dword",
+  "lword",
+  "sint",
+  "usint",
+  "int",
+  "uint",
+  "dint",
+  "udint",
+  "lint",
+  "ulint",
+]);
+
+function parseStNumberLiteral(raw: string): number {
+  let s = raw.replace(/_/g, "");
+  const firstHash = s.indexOf("#");
+  if (firstHash >= 0) {
+    const prefix = s.slice(0, firstHash).toLowerCase();
+    if (ST_TYPED_LITERAL_PREFIXES.has(prefix)) {
+      s = s.slice(firstHash + 1);
+    }
+  }
+  const baseHash = s.indexOf("#");
+  if (baseHash > 0) {
+    const base = parseInt(s.slice(0, baseHash), 10);
+    const digits = s.slice(baseHash + 1);
+    if (base === 2 || base === 8 || base === 10 || base === 16) {
+      const parsed = parseInt(digits, base);
+      return Number.isNaN(parsed) ? 0 : parsed;
+    }
+  }
+  const num = parseFloat(s);
+  return Number.isNaN(num) ? 0 : num;
+}
+
 const ST_KEYWORDS = new Set([
   "program",
   "end_program",
@@ -326,13 +363,38 @@ export function tokenizeStructuredText(source: string): StToken[] {
       continue;
     }
 
-    // 10. Identifiers & Keywords
+    // 10. Identifiers & Keywords (and typed numeric literals like BYTE#16#FF or INT#7)
     if (/[a-zA-Z_]/.test(ch)) {
       let ident = "";
       while (idx < len && /[a-zA-Z0-9_]/.test(peek())) {
         ident += advance();
       }
       const lower = ident.toLowerCase();
+      if (peek() === "#" && ST_TYPED_LITERAL_PREFIXES.has(lower)) {
+        let typedNum = ident + advance(); // #
+        if (peek() === "+" || peek() === "-") {
+          typedNum += advance();
+        }
+        while (
+          idx < len &&
+          (/[0-9a-fA-F_.#]/.test(peek()) ||
+            ((peek() === "+" || peek() === "-") && (typedNum.endsWith("e") || typedNum.endsWith("E"))))
+        ) {
+          if (peek() === "." && peekNext() === ".") break;
+          typedNum += advance();
+        }
+        tokens.push({
+          type: "NUMBER",
+          value: typedNum,
+          startLine,
+          startColumn: startCol,
+          endLine: line,
+          endColumn: col,
+          startOffset,
+          endOffset: idx,
+        });
+        continue;
+      }
       if (ST_KEYWORDS.has(lower)) {
         if (lower === "and" || lower === "or" || lower === "xor" || lower === "not" || lower === "mod") {
           tokens.push({
@@ -1003,7 +1065,7 @@ export class StructuredTextParser {
       const expr: PlcLiteralExpr = {
         kind: "literal",
         literalType: "number",
-        value: parseFloat(t.value),
+        value: parseStNumberLiteral(t.value),
         raw: t.value,
         range: this.makeRange(t),
       };
@@ -1253,16 +1315,40 @@ export class StructuredTextParser {
 
           this.consume(":");
           const typeTok = this.advance();
-          const dataType = typeTok.value;
+          let dataType = typeTok.value;
+
+          if (dataType.toUpperCase() === "ARRAY" && this.checkPunctuation("[")) {
+            this.advance(); // [
+            const dimParts: string[] = [];
+            while (!this.checkPunctuation("]") && this.current().type !== "EOF") {
+              dimParts.push(this.advance().value);
+            }
+            this.consume("]");
+            if (this.current().value.toLowerCase() === "of") {
+              this.advance(); // OF
+            }
+            const elemTok = this.advance();
+            dataType = `ARRAY[${dimParts.join("")}] OF ${elemTok.value}`;
+          }
 
           let initialValue: string | number | boolean | undefined = undefined;
           if (this.checkOperator(":=")) {
             this.advance(); // :=
-            const initTok = this.advance();
-            if (initTok.type === "NUMBER") initialValue = parseFloat(initTok.value);
-            else if (initTok.type === "KEYWORD" && initTok.value.toLowerCase() === "true") initialValue = true;
-            else if (initTok.type === "KEYWORD" && initTok.value.toLowerCase() === "false") initialValue = false;
-            else initialValue = initTok.value;
+            if (this.checkPunctuation("[")) {
+              this.advance(); // [
+              const initItems: string[] = [];
+              while (!this.checkPunctuation("]") && this.current().type !== "EOF") {
+                initItems.push(this.advance().value);
+              }
+              this.consume("]");
+              initialValue = `[${initItems.join(" ")}]`;
+            } else {
+              const initTok = this.advance();
+              if (initTok.type === "NUMBER") initialValue = parseStNumberLiteral(initTok.value);
+              else if (initTok.type === "KEYWORD" && initTok.value.toLowerCase() === "true") initialValue = true;
+              else if (initTok.type === "KEYWORD" && initTok.value.toLowerCase() === "false") initialValue = false;
+              else initialValue = initTok.value;
+            }
           }
 
           if (this.checkPunctuation(";")) {

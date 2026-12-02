@@ -2180,6 +2180,8 @@ export function generateFunctions(flattener: ModelicaFlattener, rootClassId: Sym
   const childClasses = db.childrenOf(rootClassId).filter((c) => c.kind === "Class");
   for (const cc of childClasses) {
     if (isFunctionSym(db, cc)) {
+      const ccCst = db.cstNode(cc.id) as SyntaxNode | null;
+      if (ccCst?.text?.includes("$overload")) continue;
       const qualifiedName = `${dae.name}.${cc.name}`;
       const fn = flattener.flattenFunction(cc.id, qualifiedName, undefined, dae) as FlattenedFunctionDae;
       if (fn.diagnostics.some((d) => d.severity === "error")) {

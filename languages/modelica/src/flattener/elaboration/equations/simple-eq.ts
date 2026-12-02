@@ -190,7 +190,7 @@ export function lowerSimpleEquation(
       const findClassUsedAsComponent = (
         exprNode: EquationCstNode | null | undefined,
         scopeId: SymbolId,
-      ): { name: string; node: EquationCstNode } | null => {
+      ): { name: string; node: EquationCstNode; isTypeName?: boolean } | null => {
         if (!exprNode) return null;
         if (exprNode.type === "for_indices" || exprNode.type === "for_index") {
           return null;
@@ -258,7 +258,9 @@ export function lowerSimpleEquation(
               const resMeta = res.metadata as SymbolMetaLike | undefined;
               const kind = String(resMeta?.classKind ?? resMeta?.classPrefixes ?? "").toLowerCase();
               if (!kind.includes("function") && !kind.includes("record")) {
-                return { name: root, node: exprNode };
+                const isTypeName =
+                  kind === "type" || root === "Real" || root === "Integer" || root === "Boolean" || root === "String";
+                return { name: root, node: exprNode, isTypeName };
               }
             }
           }
@@ -277,12 +279,21 @@ export function lowerSimpleEquation(
 
     if (classAsComp) {
       const diagRange = getElementDiagRange(node);
-      dae.diagnostics.push({
-        severity: "error",
-        code: ModelicaErrorCode.CARDINALITY_EXPECTED_COMPONENT.code,
-        message: ModelicaErrorCode.CARDINALITY_EXPECTED_COMPONENT.message(classAsComp.name),
-        range: diagRange,
-      });
+      if (classAsComp.isTypeName) {
+        dae.diagnostics.push({
+          severity: "error",
+          code: ModelicaErrorCode.TYPE_MISMATCH_BINDING.code,
+          message: `Type name '${classAsComp.name}' is not allowed in this context.`,
+          range: diagRange,
+        });
+      } else {
+        dae.diagnostics.push({
+          severity: "error",
+          code: ModelicaErrorCode.CARDINALITY_EXPECTED_COMPONENT.code,
+          message: ModelicaErrorCode.CARDINALITY_EXPECTED_COMPONENT.message(classAsComp.name),
+          range: diagRange,
+        });
+      }
       return;
     }
   }

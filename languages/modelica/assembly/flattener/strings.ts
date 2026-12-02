@@ -2,8 +2,9 @@
 /* eslint-disable */
 // @ts-nocheck
 import { ChunkedUint8Array, SourceTextView } from "../array";
-import { ArenaStringPool } from "../string_pool";
+import { ArenaStringPool, hashChunkedBytes64 as hashBytes64Chunked } from "../string_pool";
 import { isActiveUtf16 } from "./state";
+export { hashBytes64Chunked };
 
 export function parseIntBytes(src: usize, len: u32): i32 {
   if (len == 0 || src == 0) return 0;
@@ -172,16 +173,6 @@ export function bytesHaveDotOrExp(src: usize, len: u32): boolean {
 /**
  * Helper functions for StringPool chunk slicing and path decomposition.
  */
-@inline
-export function hashBytes64Chunked(buf: ChunkedUint8Array, start: u32, len: u32): u64 {
-  let h: u64 = 0xcbf29ce484222325;
-  for (let i: u32 = 0; i < len; i++) {
-    h ^= buf.get(start + i) as u64;
-    h = h * 0x100000001b3;
-  }
-  return h == 0 ? 1 : h;
-}
-
 @inline
 export function chunkSliceEquals(pool: ArenaStringPool, id: u32, startB: u32, len: u32): boolean {
   if (id >= pool.stringCount) return false;

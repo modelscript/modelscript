@@ -4,6 +4,7 @@ import type { GdsiiStructure } from "@modelscript/gdsii";
 import { verifySynthesisEquivalence } from "../formal/lec.js";
 import type { LibertyCell, LibertyLibrary } from "../formats/liberty.js";
 import { routePlacedDesign } from "../pnr/cts-route.js";
+import { deriveBeolRulesFromPdk } from "../pnr/detailed-route.js";
 import { placeGateNetlist } from "../pnr/floorplan-place.js";
 import { CLEANROOM_STDCELLS, type StdCellMacro } from "../pnr/stdcells.js";
 import {
@@ -165,7 +166,8 @@ export async function runProgressiveTapeoutWithPdk(
       ? "sky130_fd_sc_hd__tapvpwrvgnd_1"
       : undefined;
   const placement = placeGateNetlist(netlist, {
-    utilization: options?.utilization ?? (manifest.id === "sky130A" ? 0.5 : undefined),
+    utilization:
+      options?.utilization ?? (manifest.id === "sky130A" ? (netlist.cells.length > 1200 ? 0.35 : 0.5) : undefined),
     aspectRatio: options?.aspectRatio,
     placerMode: options?.placerMode,
     structuredFloorplan: options?.structuredFloorplan,
@@ -181,17 +183,31 @@ export async function runProgressiveTapeoutWithPdk(
     siteWidthDb: footprints.siteWidthDb,
     rowHeightDb: footprints.rowHeightDb,
   });
-  const isSky130Foundry = manifest.id === "sky130A" && Boolean(footprints.cells["sky130_fd_sc_hd__tapvpwrvgnd_1"]);
+  const isFoundryCellLib = manifest.id !== "sky130A" || Boolean(footprints.cells["sky130_fd_sc_hd__tapvpwrvgnd_1"]);
+  const beolRules = isFoundryCellLib
+    ? deriveBeolRulesFromPdk(manifest.id, footprints.siteWidthDb, manifest.layers)
+    : undefined;
   const routing = routePlacedDesign(placement, {
     busBundledRouting: options?.busBundledRouting,
     techProfile: options?.techProfile,
     trackPitchDb: footprints.siteWidthDb,
     padlessMacro: options?.padlessMacro,
-    ...(isSky130Foundry
+    ...(beolRules
       ? {
-          layerWireWidthsDb: [160, 160, 300, 300] as const,
-          layerTrackStrides: [1, 1, 2, 2] as const,
-          blockM1PowerRails: true,
+          layerWireWidthsDb: [
+            beolRules.metals[0].widthDb,
+            beolRules.metals[1].widthDb,
+            beolRules.metals[2].widthDb,
+            beolRules.metals[3].widthDb,
+          ] as const,
+          layerTrackStrides: [
+            beolRules.metals[0].trackStride,
+            beolRules.metals[1].trackStride,
+            beolRules.metals[2].trackStride,
+            beolRules.metals[3].trackStride,
+          ] as const,
+          blockM1PowerRails: beolRules.blockM1PowerRails,
+          beolRules,
         }
       : {}),
   });
@@ -214,6 +230,7 @@ export async function runProgressiveTapeoutWithPdk(
       gdsLayerMap,
       techProfile: options?.techProfile,
       padlessMacro: options?.padlessMacro,
+      beolRules,
       renderPng: false,
     });
     const pass1Sta = runAffineSetBasedSta(netlist, { clockPeriodNs });
@@ -267,6 +284,7 @@ export async function runProgressiveTapeoutWithPdk(
     gdsLayerMap,
     techProfile: options?.techProfile,
     padlessMacro: options?.padlessMacro,
+    beolRules,
     renderPng: options?.renderPng,
     dieStyle: options?.dieStyle,
     dieImageSize: options?.dieImageSize,

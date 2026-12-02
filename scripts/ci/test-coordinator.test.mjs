@@ -116,4 +116,45 @@ import { computeOptimalAllocation, partitionProjectsIntoShards } from "./test-co
   assert.deepStrictEqual(new Set(assigned), new Set(projects));
 }
 
+// Test 8: isolation=none-only allocation maximizes parallel tasks with 1 worker each
+{
+  const res = computeOptimalAllocation({
+    cpus: 4,
+    freeMem: 12 * 1024 * 1024 * 1024,
+    totalMem: 16 * 1024 * 1024 * 1024,
+    targetCount: 14,
+    isolationNoneOnly: true,
+  });
+  assert.strictEqual(res.tasks, 4);
+  assert.strictEqual(res.workers, 1);
+  assert.strictEqual(res.totalConcurrency, 4);
+}
+
+// Test 9: splitHeavy spreads giant packages across multiple file shards
+{
+  const testDurations = {
+    "@modelscript/runtime": 240,
+    "@modelscript/api": 120,
+    "@modelscript/sbml": 4,
+    "@modelscript/cantera": 4,
+  };
+  const projects = Object.keys(testDurations);
+  const shards = partitionProjectsIntoShards(projects, 4, undefined, testDurations, { splitHeavy: true });
+  assert.strictEqual(shards.length, 4);
+
+  const runtimeItems = shards.flatMap((s) => s.items.filter((i) => i.name === "@modelscript/runtime"));
+  assert.ok(
+    runtimeItems.length >= 2,
+    `Expected @modelscript/runtime to split into >=2 chunks, got ${runtimeItems.length}`,
+  );
+  assert.ok(runtimeItems.every((i) => i.fileShard !== null));
+
+  const runtimeShardCount = shards.filter((s) => s.projects.includes("@modelscript/runtime")).length;
+  assert.strictEqual(
+    runtimeShardCount,
+    runtimeItems.length,
+    "Each @modelscript/runtime chunk should land in a distinct shard",
+  );
+}
+
 console.log("All computeOptimalAllocation and partitionProjectsIntoShards unit tests passed!");

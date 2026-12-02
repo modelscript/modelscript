@@ -423,6 +423,28 @@ export function walkClassCst(ctx: ClassValidationContext): void {
       pushErrorOnce(5000, "range-invalid-step", `Step size 0 in range is too small.`, node);
     }
 
+    if (
+      (t === "primary" || t === "lhs_primary") &&
+      node.children[0]?.text === "time" &&
+      node.namedChildren.some((c) => c.type === "array_subscripts")
+    ) {
+      const subNode = node.namedChildren.find((c) => c.type === "array_subscripts")!;
+      const subs = subNode.text
+        .trim()
+        .slice(1, -1)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const site = findAncestor(node, "component_clause", 10) ?? findAncestor(node, "simple_equation", 10) ?? node;
+      pushErrorOnce(
+        3001,
+        "wrong-number-of-subscripts",
+        `Wrong number of subscripts in ${node.text.trim()} (${subs.length} subscripts for 0 dimensions).`,
+        site,
+      );
+      return;
+    }
+
     const argsNode = node.namedChildren.find((c) => c.type === "function_call_args" || c.type === "function_arguments");
     const isExprCall = (t === "primary" || t === "lhs_primary") && Boolean(argsNode);
     const isDerExprCall = (t === "primary" || t === "lhs_primary") && node.children[0]?.text === "der";
@@ -433,8 +455,11 @@ export function walkClassCst(ctx: ClassValidationContext): void {
       return;
     }
 
-    // 6a2. Range expression validation (RangeInvalidStep3/4, RangeTypeError2)
-    if ((t === "simple_expression" || t === "range_expression" || t === "expression") && !isOldFrontend) {
+    // 6a2. Range expression validation (RangeInvalidStep3/4, RangeTypeError1/2/3)
+    if (
+      (t === "simple_expression" || t === "range_expression" || t === "expression" || t === "lhs_expression") &&
+      !isOldFrontend
+    ) {
       const rTxt = node.text.trim();
       if (
         rTxt.includes(":") &&
@@ -444,12 +469,34 @@ export function walkClassCst(ctx: ClassValidationContext): void {
         !rTxt.includes("{")
       ) {
         const parts = rTxt.split(":").map((s) => s.trim());
+        const rangeSite =
+          findAncestor(node, "component_clause", 10) ??
+          findAncestor(node, "simple_equation", 10) ??
+          findAncestor(node, "equation", 10) ??
+          node;
+        const inferSimpleRangeType = (p: string): string | null => {
+          if (/^"[^"]*"$/.test(p)) return "String";
+          if (p === "true" || p === "false") return "Boolean";
+          if (/^[+-]?\d+$/.test(p)) return "Integer";
+          if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(p)) return "Real";
+          return null;
+        };
+        if (parts.length === 2 && parts[0] && parts[1]) {
+          const [p0, p1] = [parts[0]!, parts[1]!];
+          const t0 = inferSimpleRangeType(p0);
+          const t1 = inferSimpleRangeType(p1);
+          if (t0 === "String" && t1 === "String") {
+            pushErrorOnce(3001, "range-invalid-type", "Range has invalid type String.", rangeSite);
+          } else if (t0 && t1 && (t0 === "String" || t1 === "String")) {
+            pushErrorOnce(
+              3001,
+              "range-type-mismatch",
+              `Type mismatch in range: '${p0}' of type\n  ${t0}\nis not type compatible with '${p1}' of type\n  ${t1}`,
+              rangeSite,
+            );
+          }
+        }
         if (parts.length === 3 && parts.every((p) => p.length > 0)) {
-          const rangeSite =
-            findAncestor(node, "component_clause", 10) ??
-            findAncestor(node, "simple_equation", 10) ??
-            findAncestor(node, "equation", 10) ??
-            node;
           const [p0, p1, p2] = [parts[0]!, parts[1]!, parts[2]!];
           const enumInfo = (expr: string): { name: string; lits: string } | null => {
             const m = expr.match(/^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/);

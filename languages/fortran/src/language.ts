@@ -13,12 +13,13 @@ export const FORTRAN_PREC = {
   NOT: 4,
   EQUALITY: 5,
   RELATIONAL: 6,
-  ADDITIVE: 7,
-  MULTIPLICATIVE: 8,
-  POWER: 9,
-  UNARY: 10,
-  CALL: 11,
-  PRIMARY: 12,
+  CONCAT: 7,
+  ADDITIVE: 8,
+  MULTIPLICATIVE: 9,
+  POWER: 10,
+  UNARY: 11,
+  CALL: 12,
+  PRIMARY: 13,
 } as const;
 
 const FORTRAN_KEYWORD_TOKENS = [
@@ -26,9 +27,19 @@ const FORTRAN_KEYWORD_TOKENS = [
   "function",
   "program",
   "module",
+  "submodule",
   "end",
   "endif",
   "enddo",
+  "endselect",
+  "endtype",
+  "endinterface",
+  "endwhere",
+  "endforall",
+  "endblock",
+  "endassociate",
+  "endsubmodule",
+  "endprocedure",
   "if",
   "then",
   "else",
@@ -39,6 +50,8 @@ const FORTRAN_KEYWORD_TOKENS = [
   "return",
   "continue",
   "stop",
+  "pause",
+  "goto",
   "common",
   "parameter",
   "dimension",
@@ -52,12 +65,26 @@ const FORTRAN_KEYWORD_TOKENS = [
   "allocatable",
   "allocate",
   "deallocate",
+  "nullify",
   "optional",
   "value",
+  "pointer",
+  "target",
+  "protected",
+  "volatile",
+  "contiguous",
   "use",
   "only",
+  "intrinsic",
+  "non_intrinsic",
+  "external",
+  "public",
+  "private",
   "contains",
   "interface",
+  "procedure",
+  "operator",
+  "assignment",
   "pure",
   "elemental",
   "recursive",
@@ -67,6 +94,34 @@ const FORTRAN_KEYWORD_TOKENS = [
   "default",
   "exit",
   "cycle",
+  "print",
+  "write",
+  "read",
+  "open",
+  "close",
+  "format",
+  "type",
+  "class",
+  "abstract",
+  "extends",
+  "generic",
+  "pass",
+  "nopass",
+  "deferred",
+  "non_overridable",
+  "final",
+  "concurrent",
+  "bind",
+  "import",
+  "sync",
+  "codimension",
+  "where",
+  "elsewhere",
+  "forall",
+  "block",
+  "associate",
+  "data",
+  "equivalence",
   "TIME",
   "DELT",
   "FIRSTSTEP",
@@ -85,7 +140,7 @@ const FORTRAN_TYPE_TOKENS = [
 ];
 
 /**
- * WebAssembly GLR Language definition for Fortran 77/90/95/2003 engineering subroutines and scripts.
+ * WebAssembly GLR Language definition for Fortran 77/90/95/2003/2008 engineering subroutines and scripts.
  */
 export const fortranLanguage = language({
   name: "fortran",
@@ -103,7 +158,9 @@ export const fortranLanguage = language({
     SubroutineDeclaration: { name: "name", kind: "Function", scope: true, icon: "symbol-function" },
     FunctionDeclaration: { name: "name", kind: "Function", scope: true, icon: "symbol-function" },
     ModuleDeclaration: { name: "name", kind: "Module", scope: true, icon: "symbol-module" },
+    SubmoduleDeclaration: { name: "name", kind: "Module", scope: true, icon: "symbol-module" },
     ProgramDeclaration: { name: "name", kind: "Module", scope: true, icon: "symbol-module" },
+    TypeDeclaration: { name: "name", kind: "Struct", scope: true, icon: "symbol-struct" },
     Declarator: { name: "name", kind: "Variable", scope: false, icon: "symbol-variable" },
   },
 
@@ -202,7 +259,7 @@ export const fortranLanguage = language({
       id: "lint_fortran_file",
       title: "Lint Fortran File",
       description:
-        "Runs Fortran static analysis rules (M4070–M4084) for declarations, bounds, control flow, and intents.",
+        "Runs Fortran static analysis rules (M4070–M4104) for declarations, bounds, control flow, types, shapes, derived components, interfaces, OOP, BIND(C), DO CONCURRENT, and intents.",
       category: "verify",
       output: { type: "json" },
     },
@@ -244,9 +301,11 @@ export const fortranLanguage = language({
         "-",
         "*",
         "/",
+        "//",
         "**",
         "^",
         "=",
+        "=>",
         "==",
         "/=",
         "!=",
@@ -255,6 +314,7 @@ export const fortranLanguage = language({
         ">",
         ">=",
         "::",
+        "%",
         "&&",
         "||",
         ".AND.",
@@ -279,34 +339,94 @@ export const fortranLanguage = language({
   },
 
   conflicts: ($) => [
-    [$["BlockIfStatement"]!, $["InlineIfStatement"]!],
+    [$["BlockIfStatement"]!, $["InlineIfStatement"]!, $["ArithmeticIfStatement"]!],
+    [$["WhereStatement"]!, $["WhereBlockBody"]!],
+    [$["ForallStatement"]!, $["ForallBlockBody"]!],
+    [$["LabeledDoStatement"]!, $["ContinueStatement"]!],
+    [$["LabeledContinueEnd"]!, $["ContinueStatement"]!],
+    [$["DoStatement"]!, $["Target"]!],
+    [$["LabeledDoStatement"]!, $["Target"]!],
+    [$["StopStatement"]!, $["NUMBER"]!],
+    [$["PauseStatement"]!, $["NUMBER"]!],
+    [
+      $["WriteStatement"]!,
+      $["ExpressionList"]!,
+      $["NUMBER"]!,
+      $["IDENTIFIER"]!,
+      $["STATE_ARRAY"]!,
+      $["PORT_IDENTIFIER"]!,
+      $["DIM_DIRECTIVE"]!,
+    ],
+    [
+      $["ReadStatement"]!,
+      $["ExpressionList"]!,
+      $["NUMBER"]!,
+      $["IDENTIFIER"]!,
+      $["STATE_ARRAY"]!,
+      $["PORT_IDENTIFIER"]!,
+      $["DIM_DIRECTIVE"]!,
+    ],
+    [$["DataStatement"]!, $["IDENTIFIER"]!, $["STATE_ARRAY"]!, $["PORT_IDENTIFIER"]!, $["DIM_DIRECTIVE"]!],
+    [$["DataValue"]!, $["PrimaryExpression"]!],
+    [$["DataValue"]!, $["BinaryExpression"]!],
+    [$["END_PROGRAM"]!, $["IDENTIFIER"]!],
+    [$["END_MODULE"]!, $["IDENTIFIER"]!],
+    [$["END_SUBROUTINE"]!, $["IDENTIFIER"]!],
+    [$["END_FUNCTION"]!, $["IDENTIFIER"]!],
+    [$["ImportStatement"]!, $["IDENTIFIER"]!],
+    [$["UseStatement"]!, $["IDENTIFIER"]!],
+    [$["IoControlItem"]!, $["PrimaryExpression"]!],
     [$["ArrayOrCallRef"]!, $["Target"]!],
+    [$["ArrayOrCallRef"]!, $["ComponentRef"]!],
+    [$["AssignmentStatement"]!, $["PointerAssignmentStatement"]!],
     [$["SubroutineDeclaration"]!, $["Target"]!],
     [$["FunctionDeclaration"]!, $["Target"]!],
     [$["ModuleDeclaration"]!, $["Target"]!],
     [$["ProgramDeclaration"]!, $["Target"]!],
-    [
-      $["BinaryExpression"]!,
-      $["UnaryExpression"]!,
-      $["LOGICAL_OR"]!,
-      $["LOGICAL_AND"]!,
-      $["EQUALITY_OP"]!,
-      $["RELATIONAL_OP"]!,
-      $["POWER_OP"]!,
-    ],
   ],
 
   extras: () => [/[ \t\r\n]+/, /![^\n]*/],
 
   rules: {
-    SourceFile: ($) => repeat(choice($["ProgramUnit"]!, $["Statement"]!, $["_EmptyStatement"]!)),
+    SourceFile: ($) => repeat(choice($["ProgramUnit"]!, $["Statement"]!)),
 
     _EmptyStatement: () => ";",
 
     // ── Program Units ────────────────────────────────────────────────────────
 
     ProgramUnit: ($) =>
-      choice($["ProgramDeclaration"]!, $["SubroutineDeclaration"]!, $["FunctionDeclaration"]!, $["ModuleDeclaration"]!),
+      choice(
+        $["ProgramDeclaration"]!,
+        $["SubroutineDeclaration"]!,
+        $["FunctionDeclaration"]!,
+        $["ModuleDeclaration"]!,
+        $["SubmoduleDeclaration"]!,
+      ),
+
+    ProcedurePrefix: ($) =>
+      choice($["PURE_KEYWORD"]!, $["ELEMENTAL_KEYWORD"]!, $["RECURSIVE_KEYWORD"]!, $["MODULE_KEYWORD"]!),
+
+    _IntrinsicTypeSpec: ($) =>
+      seq(
+        $["TYPE_SPECIFIER"]!,
+        optional(
+          choice(
+            seq("*", choice(field("len", $["NUMBER"]!), seq("(", choice("*", $["Expression"]!), ")"))),
+            seq("(", field("kind", $["KindSelectorItem"]!), repeat(seq(",", $["KindSelectorItem"]!)), ")"),
+          ),
+        ),
+      ),
+
+    FunctionReturnType: ($) => choice($["DerivedTypeSpec"]!, $["ClassTypeSpec"]!, $["_IntrinsicTypeSpec"]!),
+
+    BindCSpec: ($) =>
+      seq(
+        $["BIND_KEYWORD"]!,
+        "(",
+        $["IDENTIFIER"]!,
+        optional(seq(",", $["IDENTIFIER"]!, "=", field("bindName", $["Expression"]!))),
+        ")",
+      ),
 
     ProgramDeclaration: ($) =>
       def({
@@ -326,10 +446,15 @@ export const fortranLanguage = language({
     SubroutineDeclaration: ($) =>
       def({
         syntax: seq(
-          $["SUBROUTINE_KEYWORD"]!,
+          choice(
+            $["SUBROUTINE_KEYWORD"]!,
+            seq($["ProcedurePrefix"]!, repeat($["ProcedurePrefix"]!), $["SUBROUTINE_KEYWORD"]!),
+          ),
           field("name", $["IDENTIFIER"]!),
           optional(seq("(", optional(field("parameters", $["ParameterList"]!)), ")")),
+          optional(field("bind", $["BindCSpec"]!)),
           repeat($["Statement"]!),
+          optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
           $["END_SUBROUTINE"]!,
         ),
         symbol: (self: Record<string, string>) => ({
@@ -341,11 +466,32 @@ export const fortranLanguage = language({
     FunctionDeclaration: ($) =>
       def({
         syntax: seq(
-          optional(field("returnType", $["TYPE_SPECIFIER"]!)),
-          $["FUNCTION_KEYWORD"]!,
+          choice(
+            $["FUNCTION_KEYWORD"]!,
+            seq(field("returnType", $["FunctionReturnType"]!), $["FUNCTION_KEYWORD"]!),
+            seq(
+              field("returnType", $["FunctionReturnType"]!),
+              $["ProcedurePrefix"]!,
+              repeat($["ProcedurePrefix"]!),
+              $["FUNCTION_KEYWORD"]!,
+            ),
+            seq(
+              $["ProcedurePrefix"]!,
+              repeat($["ProcedurePrefix"]!),
+              optional(field("returnType", $["FunctionReturnType"]!)),
+              $["FUNCTION_KEYWORD"]!,
+            ),
+          ),
           field("name", $["IDENTIFIER"]!),
           optional(seq("(", optional(field("parameters", $["ParameterList"]!)), ")")),
+          repeat(
+            choice(
+              seq($["RESULT_KEYWORD"]!, "(", field("resultVar", $["IDENTIFIER"]!), ")"),
+              field("bind", $["BindCSpec"]!),
+            ),
+          ),
           repeat($["Statement"]!),
+          optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
           $["END_FUNCTION"]!,
         ),
         symbol: (self: Record<string, string>) => ({
@@ -369,42 +515,243 @@ export const fortranLanguage = language({
         }),
       }),
 
+    ParentIdentifier: ($) =>
+      seq(field("ancestor", $["IDENTIFIER"]!), optional(seq(":", field("parent", $["IDENTIFIER"]!)))),
+
+    SeparateModuleSubprogram: ($) =>
+      def({
+        syntax: seq(
+          $["MODULE_PROCEDURE_KW"]!,
+          field("name", $["IDENTIFIER"]!),
+          repeat($["Statement"]!),
+          optional(seq($["CONTAINS_KEYWORD"]!, repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!)))),
+          $["END_PROCEDURE"]!,
+        ),
+        symbol: (self: Record<string, string>) => ({
+          kind: "Subroutine",
+          name: self["name"] ?? "",
+        }),
+      }),
+
+    SubmoduleDeclaration: ($) =>
+      def({
+        syntax: seq(
+          $["SUBMODULE_KEYWORD"]!,
+          "(",
+          $["ParentIdentifier"]!,
+          ")",
+          field("name", $["IDENTIFIER"]!),
+          repeat($["Statement"]!),
+          optional(
+            seq(
+              $["CONTAINS_KEYWORD"]!,
+              repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!, $["SeparateModuleSubprogram"]!)),
+            ),
+          ),
+          $["END_SUBMODULE"]!,
+        ),
+        symbol: (self: Record<string, string>) => ({
+          kind: "Module",
+          name: self["name"] ?? "",
+        }),
+      }),
+
+    END_PROGRAM: ($) =>
+      choice(seq($["END_PROGRAM_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
+    END_SUBROUTINE: ($) =>
+      choice(seq($["END_SUBROUTINE_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
+    END_FUNCTION: ($) =>
+      choice(seq($["END_FUNCTION_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
+    END_MODULE: ($) =>
+      choice(seq($["END_MODULE_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
+    END_SUBMODULE: ($) =>
+      choice(seq($["END_SUBMODULE_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
+    END_PROCEDURE: ($) =>
+      choice(seq($["END_PROCEDURE_KW"]!, optional(field("endName", $["IDENTIFIER"]!))), $["END_KEYWORD"]!),
+
     ParameterList: ($) => seq($["IDENTIFIER"]!, repeat(seq(",", $["IDENTIFIER"]!))),
 
     // ── Statements ───────────────────────────────────────────────────────────
 
-    Statement: ($) =>
+    Statement: ($) => choice($["_StatementBody"]!, seq($["NUMBER"]!, $["_StatementBody"]!), $["_EmptyStatement"]!),
+
+    _StatementBody: ($) =>
       choice(
         $["UseStatement"]!,
+        $["ImportStatement"]!,
         $["DeclarationStatement"]!,
+        $["ProcedureDeclarationStatement"]!,
+        $["TypeDeclaration"]!,
+        $["InterfaceBlock"]!,
         $["AllocateStatement"]!,
         $["DeallocateStatement"]!,
+        $["NullifyStatement"]!,
         $["CommonStatement"]!,
+        $["EquivalenceStatement"]!,
+        $["DataStatement"]!,
         $["ParameterStatement"]!,
         $["DimensionStatement"]!,
+        $["CodimensionStatement"]!,
         $["ImplicitStatement"]!,
+        $["ExternalStatement"]!,
+        $["IntrinsicStatement"]!,
+        $["PublicPrivateStatement"]!,
+        $["SaveStatement"]!,
+        $["PointerAssignmentStatement"]!,
         $["AssignmentStatement"]!,
         $["BlockIfStatement"]!,
+        $["ArithmeticIfStatement"]!,
         $["InlineIfStatement"]!,
+        $["SelectCaseStatement"]!,
+        $["SelectTypeStatement"]!,
+        $["DoWhileStatement"]!,
+        $["DoConcurrentStatement"]!,
+        $["LabeledDoStatement"]!,
         $["DoStatement"]!,
+        $["WhereStatement"]!,
+        $["ForallStatement"]!,
+        $["BlockStatement"]!,
+        $["AssociateStatement"]!,
         $["CallStatement"]!,
         $["ReturnStatement"]!,
+        $["StopStatement"]!,
+        $["PauseStatement"]!,
+        $["ExitStatement"]!,
+        $["CycleStatement"]!,
+        $["GotoStatement"]!,
+        $["PrintStatement"]!,
+        $["WriteStatement"]!,
+        $["ReadStatement"]!,
+        $["OpenStatement"]!,
+        $["CloseStatement"]!,
+        $["FormatStatement"]!,
         $["ContinueStatement"]!,
+        $["SyncAllStatement"]!,
+        $["SyncImagesStatement"]!,
+        $["SyncMemoryStatement"]!,
       ),
 
-    UseStatement: ($) => seq($["USE_KEYWORD"]!, field("module", $["IDENTIFIER"]!)),
+    UseRename: ($) => seq(field("local", $["IDENTIFIER"]!), "=>", field("original", $["IDENTIFIER"]!)),
+
+    UseOnlyItem: ($) => choice($["UseRename"]!, $["IDENTIFIER"]!),
+
+    UseStatement: ($) =>
+      seq(
+        $["USE_KEYWORD"]!,
+        optional(seq(",", choice($["INTRINSIC_KEYWORD"]!, $["NON_INTRINSIC_KEYWORD"]!))),
+        optional("::"),
+        field("module", $["IDENTIFIER"]!),
+        optional(
+          choice(
+            seq(",", $["ONLY_KEYWORD"]!, ":", optional(seq($["UseOnlyItem"]!, repeat(seq(",", $["UseOnlyItem"]!))))),
+            seq(",", $["UseRename"]!, repeat(seq(",", $["UseRename"]!))),
+          ),
+        ),
+      ),
+
+    ImportStatement: ($) =>
+      choice(
+        $["IMPORT_KEYWORD"]!,
+        seq($["IMPORT_KEYWORD"]!, "::", $["IdentifierList"]!),
+        seq($["IMPORT_KEYWORD"]!, $["IdentifierList"]!),
+        seq(
+          $["IMPORT_KEYWORD"]!,
+          ",",
+          choice($["NONE_KEYWORD"]!, seq($["ONLY_KEYWORD"]!, ":", $["IdentifierList"]!), $["IDENTIFIER"]!),
+        ),
+      ),
 
     AllocateStatement: ($) => seq($["ALLOCATE_KEYWORD"]!, "(", field("items", $["ArgumentList"]!), ")"),
 
-    DeallocateStatement: ($) => seq($["DEALLOCATE_KEYWORD"]!, "(", field("items", $["IdentifierList"]!), ")"),
+    DeallocateStatement: ($) => seq($["DEALLOCATE_KEYWORD"]!, "(", field("items", $["ArgumentList"]!), ")"),
 
-    DeclarationStatement: ($) =>
+    NullifyStatement: ($) => seq($["NULLIFY_KEYWORD"]!, "(", field("items", $["ArgumentList"]!), ")"),
+
+    DerivedTypeSpec: ($) => seq($["TYPE_KEYWORD"]!, "(", choice("*", field("typeName", $["IDENTIFIER"]!)), ")"),
+
+    ClassTypeSpec: ($) => seq($["CLASS_KEYWORD"]!, "(", choice("*", field("typeName", $["IDENTIFIER"]!)), ")"),
+
+    TypeAttribute: ($) =>
+      choice(
+        $["PUBLIC_KEYWORD"]!,
+        $["PRIVATE_KEYWORD"]!,
+        $["ABSTRACT_KEYWORD"]!,
+        $["BindCSpec"]!,
+        seq($["EXTENDS_KEYWORD"]!, "(", $["IDENTIFIER"]!, ")"),
+      ),
+
+    TypeBoundBindingAttr: ($) =>
+      choice(
+        $["PUBLIC_KEYWORD"]!,
+        $["PRIVATE_KEYWORD"]!,
+        $["DEFERRED_KEYWORD"]!,
+        $["NON_OVERRIDABLE_KEYWORD"]!,
+        $["NOPASS_KEYWORD"]!,
+        seq($["PASS_KEYWORD"]!, optional(seq("(", $["IDENTIFIER"]!, ")"))),
+      ),
+
+    TypeBoundBinding: ($) =>
+      seq(field("binding", $["IDENTIFIER"]!), optional(seq("=>", field("target", $["IDENTIFIER"]!)))),
+
+    TypeBoundProcedureStatement: ($) =>
       seq(
-        field("type", $["TYPE_SPECIFIER"]!),
+        $["PROCEDURE_KEYWORD"]!,
+        optional(seq("(", field("interfaceName", $["IDENTIFIER"]!), ")")),
+        repeat(seq(",", $["TypeBoundBindingAttr"]!)),
+        optional("::"),
+        $["TypeBoundBinding"]!,
+        repeat(seq(",", $["TypeBoundBinding"]!)),
+      ),
+
+    TypeBoundGenericStatement: ($) =>
+      seq(
+        $["GENERIC_KEYWORD"]!,
+        optional(seq(",", choice($["PUBLIC_KEYWORD"]!, $["PRIVATE_KEYWORD"]!))),
+        "::",
+        field("genericSpec", choice($["IDENTIFIER"]!, $["InterfaceGenericSpec"]!)),
+        "=>",
+        $["IdentifierList"]!,
+      ),
+
+    TypeBoundFinalStatement: ($) => seq($["FINAL_KEYWORD"]!, optional("::"), $["IdentifierList"]!),
+
+    TypeBoundMember: ($) =>
+      choice(
+        $["TypeBoundProcedureStatement"]!,
+        $["TypeBoundGenericStatement"]!,
+        $["TypeBoundFinalStatement"]!,
+        $["PublicPrivateStatement"]!,
+      ),
+
+    TypeDeclaration: ($) =>
+      seq(
+        $["TYPE_KEYWORD"]!,
+        repeat(seq(",", $["TypeAttribute"]!)),
+        optional("::"),
+        field("name", $["IDENTIFIER"]!),
+        repeat($["Statement"]!),
+        optional(seq($["CONTAINS_KEYWORD"]!, repeat($["TypeBoundMember"]!))),
+        $["END_TYPE"]!,
+      ),
+
+    ProcedureDeclarationStatement: ($) =>
+      seq(
+        $["PROCEDURE_KEYWORD"]!,
         optional(
-          choice(
-            seq("*", field("len", $["NUMBER"]!)),
-            seq("(", optional($["KIND_PREFIX"]!), field("kind", $["Expression"]!), ")"),
+          seq(
+            "(",
+            optional(
+              field(
+                "interfaceName",
+                choice($["IDENTIFIER"]!, $["DerivedTypeSpec"]!, $["ClassTypeSpec"]!, $["_IntrinsicTypeSpec"]!),
+              ),
+            ),
+            ")",
           ),
         ),
         repeat(seq(",", $["AttributeSpec"]!)),
@@ -412,15 +759,85 @@ export const fortranLanguage = language({
         field("declarators", $["DeclaratorList"]!),
       ),
 
+    InterfaceGenericSpec: ($) =>
+      choice(
+        seq(
+          $["OPERATOR_KEYWORD"]!,
+          "(",
+          choice(
+            "+",
+            "-",
+            "*",
+            "/",
+            "**",
+            "//",
+            "==",
+            "/=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            $["LOGICAL_OR"]!,
+            $["LOGICAL_AND"]!,
+            $["EQUALITY_OP"]!,
+            $["RELATIONAL_OP"]!,
+            $["LOGICAL_NOT"]!,
+          ),
+          ")",
+        ),
+        seq($["ASSIGNMENT_KEYWORD"]!, "(", "=", ")"),
+      ),
+
+    ModuleProcedureStatement: ($) => seq($["MODULE_PROCEDURE_KW"]!, $["IdentifierList"]!),
+
+    InterfaceBlock: ($) =>
+      seq(
+        optional($["ABSTRACT_KEYWORD"]!),
+        $["INTERFACE_KEYWORD"]!,
+        optional(field("name", choice($["IDENTIFIER"]!, $["InterfaceGenericSpec"]!))),
+        repeat(choice($["SubroutineDeclaration"]!, $["FunctionDeclaration"]!, $["ModuleProcedureStatement"]!)),
+        $["END_INTERFACE"]!,
+      ),
+
+    KindSelectorItem: ($) => seq(optional($["KIND_PREFIX"]!), choice("*", $["Expression"]!)),
+
+    DeclarationStatement: ($) =>
+      seq(
+        field("type", choice($["DerivedTypeSpec"]!, $["ClassTypeSpec"]!, $["_IntrinsicTypeSpec"]!)),
+        repeat(seq(",", $["AttributeSpec"]!)),
+        optional("::"),
+        field("declarators", $["DeclaratorList"]!),
+      ),
+
+    CoarrayBound: ($) =>
+      choice(
+        "*",
+        seq(":", optional($["Expression"]!)),
+        seq($["Expression"]!, optional(seq(":", optional(choice("*", $["Expression"]!))))),
+      ),
+
+    CoarraySpec: ($) => seq("[", $["CoarrayBound"]!, repeat(seq(",", $["CoarrayBound"]!)), "]"),
+
     AttributeSpec: ($) =>
       choice(
         seq($["INTENT_KEYWORD"]!, "(", field("intent", $["INTENT_SPEC"]!), ")"),
         $["PARAMETER_KEYWORD"]!,
         seq($["DIMENSION_KEYWORD"]!, "(", $["DimensionList"]!, ")"),
+        seq($["CODIMENSION_KEYWORD"]!, optional($["CoarraySpec"]!)),
+        $["BindCSpec"]!,
         $["SAVE_KEYWORD"]!,
         $["ALLOCATABLE_KEYWORD"]!,
         $["OPTIONAL_KEYWORD"]!,
         $["VALUE_KEYWORD"]!,
+        $["POINTER_KEYWORD"]!,
+        $["TARGET_KEYWORD"]!,
+        $["PROTECTED_KEYWORD"]!,
+        $["VOLATILE_KEYWORD"]!,
+        $["CONTIGUOUS_KEYWORD"]!,
+        $["PUBLIC_KEYWORD"]!,
+        $["PRIVATE_KEYWORD"]!,
+        $["EXTERNAL_KEYWORD"]!,
+        $["INTRINSIC_KEYWORD"]!,
       ),
 
     DeclaratorList: ($) => seq($["Declarator"]!, repeat(seq(",", $["Declarator"]!))),
@@ -428,34 +845,56 @@ export const fortranLanguage = language({
     Declarator: ($) =>
       seq(
         field("name", $["IDENTIFIER"]!),
+        optional(seq("*", choice($["NUMBER"]!, seq("(", choice("*", $["Expression"]!), ")")))),
         optional(seq("(", field("dimensions", $["DimensionList"]!), ")")),
-        optional(seq("=", field("init", $["Expression"]!))),
+        optional(field("codimensions", $["CoarraySpec"]!)),
+        optional(choice(seq("=", field("init", $["Expression"]!)), seq("=>", field("init", $["Expression"]!)))),
       ),
 
     SubscriptItem: ($) =>
       choice(
-        ":",
+        seq(":", optional(seq($["Expression"]!, optional(seq(":", $["Expression"]!))))),
         seq($["Expression"]!, optional(seq(":", optional($["Expression"]!), optional(seq(":", $["Expression"]!))))),
       ),
 
     DimensionList: ($) => seq($["SubscriptItem"]!, repeat(seq(",", $["SubscriptItem"]!))),
 
-    DimensionStatement: ($) => seq($["DIMENSION_KEYWORD"]!, $["DeclaratorList"]!),
+    DimensionStatement: ($) => seq($["DIMENSION_KEYWORD"]!, optional("::"), $["DeclaratorList"]!),
+
+    CodimensionStatement: ($) => seq($["CODIMENSION_KEYWORD"]!, optional("::"), $["DeclaratorList"]!),
 
     CommonStatement: ($) =>
       def({
         syntax: seq(
           $["COMMON_KEYWORD"]!,
           "/",
-          field("name", $["IDENTIFIER"]!),
+          field("name", optional($["IDENTIFIER"]!)),
           "/",
-          field("variables", $["IdentifierList"]!),
+          field("variables", $["DeclaratorList"]!),
         ),
         symbol: (self: Record<string, string>) => ({
           kind: "CommonBlock",
           name: self["name"] ?? "BLANK_COMMON",
         }),
       }),
+
+    EquivalenceSet: ($) => seq("(", $["Expression"]!, repeat(seq(",", $["Expression"]!)), ")"),
+
+    EquivalenceStatement: ($) =>
+      seq($["EQUIVALENCE_KEYWORD"]!, $["EquivalenceSet"]!, repeat(seq(",", $["EquivalenceSet"]!))),
+
+    DataTargetItem: ($) => choice(seq("(", $["ArgumentList"]!, ")"), $["Target"]!),
+
+    DataTargetList: ($) => seq($["DataTargetItem"]!, repeat(seq(",", $["DataTargetItem"]!))),
+
+    DataValue: ($) => choice($["Expression"]!, seq($["NUMBER"]!, "*", choice($["STRING"]!, $["BOOLEAN"]!))),
+
+    DataValueList: ($) => seq($["DataValue"]!, repeat(seq(",", $["DataValue"]!))),
+
+    DataStmtSet: ($) => seq($["DataTargetList"]!, "/", $["DataValueList"]!, "/"),
+
+    DataStatement: ($) =>
+      seq($["DATA_KEYWORD"]!, $["DataStmtSet"]!, repeat(choice($["DataStmtSet"]!, seq(",", $["DataStmtSet"]!)))),
 
     ParameterStatement: ($) =>
       seq($["PARAMETER_KEYWORD"]!, "(", field("assignments", $["ParameterAssignmentList"]!), ")"),
@@ -464,11 +903,34 @@ export const fortranLanguage = language({
 
     ParameterAssignment: ($) => seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["Expression"]!)),
 
+    ImplicitNoneSpec: ($) => choice($["TYPE_KEYWORD"]!, $["EXTERNAL_KEYWORD"]!),
+
+    ImplicitRange: ($) => seq($["IDENTIFIER"]!, optional(seq("-", $["IDENTIFIER"]!))),
+
+    ImplicitGroup: ($) =>
+      seq($["TYPE_SPECIFIER"]!, "(", $["ImplicitRange"]!, repeat(seq(",", $["ImplicitRange"]!)), ")"),
+
     ImplicitStatement: ($) =>
       seq(
         $["IMPLICIT_KEYWORD"]!,
-        choice($["NONE_KEYWORD"]!, seq($["TYPE_SPECIFIER"]!, "(", /[A-Za-z]/, "-", /[A-Za-z]/, ")")),
+        choice(
+          seq(
+            $["NONE_KEYWORD"]!,
+            optional(seq("(", $["ImplicitNoneSpec"]!, repeat(seq(",", $["ImplicitNoneSpec"]!)), ")")),
+          ),
+          seq($["ImplicitGroup"]!, repeat(seq(",", $["ImplicitGroup"]!))),
+        ),
       ),
+
+    ExternalStatement: ($) => seq($["EXTERNAL_KEYWORD"]!, optional("::"), $["IdentifierList"]!),
+
+    IntrinsicStatement: ($) => seq($["INTRINSIC_KEYWORD"]!, optional("::"), $["IdentifierList"]!),
+
+    PublicPrivateStatement: ($) =>
+      seq(choice($["PUBLIC_KEYWORD"]!, $["PRIVATE_KEYWORD"]!), optional(seq("::", $["IdentifierList"]!))),
+
+    SaveStatement: ($) =>
+      seq($["SAVE_KEYWORD"]!, optional(choice(seq("::", $["IdentifierList"]!), seq("/", $["IDENTIFIER"]!, "/")))),
 
     IdentifierList: ($) => seq($["IDENTIFIER"]!, repeat(seq(",", $["IDENTIFIER"]!))),
 
@@ -476,11 +938,23 @@ export const fortranLanguage = language({
 
     AssignmentStatement: ($) => seq(field("target", $["Target"]!), "=", field("value", $["Expression"]!)),
 
-    Target: ($) => choice($["StateRef"]!, $["PortRef"]!, $["ArrayOrCallRef"]!, $["IDENTIFIER"]!),
+    PointerAssignmentStatement: ($) => seq(field("pointer", $["Target"]!), "=>", field("target", $["Expression"]!)),
+
+    Target: ($) => choice($["StateRef"]!, $["PortRef"]!, $["ComponentRef"]!, $["ArrayOrCallRef"]!, $["IDENTIFIER"]!),
 
     StateRef: ($) => seq(field("array", $["STATE_ARRAY"]!), "(", field("index", $["Expression"]!), ")"),
 
     PortRef: ($) => choice(field("name", $["PORT_IDENTIFIER"]!), field("dim", $["DIM_DIRECTIVE"]!)),
+
+    ComponentRef: ($) =>
+      prec.left(
+        FORTRAN_PREC.CALL,
+        seq(
+          field("object", choice($["ComponentRef"]!, $["ArrayOrCallRef"]!, $["IDENTIFIER"]!)),
+          "%",
+          field("member", $["IDENTIFIER"]!),
+        ),
+      ),
 
     BlockIfStatement: ($) =>
       seq(
@@ -500,6 +974,19 @@ export const fortranLanguage = language({
 
     ElseClause: ($) => seq($["ELSE_KEYWORD"]!, repeat($["Statement"]!)),
 
+    ArithmeticIfStatement: ($) =>
+      seq(
+        $["IF_KEYWORD"]!,
+        "(",
+        field("condition", $["Expression"]!),
+        ")",
+        field("negLabel", $["NUMBER"]!),
+        ",",
+        field("zeroLabel", $["NUMBER"]!),
+        ",",
+        field("posLabel", $["NUMBER"]!),
+      ),
+
     InlineIfStatement: ($) =>
       prec.right(
         1,
@@ -507,34 +994,295 @@ export const fortranLanguage = language({
       ),
 
     InlineAction: ($) =>
-      choice($["AssignmentStatement"]!, $["CallStatement"]!, $["ReturnStatement"]!, $["ContinueStatement"]!),
+      choice(
+        $["AssignmentStatement"]!,
+        $["PointerAssignmentStatement"]!,
+        $["CallStatement"]!,
+        $["ReturnStatement"]!,
+        $["StopStatement"]!,
+        $["ExitStatement"]!,
+        $["CycleStatement"]!,
+        $["GotoStatement"]!,
+        $["PrintStatement"]!,
+        $["WriteStatement"]!,
+        $["ReadStatement"]!,
+        $["AllocateStatement"]!,
+        $["DeallocateStatement"]!,
+        $["ContinueStatement"]!,
+      ),
+
+    SelectCaseStatement: ($) =>
+      seq(
+        $["SELECT_CASE_KW"]!,
+        "(",
+        field("selector", $["Expression"]!),
+        ")",
+        repeat($["CaseClause"]!),
+        $["END_SELECT"]!,
+      ),
+
+    SelectTypeStatement: ($) =>
+      seq(
+        $["SELECT_TYPE_KW"]!,
+        "(",
+        field("selector", choice($["AssociateItem"]!, $["Expression"]!)),
+        ")",
+        repeat($["TypeGuardClause"]!),
+        $["END_SELECT"]!,
+      ),
+
+    TypeGuardClause: ($) =>
+      choice(
+        seq(
+          $["TYPE_IS_KW"]!,
+          "(",
+          field("guardType", choice($["_IntrinsicTypeSpec"]!, $["IDENTIFIER"]!)),
+          ")",
+          repeat($["Statement"]!),
+        ),
+        seq($["CLASS_IS_KW"]!, "(", field("guardType", $["IDENTIFIER"]!), ")", repeat($["Statement"]!)),
+        seq($["CLASS_DEFAULT_KW"]!, repeat($["Statement"]!)),
+      ),
+
+    CaseClause: ($) =>
+      seq(
+        $["CASE_KEYWORD"]!,
+        choice($["DEFAULT_KEYWORD"]!, seq("(", $["CaseSelectorList"]!, ")")),
+        repeat($["Statement"]!),
+      ),
+
+    CaseSelectorList: ($) => seq($["CaseSelector"]!, repeat(seq(",", $["CaseSelector"]!))),
+
+    CaseSelector: ($) =>
+      choice(seq($["Expression"]!, optional(seq(":", optional($["Expression"]!)))), seq(":", $["Expression"]!)),
 
     DoStatement: ($) =>
+      choice(
+        seq(
+          $["DO_KEYWORD"]!,
+          field("variable", $["IDENTIFIER"]!),
+          "=",
+          field("start", $["Expression"]!),
+          ",",
+          field("end", $["Expression"]!),
+          optional(seq(",", field("step", $["Expression"]!))),
+          repeat($["Statement"]!),
+          $["END_DO"]!,
+        ),
+        seq($["DO_KEYWORD"]!, $["END_DO"]!),
+        seq($["DO_KEYWORD"]!, $["Statement"]!, repeat($["Statement"]!), $["END_DO"]!),
+      ),
+
+    DoWhileStatement: ($) =>
+      choice(
+        seq(
+          $["DO_KEYWORD"]!,
+          ",",
+          $["WHILE_KEYWORD"]!,
+          "(",
+          field("condition", $["Expression"]!),
+          ")",
+          repeat($["Statement"]!),
+          $["END_DO"]!,
+        ),
+        seq(
+          $["DO_KEYWORD"]!,
+          $["WHILE_KEYWORD"]!,
+          "(",
+          field("condition", $["Expression"]!),
+          ")",
+          repeat($["Statement"]!),
+          $["END_DO"]!,
+        ),
+      ),
+
+    DoConcurrentHeader: ($) =>
+      seq(
+        "(",
+        optional(seq($["_IntrinsicTypeSpec"]!, "::")),
+        $["ForallTriplet"]!,
+        repeat(seq(",", $["ForallTriplet"]!)),
+        optional(seq(",", field("mask", $["Expression"]!))),
+        ")",
+      ),
+
+    DoConcurrentStatement: ($) =>
       seq(
         $["DO_KEYWORD"]!,
-        optional(field("label", $["NUMBER"]!)),
-        field("variable", $["IDENTIFIER"]!),
-        "=",
-        field("start", $["Expression"]!),
-        ",",
-        field("end", $["Expression"]!),
-        optional(seq(",", field("step", $["Expression"]!))),
+        optional(","),
+        $["CONCURRENT_KEYWORD"]!,
+        field("header", $["DoConcurrentHeader"]!),
         repeat($["Statement"]!),
         $["END_DO"]!,
+      ),
+
+    LabeledDoStatement: ($) =>
+      choice(
+        seq(
+          $["DO_KEYWORD"]!,
+          field("label", $["NUMBER"]!),
+          ",",
+          field("variable", $["IDENTIFIER"]!),
+          "=",
+          field("start", $["Expression"]!),
+          ",",
+          field("end", $["Expression"]!),
+          optional(seq(",", field("step", $["Expression"]!))),
+          repeat($["Statement"]!),
+          choice($["END_DO"]!, $["LabeledContinueEnd"]!),
+        ),
+        seq(
+          $["DO_KEYWORD"]!,
+          field("label", $["NUMBER"]!),
+          field("variable", $["IDENTIFIER"]!),
+          "=",
+          field("start", $["Expression"]!),
+          ",",
+          field("end", $["Expression"]!),
+          optional(seq(",", field("step", $["Expression"]!))),
+          repeat($["Statement"]!),
+          choice($["END_DO"]!, $["LabeledContinueEnd"]!),
+        ),
+      ),
+
+    LabeledContinueEnd: ($) => seq(field("label", $["NUMBER"]!), $["CONTINUE_KEYWORD"]!),
+
+    ElsewhereClause: ($) =>
+      seq($["ELSEWHERE_KEYWORD"]!, optional(seq("(", $["Expression"]!, ")")), repeat($["Statement"]!)),
+
+    WhereBlockBody: ($) =>
+      choice(
+        seq($["Statement"]!, repeat($["Statement"]!), optional($["ElsewhereClause"]!), $["END_WHERE"]!),
+        seq($["ElsewhereClause"]!, $["END_WHERE"]!),
+        $["END_WHERE"]!,
+      ),
+
+    WhereStatement: ($) =>
+      seq(
+        $["WHERE_KEYWORD"]!,
+        "(",
+        field("mask", $["Expression"]!),
+        ")",
+        choice($["WhereBlockBody"]!, $["AssignmentStatement"]!),
+      ),
+
+    ForallTriplet: ($) =>
+      seq(
+        field("var", $["IDENTIFIER"]!),
+        "=",
+        field("start", $["Expression"]!),
+        ":",
+        field("end", $["Expression"]!),
+        optional(seq(":", field("stride", $["Expression"]!))),
+      ),
+
+    ForallHeader: ($) =>
+      seq("(", $["ForallTriplet"]!, repeat(seq(",", $["ForallTriplet"]!)), optional(seq(",", $["Expression"]!)), ")"),
+
+    ForallBlockBody: ($) => choice(seq($["Statement"]!, repeat($["Statement"]!), $["END_FORALL"]!), $["END_FORALL"]!),
+
+    ForallStatement: ($) =>
+      seq($["FORALL_KEYWORD"]!, $["ForallHeader"]!, choice($["ForallBlockBody"]!, $["AssignmentStatement"]!)),
+
+    BlockStatement: ($) => seq($["BLOCK_KEYWORD"]!, repeat($["Statement"]!), $["END_BLOCK"]!),
+
+    AssociateItem: ($) => seq(field("alias", $["IDENTIFIER"]!), "=>", field("selector", $["Expression"]!)),
+
+    AssociateStatement: ($) =>
+      seq(
+        $["ASSOCIATE_KEYWORD"]!,
+        "(",
+        $["AssociateItem"]!,
+        repeat(seq(",", $["AssociateItem"]!)),
+        ")",
+        repeat($["Statement"]!),
+        $["END_ASSOCIATE"]!,
       ),
 
     CallStatement: ($) =>
       seq(
         $["CALL_KEYWORD"]!,
-        field("subroutine", $["IDENTIFIER"]!),
+        field("subroutine", choice($["ComponentRef"]!, $["IDENTIFIER"]!)),
         optional(seq("(", optional(field("arguments", $["ArgumentList"]!)), ")")),
       ),
 
     ReturnStatement: ($) => $["RETURN_KEYWORD"]!,
 
-    ContinueStatement: ($) => seq(optional(field("label", $["NUMBER"]!)), $["CONTINUE_KEYWORD"]!),
+    StopStatement: ($) =>
+      choice(prec(-1, $["STOP_KEYWORD"]!), seq($["STOP_KEYWORD"]!, choice($["NUMBER"]!, $["STRING"]!))),
 
-    ArgumentList: ($) => seq($["SubscriptItem"]!, repeat(seq(",", $["SubscriptItem"]!))),
+    PauseStatement: ($) =>
+      choice(prec(-1, $["PAUSE_KEYWORD"]!), seq($["PAUSE_KEYWORD"]!, choice($["NUMBER"]!, $["STRING"]!))),
+
+    ExitStatement: ($) => $["EXIT_KEYWORD"]!,
+
+    CycleStatement: ($) => $["CYCLE_KEYWORD"]!,
+
+    NumberList: ($) => seq($["NUMBER"]!, repeat(seq(",", $["NUMBER"]!))),
+
+    GotoStatement: ($) =>
+      seq(
+        $["GOTO_KEYWORD"]!,
+        choice(
+          field("label", $["NUMBER"]!),
+          seq("(", field("labels", $["NumberList"]!), ")", optional(","), field("expr", $["Expression"]!)),
+        ),
+      ),
+
+    ExpressionList: ($) => seq($["Expression"]!, repeat(seq(",", $["Expression"]!))),
+
+    IoControlItem: ($) =>
+      choice("*", seq(field("key", $["IDENTIFIER"]!), "=", choice("*", $["Expression"]!)), $["Expression"]!),
+
+    IoControlList: ($) => seq("(", $["IoControlItem"]!, repeat(seq(",", $["IoControlItem"]!)), ")"),
+
+    PrintStatement: ($) => seq($["PRINT_KEYWORD"]!, choice("*", $["Expression"]!), repeat(seq(",", $["Expression"]!))),
+
+    WriteStatement: ($) =>
+      choice(
+        seq($["WRITE_KEYWORD"]!, $["IoControlList"]!),
+        seq($["WRITE_KEYWORD"]!, $["IoControlList"]!, $["ExpressionList"]!),
+      ),
+
+    ReadStatement: ($) =>
+      choice(
+        seq($["READ_KEYWORD"]!, $["IoControlList"]!),
+        seq($["READ_KEYWORD"]!, $["IoControlList"]!, $["ExpressionList"]!),
+        seq($["READ_KEYWORD"]!, choice("*", $["Expression"]!), repeat(seq(",", $["Expression"]!))),
+      ),
+
+    OpenStatement: ($) => seq($["OPEN_KEYWORD"]!, "(", optional(field("arguments", $["ArgumentList"]!)), ")"),
+
+    CloseStatement: ($) => seq($["CLOSE_KEYWORD"]!, "(", optional(field("arguments", $["ArgumentList"]!)), ")"),
+
+    FormatItem: ($) =>
+      choice($["FormatParenGroup"]!, $["NUMBER"]!, $["STRING"]!, $["IDENTIFIER"]!, "/", ":", "*", "+", "-", ".", ","),
+
+    FormatParenGroup: ($) => seq("(", repeat($["FormatItem"]!), ")"),
+
+    FormatStatement: ($) => seq($["FORMAT_KEYWORD"]!, $["FormatParenGroup"]!),
+
+    ContinueStatement: ($) => $["CONTINUE_KEYWORD"]!,
+
+    SyncAllStatement: ($) =>
+      seq($["SYNC_ALL_KW"]!, optional(seq("(", optional(field("stats", $["ArgumentList"]!)), ")"))),
+
+    SyncImagesStatement: ($) =>
+      seq(
+        $["SYNC_IMAGES_KW"]!,
+        "(",
+        choice("*", seq("*", ",", field("stats", $["ArgumentList"]!)), field("images", $["ArgumentList"]!)),
+        ")",
+      ),
+
+    SyncMemoryStatement: ($) =>
+      seq($["SYNC_MEMORY_KW"]!, optional(seq("(", optional(field("stats", $["ArgumentList"]!)), ")"))),
+
+    KeywordArgument: ($) => seq(field("name", $["IDENTIFIER"]!), "=", field("value", $["SubscriptItem"]!)),
+
+    ArgumentItem: ($) => choice($["KeywordArgument"]!, $["SubscriptItem"]!),
+
+    ArgumentList: ($) => seq($["ArgumentItem"]!, repeat(seq(",", $["ArgumentItem"]!))),
 
     // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -559,6 +1307,10 @@ export const fortranLanguage = language({
           seq(field("left", $["Expression"]!), $["RELATIONAL_OP"]!, field("right", $["Expression"]!)),
         ),
         prec.left(
+          FORTRAN_PREC.CONCAT,
+          seq(field("left", $["Expression"]!), $["CONCAT_OP"]!, field("right", $["Expression"]!)),
+        ),
+        prec.left(
           FORTRAN_PREC.ADDITIVE,
           seq(field("left", $["Expression"]!), choice("+", "-"), field("right", $["Expression"]!)),
         ),
@@ -575,11 +1327,16 @@ export const fortranLanguage = language({
     UnaryExpression: ($) =>
       prec(FORTRAN_PREC.UNARY, seq(choice("+", "-", $["LOGICAL_NOT"]!), field("operand", $["Expression"]!))),
 
+    ArrayConstructor: ($) =>
+      choice(seq("(/", optional($["ArgumentList"]!), "/)"), seq("[", optional($["ArgumentList"]!), "]")),
+
     PrimaryExpression: ($) =>
       choice(
         $["StateRef"]!,
         $["PortRef"]!,
+        $["ComponentRef"]!,
         $["ArrayOrCallRef"]!,
+        $["ArrayConstructor"]!,
         $["SPECIAL_CONSTANT"]!,
         $["NUMBER"]!,
         $["STRING"]!,
@@ -591,7 +1348,12 @@ export const fortranLanguage = language({
     ArrayOrCallRef: ($) =>
       prec(
         FORTRAN_PREC.CALL,
-        seq(field("callee", $["IDENTIFIER"]!), "(", optional(field("arguments", $["ArgumentList"]!)), ")"),
+        seq(
+          field("callee", choice($["ComponentRef"]!, $["IDENTIFIER"]!)),
+          "(",
+          optional(field("arguments", $["ArgumentList"]!)),
+          ")",
+        ),
       ),
 
     // ── Lexical Terminals ────────────────────────────────────────────────────
@@ -600,51 +1362,127 @@ export const fortranLanguage = language({
     SUBROUTINE_KEYWORD: () => /[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/,
     FUNCTION_KEYWORD: () => /[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/,
     MODULE_KEYWORD: () => /[Mm][Oo][Dd][Uu][Ll][Ee]/,
+    SUBMODULE_KEYWORD: () => /[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/,
+    MODULE_PROCEDURE_KW: () => /[Mm][Oo][Dd][Uu][Ll][Ee][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
     CONTAINS_KEYWORD: () => /[Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ss]/,
+    PURE_KEYWORD: () => /[Pp][Uu][Rr][Ee]/,
+    ELEMENTAL_KEYWORD: () => /[Ee][Ll][Ee][Mm][Ee][Nn][Tt][Aa][Ll]/,
+    RECURSIVE_KEYWORD: () => /[Rr][Ee][Cc][Uu][Rr][Ss][Ii][Vv][Ee]/,
+    RESULT_KEYWORD: () => /[Rr][Ee][Ss][Uu][Ll][Tt]/,
+    BIND_KEYWORD: () => /[Bb][Ii][Nn][Dd]/,
+    IMPORT_KEYWORD: () => /[Ii][Mm][Pp][Oo][Rr][Tt]/,
     USE_KEYWORD: () => /[Uu][Ss][Ee]/,
+    ONLY_KEYWORD: () => /[Oo][Nn][Ll][Yy]/,
+    NON_INTRINSIC_KEYWORD: () => /[Nn][Oo][Nn]_[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/,
     ALLOCATE_KEYWORD: () => /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/,
     DEALLOCATE_KEYWORD: () => /[Dd][Ee][Aa][Ll][Ll][Oo][Cc][Aa][Tt][Ee]/,
-    END_PROGRAM: () => /[Ee][Nn][Dd](?:[ \t]+[Pp][Rr][Oo][Gg][Rr][Aa][Mm](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?/,
-    END_SUBROUTINE: () =>
-      /[Ee][Nn][Dd](?:[ \t]+[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?/,
-    END_FUNCTION: () => /[Ee][Nn][Dd](?:[ \t]+[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?/,
-    END_MODULE: () => /[Ee][Nn][Dd](?:[ \t]+[Mm][Oo][Dd][Uu][Ll][Ee](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?)?/,
-    KIND_PREFIX: () => /(?:[Kk][Ii][Nn][Dd]|[Ll][Ee][Nn])\s*=/,
+    NULLIFY_KEYWORD: () => /[Nn][Uu][Ll][Ll][Ii][Ff][Yy]/,
+    END_KEYWORD: () => /[Ee][Nn][Dd]/,
+    END_PROGRAM_KW: () => /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Gg][Rr][Aa][Mm]/,
+    END_SUBROUTINE_KW: () => /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Rr][Oo][Uu][Tt][Ii][Nn][Ee]/,
+    END_FUNCTION_KW: () => /[Ee][Nn][Dd][ \t]+[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]/,
+    END_MODULE_KW: () => /[Ee][Nn][Dd][ \t]+[Mm][Oo][Dd][Uu][Ll][Ee]/,
+    END_SUBMODULE_KW: () => /[Ee][Nn][Dd][ \t]+[Ss][Uu][Bb][Mm][Oo][Dd][Uu][Ll][Ee]/,
+    END_PROCEDURE_KW: () => /[Ee][Nn][Dd][ \t]+[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
+    END_TYPE: () => /[Ee][Nn][Dd][ \t]*[Tt][Yy][Pp][Ee](?:[ \t]+[A-Za-z_][A-Za-z0-9_]*)?/,
+    END_INTERFACE: () => /[Ee][Nn][Dd][ \t]*[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee](?:[ \t]+[^\n!]*)?/,
+    END_SELECT: () => /[Ee][Nn][Dd][ \t]*[Ss][Ee][Ll][Ee][Cc][Tt]/,
+    END_WHERE: () => /[Ee][Nn][Dd][ \t]*[Ww][Hh][Ee][Rr][Ee]/,
+    END_FORALL: () => /[Ee][Nn][Dd][ \t]*[Ff][Oo][Rr][Aa][Ll][Ll]/,
+    END_BLOCK: () => /[Ee][Nn][Dd][ \t]*[Bb][Ll][Oo][Cc][Kk]/,
+    END_ASSOCIATE: () => /[Ee][Nn][Dd][ \t]*[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/,
+    KIND_PREFIX: () => /(?:[Kk][Ii][Nn][Dd]|[Ll][Ee][Nn])[ \t]*=/,
     IF_KEYWORD: () => /[Ii][Ff]/,
     THEN_KEYWORD: () => /[Tt][Hh][Ee][Nn]/,
-    END_IF: () => /[Ee][Nn][Dd]\s*[Ii][Ff]/,
-    ELSE_IF: () => /[Ee][Ll][Ss][Ee]\s*[Ii][Ff]/,
+    END_IF: () => /[Ee][Nn][Dd][ \t]*[Ii][Ff]/,
+    ELSE_IF: () => /[Ee][Ll][Ss][Ee][ \t]*[Ii][Ff]/,
     ELSE_KEYWORD: () => /[Ee][Ll][Ss][Ee]/,
+    SELECT_CASE_KW: () => /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Cc][Aa][Ss][Ee]/,
+    SELECT_TYPE_KW: () => /[Ss][Ee][Ll][Ee][Cc][Tt][ \t]*[Tt][Yy][Pp][Ee]/,
+    TYPE_IS_KW: () => /[Tt][Yy][Pp][Ee][ \t]+[Ii][Ss]/,
+    CLASS_IS_KW: () => /[Cc][Ll][Aa][Ss][Ss][ \t]+[Ii][Ss]/,
+    CLASS_DEFAULT_KW: () => /[Cc][Ll][Aa][Ss][Ss][ \t]+[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/,
+    CASE_KEYWORD: () => /[Cc][Aa][Ss][Ee]/,
+    DEFAULT_KEYWORD: () => /[Dd][Ee][Ff][Aa][Uu][Ll][Tt]/,
     DO_KEYWORD: () => /[Dd][Oo]/,
-    END_DO: () => /[Ee][Nn][Dd]\s*[Dd][Oo]/,
+    WHILE_KEYWORD: () => /[Ww][Hh][Ii][Ll][Ee]/,
+    CONCURRENT_KEYWORD: () => /[Cc][Oo][Nn][Cc][Uu][Rr][Rr][Ee][Nn][Tt]/,
+    END_DO: () => /[Ee][Nn][Dd][ \t]*[Dd][Oo]/,
+    WHERE_KEYWORD: () => /[Ww][Hh][Ee][Rr][Ee]/,
+    ELSEWHERE_KEYWORD: () => /[Ee][Ll][Ss][Ee][ \t]*[Ww][Hh][Ee][Rr][Ee]/,
+    FORALL_KEYWORD: () => /[Ff][Oo][Rr][Aa][Ll][Ll]/,
+    BLOCK_KEYWORD: () => /[Bb][Ll][Oo][Cc][Kk]/,
+    ASSOCIATE_KEYWORD: () => /[Aa][Ss][Ss][Oo][Cc][Ii][Aa][Tt][Ee]/,
+    INTERFACE_KEYWORD: () => /[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]/,
+    PROCEDURE_KEYWORD: () => /[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Ee]/,
+    GENERIC_KEYWORD: () => /[Gg][Ee][Nn][Ee][Rr][Ii][Cc]/,
+    PASS_KEYWORD: () => /[Pp][Aa][Ss][Ss]/,
+    NOPASS_KEYWORD: () => /[Nn][Oo][Pp][Aa][Ss][Ss]/,
+    DEFERRED_KEYWORD: () => /[Dd][Ee][Ff][Ee][Rr][Rr][Ee][Dd]/,
+    NON_OVERRIDABLE_KEYWORD: () => /[Nn][Oo][Nn]_[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Aa][Bb][Ll][Ee]/,
+    FINAL_KEYWORD: () => /[Ff][Ii][Nn][Aa][Ll]/,
+    OPERATOR_KEYWORD: () => /[Oo][Pp][Ee][Rr][Aa][Tt][Oo][Rr]/,
+    ASSIGNMENT_KEYWORD: () => /[Aa][Ss][Ss][Ii][Gg][Nn][Mm][Ee][Nn][Tt]/,
+    TYPE_KEYWORD: () => /[Tt][Yy][Pp][Ee]/,
+    CLASS_KEYWORD: () => /[Cc][Ll][Aa][Ss][Ss]/,
+    ABSTRACT_KEYWORD: () => /[Aa][Bb][Ss][Tt][Rr][Aa][Cc][Tt]/,
+    EXTENDS_KEYWORD: () => /[Ee][Xx][Tt][Ee][Nn][Dd][Ss]/,
+    CODIMENSION_KEYWORD: () => /[Cc][Oo][Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/,
+    SYNC_ALL_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Aa][Ll][Ll]/,
+    SYNC_IMAGES_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Ii][Mm][Aa][Gg][Ee][Ss]/,
+    SYNC_MEMORY_KW: () => /[Ss][Yy][Nn][Cc][ \t]+[Mm][Ee][Mm][Oo][Rr][Yy]/,
     CALL_KEYWORD: () => /[Cc][Aa][Ll][Ll]/,
     RETURN_KEYWORD: () => /[Rr][Ee][Tt][Uu][Rr][Nn]/,
     CONTINUE_KEYWORD: () => /[Cc][Oo][Nn][Tt][Ii][Nn][Uu][Ee]/,
+    STOP_KEYWORD: () => /[Ss][Tt][Oo][Pp]/,
+    PAUSE_KEYWORD: () => /[Pp][Aa][Uu][Ss][Ee]/,
+    EXIT_KEYWORD: () => /[Ee][Xx][Ii][Tt]/,
+    CYCLE_KEYWORD: () => /[Cc][Yy][Cc][Ll][Ee]/,
+    GOTO_KEYWORD: () => /(?:[Gg][Oo][ \t]*[Tt][Oo]|[Gg][Oo][Tt][Oo])/,
+    PRINT_KEYWORD: () => /[Pp][Rr][Ii][Nn][Tt]/,
+    WRITE_KEYWORD: () => /[Ww][Rr][Ii][Tt][Ee]/,
+    READ_KEYWORD: () => /[Rr][Ee][Aa][Dd]/,
+    OPEN_KEYWORD: () => /[Oo][Pp][Ee][Nn]/,
+    CLOSE_KEYWORD: () => /[Cc][Ll][Oo][Ss][Ee]/,
+    FORMAT_KEYWORD: () => /[Ff][Oo][Rr][Mm][Aa][Tt]/,
     COMMON_KEYWORD: () => /[Cc][Oo][Mm][Mm][Oo][Nn]/,
+    EQUIVALENCE_KEYWORD: () => /[Ee][Qq][Uu][Ii][Vv][Aa][Ll][Ee][Nn][Cc][Ee]/,
+    DATA_KEYWORD: () => /[Dd][Aa][Tt][Aa]/,
     PARAMETER_KEYWORD: () => /[Pp][Aa][Rr][Aa][Mm][Ee][Tt][Ee][Rr]/,
     DIMENSION_KEYWORD: () => /[Dd][Ii][Mm][Ee][Nn][Ss][Ii][Oo][Nn]/,
     IMPLICIT_KEYWORD: () => /[Ii][Mm][Pp][Ll][Ii][Cc][Ii][Tt]/,
     NONE_KEYWORD: () => /[Nn][Oo][Nn][Ee]/,
     INTENT_KEYWORD: () => /[Ii][Nn][Tt][Ee][Nn][Tt]/,
-    INTENT_SPEC: () => /(?:[Ii][Nn]\s*[Oo][Uu][Tt]|[Ii][Nn]|[Oo][Uu][Tt])/,
+    INTENT_SPEC: () => /(?:[Ii][Nn][ \t]*[Oo][Uu][Tt]|[Ii][Nn]|[Oo][Uu][Tt])/,
     SAVE_KEYWORD: () => /[Ss][Aa][Vv][Ee]/,
     ALLOCATABLE_KEYWORD: () => /[Aa][Ll][Ll][Oo][Cc][Aa][Tt][Aa][Bb][Ll][Ee]/,
     OPTIONAL_KEYWORD: () => /[Oo][Pp][Tt][Ii][Oo][Nn][Aa][Ll]/,
     VALUE_KEYWORD: () => /[Vv][Aa][Ll][Uu][Ee]/,
+    POINTER_KEYWORD: () => /[Pp][Oo][Ii][Nn][Tt][Ee][Rr]/,
+    TARGET_KEYWORD: () => /[Tt][Aa][Rr][Gg][Ee][Tt]/,
+    PROTECTED_KEYWORD: () => /[Pp][Rr][Oo][Tt][Ee][Cc][Tt][Ee][Dd]/,
+    VOLATILE_KEYWORD: () => /[Vv][Oo][Ll][Aa][Tt][Ii][Ll][Ee]/,
+    CONTIGUOUS_KEYWORD: () => /[Cc][Oo][Nn][Tt][Ii][Gg][Uu][Oo][Uu][Ss]/,
+    PUBLIC_KEYWORD: () => /[Pp][Uu][Bb][Ll][Ii][Cc]/,
+    PRIVATE_KEYWORD: () => /[Pp][Rr][Ii][Vv][Aa][Tt][Ee]/,
+    EXTERNAL_KEYWORD: () => /[Ee][Xx][Tt][Ee][Rr][Nn][Aa][Ll]/,
+    INTRINSIC_KEYWORD: () => /[Ii][Nn][Tt][Rr][Ii][Nn][Ss][Ii][Cc]/,
 
     TYPE_SPECIFIER: () =>
-      /(?:[Rr][Ee][Aa][Ll]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Dd][Oo][Uu][Bb][Ll][Ee]\s+[Pp][Rr][Ee][Cc][Ii][Ss][Ii][Oo][Nn]|[Ll][Oo][Gg][Ii][Cc][Aa][Ll]|[Cc][Oo][Mm][Pp][Ll][Ee][Xx]|[Cc][Hh][Aa][Rr][Aa][Cc][Tt][Ee][Rr])/,
+      /(?:[Rr][Ee][Aa][Ll]|[Ii][Nn][Tt][Ee][Gg][Ee][Rr]|[Dd][Oo][Uu][Bb][Ll][Ee][ \t]+[Pp][Rr][Ee][Cc][Ii][Ss][Ii][Oo][Nn]|[Ll][Oo][Gg][Ii][Cc][Aa][Ll]|[Cc][Oo][Mm][Pp][Ll][Ee][Xx]|[Cc][Hh][Aa][Rr][Aa][Cc][Tt][Ee][Rr])/,
 
     STATE_ARRAY: () => /(?:[Ss][Tt][Oo][Rr][Ff]|[Ss][Tt][Oo][Rr][Ii])/,
 
     SPECIAL_CONSTANT: () => /(?:[Tt][Ii][Mm][Ee]|[Dd][Ee][Ll][Tt]|[Ff][Ii][Rr][Ss][Tt][Ss][Tt][Ee][Pp])/,
 
-    LOGICAL_OR: () => /(?:\.[Oo][Rr]\.|\|\|)/,
-    LOGICAL_AND: () => /(?:\.[Aa][Nn][Dd]\.|&&)/,
-    EQUALITY_OP: () => /(?:\.[Ee][Qq]\.|\.[Nn][Ee]\.|==|\/=|!=)/,
-    RELATIONAL_OP: () => /(?:\.[Ll][Tt]\.|\.[Ll][Ee]\.|\.[Gg][Tt]\.|\.[Gg][Ee]\.|<=|>=|<|>)/,
-    LOGICAL_NOT: () => /(?:\.[Nn][Oo][Tt]\.|!)/,
-    POWER_OP: () => /(?:\*\*|\^)/,
+    LOGICAL_OR: () => prec(FORTRAN_PREC.OR, /(?:\.[Oo][Rr]\.|\|\|)/),
+    LOGICAL_AND: () => prec(FORTRAN_PREC.AND, /(?:\.[Aa][Nn][Dd]\.|&&)/),
+    EQUALITY_OP: () => prec(FORTRAN_PREC.EQUALITY, /(?:\.[Ee][Qq]\.|\.[Nn][Ee]\.|==|\/=|!=)/),
+    RELATIONAL_OP: () =>
+      prec(FORTRAN_PREC.RELATIONAL, /(?:\.[Ll][Tt]\.|\.[Ll][Ee]\.|\.[Gg][Tt]\.|\.[Gg][Ee]\.|<=|>=|<|>)/),
+    LOGICAL_NOT: () => prec(FORTRAN_PREC.NOT, /(?:\.[Nn][Oo][Tt]\.|!)/),
+    CONCAT_OP: () => prec(FORTRAN_PREC.CONCAT, /\/\//),
+    POWER_OP: () => prec(FORTRAN_PREC.POWER, /(?:\*\*|\^)/),
 
     IDENTIFIER: () => /[A-Za-z_][A-Za-z0-9_]*/,
 
@@ -652,9 +1490,9 @@ export const fortranLanguage = language({
 
     DIM_DIRECTIVE: () => /\$#DIM\([A-Za-z_][A-Za-z0-9_]*\)/,
 
-    NUMBER: () => /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/,
+    NUMBER: () => /(?:\d+\.?\d*|\.\d+)(?:[eEdDqQ][+-]?\d+)?(?:_(?:[A-Za-z_][A-Za-z0-9_]*|\d+))?/,
 
-    STRING: () => /'([^']|'')*'|"[^"]*"/,
+    STRING: () => /'([^']|'')*'|"([^"]|"")*"/,
 
     BOOLEAN: () => /\.(?:TRUE|FALSE|true|false)\./,
   },

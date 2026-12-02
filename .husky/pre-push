@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-# Comprehensive monorepo verification before push
+# Fast monorepo verification before push (dist/pack verification runs in CI & ci:local)
 
 # 1. Run unified repository hygiene doctor (lockfile, cycles, headers, filenames, manifests, types-ratchet)
 pnpm run lint:repo
@@ -10,7 +10,9 @@ pnpm run lint:repo
 pnpm exec tsc --noEmit
 
 # 3. Run Lint & Typecheck on affected packages
-pnpm exec nx affected -t lint,typecheck --parallel=4
-
-# 4. Verify Dist & Exports Integrity on built packages
-pnpm run verify:dist
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'HEAD')"
+if [ "$CURRENT_BRANCH" != "main" ] && [ "$CURRENT_BRANCH" != "master" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
+  pnpm exec nx affected -t lint,typecheck --base=origin/main --parallel=4
+else
+  pnpm exec nx affected -t lint,typecheck --base=HEAD~1 --parallel=4
+fi

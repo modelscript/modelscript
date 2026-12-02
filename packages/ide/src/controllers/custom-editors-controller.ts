@@ -14,6 +14,7 @@ import { FitsImageViewerEditorProvider } from "../fits-image-panel.js";
 import { FMU_VIEW_SCHEME, FmuContentProvider, FmuEditorProvider } from "../fmu-document-provider.js";
 import { GCodeEditorProvider } from "../gcode-editor-provider.js";
 import { HepEventViewerEditorProvider } from "../hep-event-panel.js";
+import { KiCadCustomEditorProvider } from "../kicad-editor-panel.js";
 import { NeuralSpikeViewerEditorProvider } from "../neural-spike-panel.js";
 import { OpticalBenchEditorProvider } from "../optical-bench-panel.js";
 import { PsoutEditorProvider } from "../psout-editor-provider.js";
@@ -383,6 +384,17 @@ export function registerCustomEditors(
     vscode.window.registerCustomEditorProvider(NmodlEditorProvider.viewType, nmodlEditor, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+  );
+
+  const kicadEditor = new KiCadCustomEditorProvider(context, client);
+  context.subscriptions.push(
+    vscode.window.registerCustomEditorProvider(
+      KiCadCustomEditorProvider.viewType,
+      withVrHandoffProvider(kicadEditor, "kicad"),
+      {
+        webviewOptions: { retainContextWhenHidden: true },
+      },
+    ),
   );
 
   // 5. Requirements & Element Table

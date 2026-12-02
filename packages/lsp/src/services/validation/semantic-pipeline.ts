@@ -2,6 +2,7 @@
 
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import { QueryEngine, type SymbolIndex, type UnifiedWorkspace } from "@modelscript/runtime";
+import { verifySysmlStateMachineGuards } from "@modelscript/sysml2";
 import { Connection, Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
@@ -141,6 +142,7 @@ export interface SemanticPipelineContext {
     textDocument: TextDocument,
     diagnostics: Diagnostic[],
   ): Promise<void>;
+  postValidateModelicaPolyglotFfi?(effectiveUri: string, textDocument: TextDocument, diagnostics: Diagnostic[]): void;
   postValidateModelicaReasoner(effectiveUri: string, diagnostics: Diagnostic[]): void;
   postValidatePolyglotReasoner(effectiveUri: string, langId: string, diagnostics: Diagnostic[]): void;
   postValidatePolyglotDrift(effectiveUri: string, langId: string, diagnostics: Diagnostic[]): void;
@@ -666,9 +668,29 @@ export async function runUnifiedSemanticPipelineImpl(
           text,
           newSemanticDiagnostics,
         );
-      } else if (langId === "sysml2" || langId === "sysml") {
+      } else if (langId === "sysml2" || langId === "sysml" || effectiveUri.toLowerCase().endsWith(".sysml")) {
         if (!hasSyntaxErrors) {
           ctx.postValidateSysml2(effectiveUri, newSemanticDiagnostics);
+          try {
+            const guardRes = verifySysmlStateMachineGuards(textDocument ? textDocument.getText() : text);
+            const docLines = (textDocument ? textDocument.getText() : text).split(/\r?\n/);
+            for (const gDiag of guardRes.diagnostics) {
+              const lineNum = Math.min(Math.max(0, (gDiag.line ?? 1) - 1), Math.max(0, docLines.length - 1));
+              const lineLen = (docLines[lineNum] ?? "").length;
+              newSemanticDiagnostics.push({
+                range: {
+                  start: { line: lineNum, character: 0 },
+                  end: { line: lineNum, character: Math.max(1, lineLen) },
+                },
+                severity: gDiag.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+                code: gDiag.code,
+                source: "sysml2-guard-verifier",
+                message: gDiag.message,
+              });
+            }
+          } catch {
+            // Guard verifier is best-effort on incomplete SysML v2 buffers
+          }
         }
         ctx.checkAutoVerify(effectiveUri);
       } else if (langId === "modelica" && !hasSyntaxErrors && textDocument) {
@@ -680,6 +702,7 @@ export async function runUnifiedSemanticPipelineImpl(
           }
         }
         ctx.postValidateModelicaReasoner(effectiveUri, newSemanticDiagnostics);
+        ctx.postValidateModelicaPolyglotFfi?.(effectiveUri, textDocument, newSemanticDiagnostics);
       } else if (!hasSyntaxErrors) {
         ctx.postValidatePolyglotReasoner(effectiveUri, langId, newSemanticDiagnostics);
       }

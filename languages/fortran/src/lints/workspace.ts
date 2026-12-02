@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
-import { createWasmParserSync } from "@modelscript/fortran/parser";
+import { createWasmParserSync, type SyntaxNode } from "@modelscript/fortran/parser";
 import {
   collectWorkspaceDocuments,
   findIncludeCycle,
@@ -10,7 +10,8 @@ import {
   type WorkspaceDocumentInput,
   type WorkspaceLintDiagnostic,
 } from "@modelscript/runtime";
-import { lintFortranSource } from "./index.js";
+import { extractFortranModuleSymbols, lintFortranSource, type FortranModuleInfo } from "./index.js";
+import { normalizeFortranSource } from "./normalize.js";
 
 function getFortranWasmParser() {
   try {
@@ -20,23 +21,138 @@ function getFortranWasmParser() {
   }
 }
 
+function isSpaceOrTab(ch: number): boolean {
+  return ch === 32 || ch === 9;
+}
+
+function isIdentStart(ch: number): boolean {
+  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+}
+
+function isIdentPart(ch: number): boolean {
+  return isIdentStart(ch) || (ch >= 48 && ch <= 57);
+}
+
+function splitLinesNoRegex(text: string): string[] {
+  const lines: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (ch === 10) {
+      const end = i > start && text.charCodeAt(i - 1) === 13 ? i - 1 : i;
+      lines.push(text.slice(start, end));
+      start = i + 1;
+    }
+  }
+  if (start <= text.length) {
+    const end = text.length > start && text.charCodeAt(text.length - 1) === 13 ? text.length - 1 : text.length;
+    lines.push(text.slice(start, end));
+  }
+  return lines;
+}
+
+function stripBangCommentOutsideQuotes(line: string): string {
+  let quote = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line.charCodeAt(i);
+    if (quote === 39 || quote === 34) {
+      if (ch === quote) {
+        if (i + 1 < line.length && line.charCodeAt(i + 1) === quote) {
+          i++;
+          continue;
+        }
+        quote = 0;
+      }
+    } else if (ch === 39 || ch === 34) {
+      quote = ch;
+    } else if (ch === 33) {
+      return line.slice(0, i).trim();
+    }
+  }
+  return line.trim();
+}
+
+function stripSurroundingQuotesAndTrim(raw: string): string {
+  let s = raw.trim();
+  while (s.length > 0 && (s.charCodeAt(0) === 34 || s.charCodeAt(0) === 39)) {
+    s = s.slice(1);
+  }
+  while (s.length > 0 && (s.charCodeAt(s.length - 1) === 34 || s.charCodeAt(s.length - 1) === 39)) {
+    s = s.slice(0, -1);
+  }
+  return s.trim();
+}
+
+function extractHashIncludesNoRegex(text: string): string[] {
+  const results: string[] = [];
+  const rawLines = splitLinesNoRegex(text);
+  for (const rawLine of rawLines) {
+    let i = 0;
+    while (i < rawLine.length && isSpaceOrTab(rawLine.charCodeAt(i))) i++;
+    if (i >= rawLine.length || rawLine.charCodeAt(i) !== 35) continue; // '#'
+    i++;
+    while (i < rawLine.length && isSpaceOrTab(rawLine.charCodeAt(i))) i++;
+    const kwStart = i;
+    while (i < rawLine.length && isIdentPart(rawLine.charCodeAt(i))) i++;
+    if (rawLine.slice(kwStart, i).toLowerCase() !== "include") continue;
+    while (i < rawLine.length && isSpaceOrTab(rawLine.charCodeAt(i))) i++;
+    if (i >= rawLine.length) continue;
+    const delim = rawLine.charCodeAt(i);
+    if (delim === 34 || delim === 39 || delim === 60) {
+      const closeChar = delim === 60 ? 62 : delim;
+      const startPath = i + 1;
+      let endPath = startPath;
+      while (endPath < rawLine.length && rawLine.charCodeAt(endPath) !== closeChar) endPath++;
+      const inc = rawLine.slice(startPath, endPath).trim();
+      if (inc) results.push(inc);
+    } else {
+      const inc = rawLine.slice(i).trim();
+      if (inc) results.push(inc);
+    }
+  }
+  return results;
+}
+
 function scanFortranLinesFallback(text: string): ReturnType<typeof groupCstLeavesByLine> {
-  const rawLines = text.split(/\r?\n/);
+  const rawLines = splitLinesNoRegex(text);
   const result: ReturnType<typeof groupCstLeavesByLine> = [];
   for (let row = 0; row < rawLines.length; row++) {
-    const stripped = rawLines[row]!.replace(/!.*$/, "").trim();
+    const stripped = stripBangCommentOutsideQuotes(rawLines[row]!);
     if (!stripped) continue;
     const tokens: ReturnType<typeof groupCstLeavesByLine>[number]["tokens"] = [];
-    const tokRegex = /#|[A-Za-z_][A-Za-z0-9_]*|"[^"]*"|'[^']*'|[^\s]/g;
-    let m: RegExpExecArray | null;
-    while ((m = tokRegex.exec(stripped)) !== null) {
-      const tokText = m[0]!;
-      const type = /^[A-Za-z_][A-Za-z0-9_]*$/.test(tokText) ? "IDENTIFIER" : "TOKEN";
-      tokens.push({
-        type,
-        text: tokText,
-        startPosition: { row, column: m.index },
-      });
+    let i = 0;
+    while (i < stripped.length) {
+      const ch = stripped.charCodeAt(i);
+      if (isSpaceOrTab(ch)) {
+        i++;
+        continue;
+      }
+      const startCol = i;
+      if (isIdentStart(ch)) {
+        i++;
+        while (i < stripped.length && isIdentPart(stripped.charCodeAt(i))) i++;
+        tokens.push({
+          type: "IDENTIFIER",
+          text: stripped.slice(startCol, i),
+          startPosition: { row, column: startCol },
+        });
+      } else if (ch === 34 || ch === 39) {
+        i++;
+        while (i < stripped.length && stripped.charCodeAt(i) !== ch) i++;
+        if (i < stripped.length) i++;
+        tokens.push({
+          type: "TOKEN",
+          text: stripped.slice(startCol, i),
+          startPosition: { row, column: startCol },
+        });
+      } else {
+        i++;
+        tokens.push({
+          type: "TOKEN",
+          text: stripped.slice(startCol, i),
+          startPosition: { row, column: startCol },
+        });
+      }
     }
     if (tokens.length > 0) {
       result.push({ row, tokens });
@@ -45,11 +161,32 @@ function scanFortranLinesFallback(text: string): ReturnType<typeof groupCstLeave
   return result;
 }
 
+function collectUseModulesFromCst(root: SyntaxNode): string[] {
+  const used: string[] = [];
+  const stack: SyntaxNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.type === "UseStatement") {
+      const modNode = node.childForFieldName("module");
+      if (modNode) {
+        const modName = modNode.text.trim();
+        if (modName) used.push(modName);
+      }
+      continue;
+    }
+    for (let i = node.namedChildren.length - 1; i >= 0; i--) {
+      stack.push(node.namedChildren[i]!);
+    }
+  }
+  return used;
+}
+
 const BUILTIN_FORTRAN_MODULES = new Set(["iso_c_binding", "iso_fortran_env", "ieee_arithmetic", "omp_lib", "mpi"]);
 
 /**
  * Performs multi-file Fortran workspace linting across `.f`/`.f90`/`.f95`/`.h`
- * files, resolving `USE <module>` and `#include`/`INCLUDE` dependencies, detecting
+ * files, resolving `USE <module>` (including cross-file variables, derived types,
+ * and procedure signatures) and `#include`/`INCLUDE` dependencies, detecting
  * cycles, and running `lintFortranSource`.
  */
 export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?: string): WorkspaceLintDiagnostic[] {
@@ -60,20 +197,33 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
 
   const entryUri = rootUri ?? entries[0]![0];
   const moduleToUri = new Map<string, string>();
+  const externalModules = new Map<string, FortranModuleInfo>();
   const edges = new Map<string, string[]>();
   const parser = getFortranWasmParser();
   const parsedLines = new Map<string, ReturnType<typeof groupCstLeavesByLine>>();
+  const parsedRoots = new Map<string, SyntaxNode | null>();
 
   for (const [uri, text] of entries) {
-    const tree = parser ? parser.parse(text) : null;
-    const lines = tree?.rootNode ? groupCstLeavesByLine(tree.rootNode) : scanFortranLinesFallback(text);
+    const norm = normalizeFortranSource(text);
+    const tree = parser ? parser.parse(norm.code) : null;
+    const root = (tree?.rootNode as SyntaxNode | undefined) ?? null;
+    parsedRoots.set(uri, root);
+    const lines = root ? groupCstLeavesByLine(root) : scanFortranLinesFallback(norm.code);
     parsedLines.set(uri, lines);
 
-    for (const { tokens } of lines) {
-      const first = tokens[0];
-      const second = tokens[1];
-      if (first?.text.toLowerCase() === "module" && second && second.text.toLowerCase() !== "procedure") {
-        moduleToUri.set(second.text.toLowerCase(), uri);
+    const fileMods = extractFortranModuleSymbols(text);
+    for (const [modUpper, modInfo] of fileMods.entries()) {
+      externalModules.set(modUpper, modInfo);
+      moduleToUri.set(modUpper.toLowerCase(), uri);
+    }
+
+    if (fileMods.size === 0) {
+      for (const { tokens } of lines) {
+        const first = tokens[0];
+        const second = tokens[1];
+        if (first?.text.toLowerCase() === "module" && second && second.text.toLowerCase() !== "procedure") {
+          moduleToUri.set(second.text.toLowerCase(), uri);
+        }
       }
     }
   }
@@ -82,7 +232,7 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
     const outEdges: string[] = [];
     edges.set(uri, outEdges);
 
-    for (const d of lintFortranSource(text)) {
+    for (const d of lintFortranSource(text, { externalModules })) {
       diagnostics.push({
         uri,
         code: d.id ?? String(d.code),
@@ -96,14 +246,29 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
       });
     }
 
+    for (const inc of extractHashIncludesNoRegex(text)) {
+      const resolved = resolveRelativeUri(uri, inc, docs);
+      if (!resolved) {
+        diagnostics.push({
+          uri,
+          code: "F3001",
+          rule: "unresolved-fortran-include",
+          severity: "error",
+          message: `Fortran INCLUDE '${inc}' was not found in the workspace.`,
+        });
+      } else {
+        outEdges.push(resolved);
+      }
+    }
+
     for (const { tokens } of parsedLines.get(uri) ?? []) {
       const first = tokens[0]?.text.toLowerCase();
-      if (first === "include" || (tokens[0]?.text === "#" && tokens[1]?.text.toLowerCase() === "include")) {
+      if (first === "include") {
         const rest = tokens
-          .slice(first === "include" ? 1 : 2)
+          .slice(1)
           .map((t) => t.text)
           .join("");
-        const inc = rest.replace(/^["']|["']$/g, "").trim();
+        const inc = stripSurroundingQuotesAndTrim(rest);
         if (!inc) continue;
         const resolved = resolveRelativeUri(uri, inc, docs);
         if (!resolved) {
@@ -117,29 +282,41 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
         } else {
           outEdges.push(resolved);
         }
-      } else if (first === "use") {
-        const modTok = tokens
-          .slice(1)
-          .find(
-            (t) =>
-              t.type === "IDENTIFIER" &&
-              t.text.toLowerCase() !== "intrinsic" &&
-              t.text.toLowerCase() !== "non_intrinsic",
-          );
-        const modName = modTok?.text.toLowerCase();
-        if (!modTok || !modName || BUILTIN_FORTRAN_MODULES.has(modName)) continue;
-        const targetUri = moduleToUri.get(modName);
-        if (!targetUri) {
-          diagnostics.push({
-            uri,
-            code: "F3002",
-            rule: "unresolved-fortran-module",
-            severity: "error",
-            message: `Fortran USE module '${modTok.text}' is not defined in the workspace.`,
-          });
-        } else if (targetUri !== uri) {
-          outEdges.push(targetUri);
-        }
+      }
+    }
+
+    const root = parsedRoots.get(uri) ?? null;
+    const usedModNames: string[] = root
+      ? collectUseModulesFromCst(root)
+      : (parsedLines.get(uri) ?? [])
+          .filter((l) => l.tokens[0]?.text.toLowerCase() === "use")
+          .map(
+            (l) =>
+              l.tokens
+                .slice(1)
+                .find(
+                  (t) =>
+                    t.type === "IDENTIFIER" &&
+                    t.text.toLowerCase() !== "intrinsic" &&
+                    t.text.toLowerCase() !== "non_intrinsic",
+                )?.text ?? "",
+          )
+          .filter(Boolean);
+
+    for (const rawModName of usedModNames) {
+      const modLower = rawModName.toLowerCase();
+      if (!modLower || BUILTIN_FORTRAN_MODULES.has(modLower)) continue;
+      const targetUri = moduleToUri.get(modLower);
+      if (!targetUri) {
+        diagnostics.push({
+          uri,
+          code: "F3002",
+          rule: "unresolved-fortran-module",
+          severity: "error",
+          message: `Fortran USE module '${rawModName}' is not defined in the workspace.`,
+        });
+      } else if (targetUri !== uri) {
+        outEdges.push(targetUri);
       }
     }
   }

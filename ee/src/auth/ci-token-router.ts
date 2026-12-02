@@ -4,30 +4,115 @@ import express, { type Request, type Response, type Router } from "express";
 import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import {
   ALL_CI_SCOPES,
+  exchangeCiOidcJwtForServiceToken,
   mintCiServiceToken,
   verifyCiServiceToken,
+  type CiOidcJwksDocument,
+  type CiOidcPolicy,
   type CiScope,
   type CiServiceTokenClaims,
 } from "./ci-workload-auth.js";
 
 const VALID_CI_SCOPES = new Set<string>(ALL_CI_SCOPES);
+const MAX_OIDC_EXCHANGE_TTL_SECONDS = 3600;
 
 export interface CiTokenRouterOptions {
   getSecret?: (() => string) | undefined;
+  getOidcJwks?: (() => CiOidcJwksDocument | null) | undefined;
+  getOidcPolicy?: (() => CiOidcPolicy | null) | undefined;
 }
 
 function defaultGetSecret(): string {
   return process.env["MSX_CI_TOKEN_SECRET"] || process.env["JWT_SECRET"] || "";
 }
 
+function parseCsvEnv(value: string | undefined): string[] {
+  if (!value) {
+    return [];
+  }
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function defaultGetOidcJwks(): CiOidcJwksDocument | null {
+  const raw = process.env["MSX_CI_OIDC_JWKS_JSON"];
+  if (!raw || !raw.trim()) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const keys = (parsed as { keys?: unknown }).keys;
+    if (!Array.isArray(keys) || keys.length === 0) {
+      return null;
+    }
+    return parsed as CiOidcJwksDocument;
+  } catch {
+    return null;
+  }
+}
+
+function defaultGetOidcPolicy(): CiOidcPolicy | null {
+  const allowedIssuers = parseCsvEnv(process.env["MSX_CI_OIDC_ALLOWED_ISSUERS"]);
+  const audience = process.env["MSX_CI_OIDC_AUDIENCE"]?.trim() ?? "";
+  if (allowedIssuers.length === 0 || !audience) {
+    return null;
+  }
+  const allowedRepositories = parseCsvEnv(process.env["MSX_CI_OIDC_ALLOWED_REPOSITORIES"]);
+  const rawProtected = process.env["MSX_CI_OIDC_PROTECTED_ONLY"]?.trim().toLowerCase();
+  const protectedBranchesOnly = rawProtected === "true" || rawProtected === "1";
+  return {
+    allowedIssuers,
+    audience,
+    ...(allowedRepositories.length > 0 ? { allowedRepositories } : {}),
+    ...(rawProtected !== undefined ? { protectedBranchesOnly } : {}),
+  };
+}
+
+function parseCiScopes(rawScopes: unknown): { ok: true; scopes: CiScope[] } | { ok: false; message: string } {
+  if (!Array.isArray(rawScopes) || rawScopes.length === 0) {
+    return { ok: false, message: "Field 'scopes' must be a non-empty array of valid CI scopes." };
+  }
+  const scopes: CiScope[] = [];
+  for (const scope of rawScopes) {
+    if (typeof scope !== "string" || !VALID_CI_SCOPES.has(scope)) {
+      return {
+        ok: false,
+        message: `Unsupported CI scope '${String(scope)}'. Allowed scopes: ${ALL_CI_SCOPES.join(", ")}.`,
+      };
+    }
+    scopes.push(scope as CiScope);
+  }
+  return { ok: true, scopes };
+}
+
+function parsePositiveTtlSeconds(
+  rawTtlSeconds: unknown,
+): { ok: true; ttlSeconds?: number | undefined } | { ok: false; message: string } {
+  if (rawTtlSeconds === undefined) {
+    return { ok: true };
+  }
+  if (typeof rawTtlSeconds !== "number" || !Number.isFinite(rawTtlSeconds) || rawTtlSeconds <= 0) {
+    return { ok: false, message: "Field 'ttlSeconds', when provided, must be a positive finite number." };
+  }
+  return { ok: true, ttlSeconds: rawTtlSeconds };
+}
+
 /**
- * Express router for minting and verifying scoped CI workload service tokens:
+ * Express router for minting, exchanging, and verifying scoped CI workload service tokens:
  * - `POST /ee/ci-tokens/mint`
+ * - `POST /ee/ci-tokens/exchange-oidc`
  * - `POST /ee/ci-tokens/verify`
  */
 export function createCiTokenRouter(options?: CiTokenRouterOptions): Router {
   const router = express.Router();
   const resolveSecret = options?.getSecret ?? defaultGetSecret;
+  const resolveOidcJwks = options?.getOidcJwks ?? defaultGetOidcJwks;
+  const resolveOidcPolicy = options?.getOidcPolicy ?? defaultGetOidcPolicy;
 
   router.post(
     "/ee/ci-tokens/mint",
@@ -55,26 +140,15 @@ export function createCiTokenRouter(options?: CiTokenRouterOptions): Router {
         return;
       }
 
-      const rawScopes = body["scopes"];
-      if (!Array.isArray(rawScopes) || rawScopes.length === 0) {
+      const scopesResult = parseCiScopes(body["scopes"]);
+      if (!scopesResult.ok) {
         res.status(400).json({
           error: "Validation Error",
-          message: "Field 'scopes' must be a non-empty array of valid CI scopes.",
+          message: scopesResult.message,
         });
         return;
       }
-
-      const scopes: CiScope[] = [];
-      for (const scope of rawScopes) {
-        if (typeof scope !== "string" || !VALID_CI_SCOPES.has(scope)) {
-          res.status(400).json({
-            error: "Validation Error",
-            message: `Unsupported CI scope '${String(scope)}'. Allowed scopes: ${ALL_CI_SCOPES.join(", ")}.`,
-          });
-          return;
-        }
-        scopes.push(scope as CiScope);
-      }
+      const scopes = scopesResult.scopes;
 
       const rawOrgId = body["orgId"];
       let orgId: string | undefined;
@@ -105,18 +179,15 @@ export function createCiTokenRouter(options?: CiTokenRouterOptions): Router {
         repoAllowlist = rawRepoAllowlist.map((entry) => entry.trim());
       }
 
-      const rawTtlSeconds = body["ttlSeconds"];
-      let ttlSeconds: number | undefined;
-      if (rawTtlSeconds !== undefined) {
-        if (typeof rawTtlSeconds !== "number" || !Number.isFinite(rawTtlSeconds) || rawTtlSeconds <= 0) {
-          res.status(400).json({
-            error: "Validation Error",
-            message: "Field 'ttlSeconds', when provided, must be a positive finite number.",
-          });
-          return;
-        }
-        ttlSeconds = rawTtlSeconds;
+      const ttlResult = parsePositiveTtlSeconds(body["ttlSeconds"]);
+      if (!ttlResult.ok) {
+        res.status(400).json({
+          error: "Validation Error",
+          message: ttlResult.message,
+        });
+        return;
       }
+      const ttlSeconds = ttlResult.ttlSeconds;
 
       const token = mintCiServiceToken(
         {
@@ -135,6 +206,102 @@ export function createCiTokenRouter(options?: CiTokenRouterOptions): Router {
       res.status(201).json({
         token,
         claims,
+      });
+    },
+  );
+
+  router.post(
+    "/ee/ci-tokens/exchange-oidc",
+    express.json(),
+    requireEnterpriseFeature("saml_oidc_sso"),
+    (req: Request, res: Response): void => {
+      const secret = resolveSecret();
+      if (!secret) {
+        res.status(500).json({
+          error: "Configuration Error",
+          code: "CI_TOKEN_SECRET_UNCONFIGURED",
+          message: "MSX_CI_TOKEN_SECRET or JWT_SECRET must be configured to exchange CI OIDC workload tokens.",
+        });
+        return;
+      }
+
+      const jwks = resolveOidcJwks();
+      if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length === 0) {
+        res.status(500).json({
+          error: "Configuration Error",
+          code: "CI_OIDC_JWKS_UNCONFIGURED",
+          message: "MSX_CI_OIDC_JWKS_JSON must be configured with at least one RSA public key.",
+        });
+        return;
+      }
+
+      const policy = resolveOidcPolicy();
+      if (!policy || !Array.isArray(policy.allowedIssuers) || policy.allowedIssuers.length === 0 || !policy.audience) {
+        res.status(500).json({
+          error: "Configuration Error",
+          code: "CI_OIDC_POLICY_UNCONFIGURED",
+          message: "MSX_CI_OIDC_ALLOWED_ISSUERS and MSX_CI_OIDC_AUDIENCE must be configured.",
+        });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawIdToken = body["idToken"];
+      if (typeof rawIdToken !== "string" || !rawIdToken.trim()) {
+        res.status(400).json({
+          error: "Validation Error",
+          message: "Field 'idToken' must be a non-empty string.",
+        });
+        return;
+      }
+
+      let scopes: CiScope[] = ["ci:gate"];
+      if (body["scopes"] !== undefined) {
+        const scopesResult = parseCiScopes(body["scopes"]);
+        if (!scopesResult.ok) {
+          res.status(400).json({
+            error: "Validation Error",
+            message: scopesResult.message,
+          });
+          return;
+        }
+        scopes = scopesResult.scopes;
+      }
+
+      const ttlResult = parsePositiveTtlSeconds(body["ttlSeconds"]);
+      if (!ttlResult.ok) {
+        res.status(400).json({
+          error: "Validation Error",
+          message: ttlResult.message,
+        });
+        return;
+      }
+      const ttlSeconds =
+        ttlResult.ttlSeconds !== undefined ? Math.min(ttlResult.ttlSeconds, MAX_OIDC_EXCHANGE_TTL_SECONDS) : undefined;
+
+      const result = exchangeCiOidcJwtForServiceToken({
+        jwt: rawIdToken.trim(),
+        jwks,
+        policy,
+        secret,
+        scopes,
+        ...(ttlSeconds !== undefined ? { ttlSeconds } : {}),
+      });
+
+      if (!result.valid) {
+        const isForbidden = result.statusCode === 403;
+        res.status(result.statusCode).json({
+          error: isForbidden ? "Forbidden" : "Unauthorized",
+          code: isForbidden ? "CI_OIDC_FORBIDDEN" : "CI_OIDC_INVALID",
+          message: result.reason,
+        });
+        return;
+      }
+
+      res.status(201).json({
+        token: result.token,
+        claims: result.claims,
+        oidcClaims: result.oidcClaims,
       });
     },
   );

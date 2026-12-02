@@ -8,81 +8,27 @@
  * - QSS1 quantized event-driven linear ODE integrator
  */
 
+import { solveDenseLinearInPlace } from "../../wasm-core/assembly/linalg/dense";
+import { xorshiftSeedBuf, xorshiftUniform, xorshiftSamplePoisson } from "../../wasm-core/assembly/math/rng";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Xoshiro256++ PRNG (zero-allocation linear-memory state)
 // ─────────────────────────────────────────────────────────────────────────────
 
-let _s0: u64 = 0x9e3779b97f4a7c15;
-let _s1: u64 = 0xbf58476d1ce4e5b9;
-let _s2: u64 = 0x94d049bb133111eb;
-let _s3: u64 = 0x2545f4914f6cdd1d;
-
-@inline
-function splitmix64(x: u64): u64 {
-  x += 0x9e3779b97f4a7c15;
-  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9;
-  x = (x ^ (x >> 27)) * 0x94d049bb133111eb;
-  return x ^ (x >> 31);
-}
+const _ssaRngBuf: usize = memory.data(32);
 
 export function ssa_seed(seed: u64): void {
-  let z = seed == 0 ? 42 : seed;
-  _s0 = splitmix64(z);
-  z += 0x9e3779b97f4a7c15;
-  _s1 = splitmix64(z);
-  z += 0x9e3779b97f4a7c15;
-  _s2 = splitmix64(z);
-  z += 0x9e3779b97f4a7c15;
-  _s3 = splitmix64(z);
-  nextU64();
-  nextU64();
-  nextU64();
-  nextU64();
-}
-
-@inline
-function rotl64(x: u64, k: i32): u64 {
-  return (x << k) | (x >> (64 - k));
-}
-
-@inline
-function nextU64(): u64 {
-  const result = rotl64(_s0 + _s3, 23) + _s0;
-  const t = _s1 << 17;
-  _s2 ^= _s0;
-  _s3 ^= _s1;
-  _s1 ^= _s2;
-  _s0 ^= _s3;
-  _s2 ^= t;
-  _s3 = rotl64(_s3, 45);
-  return result;
+  xorshiftSeedBuf(_ssaRngBuf, seed, 4);
 }
 
 @inline
 function nextUniform(): f64 {
-  return <f64>(nextU64() >> 11) * (1.0 / 9007199254740992.0);
+  return xorshiftUniform(_ssaRngBuf);
 }
 
 @inline
 function samplePoisson(lambda: f64): i32 {
-  if (lambda <= 0.0) return 0;
-  if (lambda < 30.0) {
-    const L = Math.exp(-lambda);
-    let k: i32 = 0;
-    let p: f64 = 1.0;
-    do {
-      k++;
-      p *= nextUniform();
-    } while (p > L);
-    return k - 1;
-  }
-  // Normal approximation with continuity correction for large lambda
-  let u1 = nextUniform();
-  if (u1 < 1e-15) u1 = 1e-15;
-  const u2 = nextUniform();
-  const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(6.283185307179586 * u2);
-  const val = Math.floor(lambda + Math.sqrt(lambda) * z + 0.5);
-  return val > 0.0 ? <i32>val : 0;
+  return xorshiftSamplePoisson(_ssaRngBuf, lambda);
 }
 
 @inline
@@ -363,59 +309,8 @@ export function radau_assembleAndSolveStage(
     }
   }
 
-  // Partial-pivoting Gaussian elimination
-  for (let k: i32 = 0; k < sn; k++) {
-    let pivotRow = k;
-    let pivotVal = Math.abs(load<f64>(wPtr + (<usize>(k * sn + k) << 3)));
-    for (let i: i32 = k + 1; i < sn; i++) {
-      const v = Math.abs(load<f64>(wPtr + (<usize>(i * sn + k) << 3)));
-      if (v > pivotVal) {
-        pivotVal = v;
-        pivotRow = i;
-      }
-    }
-    if (pivotVal < 1e-15) {
-      heap.free(wPtr);
-      heap.free(bPtr);
-      return 0;
-    }
-    if (pivotRow != k) {
-      for (let j: i32 = k; j < sn; j++) {
-        const o1 = wPtr + (<usize>(k * sn + j) << 3);
-        const o2 = wPtr + (<usize>(pivotRow * sn + j) << 3);
-        const tmp = load<f64>(o1);
-        store<f64>(o1, load<f64>(o2));
-        store<f64>(o2, tmp);
-      }
-      const b1 = bPtr + (<usize>k << 3);
-      const b2 = bPtr + (<usize>pivotRow << 3);
-      const tb = load<f64>(b1);
-      store<f64>(b1, load<f64>(b2));
-      store<f64>(b2, tb);
-    }
-
-    const diag = load<f64>(wPtr + (<usize>(k * sn + k) << 3));
-    for (let i: i32 = k + 1; i < sn; i++) {
-      const factor = load<f64>(wPtr + (<usize>(i * sn + k) << 3)) / diag;
-      store<f64>(wPtr + (<usize>(i * sn + k) << 3), 0.0);
-      for (let j: i32 = k + 1; j < sn; j++) {
-        const oij = wPtr + (<usize>(i * sn + j) << 3);
-        store<f64>(oij, load<f64>(oij) - factor * load<f64>(wPtr + (<usize>(k * sn + j) << 3)));
-      }
-      const bi = bPtr + (<usize>i << 3);
-      store<f64>(bi, load<f64>(bi) - factor * load<f64>(bPtr + (<usize>k << 3)));
-    }
-  }
-
-  for (let i: i32 = sn - 1; i >= 0; i--) {
-    let sum = load<f64>(bPtr + (<usize>i << 3));
-    for (let j: i32 = i + 1; j < sn; j++) {
-      sum -= load<f64>(wPtr + (<usize>(i * sn + j) << 3)) * load<f64>(outDeltaZPtr + (<usize>j << 3));
-    }
-    store<f64>(outDeltaZPtr + (<usize>i << 3), sum / load<f64>(wPtr + (<usize>(i * sn + i) << 3)));
-  }
-
+  const ok = solveDenseLinearInPlace(wPtr, bPtr, sn, outDeltaZPtr);
   heap.free(wPtr);
   heap.free(bPtr);
-  return 1;
+  return ok ? 1 : 0;
 }

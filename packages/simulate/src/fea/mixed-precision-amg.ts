@@ -20,6 +20,7 @@
  */
 
 import { dotFloat64 } from "@modelscript/runtime";
+import { wasmJacobiSmoothF32, wasmSpmvCsrF32 } from "../wasm/simulate-wasm.js";
 import {
   type AmgOptions,
   type CsrMatrix,
@@ -105,6 +106,9 @@ export function quantizeCsrToF32(A: CsrMatrix): CsrMatrixF32 {
 /** Sparse matrix-vector product y = A * x in f32 for square CSR matrix A. */
 export function spmvCsrF32(A: CsrMatrixF32, x: Float32Array, y: Float32Array): void {
   const { n, rowOffsets, colIndices, values } = A;
+  if (n >= 64 && wasmSpmvCsrF32(n, rowOffsets, colIndices, values, x, y)) {
+    return;
+  }
   for (let i = 0; i < n; i++) {
     let sum = 0.0;
     const start = rowOffsets[i]!;
@@ -378,6 +382,12 @@ export class MixedPrecisionAmgPreconditioner {
 
     if (this.smootherType === "jacobi") {
       const omega = level.omegaSmooth;
+      if (
+        n >= 64 &&
+        wasmJacobiSmoothF32(n, A.rowOffsets, A.colIndices, A.values, diagInv, b, x, omega, this.smootherSweeps)
+      ) {
+        return;
+      }
       for (let s = 0; s < this.smootherSweeps; s++) {
         spmvCsrF32(A, x, res);
         for (let i = 0; i < n; i++) {

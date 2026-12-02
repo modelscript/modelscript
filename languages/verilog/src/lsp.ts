@@ -2,6 +2,7 @@
 
 import { lookupVerilogModelSchema } from "./catalog/library-package-adapter.js";
 import { verilogToDae } from "./dae/verilog-to-dae.js";
+import { verifyVerilogModule } from "./formal/hdl-verifier.js";
 import { lintVerilog } from "./lints/index.js";
 import { parseVerilog } from "./parser/index.js";
 import { verilogToModelica, verilogToVhdl } from "./projections/index.js";
@@ -104,7 +105,7 @@ export function validateVerilog(content: string, _uri: string = "design.v"): Lsp
     const diags = lintVerilog(design);
     const lines = content.split(/\r?\n/);
 
-    return diags.map((d) => {
+    const lspDiags: LspDiagnostic[] = diags.map((d) => {
       const lineNum = Math.max(0, d.line - 1);
       const lt = lines[lineNum] ?? "";
       const startChar = Math.max(0, d.column - 1);
@@ -122,6 +123,32 @@ export function validateVerilog(content: string, _uri: string = "design.v"): Lsp
         message: d.message,
       };
     });
+
+    try {
+      const formalResult = verifyVerilogModule(content);
+      for (const fd of formalResult.diagnostics) {
+        const lineNum = Math.max(0, fd.line - 1);
+        const lt = lines[lineNum] ?? "";
+        const startChar = Math.max(0, fd.column - 1);
+        const tokLen = fd.signalName ? fd.signalName.length : 1;
+        const endChar = Math.min(Math.max(startChar + tokLen, startChar + 1), Math.max(lt.length, startChar + 1));
+
+        lspDiags.push({
+          range: {
+            start: { line: lineNum, character: startChar },
+            end: { line: lineNum, character: endChar },
+          },
+          severity: fd.severity === "error" ? 1 : 2,
+          code: fd.code,
+          source: "verilog-verifier",
+          message: fd.message,
+        });
+      }
+    } catch {
+      // Formal verification is best-effort and must not disrupt baseline linting diagnostics.
+    }
+
+    return lspDiags;
   } catch (err: unknown) {
     return [
       {

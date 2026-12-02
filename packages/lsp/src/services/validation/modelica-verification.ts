@@ -33,6 +33,7 @@ import {
 } from "../compliance-profile-service.js";
 import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
+import { inferPolyglotFfiLanguage, WorkspacePolyglotFfiVerifier } from "../polyglot-ffi-verifier.js";
 import { createFlattenArenaFromInstance } from "../server-lifecycle.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
 import { hasWordMatch, splitLinesPreserve } from "./text-helpers.js";
@@ -381,6 +382,78 @@ export async function postValidateModelicaAbstractInterpretationImpl(
   } catch (err: unknown) {
     ctx.connection?.console?.error?.(
       `[modelica-prover] Error in abstract interpretation: ${getErrorInfo(err).message}`,
+    );
+  }
+}
+
+const EXTERNAL_FFI_DECL_RE = /\bexternal\s+"(?:C|Fortran(?:\s+77)?)"/i;
+
+/**
+ * Verifies cross-file FFI boundary contracts when a Modelica document declares
+ * `external "C"` or `external "Fortran"`, indexing any open `.c`/`.f90`/`.f`
+ * documents in the LSP document manager and appending `polyglot-ffi` diagnostics.
+ */
+export function postValidateModelicaPolyglotFfiImpl(
+  ctx: Pick<ModelicaVerificationContext, "connection" | "documentManager">,
+  effectiveUri: string,
+  textDocument: TextDocument,
+  diagnostics: Diagnostic[],
+): void {
+  try {
+    const text = textDocument.getText();
+    if (!EXTERNAL_FFI_DECL_RE.test(text)) return;
+
+    const verifier = new WorkspacePolyglotFfiVerifier();
+    let indexedCount = 0;
+    const seenUris = new Set<string>();
+
+    const openDocs = ctx.documentManager.documents?.all?.() ?? [];
+    for (const doc of openDocs) {
+      const lang = inferPolyglotFfiLanguage(doc.uri);
+      if (lang === "c") {
+        verifier.indexCFile(doc.getText());
+        seenUris.add(doc.uri);
+        indexedCount++;
+      } else if (lang === "fortran") {
+        verifier.indexFortranFile(doc.getText());
+        seenUris.add(doc.uri);
+        indexedCount++;
+      }
+    }
+
+    for (const [docUri, entry] of ctx.documentManager.documentTrees.entries()) {
+      if (seenUris.has(docUri)) continue;
+      const lang = inferPolyglotFfiLanguage(docUri);
+      if (lang === "c") {
+        verifier.indexCFile(entry.text);
+        indexedCount++;
+      } else if (lang === "fortran") {
+        verifier.indexFortranFile(entry.text);
+        indexedCount++;
+      }
+    }
+
+    if (indexedCount === 0) return;
+
+    const ffiDiags = verifier.verifyModelicaFile(effectiveUri, text);
+    const lines = text.split(/\r?\n/);
+    for (const fd of ffiDiags) {
+      const lineNum = Math.max(0, fd.line - 1);
+      const lineText = lines[lineNum] ?? "";
+      diagnostics.push({
+        range: {
+          start: { line: lineNum, character: 0 },
+          end: { line: lineNum, character: Math.max(1, lineText.length) },
+        },
+        severity: fd.severity === "error" ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+        code: fd.code,
+        source: fd.source,
+        message: fd.message,
+      });
+    }
+  } catch (err: unknown) {
+    ctx.connection?.console?.warn?.(
+      `[polyglot-ffi] Error during cross-file FFI verification: ${getErrorInfo(err).message}`,
     );
   }
 }

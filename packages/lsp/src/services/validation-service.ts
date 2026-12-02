@@ -65,6 +65,7 @@ import {
   populateClassWrappersImpl,
   postValidateModelicaAbstractInterpretationImpl,
   postValidateModelicaDaeReachabilityImpl,
+  postValidateModelicaPolyglotFfiImpl,
   type ProofResultEntryLike,
   runVerificationForUriImpl,
   type VerificationResultLike,
@@ -718,6 +719,7 @@ export class ValidationService {
       postValidateModelicaAbstractInterpretation: (e, td, d) =>
         this.postValidateModelicaAbstractInterpretation(e, td, d),
       postValidateModelicaDaeReachability: (e, td, d) => this.postValidateModelicaDaeReachability(e, td, d),
+      postValidateModelicaPolyglotFfi: (e, td, d) => this.postValidateModelicaPolyglotFfi(e, td, d),
       postValidateModelicaReasoner: (e, d) => this.postValidateModelicaReasoner(e, d),
       postValidatePolyglotReasoner: (e, l, d) => this.postValidatePolyglotReasoner(e, l, d),
       postValidatePolyglotDrift: (e, l, d) => this.postValidatePolyglotDrift(e, l, d),
@@ -1663,6 +1665,18 @@ export class ValidationService {
       textDocument,
       diagnostics,
     );
+  }
+
+  /**
+   * Verifies cross-file FFI boundary contracts (`external "C"` / `external "Fortran"`)
+   * against open C and Fortran documents in the LSP workspace.
+   */
+  public postValidateModelicaPolyglotFfi(
+    effectiveUri: string,
+    textDocument: TextDocument,
+    diagnostics: Diagnostic[],
+  ): void {
+    postValidateModelicaPolyglotFfiImpl(this.getVerificationContext(), effectiveUri, textDocument, diagnostics);
   }
 
   /** Per-class DAE verification results keyed by `<uri>#<class>`; valid while the DAE fingerprint matches (K5). */

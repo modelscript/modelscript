@@ -1,6 +1,6 @@
 # ModelScript
 
-> Open-core computable digital thread for polyglot engineering and simulation. Imports 169 simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.
+> Open-core computable digital thread for polyglot engineering and simulation. Imports 173 simulation and CAE formats, links them to requirements, solves DAEs/ODEs via a WebAssembly linear-memory arena, coordinates cross-domain co-simulation, and exports FMI 2.0/3.0 FMUs.
 
 ## Quick Links
 - [Official Website](https://modelscript.org/)
@@ -56,10 +56,10 @@
 
 ## Command-Line Interface (`msx`)
 - [CLI Overview](https://modelscript.org/cli/overview): Overview of the `msx` binary, global flags, and architecture.
-- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 159 CLI commands and subcommands.
+- [Commands Reference](https://modelscript.org/cli/commands): Comprehensive reference for all 180 CLI commands and subcommands.
 
-## Polyglot Languages (169 Formats)
-- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 169 formats.
+## Polyglot Languages (173 Formats)
+- [Polyglot Overview & Capability Matrix](https://modelscript.org/languages/overview): Cross-language capability matrix across all 173 formats.
 - [Modelica (.mo) [alpha]](https://modelscript.org/languages/modelica): Acausal multi-domain physics.
 - [AMPL (.mod, .dat, .run, .nl, .mps) [alpha]](https://modelscript.org/languages/ampl): Mathematical programming & optimization (LP, MILP, NLP).
 - [SysML v2 / KerML (.sysml) [alpha]](https://modelscript.org/languages/sysml2): Systems architecture & requirements.
@@ -88,6 +88,10 @@
 - [GT-SUITE (.gtm) [alpha]](https://modelscript.org/languages/gtsuite): Engine, powertrain & thermal flow.
 - [ASAM OpenDRIVE (.xodr) [alpha]](https://modelscript.org/languages/opendrive): Road network geometry.
 - [ASAM OpenSCENARIO (.xosc) [alpha]](https://modelscript.org/languages/openscenario): Driving scenarios & RSS safety margins.
+- [ASAM OSI (.osi, .json) [alpha]](https://modelscript.org/languages/asam-osi): Open Simulation Interface sensor & ground-truth streams.
+- [CAN DBC (.dbc) [alpha]](https://modelscript.org/languages/can-dbc): CAN & CAN-FD bus frames, signals & DAE lowering.
+- [MCAP (.mcap) [alpha]](https://modelscript.org/languages/mcap): ROS 2 bag binary logs, CDR decoding & STL monitoring.
+- [ASAM MDF4 (.mf4, .mdf) [alpha]](https://modelscript.org/languages/mdf4): Automotive measurement logs, CAN decoding & STL/DAE.
 - [GTFS (.gtfs, .zip) [pre-alpha]](https://modelscript.org/languages/gtfs): Transit schedules & fleet electrification power.
 - [GENSYS (.calc) [alpha]](https://modelscript.org/languages/gensys): Railway vehicle dynamics & track.
 - [SIMPACK (.spck) [alpha]](https://modelscript.org/languages/simpack): Spatial multibody dynamics.
@@ -246,7 +250,7 @@
 - [Life Sciences, Healthcare & Medical](https://modelscript.org/industries/life-sciences): Systems biology, pharmacometrics, radiotherapy & surgical CAS (SBML L2/L3 & SED-ML, SBOL3 & GenBank, NONMEM NMTRAN & Monolix MLXTRAN).
 
 ## Reference & Tooling
-- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 2521 diagnostics across 170 engineering languages.
+- [Linter Rules Catalog](https://modelscript.org/reference/linter-rules): Directory of 2626 diagnostics across 174 engineering languages.
 - [Export Formats](https://modelscript.org/reference/export-formats): Exporting to FMI 2.0/3.0 FMUs, SSP, STEP, CSV, and C code.
 - [MCP & IDE Integration](https://modelscript.org/reference/mcp-and-ide): Model Context Protocol server for AI coding agents and VS Code integration.
 - [Radiology & Surgical CAS](https://modelscript.org/reference/radiology-and-surgery): Radiation oncology, medical imaging, and computer-assisted surgery suite.

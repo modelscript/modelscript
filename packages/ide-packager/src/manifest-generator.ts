@@ -1147,6 +1147,12 @@ export function generatePackageJson(
       priority: "option",
     },
     {
+      viewType: "modelscript.kicadEditor",
+      displayName: "KiCad Interactive PCB & Schematic Editor",
+      selector: [{ filenamePattern: "*.kicad_pcb" }, { filenamePattern: "*.kicad_sch" }],
+      priority: "option",
+    },
+    {
       viewType: "modelscript.crystallographyEditor",
       displayName: "Crystallography & Materials Viewer",
       selector: [{ filenamePattern: "*.cif" }, { filenamePattern: "*.mcif" }],

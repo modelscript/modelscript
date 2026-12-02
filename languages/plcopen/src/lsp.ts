@@ -5,6 +5,7 @@
  */
 
 import { lowerPlcopenToDae } from "./dae/plcopen-to-dae.js";
+import { verifyPlcStructuredText } from "./formal/plc-verifier.js";
 import { lintPlcProject } from "./lints/rules.js";
 import { parsePlcopen } from "./parser/index.js";
 import { plcopenToModelica } from "./projections/plcopen-to-modelica.js";
@@ -96,7 +97,7 @@ export function validatePlcopen(content: string, cstTree?: { rootNode?: unknown 
   }
 
   const rawDiags = lintPlcProject(project);
-  return rawDiags.map((d) => {
+  const lspDiags: LspDiagnostic[] = rawDiags.map((d) => {
     let sev: 1 | 2 | 3 | 4 = 1;
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
@@ -118,6 +119,32 @@ export function validatePlcopen(content: string, cstTree?: { rootNode?: unknown 
       message: d.message,
     };
   });
+
+  try {
+    const formalResult = verifyPlcStructuredText(content);
+    for (const fd of formalResult.diagnostics) {
+      lspDiags.push({
+        range: {
+          start: {
+            line: Math.max(0, fd.range.startLine - 1),
+            character: Math.max(0, fd.range.startColumn - 1),
+          },
+          end: {
+            line: Math.max(0, fd.range.endLine - 1),
+            character: Math.max(0, fd.range.endColumn - 1),
+          },
+        },
+        severity: fd.severity === "error" ? 1 : 2,
+        code: fd.code,
+        source: "plcopen-verifier",
+        message: fd.message,
+      });
+    }
+  } catch {
+    // Formal verification is best-effort and must not disrupt baseline linting diagnostics.
+  }
+
+  return lspDiags;
 }
 
 export function getPlcopenDocumentSymbols(content: string): LspDocumentSymbol[] {

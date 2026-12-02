@@ -47,6 +47,7 @@ export * from "./safety-analyzer.js";
 export * from "./seasonal-sweep.js";
 export * from "./smt-bridge.js";
 export * from "./sota-lints.js";
+export * from "./state-machine-guard-verifier.js";
 export * from "./state-machine-verifier.js";
 export * from "./static-formal-checks.js";
 export * from "./sysml-kernel-loader.js";

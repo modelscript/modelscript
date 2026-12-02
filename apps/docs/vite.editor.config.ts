@@ -79,6 +79,7 @@ const DISABLED_MODULE_STUBS = {
   wllama: "\0docs-stub:wllama",
   rotundaCatalog: "\0docs-stub:rotunda-catalog",
   rotundaSpatial: "\0docs-stub:rotunda-spatial",
+  rotundaSpatialAuthoring: "\0docs-stub:rotunda-spatial-authoring",
   rotundaTypes: "\0docs-stub:rotunda-types",
   rotundaComponent: "\0docs-stub:rotunda-component",
 } as const;
@@ -96,6 +97,9 @@ function resolveDisabledStubId(source: string): string | null {
     }
     if (source.includes("spatial-diagram-state")) {
       return DISABLED_MODULE_STUBS.rotundaSpatial;
+    }
+    if (source.includes("spatial-authoring")) {
+      return DISABLED_MODULE_STUBS.rotundaSpatialAuthoring;
     }
     if (source.includes("types")) {
       return DISABLED_MODULE_STUBS.rotundaTypes;
@@ -158,6 +162,12 @@ export function buildGenericSchematicSvg() {
 export function diagramPaletteToGalleryCatalog(_palette, _dialect, fallback = []) {
   return fallback;
 }
+`;
+        case DISABLED_MODULE_STUBS.rotundaSpatialAuthoring:
+          return `
+export class CadGizmoSpatialAdapter {}
+export class DiagramSpatialAdapter {}
+export class SpatialAuthoringHost {}
 `;
         case DISABLED_MODULE_STUBS.rotundaTypes:
           return `

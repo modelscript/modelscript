@@ -252,6 +252,67 @@ export function elaborateCompositeClass(
       const sym = flattener.db.symbol(elemId);
       const isInherited = flattener.currentClassId != null && sym?.parentId !== flattener.currentClassId;
       if (isInherited && flattener.currentClassId != null) {
+        if (!dae.extensionMetadata?.["isOldFrontend"]) {
+          // New frontend: report the extends clause causing the instantiation loop (RecursiveExtends2)
+          const curId = flattener.currentClassId;
+          const findExtLoop = (
+            clsId: SymbolId,
+            visited: Set<SymbolId>,
+          ): { extSym: SymbolEntry; extCst: SyntaxNode | null } | null => {
+            for (const ch of flattener.db.childrenOf(clsId)) {
+              if (ch.kind !== "Extends") continue;
+              const base = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", ch.id);
+              if (!base || visited.has(base.id)) continue;
+              if (base.id === sym?.parentId) {
+                return { extSym: ch, extCst: getCstNode(flattener.db, ch.id) };
+              }
+              visited.add(base.id);
+              const sub = findExtLoop(base.id, visited);
+              if (sub) return sub;
+            }
+            return null;
+          };
+          const loopExt = findExtLoop(classTargetId, new Set([classTargetId]));
+          if (loopExt) {
+            const extRange = loopExt.extCst
+              ? {
+                  startOffset: loopExt.extCst.startIndex ?? loopExt.extCst.startOffset,
+                  endOffset: loopExt.extCst.endIndex ?? loopExt.extCst.endOffset,
+                  startPosition: loopExt.extCst.startPosition,
+                  endPosition: loopExt.extCst.endPosition,
+                }
+              : undefined;
+            dae.diagnostics.push({
+              severity: "error",
+              code: ModelicaErrorCode.EXTENDS_CYCLE.code,
+              message: ModelicaErrorCode.EXTENDS_CYCLE.message(loopExt.extSym.name),
+              range: extRange,
+            });
+            const checkRootId = flattener.currentRootClassId ?? curId;
+            const checkRootSym = flattener.db.symbol(checkRootId);
+            for (const rootExt of flattener.db.childrenOf(checkRootId)) {
+              if (rootExt.kind !== "Extends") continue;
+              const base = flattener.db.query<SymbolEntry | null>("resolvedBaseClass", rootExt.id);
+              if (base && base.id === classTargetId && checkRootSym) {
+                const rootExtCst = getCstNode(flattener.db, rootExt.id);
+                dae.diagnostics.push({
+                  severity: "error",
+                  code: ModelicaErrorCode.BASE_CLASS_NOT_FOUND_IN_SCOPE.code,
+                  message: ModelicaErrorCode.BASE_CLASS_NOT_FOUND_IN_SCOPE.message(rootExt.name, checkRootSym.name),
+                  range: rootExtCst
+                    ? {
+                        startOffset: rootExtCst.startIndex ?? rootExtCst.startOffset,
+                        endOffset: rootExtCst.endIndex ?? rootExtCst.endOffset,
+                        startPosition: rootExtCst.startPosition,
+                        endPosition: rootExtCst.endPosition,
+                      }
+                    : undefined,
+                });
+              }
+            }
+            return "return";
+          }
+        }
         const classCst = getCstNode(flattener.db, flattener.currentClassId);
         const rangeObj = classCst
           ? {
@@ -295,11 +356,17 @@ export function elaborateCompositeClass(
               endOffset: elemCst.endIndex ?? elemCst.endOffset,
             }
           : undefined;
+      const isOldFe = Boolean(dae.extensionMetadata?.["isOldFrontend"] || flattener.options?.isOldFrontend);
       const targetClassName = classTarget?.name ?? compInst.typeSpecifier;
+      const ownerClassName = isOldFe
+        ? targetClassName
+        : ((sym?.parentId != null ? flattener.db.symbol(sym.parentId)?.name : null) ??
+          (flattener.currentClassId != null ? flattener.db.symbol(flattener.currentClassId)?.name : null) ??
+          targetClassName);
       dae.diagnostics.push({
         severity: "error",
         code: ModelicaErrorCode.RECURSIVE_DEFINITION.code,
-        message: `Declaration of element ${compInst.name} causes recursive definition of class ${targetClassName}.`,
+        message: `Declaration of element ${compInst.name} causes recursive definition of class ${ownerClassName}.`,
         range: rangeObj,
       });
       return "continue";
@@ -456,6 +523,54 @@ export function elaborateCompositeClass(
     }
 
     if (classTargetId) {
+      if (
+        matchingParentArg?.isRedeclaration &&
+        Boolean(dae.extensionMetadata?.["isOldFrontend"] || flattener.options?.isOldFrontend) &&
+        compInst.modification?.args &&
+        compInst.modification.args.length > 0
+      ) {
+        let origClauseNode: SyntaxNode | null = elemCst;
+        while (origClauseNode && origClauseNode.type !== "component_clause") {
+          origClauseNode = origClauseNode.parent;
+        }
+        const constrHostNode =
+          origClauseNode?.parent?.type === "element_replaceable" || origClauseNode?.parent?.type === "element"
+            ? origClauseNode.parent
+            : origClauseNode;
+        const constrClauseNode = constrHostNode?.children?.find((c) => c.type === "constraining_clause");
+        const origText = constrClauseNode?.text ?? constrHostNode?.text ?? "";
+        const constrM = origText.match(/\b(?:extends|constrainedby)\s+([A-Za-z_][\w.]*)/);
+        const origType = compInst.typeSpecifier?.trim() ?? "";
+        if (!constrM || constrM[1] === origType) {
+          const newMembers = flattener.db.query<SymbolId[]>("instantiate", classTargetId) ?? [];
+          const newMemberNames = new Set(
+            newMembers.map((id) => flattener.db.symbol(id)?.name).filter((n): n is string => Boolean(n)),
+          );
+          for (const origMod of compInst.modification.args) {
+            if (!origMod?.name || origMod.isBreak || origMod.isRedeclaration) continue;
+            if (!newMemberNames.has(origMod.name)) {
+              const modVal = origMod.value?.text?.trim() ?? "";
+              const targetClsName = classTarget?.name ?? matchingParentArg.redeclaredTypeSpecifier ?? "";
+              const scopeLabel = `${targetClsName}$${name.replace(/\./g, "$")}`;
+              const errNode = origClauseNode ?? elemCst;
+              dae.diagnostics.push({
+                severity: "error",
+                code: ModelicaErrorCode.MODIFIER_CLASS_NOT_FOUND.code,
+                message: `Variable ${name}: In modifier (${origMod.name} = ${modVal}), class or component ${origMod.name} not found in <${scopeLabel}>.`,
+                range: errNode
+                  ? {
+                      startOffset: errNode.startIndex ?? errNode.startOffset,
+                      endOffset: errNode.endIndex ?? errNode.endOffset,
+                      startPosition: errNode.startPosition,
+                      endPosition: errNode.endPosition,
+                    }
+                  : undefined,
+              });
+              return "continue";
+            }
+          }
+        }
+      }
       const compModsToValidate = [
         ...(compInst.modification?.args ?? []),
         ...(matchingParentArg?.nestedArgs ?? matchingParentArg?.args ?? []),

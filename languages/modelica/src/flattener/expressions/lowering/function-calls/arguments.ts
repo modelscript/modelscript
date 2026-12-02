@@ -394,6 +394,7 @@ export function validatePreBuiltinCall(
             const argNode = argNodes[i];
             let passedFnName = "";
             const boundParamNames = new Set<string>();
+            const boundNamedArgs: { name: string; valNode: SyntaxNode | null }[] = [];
             if (argNode?.type === "function_partial_application") {
               const typeSpecNode = argNode.children?.find((c) => c.type === "type_specifier") ?? argNode.child(1);
               passedFnName = typeSpecNode?.text?.trim() ?? "";
@@ -401,7 +402,11 @@ export function validatePreBuiltinCall(
                 if (!cn) return;
                 if (cn.type === "named_argument") {
                   const bName = cn.child(0)?.text?.trim();
-                  if (bName) boundParamNames.add(bName);
+                  const bVal = cn.child(2) ?? cn.child(1) ?? null;
+                  if (bName) {
+                    boundParamNames.add(bName);
+                    boundNamedArgs.push({ name: bName, valNode: bVal });
+                  }
                   return;
                 }
                 for (let k = 0; k < (cn.childCount ?? 0); k++) collectBoundNames(cn.child(k));
@@ -422,6 +427,49 @@ export function validatePreBuiltinCall(
                   .find((e) => (e.kind === "Class" || e.kind === "Function") && flattener.isFunctionSym?.(e));
 
             if (argFnSym && flattener.isFunctionSym?.(argFnSym)) {
+              if (boundNamedArgs.length > 0) {
+                const instIds = db.query<SymbolId[]>("instantiate", argFnSym.id);
+                const chs =
+                  instIds && instIds.length > 0
+                    ? instIds.map((id) => db.symbol(id)).filter((s): s is SymbolEntry => Boolean(s))
+                    : db.childrenOf(argFnSym.id) || [];
+                const inputTypeMap = new Map<string, string>();
+                for (const ch of chs) {
+                  if (ch.kind !== "Component") continue;
+                  const ci = db.query<ComponentInstanceData>("componentInstance", ch.id);
+                  if (ci?.causality === "input") {
+                    inputTypeMap.set(ch.name, ci.typeSpecifier ?? "Real");
+                  }
+                }
+                const diagRange = getElementDiagRange(findEnclosingStmtOrEqNode(node));
+                for (const { name: bName, valNode } of boundNamedArgs) {
+                  const expT = inputTypeMap.get(bName);
+                  if (!expT) {
+                    dae.diagnostics.push({
+                      severity: "error",
+                      code: ModelicaErrorCode.FUNCTION_NO_NAMED_PARAMETER.code,
+                      message: ModelicaErrorCode.FUNCTION_NO_NAMED_PARAMETER.message(passedFnName, bName),
+                      range: diagRange,
+                    });
+                    return -1;
+                  }
+                  const valText = valNode?.text?.trim() ?? "";
+                  let gotT: string | null = null;
+                  if (valText.startsWith('"') && valText.endsWith('"')) gotT = "String";
+                  else if (valText === "true" || valText === "false") gotT = "Boolean";
+                  else if (/^[+-]?\d+$/.test(valText)) gotT = "Integer";
+                  else if (/^[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(valText)) gotT = "Real";
+                  if (gotT && gotT !== expT && !(expT === "Real" && gotT === "Integer")) {
+                    dae.diagnostics.push({
+                      severity: "error",
+                      code: ModelicaErrorCode.FUNCTION_ARG_TYPE_MISMATCH.code,
+                      message: `Type mismatch for named argument in ${passedFnName}(${bName}=${valText}). The argument has type:\n  ${gotT}\nexpected type:\n  ${expT}`,
+                      range: diagRange,
+                    });
+                    return -1;
+                  }
+                }
+              }
               const getFnSig = (sym: SymbolEntry, excludeNames?: Set<string>) => {
                 const instIds = db.query<SymbolId[]>("instantiate", sym.id);
                 const chs =

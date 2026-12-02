@@ -28,6 +28,10 @@
       "types": "./dist/src/solvers/scenario-orchestrator.d.ts",
       "default": "./dist/src/solvers/scenario-orchestrator.js"
     },
+    "./verification": {
+      "types": "./dist/src/verification/index.d.ts",
+      "default": "./dist/src/verification/index.js"
+    },
     "./dae": {
       "types": "./dist/src/dae/openscenario-to-dae.d.ts",
       "default": "./dist/src/dae/openscenario-to-dae.js"
@@ -62,6 +66,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/opendrive": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

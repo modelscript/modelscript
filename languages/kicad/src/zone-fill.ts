@@ -8,6 +8,13 @@
  * boundary-loop polygon extraction for KiCad copper zones.
  */
 
+import {
+  ZonePadShapeCode,
+  isEcadWasmAvailable,
+  wasmEcadZoneFillRasterize,
+  type WasmZonePolygonExclusion,
+} from "@modelscript/cad/ecad";
+import { chamferPolygon2D, generateHatchedPolygons, polygonArea2D } from "@modelscript/cad/ecad/polygon-bool";
 import type { KiCadArc, KiCadBoard, KiCadPad, KiCadSegment, KiCadVia, KiCadZone } from "./types.js";
 
 export interface ZonePourOptions {
@@ -17,6 +24,12 @@ export interface ZonePourOptions {
   thermalBridgeWidthMm?: number;
   keepIslands?: boolean;
   clipToBoardOutline?: boolean;
+  hatchPitchMm?: number;
+  hatchWidthMm?: number;
+  hatchAngleDeg?: number;
+  cornerChamferMm?: number;
+  respectPriorities?: boolean;
+  excludePolygons?: readonly (readonly [number, number][])[];
 }
 
 export interface KiCadZoneFillResult {
@@ -31,6 +44,7 @@ interface KiCadZoneExt extends KiCadZone {
   connectPads?: string;
   thermalGap?: number;
   thermalBridgeWidth?: number;
+  priority?: number;
 }
 
 interface BBox2D {
@@ -98,6 +112,20 @@ const DEFAULT_CLEARANCE_MM = 0.25;
 const DEFAULT_THERMAL_GAP_MM = 0.3;
 const DEFAULT_THERMAL_BRIDGE_WIDTH_MM = 0.4;
 const MAX_GRID_CELLS = 90000;
+const WASM_ZONE_FILL_CELL_THRESHOLD = 1024;
+
+function toZonePadShapeCode(shape: KiCadPad["shape"]): ZonePadShapeCode {
+  switch (shape) {
+    case "circle":
+      return ZonePadShapeCode.Circle;
+    case "oval":
+      return ZonePadShapeCode.Oval;
+    case "roundrect":
+      return ZonePadShapeCode.RoundRect;
+    default:
+      return ZonePadShapeCode.Rect;
+  }
+}
 
 function computePolygonBBox(vertices: readonly [number, number][]): BBox2D {
   let minX = Infinity;
@@ -612,15 +640,100 @@ function maskToSimplePolygons(
   return out;
 }
 
-/**
- * Pours a single KiCad copper zone on its target layer, applying board-outline
- * clipping, foreign-net clearances, keepouts, thermal-relief spokes, island
- * removal, and simple polygon extraction.
- */
-export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: ZonePourOptions): KiCadZoneFillResult {
-  const emptyResult = (): KiCadZoneFillResult => ({
+interface ExclusionEdge {
+  ax: number;
+  ay: number;
+  abx: number;
+  aby: number;
+  lenSq: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface PreparedExclusion {
+  vertices: readonly [number, number][];
+  bbox: BBox2D;
+  clearance: number;
+  edges: ExclusionEdge[];
+}
+
+function buildPreparedExclusion(vertices: readonly [number, number][], clearance: number): PreparedExclusion {
+  const rawBox = computePolygonBBox(vertices);
+  const c = Math.max(0, clearance);
+  const edges: ExclusionEdge[] = [];
+  if (c > 0 && vertices.length >= 2) {
+    const n = vertices.length;
+    for (let i = 0; i < n; i++) {
+      const a = vertices[i]!;
+      const b = vertices[(i + 1) % n]!;
+      const abx = b[0] - a[0];
+      const aby = b[1] - a[1];
+      edges.push({
+        ax: a[0],
+        ay: a[1],
+        abx,
+        aby,
+        lenSq: abx * abx + aby * aby,
+        minX: Math.min(a[0], b[0]) - c,
+        minY: Math.min(a[1], b[1]) - c,
+        maxX: Math.max(a[0], b[0]) + c,
+        maxY: Math.max(a[1], b[1]) + c,
+      });
+    }
+  }
+  return {
+    vertices,
+    bbox: {
+      minX: rawBox.minX - c,
+      minY: rawBox.minY - c,
+      maxX: rawBox.maxX + c,
+      maxY: rawBox.maxY + c,
+    },
+    clearance: c,
+    edges,
+  };
+}
+
+function pointBlockedByExclusion(x: number, y: number, ex: PreparedExclusion): boolean {
+  if (!inBBox(x, y, ex.bbox)) return false;
+  if (pointInPolygon(x, y, ex.vertices)) return true;
+  if (ex.clearance <= 0) return false;
+  const cSq = ex.clearance * ex.clearance;
+  for (const e of ex.edges) {
+    if (x < e.minX || x > e.maxX || y < e.minY || y > e.maxY) continue;
+    let dSq: number;
+    if (e.lenSq <= 1e-12) {
+      const dx = x - e.ax;
+      const dy = y - e.ay;
+      dSq = dx * dx + dy * dy;
+    } else {
+      const tRaw = ((x - e.ax) * e.abx + (y - e.ay) * e.aby) / e.lenSq;
+      const t = tRaw < 0 ? 0 : tRaw > 1 ? 1 : tRaw;
+      const dx = x - (e.ax + t * e.abx);
+      const dy = y - (e.ay + t * e.aby);
+      dSq = dx * dx + dy * dy;
+    }
+    if (dSq <= cSq) return true;
+  }
+  return false;
+}
+
+interface PourInternalResult extends KiCadZoneFillResult {
+  solidPolygons: Array<Array<[number, number]>>;
+}
+
+function pourKiCadZoneInternal(
+  board: KiCadBoard,
+  zone: KiCadZone,
+  options?: ZonePourOptions,
+  extraExclusions?: readonly PreparedExclusion[],
+): PourInternalResult {
+  const emptyResult = (): PourInternalResult => ({
     zone: { ...zone, filledPolygons: [] },
     filledPolygons: [],
+    solidPolygons: [],
     removedIslandCount: 0,
     thermalSpokeCount: 0,
     filledAreaMm2: 0,
@@ -630,9 +743,17 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
     return emptyResult();
   }
 
+  let zoneVertices: readonly [number, number][] = zone.vertices;
+  if (options?.cornerChamferMm !== undefined && options.cornerChamferMm > 0) {
+    const chamfered = chamferPolygon2D(zone.vertices, options.cornerChamferMm);
+    if (chamfered.length >= 3) {
+      zoneVertices = chamfered;
+    }
+  }
+
   const extZone = zone as KiCadZoneExt;
   const clipToOutline = options?.clipToBoardOutline !== false && board.outline.length >= 3;
-  const zoneBox = computePolygonBBox(zone.vertices);
+  const zoneBox = computePolygonBBox(zoneVertices);
   let minX = zoneBox.minX;
   let minY = zoneBox.minY;
   let maxX = zoneBox.maxX;
@@ -806,6 +927,13 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
     });
   }
 
+  const exclusions: PreparedExclusion[] = extraExclusions ? [...extraExclusions] : [];
+  for (const exPoly of options?.excludePolygons ?? []) {
+    if (exPoly.length >= 3) {
+      exclusions.push(buildPreparedExclusion(exPoly, 0));
+    }
+  }
+
   // Choose deterministic adaptive grid resolution
   const maxSpan = Math.max(spanX, spanY);
   let res: number;
@@ -845,161 +973,345 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
   }
 
   const totalCells = nx * ny;
-  const grid = new Uint8Array(totalCells);
   const holes = clipToOutline ? (board.outlineHoles ?? []) : [];
-
-  for (let r = 0; r < ny; r++) {
-    const y = minY + (r + 0.5) * stepY;
-    const rowOff = r * nx;
-    for (let c = 0; c < nx; c++) {
-      const x = minX + (c + 0.5) * stepX;
-
-      if (!pointInPolygon(x, y, zone.vertices)) continue;
-      if (clipToOutline && !pointInPolygon(x, y, board.outline)) continue;
-      if (holes.length > 0 && holes.some((h) => h.length >= 3 && pointInPolygon(x, y, h))) continue;
-
-      let blocked = false;
-      for (const kz of keepouts) {
-        if (inBBox(x, y, kz.bbox) && pointInPolygon(x, y, kz.vertices)) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-
-      for (const fp of foreignPads) {
-        if (!inBBox(x, y, fp.bbox)) continue;
-        const [lx, ly] = worldToPadLocal(x, y, fp);
-        if (padLocalSignedDistance(lx, ly, fp) <= fp.clearance) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-
-      for (const fv of foreignVias) {
-        if (!inBBox(x, y, fv.bbox)) continue;
-        if (Math.hypot(x - fv.x, y - fv.y) <= fv.radius + fv.clearance) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-
-      for (const fs of foreignSegments) {
-        if (!inBBox(x, y, fs.bbox)) continue;
-        if (distToPreparedSegment(x, y, fs) <= fs.halfWidth + fs.clearance) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) continue;
-
-      for (const tp of thermalPads) {
-        if (!inBBox(x, y, tp.bbox)) continue;
-        const [lx, ly] = worldToPadLocal(x, y, tp);
-        const dist = padLocalSignedDistance(lx, ly, tp);
-        if (dist > 0 && dist <= tp.thermalGap) {
-          if (isOnThermalSpoke(lx, ly, tp.bridgeHalfW) === -1) {
-            blocked = true;
-            break;
-          }
-        }
-      }
-      if (blocked) continue;
-
-      grid[rowOff + c] = 1;
-    }
-  }
-
-  // 4-connected component labeling + anchor / island removal
-  const compIds = new Int32Array(totalCells).fill(-1);
-  const compCellCounts: number[] = [];
-  const compAnchored: boolean[] = [];
-  const queue = new Int32Array(totalCells);
   const anchorPadTol = maxStep * 0.6;
   const allAnchorPads = [...thermalPads, ...solidSameNetPads];
 
   let numComponents = 0;
-  for (let i = 0; i < totalCells; i++) {
-    if (grid[i] !== 1 || compIds[i] !== -1) continue;
-    const cid = numComponents++;
-    let count = 0;
-    let anchored = false;
+  let compIds: Int32Array | null = null;
+  let compCellCounts: ArrayLike<number> | null = null;
+  let compAnchored: ArrayLike<number | boolean> | null = null;
 
-    let head = 0;
-    let tail = 0;
-    queue[tail++] = i;
-    compIds[i] = cid;
+  if (totalCells >= WASM_ZONE_FILL_CELL_THRESHOLD && isEcadWasmAvailable()) {
+    try {
+      const wasmExclusions: WasmZonePolygonExclusion[] = [];
+      for (const h of holes) {
+        if (h.length >= 3) wasmExclusions.push({ vertices: h, clearance: 0 });
+      }
+      for (const kz of keepouts) {
+        wasmExclusions.push({ vertices: kz.vertices, clearance: 0 });
+      }
+      for (const ex of exclusions) {
+        wasmExclusions.push({ vertices: ex.vertices, clearance: ex.clearance });
+      }
 
-    while (head < tail) {
-      const cur = queue[head++]!;
-      count++;
-      const r = Math.floor(cur / nx);
-      const c = cur % nx;
+      const packedPads = new Float64Array(foreignPads.length * 9);
+      for (let i = 0; i < foreignPads.length; i++) {
+        const fp = foreignPads[i]!;
+        const hx = Math.max(fp.halfW, fp.drillHalf);
+        const hy = Math.max(fp.halfH, fp.drillHalf);
+        const off = i * 9;
+        packedPads[off] = fp.cx;
+        packedPads[off + 1] = fp.cy;
+        packedPads[off + 2] = fp.cos;
+        packedPads[off + 3] = fp.sin;
+        packedPads[off + 4] = hx;
+        packedPads[off + 5] = hy;
+        packedPads[off + 6] = Math.min(hx, hy) * fp.roundrectRratio;
+        packedPads[off + 7] = fp.clearance;
+        packedPads[off + 8] = toZonePadShapeCode(fp.shape);
+      }
 
-      if (!anchored && hasSameNetAnchorOnLayer) {
-        const x = minX + (c + 0.5) * stepX;
-        const y = minY + (r + 0.5) * stepY;
+      const segTotal = foreignSegments.length + foreignVias.length;
+      const packedSegments = new Float64Array(segTotal * 6);
+      for (let i = 0; i < foreignSegments.length; i++) {
+        const fs = foreignSegments[i]!;
+        const clr = fs.halfWidth + fs.clearance;
+        const off = i * 6;
+        packedSegments[off] = fs.ax;
+        packedSegments[off + 1] = fs.ay;
+        packedSegments[off + 2] = fs.abx;
+        packedSegments[off + 3] = fs.aby;
+        packedSegments[off + 4] = fs.lenSq;
+        packedSegments[off + 5] = clr * clr;
+      }
+      for (let i = 0; i < foreignVias.length; i++) {
+        const fv = foreignVias[i]!;
+        const clr = fv.radius + fv.clearance;
+        const off = (foreignSegments.length + i) * 6;
+        packedSegments[off] = fv.x;
+        packedSegments[off + 1] = fv.y;
+        packedSegments[off + 2] = 0;
+        packedSegments[off + 3] = 0;
+        packedSegments[off + 4] = 0;
+        packedSegments[off + 5] = clr * clr;
+      }
+
+      const packedThermalPads = new Float64Array(thermalPads.length * 10);
+      for (let i = 0; i < thermalPads.length; i++) {
+        const tp = thermalPads[i]!;
+        const hx = Math.max(tp.halfW, tp.drillHalf);
+        const hy = Math.max(tp.halfH, tp.drillHalf);
+        const off = i * 10;
+        packedThermalPads[off] = tp.cx;
+        packedThermalPads[off + 1] = tp.cy;
+        packedThermalPads[off + 2] = tp.cos;
+        packedThermalPads[off + 3] = tp.sin;
+        packedThermalPads[off + 4] = hx;
+        packedThermalPads[off + 5] = hy;
+        packedThermalPads[off + 6] = Math.min(hx, hy) * tp.roundrectRratio;
+        packedThermalPads[off + 7] = tp.thermalGap;
+        packedThermalPads[off + 8] = tp.bridgeHalfW;
+        packedThermalPads[off + 9] = toZonePadShapeCode(tp.shape);
+      }
+
+      let seedCells: Int32Array | undefined;
+      if (hasSameNetAnchorOnLayer && options?.keepIslands !== true) {
+        const seedSet = new Set<number>();
+        const clampCol = (x: number): number => Math.max(0, Math.min(nx - 1, Math.floor((x - minX) / stepX)));
+        const clampRow = (y: number): number => Math.max(0, Math.min(ny - 1, Math.floor((y - minY) / stepY)));
 
         for (const ap of allAnchorPads) {
-          if (!inBBox(x, y, ap.bbox)) continue;
-          const [lx, ly] = worldToPadLocal(x, y, ap);
-          if (padLocalSignedDistance(lx, ly, ap) <= anchorPadTol) {
-            anchored = true;
+          const cMin = clampCol(ap.bbox.minX - anchorPadTol);
+          const cMax = clampCol(ap.bbox.maxX + anchorPadTol);
+          const rMin = clampRow(ap.bbox.minY - anchorPadTol);
+          const rMax = clampRow(ap.bbox.maxY + anchorPadTol);
+          for (let r = rMin; r <= rMax; r++) {
+            const y = minY + (r + 0.5) * stepY;
+            const rowOff = r * nx;
+            for (let c = cMin; c <= cMax; c++) {
+              const x = minX + (c + 0.5) * stepX;
+              const [lx, ly] = worldToPadLocal(x, y, ap);
+              if (padLocalSignedDistance(lx, ly, ap) <= anchorPadTol) {
+                seedSet.add(rowOff + c);
+              }
+            }
+          }
+        }
+
+        for (const sv of sameNetVias) {
+          const tolR = sv.radius + anchorPadTol;
+          const cMin = clampCol(sv.x - tolR);
+          const cMax = clampCol(sv.x + tolR);
+          const rMin = clampRow(sv.y - tolR);
+          const rMax = clampRow(sv.y + tolR);
+          for (let r = rMin; r <= rMax; r++) {
+            const y = minY + (r + 0.5) * stepY;
+            const rowOff = r * nx;
+            for (let c = cMin; c <= cMax; c++) {
+              const x = minX + (c + 0.5) * stepX;
+              if (Math.hypot(x - sv.x, y - sv.y) <= tolR) {
+                seedSet.add(rowOff + c);
+              }
+            }
+          }
+        }
+
+        for (const ss of sameNetSegments) {
+          const cMin = clampCol(ss.bbox.minX - anchorPadTol);
+          const cMax = clampCol(ss.bbox.maxX + anchorPadTol);
+          const rMin = clampRow(ss.bbox.minY - anchorPadTol);
+          const rMax = clampRow(ss.bbox.maxY + anchorPadTol);
+          for (let r = rMin; r <= rMax; r++) {
+            const y = minY + (r + 0.5) * stepY;
+            const rowOff = r * nx;
+            for (let c = cMin; c <= cMax; c++) {
+              const x = minX + (c + 0.5) * stepX;
+              if (distToPreparedSegment(x, y, ss) <= ss.halfWidth + anchorPadTol) {
+                seedSet.add(rowOff + c);
+              }
+            }
+          }
+        }
+
+        if (seedSet.size > 0) {
+          seedCells = Int32Array.from(seedSet);
+        }
+      }
+
+      const wasmRes = wasmEcadZoneFillRasterize({
+        nx,
+        ny,
+        minX,
+        minY,
+        stepX,
+        stepY,
+        zoneVertices,
+        outlineVertices: clipToOutline ? board.outline : undefined,
+        exclusions: wasmExclusions.length > 0 ? wasmExclusions : undefined,
+        segments: packedSegments.length > 0 ? packedSegments : undefined,
+        pads: packedPads.length > 0 ? packedPads : undefined,
+        thermalPads: packedThermalPads.length > 0 ? packedThermalPads : undefined,
+        labelComponents: true,
+        seedCells,
+      });
+
+      if (wasmRes.componentIds && wasmRes.componentCounts && wasmRes.componentAnchored) {
+        numComponents = wasmRes.numComponents ?? 0;
+        compIds = wasmRes.componentIds;
+        compCellCounts = wasmRes.componentCounts;
+        compAnchored = wasmRes.componentAnchored;
+      }
+    } catch {
+      // Fall back to pure-TypeScript rasterizer and BFS below
+    }
+  }
+
+  if (compIds === null || compCellCounts === null || compAnchored === null) {
+    const grid = new Uint8Array(totalCells);
+
+    for (let r = 0; r < ny; r++) {
+      const y = minY + (r + 0.5) * stepY;
+      const rowOff = r * nx;
+      for (let c = 0; c < nx; c++) {
+        const x = minX + (c + 0.5) * stepX;
+
+        if (!pointInPolygon(x, y, zoneVertices)) continue;
+        if (clipToOutline && !pointInPolygon(x, y, board.outline)) continue;
+        if (holes.length > 0 && holes.some((h) => h.length >= 3 && pointInPolygon(x, y, h))) continue;
+
+        let blocked = false;
+        for (const kz of keepouts) {
+          if (inBBox(x, y, kz.bbox) && pointInPolygon(x, y, kz.vertices)) {
+            blocked = true;
             break;
           }
         }
-        if (!anchored) {
-          for (const sv of sameNetVias) {
-            if (Math.hypot(x - sv.x, y - sv.y) <= sv.radius + anchorPadTol) {
-              anchored = true;
-              break;
-            }
-          }
-        }
-        if (!anchored) {
-          for (const ss of sameNetSegments) {
-            if (distToPreparedSegment(x, y, ss) <= ss.halfWidth + anchorPadTol) {
-              anchored = true;
-              break;
-            }
-          }
-        }
-      }
+        if (blocked) continue;
 
-      if (c + 1 < nx) {
-        const nb = cur + 1;
-        if (grid[nb] === 1 && compIds[nb] === -1) {
-          compIds[nb] = cid;
-          queue[tail++] = nb;
+        for (const ex of exclusions) {
+          if (pointBlockedByExclusion(x, y, ex)) {
+            blocked = true;
+            break;
+          }
         }
-      }
-      if (c > 0) {
-        const nb = cur - 1;
-        if (grid[nb] === 1 && compIds[nb] === -1) {
-          compIds[nb] = cid;
-          queue[tail++] = nb;
+        if (blocked) continue;
+
+        for (const fp of foreignPads) {
+          if (!inBBox(x, y, fp.bbox)) continue;
+          const [lx, ly] = worldToPadLocal(x, y, fp);
+          if (padLocalSignedDistance(lx, ly, fp) <= fp.clearance) {
+            blocked = true;
+            break;
+          }
         }
-      }
-      if (r + 1 < ny) {
-        const nb = cur + nx;
-        if (grid[nb] === 1 && compIds[nb] === -1) {
-          compIds[nb] = cid;
-          queue[tail++] = nb;
+        if (blocked) continue;
+
+        for (const fv of foreignVias) {
+          if (!inBBox(x, y, fv.bbox)) continue;
+          if (Math.hypot(x - fv.x, y - fv.y) <= fv.radius + fv.clearance) {
+            blocked = true;
+            break;
+          }
         }
-      }
-      if (r > 0) {
-        const nb = cur - nx;
-        if (grid[nb] === 1 && compIds[nb] === -1) {
-          compIds[nb] = cid;
-          queue[tail++] = nb;
+        if (blocked) continue;
+
+        for (const fs of foreignSegments) {
+          if (!inBBox(x, y, fs.bbox)) continue;
+          if (distToPreparedSegment(x, y, fs) <= fs.halfWidth + fs.clearance) {
+            blocked = true;
+            break;
+          }
         }
+        if (blocked) continue;
+
+        for (const tp of thermalPads) {
+          if (!inBBox(x, y, tp.bbox)) continue;
+          const [lx, ly] = worldToPadLocal(x, y, tp);
+          const dist = padLocalSignedDistance(lx, ly, tp);
+          if (dist > 0 && dist <= tp.thermalGap) {
+            if (isOnThermalSpoke(lx, ly, tp.bridgeHalfW) === -1) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (blocked) continue;
+
+        grid[rowOff + c] = 1;
       }
     }
 
-    compCellCounts.push(count);
-    compAnchored.push(anchored);
+    // 4-connected component labeling + anchor / island removal
+    const tsCompIds = new Int32Array(totalCells).fill(-1);
+    const tsCompCellCounts: number[] = [];
+    const tsCompAnchored: boolean[] = [];
+    const queue = new Int32Array(totalCells);
+
+    for (let i = 0; i < totalCells; i++) {
+      if (grid[i] !== 1 || tsCompIds[i] !== -1) continue;
+      const cid = numComponents++;
+      let count = 0;
+      let anchored = false;
+
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = i;
+      tsCompIds[i] = cid;
+
+      while (head < tail) {
+        const cur = queue[head++]!;
+        count++;
+        const r = Math.floor(cur / nx);
+        const c = cur % nx;
+
+        if (!anchored && hasSameNetAnchorOnLayer) {
+          const x = minX + (c + 0.5) * stepX;
+          const y = minY + (r + 0.5) * stepY;
+
+          for (const ap of allAnchorPads) {
+            if (!inBBox(x, y, ap.bbox)) continue;
+            const [lx, ly] = worldToPadLocal(x, y, ap);
+            if (padLocalSignedDistance(lx, ly, ap) <= anchorPadTol) {
+              anchored = true;
+              break;
+            }
+          }
+          if (!anchored) {
+            for (const sv of sameNetVias) {
+              if (Math.hypot(x - sv.x, y - sv.y) <= sv.radius + anchorPadTol) {
+                anchored = true;
+                break;
+              }
+            }
+          }
+          if (!anchored) {
+            for (const ss of sameNetSegments) {
+              if (distToPreparedSegment(x, y, ss) <= ss.halfWidth + anchorPadTol) {
+                anchored = true;
+                break;
+              }
+            }
+          }
+        }
+
+        if (c + 1 < nx) {
+          const nb = cur + 1;
+          if (grid[nb] === 1 && tsCompIds[nb] === -1) {
+            tsCompIds[nb] = cid;
+            queue[tail++] = nb;
+          }
+        }
+        if (c > 0) {
+          const nb = cur - 1;
+          if (grid[nb] === 1 && tsCompIds[nb] === -1) {
+            tsCompIds[nb] = cid;
+            queue[tail++] = nb;
+          }
+        }
+        if (r + 1 < ny) {
+          const nb = cur + nx;
+          if (grid[nb] === 1 && tsCompIds[nb] === -1) {
+            tsCompIds[nb] = cid;
+            queue[tail++] = nb;
+          }
+        }
+        if (r > 0) {
+          const nb = cur - nx;
+          if (grid[nb] === 1 && tsCompIds[nb] === -1) {
+            tsCompIds[nb] = cid;
+            queue[tail++] = nb;
+          }
+        }
+      }
+
+      tsCompCellCounts.push(count);
+      tsCompAnchored.push(anchored);
+    }
+
+    compIds = tsCompIds;
+    compCellCounts = tsCompCellCounts;
+    compAnchored = tsCompAnchored;
   }
 
   const keepIslands = options?.keepIslands === true;
@@ -1080,7 +1392,7 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
   }
 
   // Extract hole-free simple boundary polygons per kept component
-  const filledPolygons: Array<Array<[number, number]>> = [];
+  const solidPolygons: Array<Array<[number, number]>> = [];
   for (let cid = 0; cid < numComponents; cid++) {
     if (keepComponent[cid] !== 1) continue;
     const compMask = new Uint8Array(totalCells);
@@ -1089,11 +1401,32 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
     }
     const polys = maskToSimplePolygons(compMask, nx, ny, minX, minY, stepX, stepY);
     for (const poly of polys) {
-      filledPolygons.push(poly);
+      solidPolygons.push(poly);
     }
   }
 
-  const filledAreaMm2 = keptCellCount * stepX * stepY;
+  let filledPolygons = solidPolygons;
+  let filledAreaMm2 = keptCellCount * stepX * stepY;
+
+  if (options?.hatchPitchMm !== undefined && options.hatchPitchMm > 0) {
+    const pitchMm = options.hatchPitchMm;
+    const widthMm = Math.max(0.05, Math.min(pitchMm, options.hatchWidthMm ?? pitchMm * 0.5));
+    const angleDeg = options.hatchAngleDeg ?? 45;
+    if (widthMm < pitchMm - 1e-6) {
+      const hatched: Array<Array<[number, number]>> = [];
+      let hatchedArea = 0;
+      for (const poly of solidPolygons) {
+        const strips = generateHatchedPolygons(poly, pitchMm, widthMm, angleDeg);
+        for (const s of strips) {
+          hatched.push(s);
+          hatchedArea += polygonArea2D(s);
+        }
+      }
+      filledPolygons = hatched;
+      filledAreaMm2 = hatchedArea;
+    }
+  }
+
   const updatedZone: KiCadZone = {
     ...zone,
     filledPolygons: filledPolygons.map((vertices) => ({
@@ -1105,6 +1438,7 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
   return {
     zone: updatedZone,
     filledPolygons,
+    solidPolygons,
     removedIslandCount,
     thermalSpokeCount,
     filledAreaMm2,
@@ -1112,19 +1446,88 @@ export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: Zone
 }
 
 /**
+ * Pours a single KiCad copper zone on its target layer, applying board-outline
+ * clipping, foreign-net clearances, keepouts, thermal-relief spokes, island
+ * removal, corner chamfering, hatched fills, and simple polygon extraction.
+ */
+export function pourKiCadZone(board: KiCadBoard, zone: KiCadZone, options?: ZonePourOptions): KiCadZoneFillResult {
+  const res = pourKiCadZoneInternal(board, zone, options);
+  return {
+    zone: res.zone,
+    filledPolygons: res.filledPolygons,
+    removedIslandCount: res.removedIslandCount,
+    thermalSpokeCount: res.thermalSpokeCount,
+    filledAreaMm2: res.filledAreaMm2,
+  };
+}
+
+/**
  * Shallow-clones `board` and fills every copper zone (`layer` ending in `.Cu`
- * with at least 3 outline vertices) using `pourKiCadZone`.
+ * with at least 3 outline vertices), honoring zone priority order on each
+ * layer so higher-priority zones carve out lower-priority zones.
  */
 export function pourBoardCopperZones(board: KiCadBoard, options?: ZonePourOptions): KiCadBoard {
-  const zones = board.zones.map((zone) => {
-    if (!zone.layer.endsWith(".Cu") || zone.vertices.length < 3) {
-      return zone;
+  const outZones: KiCadZone[] = [...board.zones];
+  const respectPriorities = options?.respectPriorities !== false;
+
+  const copperIndices = board.zones
+    .map((zone, index) => ({
+      index,
+      zone,
+      priority: (zone as KiCadZoneExt).priority ?? 0,
+    }))
+    .filter((item) => item.zone.layer.endsWith(".Cu") && item.zone.vertices.length >= 3);
+
+  if (respectPriorities) {
+    copperIndices.sort((a, b) => {
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      return a.index - b.index;
+    });
+  }
+
+  const pouredByLayer = new Map<
+    string,
+    Array<{ netId: number; netName: string; clearance: number; polygons: Array<Array<[number, number]>> }>
+  >();
+
+  for (const item of copperIndices) {
+    const zone = item.zone;
+    const zoneClearance = Math.max(0, options?.clearanceMm ?? zone.clearance ?? DEFAULT_CLEARANCE_MM);
+    const higherZones = pouredByLayer.get(zone.layer) ?? [];
+    const priorityExclusions: PreparedExclusion[] = [];
+
+    if (respectPriorities) {
+      for (const hp of higherZones) {
+        const sameNet = isSameNet(zone, hp.netId, hp.netName);
+        const exclClearance = sameNet ? 0 : Math.max(zoneClearance, hp.clearance);
+        for (const poly of hp.polygons) {
+          if (poly.length >= 3) {
+            priorityExclusions.push(buildPreparedExclusion(poly, exclClearance));
+          }
+        }
+      }
     }
-    return pourKiCadZone(board, zone, options).zone;
-  });
+
+    const res = pourKiCadZoneInternal(board, zone, options, priorityExclusions);
+    outZones[item.index] = res.zone;
+
+    if (res.solidPolygons.length > 0) {
+      let layerList = pouredByLayer.get(zone.layer);
+      if (!layerList) {
+        layerList = [];
+        pouredByLayer.set(zone.layer, layerList);
+      }
+      layerList.push({
+        netId: zone.netId,
+        netName: zone.netName,
+        clearance: zoneClearance,
+        polygons: res.solidPolygons,
+      });
+    }
+  }
 
   return {
     ...board,
-    zones,
+    zones: outZones,
   };
 }

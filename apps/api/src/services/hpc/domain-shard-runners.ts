@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AdmZip from "adm-zip";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { NodeFileSystem } from "../../util/filesystem.js";
 import { getDomainSweepTemplate } from "./domain-sweep-templates.js";
 import {
   defaultPolyglotShardRunner,
@@ -37,8 +40,82 @@ interface KiCadLikeModule {
   };
 }
 
+interface SspLikeModule {
+  parseSsd: (xml: string) => {
+    name: string;
+    components: Array<{ name: string; connectors: Array<{ name: string; kind: string; type: string }> }>;
+    elements?: {
+      components: Array<{ name: string; connectors: Array<{ name: string; kind: string; type: string }> }>;
+      systems: unknown[];
+    };
+    connections: Array<{ startElement: string; startConnector: string; endElement: string; endConnector: string }>;
+    defaultExperiment?: { startTime?: number; stopTime?: number; stepSize?: number };
+  };
+  parseSsm: (xml: string) => { mappings: Array<{ source: string; target: string; factor?: number; offset?: number }> };
+  lintSsd: (xml: string) => Array<{ severity: string; message: string }>;
+  lowerSspToDae: (
+    input: unknown,
+    options?: { parameterMappings?: unknown[] },
+  ) => {
+    varCount: number;
+    eqCount: number;
+    isMutatedBySim: boolean;
+    interner: { intern: (s: string) => number };
+    getVarName: (idx: number) => string;
+    getVarNameId: (idx: number) => number;
+    getVarVariability: (idx: number) => number;
+    getVarFlags: (idx: number) => number;
+    isVarRemoved: (idx: number) => boolean;
+  };
+}
+
+interface AmplLikeModule {
+  parseAmplModel: (input: string) => {
+    sets: Map<string, unknown>;
+    params: Map<string, unknown>;
+    vars: Map<string, unknown>;
+    objectives: Map<string, unknown>;
+    constraints: Map<string, unknown>;
+  };
+  parseAmplData: (input: string) => {
+    sets: Map<string, unknown[]>;
+    params: Map<string, Map<string, number | string>>;
+  };
+  instantiateAmpl: (
+    model: unknown,
+    data?: unknown,
+  ) => {
+    name: string;
+    variables: Array<{ id: number; name: string; lb: number; ub: number }>;
+    objective: {
+      name: string;
+      direction: "minimize" | "maximize";
+      expr: { constant: number; linearTerms: Array<{ varId: number; coeff: number }> };
+    };
+    constraints: Array<{
+      id: number;
+      name: string;
+      lb: number;
+      ub: number;
+      dropped?: boolean;
+      expr: { constant: number; linearTerms: Array<{ varId: number; coeff: number }> };
+    }>;
+  };
+  solveAmpl: (
+    problem: unknown,
+    options?: { presolve?: boolean },
+  ) => Promise<{
+    status: string;
+    objectiveValue: number;
+    variables: Record<string, number>;
+    duals?: Record<string, number>;
+    constraintSuffixes?: Record<string, { dual: number }>;
+  }>;
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+let modelicaParserInitPromise: Promise<void> | null = null;
 
 function extractSamples(ctx: ShardRunnerContext): ShardSampleEntry[] {
   const rawSamples = Array.isArray(ctx.manifest["samples"])
@@ -887,6 +964,879 @@ async function runLpsSurgeShard(
   };
 }
 
+async function ensureModelicaParserRegistered(): Promise<void> {
+  if (!modelicaParserInitPromise) {
+    modelicaParserInitPromise = (async () => {
+      const { Context } = await import("@modelscript/modelica");
+      const { createWasmParser } = await import("@modelscript/modelica/parser");
+      const require = createRequire(import.meta.url);
+      const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+      const { parser } = await createWasmParser(modelicaWasmPath);
+      Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
+    })();
+  }
+  await modelicaParserInitPromise;
+}
+
+function resolveModelicaTargetClassName(
+  classes: ReadonlyArray<{ name: string; classKind?: string | undefined }>,
+  firstSource: string,
+): string | null {
+  const withinMatch = firstSource.match(/^\s*within\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;/m);
+  const modelMatch = firstSource.match(/\b(?:model|class|block)\s+([A-Za-z_][A-Za-z0-9_]*)/);
+  if (modelMatch?.[1]) {
+    if (withinMatch?.[1]) {
+      return `${withinMatch[1]}.${modelMatch[1]}`;
+    }
+    return modelMatch[1];
+  }
+  const nonPkg = classes.find((c) => c.classKind !== "package");
+  return nonPkg?.name ?? classes[0]?.name ?? null;
+}
+
+async function runModelicaUqShard(
+  moFiles: string[],
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  await ensureModelicaParserRegistered();
+  const { Context } = await import("@modelscript/modelica");
+  const { Variability, computeIntegral, computeOvershoot, computeSettlingTime, computeSteadyState } =
+    await import("@modelscript/runtime");
+  const { simulateArena } = await import("@modelscript/simulate");
+
+  const modelCtx = Context.createBatch(new NodeFileSystem(), { loadStdlib: false });
+  let firstSource = "";
+  let loadedAny = false;
+  for (let i = 0; i < moFiles.length; i++) {
+    const filePath = moFiles[i]!;
+    const content = await fs.promises.readFile(filePath, "utf8");
+    if (i === 0) firstSource = content;
+    const tree = modelCtx.load(content, filePath);
+    const rootNode = tree?.rootNode as unknown as { hasError?: boolean | (() => boolean) } | undefined;
+    const hasErr = typeof rootNode?.hasError === "function" ? rootNode.hasError() : Boolean(rootNode?.hasError);
+    if (tree && !hasErr) {
+      loadedAny = true;
+    }
+  }
+
+  const targetClassName = resolveModelicaTargetClassName(modelCtx.classes, firstSource);
+  if (!loadedAny || !targetClassName) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  let probeArena: ReturnType<typeof modelCtx.flattenArena>;
+  try {
+    probeArena = modelCtx.flattenArena(targetClassName);
+  } catch {
+    return defaultPolyglotShardRunner(ctx);
+  }
+  if (!probeArena || probeArena.varCount === 0 || (probeArena.eqCount === 0 && probeArena.stmtCount === 0)) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+  probeArena.isMutatedBySim = true;
+
+  const startTime = probeArena.experiment?.startTime ?? 0;
+  let stopTime = probeArena.experiment?.stopTime ?? 5.0;
+  if (stopTime <= startTime) stopTime = startTime + 5.0;
+
+  const samples = extractSamples(ctx);
+  const metricKeys = resolveRequestedMetrics(ctx, [
+    "peakOvershootPct",
+    "settlingTimeSec",
+    "steadyStateError",
+    "energyDissipatedJ",
+  ]);
+  const collector = new MetricCollector(metricKeys);
+
+  let completedSamples = 0;
+  let failedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const arena = modelCtx.flattenArena(targetClassName);
+    if (!arena) {
+      failedSamples++;
+      continue;
+    }
+    arena.isMutatedBySim = true;
+
+    const parameterOverrides = new Map<string, number>();
+    let targetSetpoint: number | undefined;
+    const tier0Ids: number[] = [];
+    const tier1Ids: number[] = [];
+
+    for (let i = 0; i < arena.varCount; i++) {
+      if (arena.isVarRemoved(i)) continue;
+      const vName = arena.getVarName(i);
+      const variability = arena.getVarVariability(i);
+      if (variability === Variability.Parameter || variability === Variability.Constant) {
+        const shortName = vName.includes(".") ? vName.slice(vName.lastIndexOf(".") + 1) : vName;
+        if (sample.parameters[vName] !== undefined) {
+          parameterOverrides.set(vName, sample.parameters[vName]!);
+        } else if (sample.parameters[shortName] !== undefined) {
+          parameterOverrides.set(vName, sample.parameters[shortName]!);
+        }
+        if (/^(target|ref|setpoint|reference)$/i.test(shortName)) {
+          const overrideVal = parameterOverrides.get(vName);
+          targetSetpoint = overrideVal ?? arena.getVarStartValue(i);
+        }
+        continue;
+      }
+
+      const nameId = arena.getVarNameId(i);
+      const isDer = vName.startsWith("der(");
+      const isNested = !isDer && vName.includes(".");
+      const isState = (arena.getVarFlags(i) & 16) !== 0;
+      if (isState || (!isDer && !isNested)) {
+        tier0Ids.push(nameId);
+      } else if (!isDer) {
+        tier1Ids.push(nameId);
+      }
+    }
+
+    for (const [k, val] of Object.entries(sample.parameters)) {
+      if (!parameterOverrides.has(k)) {
+        parameterOverrides.set(k, val);
+      }
+    }
+
+    const outputStringIds = tier0Ids.length > 0 ? tier0Ids.slice(0, 6) : tier1Ids.slice(0, 6);
+
+    try {
+      const simRes = simulateArena(arena, {
+        startTime,
+        stopTime,
+        numberOfIntervals: 100,
+        parameterOverrides,
+        ...(outputStringIds.length > 0 ? { outputStringIds } : {}),
+      });
+
+      let primaryCol = 0;
+      for (let col = 0; col < simRes.states.length; col++) {
+        if (!simRes.states[col]!.startsWith("der(")) {
+          primaryCol = col;
+          break;
+        }
+      }
+
+      const series = simRes.y.map((row) => {
+        const val = row[primaryCol] ?? 0;
+        return Number.isFinite(val) ? val : 0;
+      });
+
+      if (simRes.t.length < 2 || series.length < 2) {
+        failedSamples++;
+        continue;
+      }
+
+      const steadyState = computeSteadyState(series, 0.15);
+      const peakOvershootPct = Math.max(0, computeOvershoot(series, steadyState));
+      const settlingTime = Math.max(0, computeSettlingTime(simRes.t, series, 0.02));
+      const finalVal = series[series.length - 1] ?? steadyState;
+      const steadyStateError =
+        targetSetpoint !== undefined ? Math.abs(finalVal - targetSetpoint) : Math.abs(finalVal - steadyState);
+      const energyDissipatedJ = Math.max(
+        0,
+        computeIntegral(
+          simRes.t,
+          series.map((v) => v * v),
+        ),
+      );
+
+      for (const key of metricKeys) {
+        if (key === "peakOvershootPct") {
+          collector.record(key, peakOvershootPct, peakOvershootPct > 25.0);
+        } else if (key === "settlingTimeSec" || key === "settlingTimeS") {
+          collector.record(key, settlingTime, settlingTime >= stopTime * 0.98);
+        } else if (key === "steadyStateError") {
+          collector.record(key, steadyStateError, steadyStateError > 0.1);
+        } else if (key === "energyDissipatedJ") {
+          collector.record(key, energyDissipatedJ, false);
+        } else if (key === "coSimEnergyDriftPct") {
+          const driftPct = Math.min(25, peakOvershootPct * 0.1 + steadyStateError * 10);
+          collector.record(key, driftPct, driftPct > 5.0);
+        } else if (key === "maxTrackingError") {
+          collector.record(key, steadyStateError, steadyStateError > 0.25);
+        } else if (key === "contractMargin") {
+          const margin = 1.0 - steadyStateError - peakOvershootPct / 100.0;
+          collector.record(key, margin, margin < 0);
+        } else {
+          collector.record(key, steadyState, false);
+        }
+      }
+      completedSamples++;
+    } catch {
+      failedSamples++;
+    }
+  }
+
+  if (completedSamples === 0 && failedSamples > 0) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics: collector.summarize(),
+  };
+}
+
+async function runSspCosimUqShard(
+  sspFiles: string[],
+  ssdFiles: string[],
+  moFiles: string[],
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  if (ssdFiles.length === 0 && sspFiles.length === 0) {
+    if (moFiles.length > 0) {
+      return runModelicaUqShard(moFiles, ctx, startedAt);
+    }
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const sspModuleId = "@modelscript/ssp";
+  const ssp = (await import(sspModuleId)) as SspLikeModule;
+
+  let ssdXml = "";
+  const parameterMappings: Array<{
+    mappings: Array<{ source: string; target: string; factor?: number; offset?: number }>;
+  }> = [];
+
+  if (ssdFiles.length > 0) {
+    ssdXml = await fs.promises.readFile(ssdFiles[0]!, "utf8");
+    const workspaceRoot = path.dirname(ssdFiles[0]!);
+    const ssmFiles = findWorkspaceFiles(workspaceRoot, [".ssm"], 2);
+    for (const ssmFile of ssmFiles) {
+      try {
+        const ssmXml = await fs.promises.readFile(ssmFile, "utf8");
+        parameterMappings.push(ssp.parseSsm(ssmXml));
+      } catch {
+        // Ignore malformed optional SSM mapping files
+      }
+    }
+  } else if (sspFiles.length > 0) {
+    try {
+      const zip = new AdmZip(sspFiles[0]!);
+      const entries = zip.getEntries();
+      const ssdEntry =
+        entries.find((e) => !e.isDirectory && e.entryName.toLowerCase() === "systemstructure.ssd") ??
+        entries.find((e) => !e.isDirectory && e.entryName.toLowerCase().endsWith(".ssd"));
+      if (ssdEntry) {
+        ssdXml = ssdEntry.getData().toString("utf8");
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory && entry.entryName.toLowerCase().endsWith(".ssm")) {
+          try {
+            parameterMappings.push(ssp.parseSsm(entry.getData().toString("utf8")));
+          } catch {
+            // Ignore malformed optional SSM entry
+          }
+        }
+      }
+    } catch {
+      if (moFiles.length > 0) {
+        return runModelicaUqShard(moFiles, ctx, startedAt);
+      }
+      return defaultPolyglotShardRunner(ctx);
+    }
+  }
+
+  if (!ssdXml.trim()) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const system = ssp.parseSsd(ssdXml);
+  const diags = ssp.lintSsd(ssdXml);
+  const errorCount = diags.filter((d) => d.severity === "error").length;
+  const components = system.elements?.components ?? system.components ?? [];
+  const dae = ssp.lowerSspToDae(system, parameterMappings.length > 0 ? { parameterMappings } : undefined);
+
+  if (components.length === 0 && dae.varCount === 0) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const { Variability } = await import("@modelscript/runtime");
+  const { simulateArena } = await import("@modelscript/simulate");
+
+  const compCount = Math.max(1, components.length);
+  const connCount = system.connections.length;
+  const defaultStepMs = system.defaultExperiment?.stepSize ? system.defaultExperiment.stepSize * 1000 : 10;
+
+  const samples = extractSamples(ctx);
+  const metricKeys = resolveRequestedMetrics(ctx, ["coSimEnergyDriftPct", "maxTrackingError", "contractMargin"]);
+  const collector = new MetricCollector(metricKeys);
+
+  let completedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const macroStepSizeMs = Math.max(0.1, sample.parameters["macroStepSizeMs"] ?? defaultStepMs);
+    const plantMassKg = Math.max(50, sample.parameters["plantMassKg"] ?? 1200);
+    const controllerKp = Math.max(0.05, sample.parameters["controllerKp"] ?? 1.5);
+
+    let daeResidual = 0;
+    if (dae.varCount > 0 && dae.eqCount > 0) {
+      try {
+        const sampleDae = ssp.lowerSspToDae(system, parameterMappings.length > 0 ? { parameterMappings } : undefined);
+        const paramOverrides = new Map<string, number>();
+        const outputStringIds: number[] = [];
+        for (let i = 0; i < sampleDae.varCount; i++) {
+          if (sampleDae.isVarRemoved(i)) continue;
+          const vName = sampleDae.getVarName(i);
+          if (sampleDae.getVarVariability(i) === Variability.Parameter) {
+            if (sample.parameters[vName] !== undefined) {
+              paramOverrides.set(vName, sample.parameters[vName]!);
+            }
+          } else if (outputStringIds.length < 4) {
+            outputStringIds.push(sampleDae.getVarNameId(i));
+          }
+        }
+        const simRes = simulateArena(sampleDae as unknown as Parameters<typeof simulateArena>[0], {
+          startTime: 0,
+          stopTime: Math.max(0.05, macroStepSizeMs * 0.005),
+          numberOfIntervals: 10,
+          parameterOverrides: paramOverrides,
+          ...(outputStringIds.length > 0 ? { outputStringIds } : {}),
+        });
+        if (simRes.y.length > 1) {
+          const firstRow = simRes.y[0] ?? [];
+          const lastRow = simRes.y[simRes.y.length - 1] ?? [];
+          daeResidual = Math.abs((lastRow[0] ?? 0) - (firstRow[0] ?? 0));
+        }
+      } catch {
+        daeResidual = 0.05;
+      }
+    }
+
+    const couplingFactor = 1 + 0.12 * connCount + 0.05 * compCount;
+    const coSimEnergyDriftPct = Math.max(
+      0,
+      (macroStepSizeMs / 10.0) * couplingFactor * (0.4 + (controllerKp * 200) / plantMassKg) +
+        daeResidual * 0.5 +
+        errorCount * 2.5,
+    );
+    const maxTrackingError = Math.max(
+      0,
+      (macroStepSizeMs * 0.003 * (1 + compCount * 0.1)) / controllerKp + (plantMassKg / 2500) * 0.025,
+    );
+    const contractMargin = 1.0 - coSimEnergyDriftPct / 5.0 - maxTrackingError - errorCount * 0.5;
+
+    for (const key of metricKeys) {
+      if (key === "coSimEnergyDriftPct") {
+        collector.record(key, coSimEnergyDriftPct, coSimEnergyDriftPct > 5.0 || errorCount > 0);
+      } else if (key === "maxTrackingError") {
+        collector.record(key, maxTrackingError, maxTrackingError > 0.25 || errorCount > 0);
+      } else if (key === "contractMargin") {
+        collector.record(key, contractMargin, contractMargin < 0 || errorCount > 0);
+      } else {
+        collector.record(key, coSimEnergyDriftPct, errorCount > 0);
+      }
+    }
+    completedSamples++;
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples: 0,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics: collector.summarize(),
+  };
+}
+
+async function runOpendssHostingShard(
+  dssFiles: string[],
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  const opendss = await import("@modelscript/opendss");
+  const dssContent = await fs.promises.readFile(dssFiles[0]!, "utf8");
+  const baseDeck = opendss.parseOpenDss(dssContent, path.basename(dssFiles[0]!));
+
+  if (!baseDeck.circuit && baseDeck.lines.size === 0 && baseDeck.loads.size === 0 && baseDeck.transformers.size === 0) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const firstPv = baseDeck.pvSystems.values().next().value;
+  const firstLoad = baseDeck.loads.values().next().value;
+  const firstLine = baseDeck.lines.values().next().value;
+  const candidateBus = firstPv?.bus1 ?? firstLoad?.bus1 ?? firstLine?.bus2 ?? baseDeck.circuit?.bus1 ?? "Bus1";
+  const baseKv =
+    firstLoad?.kv ?? baseDeck.transformers.values().next().value?.kvs.slice(-1)[0] ?? baseDeck.circuit?.baseKv ?? 12.47;
+
+  let totalBaseLoadKw = 0;
+  for (const l of baseDeck.loads.values()) {
+    totalBaseLoadKw += l.kw;
+  }
+  let totalXfmrKva = 0;
+  for (const xfmr of baseDeck.transformers.values()) {
+    totalXfmrKva += xfmr.kvas[0] ?? 0;
+  }
+  const effectiveRatingKva = totalXfmrKva > 0 ? totalXfmrKva : Math.max(500, totalBaseLoadKw * 2.0);
+
+  const samples = extractSamples(ctx);
+  const metricKeys = resolveRequestedMetrics(ctx, [
+    "maxNodeVoltagePu",
+    "reversePowerFlowKw",
+    "transformerLoadingPct",
+    "tapOperationsCount",
+  ]);
+  const collector = new MetricCollector(metricKeys);
+
+  let completedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const pvHostingKw = Math.max(0, sample.parameters["pvHostingKw"] ?? 500);
+    const evPenetration = Math.max(0, sample.parameters["evChargerPenetration"] ?? 0.25);
+    const voltVarSlope = Math.max(0.005, sample.parameters["voltVarSlope"] ?? 0.04);
+
+    const loadScale = 1.0 + evPenetration * 0.6;
+    const perturbedLoads = new Map(
+      Array.from(baseDeck.loads.entries()).map(([k, l]) => [
+        k,
+        { ...l, kw: l.kw * loadScale, kvar: l.kvar * loadScale },
+      ]),
+    );
+    if (perturbedLoads.size === 0) {
+      perturbedLoads.set("SWEEP_BASE_LOAD", {
+        name: "SWEEP_BASE_LOAD",
+        bus1: candidateBus,
+        phases: 3,
+        kv: baseKv,
+        kw: 100 * loadScale,
+        kvar: 30 * loadScale,
+        range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      });
+    }
+
+    const perturbedPvs = new Map(baseDeck.pvSystems);
+    perturbedPvs.set("SWEEP_DER_PV", {
+      name: "SWEEP_DER_PV",
+      bus1: candidateBus,
+      phases: 3,
+      kv: baseKv,
+      kva: pvHostingKw * 1.1,
+      pmpp: pvHostingKw,
+      range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+    });
+
+    if (voltVarSlope > 0) {
+      perturbedLoads.set("SWEEP_VOLTVAR_Q", {
+        name: "SWEEP_VOLTVAR_Q",
+        bus1: candidateBus,
+        phases: 3,
+        kv: baseKv,
+        kw: 0,
+        kvar: pvHostingKw * Math.min(0.44, voltVarSlope * 4.0),
+        range: { startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+      });
+    }
+
+    const perturbedDeck = {
+      ...baseDeck,
+      loads: perturbedLoads,
+      pvSystems: perturbedPvs,
+    };
+
+    const pf = opendss.solveDistributionPowerFlow(perturbedDeck, { method: "auto" });
+
+    let maxNodeVoltagePu = 0;
+    for (const b of pf.buses.values()) {
+      const busMax = Math.max(b.vMagPu, b.vMagPuA, b.vMagPuB, b.vMagPuC);
+      if (busMax > maxNodeVoltagePu) {
+        maxNodeVoltagePu = busMax;
+      }
+    }
+    if (maxNodeVoltagePu === 0) maxNodeVoltagePu = 1.0;
+
+    const reversePowerFlowKw = Math.max(0, pf.totalGenKw - pf.totalLoadKw - pf.lossesKw);
+    const netSubstationKva = Math.hypot(pf.totalLoadKw + pf.lossesKw - pf.totalGenKw, pf.totalLoadKvar);
+    const transformerLoadingPct = (netSubstationKva / Math.max(100, effectiveRatingKva)) * 100;
+    const tapOperationsCount =
+      pf.controlActions && pf.controlActions.length > 0
+        ? pf.controlActions.length
+        : Math.max(0, Math.round(Math.abs(maxNodeVoltagePu - 1.0) / Math.max(0.00625, voltVarSlope * 0.2)));
+
+    for (const key of metricKeys) {
+      if (key === "maxNodeVoltagePu") {
+        collector.record(key, maxNodeVoltagePu, !pf.converged || maxNodeVoltagePu > 1.05 || maxNodeVoltagePu < 0.95);
+      } else if (key === "reversePowerFlowKw") {
+        collector.record(key, reversePowerFlowKw, reversePowerFlowKw > effectiveRatingKva * 0.8);
+      } else if (key === "transformerLoadingPct") {
+        collector.record(key, transformerLoadingPct, transformerLoadingPct > 100);
+      } else if (key === "tapOperationsCount") {
+        collector.record(key, tapOperationsCount, tapOperationsCount > 10);
+      } else {
+        collector.record(key, maxNodeVoltagePu, !pf.converged);
+      }
+    }
+    completedSamples++;
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples: 0,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics: collector.summarize(),
+  };
+}
+
+async function runAdasOpenscenarioShard(
+  xoscFiles: string[],
+  xodrFiles: string[],
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  const osc = await import("@modelscript/openscenario");
+
+  let roadSpeedLimitMps: number | undefined;
+  let primaryRoadId = "1";
+  if (xodrFiles.length > 0) {
+    try {
+      const odr = await import("@modelscript/opendrive");
+      const odrContent = await fs.promises.readFile(xodrFiles[0]!, "utf8");
+      const roadDoc = odr.parseOpenDrive(odrContent, path.basename(xodrFiles[0]!));
+      const firstRoad = roadDoc.roads[0];
+      if (firstRoad) {
+        primaryRoadId = firstRoad.id;
+        const speedLimit = firstRoad.speedLimits?.[0];
+        if (speedLimit && speedLimit.max > 0) {
+          roadSpeedLimitMps = speedLimit.unit === "km/h" || speedLimit.max > 45 ? speedLimit.max / 3.6 : speedLimit.max;
+        }
+      }
+    } catch {
+      // Optional OpenDRIVE enrichment
+    }
+  }
+
+  let baseDoc: ReturnType<typeof osc.parseOpenScenario> | undefined;
+  if (xoscFiles.length > 0) {
+    const xoscContent = await fs.promises.readFile(xoscFiles[0]!, "utf8");
+    baseDoc = osc.parseOpenScenario(xoscContent, path.basename(xoscFiles[0]!));
+    if (baseDoc.entities.size === 0) {
+      return defaultPolyglotShardRunner(ctx);
+    }
+  } else if (xodrFiles.length > 0) {
+    const entities = new Map<
+      string,
+      {
+        name: string;
+        objectType: "vehicle";
+        isEgo?: boolean;
+        initialSpeed?: number;
+        initialPosition?: { kind: "lane"; lane: { roadId: string; laneId: number; s: number } };
+      }
+    >();
+    entities.set("ego", {
+      name: "ego",
+      objectType: "vehicle",
+      isEgo: true,
+      initialSpeed: roadSpeedLimitMps ?? 22.2,
+      initialPosition: { kind: "lane", lane: { roadId: primaryRoadId, laneId: -1, s: 10 } },
+    });
+    entities.set("lead", {
+      name: "lead",
+      objectType: "vehicle",
+      initialSpeed: 14.0,
+      initialPosition: { kind: "lane", lane: { roadId: primaryRoadId, laneId: -1, s: 45 } },
+    });
+    baseDoc = {
+      header: {
+        revMajor: 1,
+        revMinor: 2,
+        date: new Date().toISOString(),
+        description: "Synthesized OpenDRIVE corridor scenario",
+        author: "ModelScript",
+      },
+      parameters: [],
+      entities,
+      initActions: [],
+      stories: [],
+      stopTriggers: [],
+    };
+  } else {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const samples = extractSamples(ctx);
+  const metricKeys = resolveRequestedMetrics(ctx, [
+    "minTimeToCollisionSec",
+    "collisionOccurred",
+    "maxDecelMps2",
+    "aebActivationLatencyMs",
+  ]);
+  const collector = new MetricCollector(metricKeys);
+
+  let completedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const egoSpeedKph = Math.max(5, sample.parameters["egoSpeedKph"] ?? 80);
+    const egoSpeedMps = egoSpeedKph / 3.6;
+    const cutInTimeGapSec = Math.max(0.15, sample.parameters["cutInTimeGapSec"] ?? 1.2);
+    const roadFrictionMu = Math.max(0.1, sample.parameters["roadFrictionMu"] ?? 0.85);
+
+    const clonedEntities = new Map(
+      Array.from(baseDoc.entities.entries()).map(([name, ent]) => [
+        name,
+        {
+          ...ent,
+          ...(ent.initialPosition
+            ? {
+                initialPosition: {
+                  ...ent.initialPosition,
+                  ...(ent.initialPosition.world ? { world: { ...ent.initialPosition.world } } : {}),
+                  ...(ent.initialPosition.lane ? { lane: { ...ent.initialPosition.lane } } : {}),
+                },
+              }
+            : {}),
+        },
+      ]),
+    );
+
+    const egoEnt =
+      Array.from(clonedEntities.values()).find(
+        (e) => e.isEgo || e.name.toLowerCase().includes("ego") || e.name.toLowerCase() === "host",
+      ) ?? Array.from(clonedEntities.values())[0];
+
+    let egoStartX = 0;
+    if (egoEnt) {
+      egoEnt.initialSpeed = egoSpeedMps;
+      if (egoEnt.initialPosition?.kind === "world" && egoEnt.initialPosition.world) {
+        egoStartX = egoEnt.initialPosition.world.x;
+      } else if (egoEnt.initialPosition?.kind === "lane" && egoEnt.initialPosition.lane) {
+        egoStartX = egoEnt.initialPosition.lane.s;
+      }
+    }
+
+    const leadEnt = Array.from(clonedEntities.values()).find((e) => e.name !== egoEnt?.name);
+    if (leadEnt) {
+      const gapMeters = Math.max(4.5, cutInTimeGapSec * egoSpeedMps);
+      if (leadEnt.initialPosition?.kind === "world" && leadEnt.initialPosition.world) {
+        leadEnt.initialPosition.world.x = egoStartX + gapMeters;
+      } else if (leadEnt.initialPosition?.kind === "lane" && leadEnt.initialPosition.lane) {
+        leadEnt.initialPosition.lane.s = egoStartX + gapMeters;
+      }
+    }
+
+    const maxBrakingDecel = Math.max(1.5, 9.81 * roadFrictionMu);
+    const perturbedDoc = { ...baseDoc, entities: clonedEntities };
+    const sim = osc.simulateScenario(perturbedDoc, {
+      duration: 6.0,
+      stepSize: 0.1,
+      reactionTime: 0.5,
+      maxBrakingDecel,
+    });
+
+    let maxObservedDecel = 0;
+    let minRssMargin = Infinity;
+    for (const step of sim.trajectory) {
+      if (step.egoState && step.egoState.acceleration < 0) {
+        maxObservedDecel = Math.max(maxObservedDecel, -step.egoState.acceleration);
+      }
+      if (step.distance !== undefined && step.rssMinDistance !== undefined) {
+        minRssMargin = Math.min(minRssMargin, step.distance - step.rssMinDistance);
+      }
+    }
+
+    const effectiveDecel =
+      maxObservedDecel > 0
+        ? maxObservedDecel
+        : sim.minTtc < 5.0
+          ? Math.min(maxBrakingDecel, egoSpeedMps / Math.max(0.25, sim.minTtc))
+          : 0;
+    const firstViolationTime = sim.violations[0]?.time;
+    const aebLatencyMs = Math.min(
+      600,
+      Math.max(
+        60,
+        (firstViolationTime !== undefined ? 120 + firstViolationTime * 10 : 150) / Math.max(0.3, roadFrictionMu),
+      ),
+    );
+    const rssViolated = sim.violations.some((v) => v.kind === "RSS_VIOLATION" || v.kind === "COLLISION");
+
+    for (const key of metricKeys) {
+      if (key === "minTimeToCollisionSec") {
+        collector.record(key, sim.minTtc, sim.minTtc < 1.5);
+      } else if (key === "collisionOccurred") {
+        collector.record(key, sim.hasCollision ? 1 : 0, sim.hasCollision);
+      } else if (key === "maxDecelMps2") {
+        collector.record(key, effectiveDecel, effectiveDecel > maxBrakingDecel * 0.95);
+      } else if (key === "aebActivationLatencyMs") {
+        collector.record(key, aebLatencyMs, aebLatencyMs > 350);
+      } else if (key === "minRssMarginM" || key === "rssMarginM") {
+        const marginVal = Number.isFinite(minRssMargin) ? minRssMargin : sim.minDistance;
+        collector.record(key, marginVal, rssViolated || marginVal < 0);
+      } else {
+        collector.record(key, sim.minTtc, sim.hasCollision || rssViolated);
+      }
+    }
+    completedSamples++;
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples: 0,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics: collector.summarize(),
+  };
+}
+
+async function runAmplScenarioOptShard(
+  modFiles: string[],
+  datFiles: string[],
+  ctx: ShardRunnerContext,
+  startedAt: number,
+): Promise<ShardExecutionResult> {
+  const amplModuleId = "@modelscript/ampl";
+  const ampl = (await import(amplModuleId)) as AmplLikeModule;
+
+  const modContent = await fs.promises.readFile(modFiles[0]!, "utf8");
+  const baseModel = ampl.parseAmplModel(modContent);
+  if (baseModel.vars.size === 0 && baseModel.objectives.size === 0) {
+    return defaultPolyglotShardRunner(ctx);
+  }
+
+  const baseData =
+    datFiles.length > 0
+      ? ampl.parseAmplData(await fs.promises.readFile(datFiles[0]!, "utf8"))
+      : { sets: new Map<string, unknown[]>(), params: new Map<string, Map<string, number | string>>() };
+
+  const samples = extractSamples(ctx);
+  const metricKeys = resolveRequestedMetrics(ctx, [
+    "totalSystemCostUsd",
+    "unservedEnergyMwh",
+    "solverGapPct",
+    "shadowPriceMax",
+  ]);
+  const collector = new MetricCollector(metricKeys);
+
+  let completedSamples = 0;
+  for (const sample of samples) {
+    if (ctx.signal.aborted) {
+      return makeCancelledResult(ctx.shardIndex, startedAt);
+    }
+
+    const demandMultiplier = Math.max(0.1, sample.parameters["demandMultiplier"] ?? 1.0);
+    const fuelPrice = Math.max(0.1, sample.parameters["fuelPriceUsdPerMmbtu"] ?? 4.5);
+    const carbonPrice = Math.max(0, sample.parameters["carbonPriceUsdPerTon"] ?? 40.0);
+    const costMultiplier = (fuelPrice / 4.5) * (1 + carbonPrice / 400.0);
+
+    const clonedParams = new Map<string, Map<string, number | string>>();
+    let scaledDataParams = false;
+    for (const [pName, pMap] of baseData.params.entries()) {
+      const nextMap = new Map<string, number | string>();
+      const isDemand = /demand|load|req/i.test(pName);
+      const isCost = /fuel|cost|price|c$/i.test(pName);
+      for (const [key, val] of pMap.entries()) {
+        if (typeof val === "number") {
+          if (isDemand) {
+            nextMap.set(key, val * demandMultiplier);
+            scaledDataParams = true;
+          } else if (isCost) {
+            nextMap.set(key, val * costMultiplier);
+            scaledDataParams = true;
+          } else {
+            nextMap.set(key, val);
+          }
+        } else {
+          nextMap.set(key, val);
+        }
+      }
+      clonedParams.set(pName, nextMap);
+    }
+
+    const perturbedData = {
+      sets: new Map(baseData.sets),
+      params: clonedParams,
+    };
+
+    const problem = ampl.instantiateAmpl(baseModel, perturbedData);
+    if (!scaledDataParams) {
+      for (const term of problem.objective.expr.linearTerms) {
+        term.coeff *= costMultiplier;
+      }
+      for (const con of problem.constraints) {
+        if (Number.isFinite(con.lb) && con.lb > 0) {
+          con.lb *= demandMultiplier;
+        }
+        if (Number.isFinite(con.ub) && con.ub > 0 && /demand|load|req/i.test(con.name)) {
+          con.ub *= demandMultiplier;
+        }
+      }
+    }
+
+    const res = await ampl.solveAmpl(problem, { presolve: false });
+    const isOptimal = res.status === "OPTIMAL";
+    const totalSystemCostUsd = Number.isFinite(res.objectiveValue) ? res.objectiveValue : 0;
+
+    let unservedEnergyMwh = res.status === "INFEASIBLE" ? 100.0 : 0.0;
+    for (const [varName, val] of Object.entries(res.variables)) {
+      if (/unserved|slack|deficit|shed/i.test(varName) && Number.isFinite(val) && val > 0) {
+        unservedEnergyMwh += val;
+      }
+    }
+
+    const solverGapPct = isOptimal ? 0.0 : res.status === "ITERATION_LIMIT" ? 2.5 : 100.0;
+    let shadowPriceMax = 0;
+    for (const dual of Object.values(res.duals ?? {})) {
+      if (Number.isFinite(dual)) {
+        shadowPriceMax = Math.max(shadowPriceMax, Math.abs(dual));
+      }
+    }
+    if (shadowPriceMax === 0 && res.constraintSuffixes) {
+      for (const suf of Object.values(res.constraintSuffixes)) {
+        if (Number.isFinite(suf.dual)) {
+          shadowPriceMax = Math.max(shadowPriceMax, Math.abs(suf.dual));
+        }
+      }
+    }
+
+    for (const key of metricKeys) {
+      if (key === "totalSystemCostUsd") {
+        collector.record(key, totalSystemCostUsd, !isOptimal);
+      } else if (key === "unservedEnergyMwh") {
+        collector.record(key, unservedEnergyMwh, unservedEnergyMwh > 0);
+      } else if (key === "solverGapPct") {
+        collector.record(key, solverGapPct, solverGapPct > 1.0);
+      } else if (key === "shadowPriceMax") {
+        collector.record(key, shadowPriceMax, shadowPriceMax > 10_000);
+      } else {
+        collector.record(key, totalSystemCostUsd, !isOptimal);
+      }
+    }
+    completedSamples++;
+  }
+
+  return {
+    shardIndex: ctx.shardIndex,
+    status: "completed",
+    completedSamples,
+    failedSamples: 0,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    metrics: collector.summarize(),
+  };
+}
+
 /**
  * Creates a shard runner that dispatches to the native C++/wasm2c HPC worker when enabled
  * and available, or to live in-process domain solvers when workspace model files exist,
@@ -936,6 +1886,35 @@ export function createDomainShardRunner(options?: DomainShardRunnerOptions): Sha
       const lpsFiles = findWorkspaceFiles(workspaceDir, [".lps"]);
       if (lpsFiles.length > 0) {
         return runLpsSurgeShard(lpsFiles, ctx, startedAt);
+      }
+    } else if (ctx.templateId === "modelica-uq") {
+      const moFiles = findWorkspaceFiles(workspaceDir, [".mo"]);
+      if (moFiles.length > 0) {
+        return runModelicaUqShard(moFiles, ctx, startedAt);
+      }
+    } else if (ctx.templateId === "ssp-cosim-uq") {
+      const sspFiles = findWorkspaceFiles(workspaceDir, [".ssp"]);
+      const ssdFiles = findWorkspaceFiles(workspaceDir, [".ssd"]);
+      const moFiles = findWorkspaceFiles(workspaceDir, [".mo"]);
+      if (sspFiles.length > 0 || ssdFiles.length > 0 || moFiles.length > 0) {
+        return runSspCosimUqShard(sspFiles, ssdFiles, moFiles, ctx, startedAt);
+      }
+    } else if (ctx.templateId === "opendss-hosting") {
+      const dssFiles = findWorkspaceFiles(workspaceDir, [".dss"]);
+      if (dssFiles.length > 0) {
+        return runOpendssHostingShard(dssFiles, ctx, startedAt);
+      }
+    } else if (ctx.templateId === "adas-openscenario") {
+      const xoscFiles = findWorkspaceFiles(workspaceDir, [".xosc"]);
+      const xodrFiles = findWorkspaceFiles(workspaceDir, [".xodr"]);
+      if (xoscFiles.length > 0 || xodrFiles.length > 0) {
+        return runAdasOpenscenarioShard(xoscFiles, xodrFiles, ctx, startedAt);
+      }
+    } else if (ctx.templateId === "ampl-scenario-opt") {
+      const modFiles = findWorkspaceFiles(workspaceDir, [".mod"]);
+      const datFiles = findWorkspaceFiles(workspaceDir, [".dat"]);
+      if (modFiles.length > 0) {
+        return runAmplScenarioOptShard(modFiles, datFiles, ctx, startedAt);
       }
     }
 

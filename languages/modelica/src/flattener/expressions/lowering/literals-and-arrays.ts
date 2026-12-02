@@ -64,6 +64,39 @@ export function lowerLiteralCSTExpression(node: SyntaxNode, dae: DAEBuilder): nu
     return dae.addExpression(ExprKind.StringLiteral, dae.interner.intern(str));
   }
 
+  // Subscripted "time[...]" (BuiltinTimeSubscripted)
+  if (
+    (type === "primary" || type === "lhs_primary") &&
+    node.childCount >= 2 &&
+    node.child(0)?.text?.trim() === "time" &&
+    node.child(1)?.type === "array_subscripts"
+  ) {
+    const subNode = node.child(1)!;
+    const subBody = subNode.text.trim().slice(1, -1);
+    const subs = subBody
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    let diagNode: SyntaxNode = node;
+    let cur: SyntaxNode | null | undefined = node.parent;
+    while (cur && cur.type !== "component_clause" && cur.type !== "simple_equation" && cur.type !== "statement") {
+      cur = cur.parent;
+    }
+    if (cur) diagNode = cur;
+    dae.diagnostics.push({
+      severity: "error",
+      code: ModelicaErrorCode.TYPE_MISMATCH_BINDING.code,
+      message: `Wrong number of subscripts in ${node.text.trim()} (${subs.length} subscripts for 0 dimensions).`,
+      range: {
+        startOffset: diagNode.startIndex,
+        endOffset: diagNode.endIndex,
+        startPosition: diagNode.startPosition,
+        endPosition: diagNode.endPosition,
+      },
+    });
+    return -1;
+  }
+
   // "time" keyword
   if (type === "time" || node.text.trim() === "time") {
     if (dae.classKind === "function") {

@@ -756,6 +756,8 @@ export class ModelicaFlattener {
     if (flattenedInWasm) {
       this.checkCyclicConstantsAndParameters(dae, rootClassId);
       postWasmValidate(this.db, dae, rootClassId, this.failedFunctionIds, this.invalidInterfaceFunctionIds);
+    } else if (!dae.diagnostics.some((d) => d.severity === "error" && !(d as DaeDiagnosticWithOrigin).fromFunction)) {
+      postWasmValidate(this.db, dae, rootClassId, this.failedFunctionIds, this.invalidInterfaceFunctionIds);
     }
 
     // 2.6–4. Expandable connectors, physical connector balancing, alias elimination & finalization

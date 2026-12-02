@@ -1,0 +1,22 @@
+(version 1)
+
+(rule "Base Manufacturing Clearance"
+  (priority 1)
+  (constraint clearance (min 0.15mm))
+  (constraint track_width (min 0.15mm))
+  (constraint hole_clearance (min 0.25mm))
+  (constraint edge_clearance (min 0.30mm))
+)
+
+(rule "HV to LV Creepage Clearance"
+  (priority 5)
+  (condition "A.NetClass == 'HV' && B.NetClass == 'LV'")
+  (constraint clearance (min 0.80mm))
+)
+
+(rule "Multi-Pin IC Fine Pitch Override"
+  (priority 10)
+  (condition "A.Pin_Count >= 4")
+  (constraint clearance (min 0.12mm))
+  (constraint track_width (min 0.12mm))
+)

@@ -494,22 +494,165 @@ function emitAabbShape(
   };
 }
 
+interface StepAxisFrame {
+  origin: Vec3;
+  uAxis: Vec3;
+  vAxis: Vec3;
+  wAxis: Vec3;
+}
+
+interface StepBSplineSurface {
+  uDegree: number;
+  vDegree: number;
+  controlPointIds: number[][];
+  uMults: number[];
+  vMults: number[];
+  uKnots: number[];
+  vKnots: number[];
+}
+
+function parseStepIntList(raw: string | undefined): number[] {
+  if (!raw) return [];
+  const inner = raw.trim().replace(/^\(/, "").replace(/\)$/, "");
+  return splitStepArgs(inner)
+    .map((s) => Number.parseInt(s.trim(), 10))
+    .filter((n) => Number.isFinite(n));
+}
+
+function parseStepFloatList(raw: string | undefined): number[] {
+  if (!raw) return [];
+  const inner = raw.trim().replace(/^\(/, "").replace(/\)$/, "");
+  return splitStepArgs(inner)
+    .map((s) => parseStepFloat(s))
+    .filter((n) => Number.isFinite(n));
+}
+
+function parseStepControlGrid(raw: string | undefined): number[][] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  const inner = trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed.slice(1, -1) : trimmed;
+  return splitStepArgs(inner)
+    .map((row) => parseStepRefList(row))
+    .filter((row) => row.length > 0);
+}
+
+function crossVec3(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function buildOrthonormalFrame(origin: Vec3, rawZ?: Vec3, rawX?: Vec3): StepAxisFrame {
+  const wAxis: Vec3 = (rawZ ? normalizeVec3(rawZ) : null) ?? [0, 0, 1];
+  let uAxis: Vec3 | null = null;
+  if (rawX) {
+    const dot = rawX[0] * wAxis[0] + rawX[1] * wAxis[1] + rawX[2] * wAxis[2];
+    uAxis = normalizeVec3([rawX[0] - dot * wAxis[0], rawX[1] - dot * wAxis[1], rawX[2] - dot * wAxis[2]]);
+  }
+  if (!uAxis) {
+    const ref: Vec3 = Math.abs(wAxis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    uAxis = normalizeVec3(crossVec3(ref, wAxis)) ?? [1, 0, 0];
+  }
+  const vAxis = normalizeVec3(crossVec3(wAxis, uAxis)) ?? [0, 1, 0];
+  return { origin, uAxis, vAxis, wAxis };
+}
+
+function expandKnotVector(knots: readonly number[], mults: readonly number[], nCtrl: number, degree: number): number[] {
+  const out: number[] = [];
+  if (knots.length > 0 && knots.length === mults.length) {
+    for (let i = 0; i < knots.length; i++) {
+      const m = Math.max(1, mults[i] ?? 1);
+      const kv = knots[i]!;
+      for (let k = 0; k < m; k++) out.push(kv);
+    }
+  }
+  const expectedLen = nCtrl + degree + 1;
+  if (out.length === expectedLen) return out;
+  // Fallback: clamped uniform knot vector over [0, 1]
+  const fallback: number[] = [];
+  const interiorCount = Math.max(0, nCtrl - degree - 1);
+  for (let i = 0; i <= degree; i++) fallback.push(0);
+  for (let i = 1; i <= interiorCount; i++) fallback.push(i / (interiorCount + 1));
+  for (let i = 0; i <= degree; i++) fallback.push(1);
+  return fallback;
+}
+
+function evalBSplineBasisRow(u: number, degree: number, nCtrl: number, knots: readonly number[]): number[] {
+  const basis = new Array<number>(nCtrl).fill(0);
+  const uStart = knots[degree] ?? 0;
+  const uEnd = knots[nCtrl] ?? 1;
+  const uc = Math.max(uStart, Math.min(uEnd, u));
+
+  // Find knot span
+  let span = degree;
+  if (uc >= uEnd - 1e-12) {
+    span = nCtrl - 1;
+    while (span > degree && knots[span]! >= uEnd - 1e-12) span--;
+  } else {
+    for (let i = degree; i < nCtrl; i++) {
+      if (uc >= knots[i]! && uc < knots[i + 1]!) {
+        span = i;
+        break;
+      }
+    }
+  }
+
+  const N = new Array<number>(degree + 1).fill(0);
+  const left = new Array<number>(degree + 1).fill(0);
+  const right = new Array<number>(degree + 1).fill(0);
+  N[0] = 1;
+  for (let j = 1; j <= degree; j++) {
+    left[j] = uc - knots[span + 1 - j]!;
+    right[j] = knots[span + j]! - uc;
+    let saved = 0;
+    for (let r = 0; r < j; r++) {
+      const denom = right[r + 1]! + left[j - r]!;
+      const temp = Math.abs(denom) > 1e-12 ? N[r]! / denom : 0;
+      N[r] = saved + right[r + 1]! * temp;
+      saved = left[j - r]! * temp;
+    }
+    N[j] = saved;
+  }
+
+  for (let r = 0; r <= degree; r++) {
+    const idx = span - degree + r;
+    if (idx >= 0 && idx < nCtrl) {
+      basis[idx] = N[r]!;
+    }
+  }
+  return basis;
+}
+
+function normAngle2Pi(a: number): number {
+  const twoPi = Math.PI * 2;
+  const res = a % twoPi;
+  return res < 0 ? res + twoPi : res;
+}
+
 /**
  * Parses an ISO-10303-21 ASCII STEP (`.step`/`.stp`) solid into `ParsedWrlShape[]`
  * in KiCad local footprint space (`[xRightMm, yDownMm, zUpMm]`).
  *
- * Triangulates planar `ADVANCED_FACE` loops via `FACE_OUTER_BOUND` -> `EDGE_LOOP` ->
- * `ORIENTED_EDGE` -> `EDGE_CURVE` -> `VERTEX_POINT` -> `CARTESIAN_POINT`, and falls
- * back to a closed 12-triangle bounding-box mesh over all `CARTESIAN_POINT`s when no
- * triangulable planar faces are present.
+ * Triangulates planar `ADVANCED_FACE` loops as well as curved B-Rep surfaces
+ * (`CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`,
+ * and `B_SPLINE_SURFACE_WITH_KNOTS`), falling back to a closed 12-triangle bounding-box
+ * mesh over all `CARTESIAN_POINT`s when no triangulable faces or surfaces are present.
  */
 export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
   const cartesianPoints = new Map<number, Vec3>();
   const directions = new Map<number, Vec3>();
-  const axis2Placements = new Map<number, number>();
+  const axis2Placements = new Map<
+    number,
+    { originId: number | undefined; zDirId: number | undefined; xDirId: number | undefined }
+  >();
   const planes = new Map<number, number>();
+  const circles = new Map<number, { axisId: number; radius: number }>();
+  const cylinders = new Map<number, { axisId: number; radius: number }>();
+  const cones = new Map<number, { axisId: number; radius: number; semiAngleRad: number }>();
+  const spheres = new Map<number, { axisId: number; radius: number }>();
+  const tori = new Map<number, { axisId: number; majorRadius: number; minorRadius: number }>();
+  const bsplineSurfaces = new Map<number, StepBSplineSurface>();
+
   const vertexPoints = new Map<number, number>();
-  const edgeCurves = new Map<number, { v1: number; v2: number }>();
+  const edgeCurves = new Map<number, { v1: number; v2: number; curveId: number | undefined; sameSense: boolean }>();
   const orientedEdges = new Map<number, { edgeCurveId: number; sameSense: boolean }>();
   const edgeLoops = new Map<number, number[]>();
   const faceBounds = new Map<number, { loopId: number; sameSense: boolean; isOuter: boolean }>();
@@ -543,13 +686,80 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
         break;
       }
       case "AXIS2_PLACEMENT_3D": {
+        const originId = parseStepRef(args[1]);
         const zDirId = parseStepRef(args[2]);
-        if (zDirId !== undefined) axis2Placements.set(id, zDirId);
+        const xDirId = parseStepRef(args[3]);
+        axis2Placements.set(id, { originId, zDirId, xDirId });
         break;
       }
       case "PLANE": {
         const axisId = parseStepRef(args[1]);
         if (axisId !== undefined) planes.set(id, axisId);
+        break;
+      }
+      case "CIRCLE": {
+        const axisId = parseStepRef(args[1]);
+        const radius = parseStepFloat(args[2] ?? "");
+        if (axisId !== undefined && Number.isFinite(radius) && radius > 0) {
+          circles.set(id, { axisId, radius });
+        }
+        break;
+      }
+      case "CYLINDRICAL_SURFACE": {
+        const axisId = parseStepRef(args[1]);
+        const radius = parseStepFloat(args[2] ?? "");
+        if (axisId !== undefined && Number.isFinite(radius) && radius > 0) {
+          cylinders.set(id, { axisId, radius });
+        }
+        break;
+      }
+      case "CONICAL_SURFACE": {
+        const axisId = parseStepRef(args[1]);
+        const radius = parseStepFloat(args[2] ?? "");
+        const semiAngleRad = parseStepFloat(args[3] ?? "");
+        if (axisId !== undefined && Number.isFinite(radius) && Number.isFinite(semiAngleRad)) {
+          cones.set(id, { axisId, radius, semiAngleRad });
+        }
+        break;
+      }
+      case "SPHERICAL_SURFACE": {
+        const axisId = parseStepRef(args[1]);
+        const radius = parseStepFloat(args[2] ?? "");
+        if (axisId !== undefined && Number.isFinite(radius) && radius > 0) {
+          spheres.set(id, { axisId, radius });
+        }
+        break;
+      }
+      case "TOROIDAL_SURFACE": {
+        const axisId = parseStepRef(args[1]);
+        const majorRadius = parseStepFloat(args[2] ?? "");
+        const minorRadius = parseStepFloat(args[3] ?? "");
+        if (axisId !== undefined && Number.isFinite(majorRadius) && Number.isFinite(minorRadius) && minorRadius > 0) {
+          tori.set(id, { axisId, majorRadius, minorRadius });
+        }
+        break;
+      }
+      case "B_SPLINE_SURFACE_WITH_KNOTS": {
+        const uDegree = Number.parseInt(args[1] ?? "", 10);
+        const vDegree = Number.parseInt(args[2] ?? "", 10);
+        const controlPointIds = parseStepControlGrid(args[3]);
+        if (
+          Number.isFinite(uDegree) &&
+          Number.isFinite(vDegree) &&
+          uDegree >= 1 &&
+          vDegree >= 1 &&
+          controlPointIds.length >= 2
+        ) {
+          bsplineSurfaces.set(id, {
+            uDegree,
+            vDegree,
+            controlPointIds,
+            uMults: parseStepIntList(args[8]),
+            vMults: parseStepIntList(args[9]),
+            uKnots: parseStepFloatList(args[10]),
+            vKnots: parseStepFloatList(args[11]),
+          });
+        }
         break;
       }
       case "VERTEX_POINT": {
@@ -560,7 +770,14 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
       case "EDGE_CURVE": {
         const v1 = parseStepRef(args[1]);
         const v2 = parseStepRef(args[2]);
-        if (v1 !== undefined && v2 !== undefined) edgeCurves.set(id, { v1, v2 });
+        if (v1 !== undefined && v2 !== undefined) {
+          edgeCurves.set(id, {
+            v1,
+            v2,
+            curveId: parseStepRef(args[3]),
+            sameSense: parseStepBool(args[4], true),
+          });
+        }
         break;
       }
       case "ORIENTED_EDGE": {
@@ -589,11 +806,12 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
       }
       case "ADVANCED_FACE": {
         const boundIds = parseStepRefList(args[1]);
-        if (boundIds.length > 0) {
+        const surfId = parseStepRef(args[2]);
+        if (boundIds.length > 0 || surfId !== undefined) {
           advancedFaces.push({
             id,
             boundIds,
-            surfId: parseStepRef(args[2]),
+            surfId,
             sameSense: parseStepBool(args[3], true),
           });
         }
@@ -649,6 +867,17 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
     }
   }
 
+  const resolveAxisFrame = (axisId: number | undefined): StepAxisFrame => {
+    if (axisId === undefined) return buildOrthonormalFrame([0, 0, 0]);
+    const placement = axis2Placements.get(axisId);
+    if (!placement) return buildOrthonormalFrame([0, 0, 0]);
+    const origin =
+      placement.originId !== undefined ? (cartesianPoints.get(placement.originId) ?? [0, 0, 0]) : [0, 0, 0];
+    const zDir = placement.zDirId !== undefined ? directions.get(placement.zDirId) : undefined;
+    const xDir = placement.xDirId !== undefined ? directions.get(placement.xDirId) : undefined;
+    return buildOrthonormalFrame(origin as Vec3, zDir, xDir);
+  };
+
   const resolveStyleColor = (styleId: number): Vec3 | undefined => {
     const ssuIds = presentationStyleAssignments.get(styleId) ?? [styleId];
     for (const ssuId of ssuIds) {
@@ -697,52 +926,651 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
     bucket.norms.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
   };
 
-  for (const face of advancedFaces) {
-    let outerBound = faceBounds.get(face.boundIds[0]!);
-    for (const bid of face.boundIds) {
-      const fb = faceBounds.get(bid);
-      if (fb?.isOuter) {
-        outerBound = fb;
-        break;
-      }
+  const pushTriAutoNormal = (color: Vec3, p0: Vec3, p1: Vec3, p2: Vec3, flip = false) => {
+    const e1x = p1[0] - p0[0],
+      e1y = p1[1] - p0[1],
+      e1z = p1[2] - p0[2];
+    const e2x = p2[0] - p0[0],
+      e2y = p2[1] - p0[1],
+      e2z = p2[2] - p0[2];
+    const rawN = normalizeVec3([e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x]);
+    if (!rawN) return;
+    if (flip) {
+      pushTriangle(color, p0, p2, p1, [-rawN[0], -rawN[1], -rawN[2]]);
+    } else {
+      pushTriangle(color, p0, p1, p2, rawN);
     }
-    if (!outerBound) continue;
+  };
 
-    const oeIds = edgeLoops.get(outerBound.loopId);
-    if (!oeIds || oeIds.length < 3) continue;
+  interface DirectedLoopEdge {
+    start: Vec3;
+    end: Vec3;
+    curveId: number | undefined;
+    netForward: boolean;
+  }
 
-    const directedEdges: { start: Vec3; end: Vec3 }[] = [];
+  const collectDirectedEdges = (boundId: number): { edges: DirectedLoopEdge[]; sameSense: boolean } | null => {
+    const fb = faceBounds.get(boundId);
+    if (!fb) return null;
+    const oeIds = edgeLoops.get(fb.loopId);
+    if (!oeIds || oeIds.length === 0) return null;
+
+    const edges: DirectedLoopEdge[] = [];
     for (const oeId of oeIds) {
       const oe = orientedEdges.get(oeId);
       const ecId = oe ? oe.edgeCurveId : oeId;
       const ec = edgeCurves.get(ecId);
       if (!ec) continue;
-      const forward = oe ? oe.sameSense : true;
-      const startVp = forward ? ec.v1 : ec.v2;
-      const endVp = forward ? ec.v2 : ec.v1;
+      const oeForward = oe ? oe.sameSense : true;
+      const startVp = oeForward ? ec.v1 : ec.v2;
+      const endVp = oeForward ? ec.v2 : ec.v1;
       const startCp = vertexPoints.get(startVp);
       const endCp = vertexPoints.get(endVp);
       const pStart = startCp !== undefined ? cartesianPoints.get(startCp) : undefined;
       const pEnd = endCp !== undefined ? cartesianPoints.get(endCp) : undefined;
       if (!pStart || !pEnd) continue;
-      directedEdges.push({ start: pStart, end: pEnd });
+      edges.push({
+        start: pStart,
+        end: pEnd,
+        curveId: ec.curveId,
+        netForward: oeForward === ec.sameSense,
+      });
     }
-    if (directedEdges.length < 3) continue;
-
-    if (!outerBound.sameSense) {
-      directedEdges.reverse();
-      for (const de of directedEdges) {
+    if (edges.length === 0) return null;
+    if (!fb.sameSense) {
+      edges.reverse();
+      for (const de of edges) {
         const tmp = de.start;
         de.start = de.end;
         de.end = tmp;
+        de.netForward = !de.netForward;
+      }
+    }
+    return { edges, sameSense: fb.sameSense };
+  };
+
+  const collectFaceLoopPoints = (boundIds: readonly number[]): { pts: Vec3[]; edges: DirectedLoopEdge[] } => {
+    const pts: Vec3[] = [];
+    const allEdges: DirectedLoopEdge[] = [];
+    for (const bid of boundIds) {
+      const res = collectDirectedEdges(bid);
+      if (!res) continue;
+      for (const de of res.edges) {
+        allEdges.push(de);
+        pts.push(de.start, de.end);
+      }
+    }
+    return { pts, edges: allEdges };
+  };
+
+  // Track planar face anchors so cylinders/cones avoid emitting duplicate caps when PLANEs exist
+  const planarFacesInfo: { planeOrigin: Vec3; normal: Vec3 }[] = [];
+
+  const hasPlanarCapAt = (center: Vec3, axisDir: Vec3): boolean => {
+    for (const pf of planarFacesInfo) {
+      const dot = Math.abs(pf.normal[0] * axisDir[0] + pf.normal[1] * axisDir[1] + pf.normal[2] * axisDir[2]);
+      if (dot < 0.99) continue;
+      const dz =
+        (pf.planeOrigin[0] - center[0]) * axisDir[0] +
+        (pf.planeOrigin[1] - center[1]) * axisDir[1] +
+        (pf.planeOrigin[2] - center[2]) * axisDir[2];
+      if (Math.abs(dz) <= 1e-3) return true;
+    }
+    return false;
+  };
+
+  const computeCylindricalBounds = (
+    frame: StepAxisFrame,
+    edges: readonly DirectedLoopEdge[],
+    pts: readonly Vec3[],
+    fallbackHeight: number,
+  ): { zMin: number; zMax: number; thetaMin: number; thetaMax: number } => {
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    const samplePts = pts.length > 0 ? pts : Array.from(cartesianPoints.values());
+
+    for (const p of samplePts) {
+      const dx = p[0] - frame.origin[0];
+      const dy = p[1] - frame.origin[1];
+      const dz = p[2] - frame.origin[2];
+      const z = dx * frame.wAxis[0] + dy * frame.wAxis[1] + dz * frame.wAxis[2];
+      if (z < zMin) zMin = z;
+      if (z > zMax) zMax = z;
+    }
+
+    if (!Number.isFinite(zMin) || !Number.isFinite(zMax) || zMax - zMin <= 1e-7) {
+      zMin = 0;
+      zMax = fallbackHeight;
+    }
+
+    // Inspect CIRCLE edge curves in the face loop to resolve partial arc [thetaMin, thetaMax]
+    for (const de of edges) {
+      const circ = de.curveId !== undefined ? circles.get(de.curveId) : undefined;
+      if (!circ) continue;
+      const distStartEnd = Math.hypot(de.end[0] - de.start[0], de.end[1] - de.start[1], de.end[2] - de.start[2]);
+      if (distStartEnd <= 1e-6) {
+        return { zMin, zMax, thetaMin: 0, thetaMax: Math.PI * 2 };
+      }
+      const cFrame = resolveAxisFrame(circ.axisId);
+      const sVec: Vec3 = [de.start[0] - frame.origin[0], de.start[1] - frame.origin[1], de.start[2] - frame.origin[2]];
+      const eVec: Vec3 = [de.end[0] - frame.origin[0], de.end[1] - frame.origin[1], de.end[2] - frame.origin[2]];
+      const th0 = Math.atan2(
+        sVec[0] * frame.vAxis[0] + sVec[1] * frame.vAxis[1] + sVec[2] * frame.vAxis[2],
+        sVec[0] * frame.uAxis[0] + sVec[1] * frame.uAxis[1] + sVec[2] * frame.uAxis[2],
+      );
+      const th1 = Math.atan2(
+        eVec[0] * frame.vAxis[0] + eVec[1] * frame.vAxis[1] + eVec[2] * frame.vAxis[2],
+        eVec[0] * frame.uAxis[0] + eVec[1] * frame.uAxis[1] + eVec[2] * frame.uAxis[2],
+      );
+      const axisDot =
+        cFrame.wAxis[0] * frame.wAxis[0] + cFrame.wAxis[1] * frame.wAxis[1] + cFrame.wAxis[2] * frame.wAxis[2];
+      const ccwAroundW = de.netForward ? axisDot >= 0 : axisDot < 0;
+      if (ccwAroundW) {
+        let span = normAngle2Pi(th1 - th0);
+        if (span <= 1e-6) span = Math.PI * 2;
+        return { zMin, zMax, thetaMin: th0, thetaMax: th0 + span };
+      }
+      let span = normAngle2Pi(th0 - th1);
+      if (span <= 1e-6) span = Math.PI * 2;
+      return { zMin, zMax, thetaMin: th1, thetaMax: th1 + span };
+    }
+
+    // Fallback: inspect unique radial vertex angles from loop points
+    const uniqueThetas: number[] = [];
+    for (const p of pts) {
+      const dx = p[0] - frame.origin[0];
+      const dy = p[1] - frame.origin[1];
+      const dz = p[2] - frame.origin[2];
+      const ux = dx * frame.uAxis[0] + dy * frame.uAxis[1] + dz * frame.uAxis[2];
+      const vy = dx * frame.vAxis[0] + dy * frame.vAxis[1] + dz * frame.vAxis[2];
+      if (Math.hypot(ux, vy) <= 1e-6) continue;
+      const th = normAngle2Pi(Math.atan2(vy, ux));
+      if (!uniqueThetas.some((t) => Math.abs(t - th) < 1e-4 || Math.abs(Math.abs(t - th) - Math.PI * 2) < 1e-4)) {
+        uniqueThetas.push(th);
       }
     }
 
+    if (uniqueThetas.length >= 2) {
+      uniqueThetas.sort((a, b) => a - b);
+      // Find largest gap on circle; complement is the minor arc if gap > PI + eps
+      let maxGap = 0;
+      let maxGapEnd = 0;
+      for (let i = 0; i < uniqueThetas.length; i++) {
+        const a = uniqueThetas[i]!;
+        const b = i + 1 < uniqueThetas.length ? uniqueThetas[i + 1]! : uniqueThetas[0]! + Math.PI * 2;
+        const gap = b - a;
+        if (gap > maxGap) {
+          maxGap = gap;
+          maxGapEnd = b;
+        }
+      }
+      if (maxGap > Math.PI + 1e-4) {
+        const tStart = maxGapEnd;
+        const tSpan = Math.PI * 2 - maxGap;
+        return { zMin, zMax, thetaMin: tStart, thetaMax: tStart + tSpan };
+      }
+    }
+
+    return { zMin, zMax, thetaMin: 0, thetaMax: Math.PI * 2 };
+  };
+
+  const tessellateCylinder = (
+    color: Vec3,
+    frame: StepAxisFrame,
+    radius: number,
+    zMin: number,
+    zMax: number,
+    thetaMin: number,
+    thetaMax: number,
+    flip: boolean,
+    emitCaps: boolean,
+  ) => {
+    const thetaSpan = thetaMax - thetaMin;
+    const segs = Math.max(8, Math.ceil((Math.abs(thetaSpan) / (Math.PI * 2)) * 32));
+    const evalCyl = (th: number, z: number): [Vec3, Vec3] => {
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      const rx = c * frame.uAxis[0] + s * frame.vAxis[0];
+      const ry = c * frame.uAxis[1] + s * frame.vAxis[1];
+      const rz = c * frame.uAxis[2] + s * frame.vAxis[2];
+      const pt: Vec3 = [
+        frame.origin[0] + radius * rx + z * frame.wAxis[0],
+        frame.origin[1] + radius * ry + z * frame.wAxis[1],
+        frame.origin[2] + radius * rz + z * frame.wAxis[2],
+      ];
+      const n: Vec3 = flip ? [-rx, -ry, -rz] : [rx, ry, rz];
+      return [pt, n];
+    };
+
+    for (let i = 0; i < segs; i++) {
+      const th0 = thetaMin + (thetaSpan * i) / segs;
+      const th1 = thetaMin + (thetaSpan * (i + 1)) / segs;
+      const [p00, n0] = evalCyl(th0, zMin);
+      const [p10, n1] = evalCyl(th1, zMin);
+      const [p01] = evalCyl(th0, zMax);
+      const [p11] = evalCyl(th1, zMax);
+
+      if (flip) {
+        pushTriangle(color, p00, p11, p10, n0);
+        pushTriangle(color, p00, p01, p11, n1);
+      } else {
+        pushTriangle(color, p00, p10, p11, n0);
+        pushTriangle(color, p00, p11, p01, n1);
+      }
+    }
+
+    if (emitCaps && Math.abs(thetaSpan) >= Math.PI * 2 - 1e-3 && radius > 1e-6) {
+      const botCenter: Vec3 = [
+        frame.origin[0] + zMin * frame.wAxis[0],
+        frame.origin[1] + zMin * frame.wAxis[1],
+        frame.origin[2] + zMin * frame.wAxis[2],
+      ];
+      const topCenter: Vec3 = [
+        frame.origin[0] + zMax * frame.wAxis[0],
+        frame.origin[1] + zMax * frame.wAxis[1],
+        frame.origin[2] + zMax * frame.wAxis[2],
+      ];
+      const needBotCap = !hasPlanarCapAt(botCenter, frame.wAxis);
+      const needTopCap = !hasPlanarCapAt(topCenter, frame.wAxis);
+      const botN: Vec3 = flip ? frame.wAxis : [-frame.wAxis[0], -frame.wAxis[1], -frame.wAxis[2]];
+      const topN: Vec3 = flip ? [-frame.wAxis[0], -frame.wAxis[1], -frame.wAxis[2]] : frame.wAxis;
+
+      for (let i = 0; i < segs; i++) {
+        const th0 = thetaMin + (thetaSpan * i) / segs;
+        const th1 = thetaMin + (thetaSpan * (i + 1)) / segs;
+        const [p00] = evalCyl(th0, zMin);
+        const [p10] = evalCyl(th1, zMin);
+        const [p01] = evalCyl(th0, zMax);
+        const [p11] = evalCyl(th1, zMax);
+        if (needBotCap) {
+          if (flip) pushTriangle(color, botCenter, p00, p10, botN);
+          else pushTriangle(color, botCenter, p10, p00, botN);
+        }
+        if (needTopCap) {
+          if (flip) pushTriangle(color, topCenter, p11, p01, topN);
+          else pushTriangle(color, topCenter, p01, p11, topN);
+        }
+      }
+    }
+  };
+
+  const tessellateCone = (
+    color: Vec3,
+    frame: StepAxisFrame,
+    baseRadius: number,
+    semiAngleRad: number,
+    zMin: number,
+    zMax: number,
+    thetaMin: number,
+    thetaMax: number,
+    flip: boolean,
+    emitCaps: boolean,
+  ) => {
+    const thetaSpan = thetaMax - thetaMin;
+    const segs = Math.max(8, Math.ceil((Math.abs(thetaSpan) / (Math.PI * 2)) * 32));
+    const tanA = Math.tan(semiAngleRad);
+    const cosA = Math.cos(semiAngleRad);
+    const sinA = Math.sin(semiAngleRad);
+
+    const radiusAt = (z: number): number => Math.max(0, baseRadius + z * tanA);
+    const r0 = radiusAt(zMin);
+    const r1 = radiusAt(zMax);
+
+    const evalCone = (th: number, z: number, r: number): [Vec3, Vec3] => {
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      const rx = c * frame.uAxis[0] + s * frame.vAxis[0];
+      const ry = c * frame.uAxis[1] + s * frame.vAxis[1];
+      const rz = c * frame.uAxis[2] + s * frame.vAxis[2];
+      const pt: Vec3 = [
+        frame.origin[0] + r * rx + z * frame.wAxis[0],
+        frame.origin[1] + r * ry + z * frame.wAxis[1],
+        frame.origin[2] + r * rz + z * frame.wAxis[2],
+      ];
+      const rawN: Vec3 = [
+        cosA * rx - sinA * frame.wAxis[0],
+        cosA * ry - sinA * frame.wAxis[1],
+        cosA * rz - sinA * frame.wAxis[2],
+      ];
+      const n = normalizeVec3(rawN) ?? [rx, ry, rz];
+      return [pt, flip ? [-n[0], -n[1], -n[2]] : n];
+    };
+
+    for (let i = 0; i < segs; i++) {
+      const th0 = thetaMin + (thetaSpan * i) / segs;
+      const th1 = thetaMin + (thetaSpan * (i + 1)) / segs;
+      const [p00, n0] = evalCone(th0, zMin, r0);
+      const [p10, n1] = evalCone(th1, zMin, r0);
+      const [p01] = evalCone(th0, zMax, r1);
+      const [p11] = evalCone(th1, zMax, r1);
+
+      if (r0 > 1e-6 && r1 > 1e-6) {
+        if (flip) {
+          pushTriangle(color, p00, p11, p10, n0);
+          pushTriangle(color, p00, p01, p11, n1);
+        } else {
+          pushTriangle(color, p00, p10, p11, n0);
+          pushTriangle(color, p00, p11, p01, n1);
+        }
+      } else if (r0 > 1e-6) {
+        if (flip) pushTriangle(color, p00, p01, p10, n0);
+        else pushTriangle(color, p00, p10, p01, n0);
+      } else if (r1 > 1e-6) {
+        if (flip) pushTriangle(color, p00, p01, p11, n0);
+        else pushTriangle(color, p00, p11, p01, n0);
+      }
+    }
+
+    if (emitCaps && Math.abs(thetaSpan) >= Math.PI * 2 - 1e-3) {
+      if (r0 > 1e-6) {
+        const botCenter: Vec3 = [
+          frame.origin[0] + zMin * frame.wAxis[0],
+          frame.origin[1] + zMin * frame.wAxis[1],
+          frame.origin[2] + zMin * frame.wAxis[2],
+        ];
+        if (!hasPlanarCapAt(botCenter, frame.wAxis)) {
+          const botN: Vec3 = flip ? frame.wAxis : [-frame.wAxis[0], -frame.wAxis[1], -frame.wAxis[2]];
+          for (let i = 0; i < segs; i++) {
+            const th0 = thetaMin + (thetaSpan * i) / segs;
+            const th1 = thetaMin + (thetaSpan * (i + 1)) / segs;
+            const [p00] = evalCone(th0, zMin, r0);
+            const [p10] = evalCone(th1, zMin, r0);
+            if (flip) pushTriangle(color, botCenter, p00, p10, botN);
+            else pushTriangle(color, botCenter, p10, p00, botN);
+          }
+        }
+      }
+      if (r1 > 1e-6) {
+        const topCenter: Vec3 = [
+          frame.origin[0] + zMax * frame.wAxis[0],
+          frame.origin[1] + zMax * frame.wAxis[1],
+          frame.origin[2] + zMax * frame.wAxis[2],
+        ];
+        if (!hasPlanarCapAt(topCenter, frame.wAxis)) {
+          const topN: Vec3 = flip ? [-frame.wAxis[0], -frame.wAxis[1], -frame.wAxis[2]] : frame.wAxis;
+          for (let i = 0; i < segs; i++) {
+            const th0 = thetaMin + (thetaSpan * i) / segs;
+            const th1 = thetaMin + (thetaSpan * (i + 1)) / segs;
+            const [p01] = evalCone(th0, zMax, r1);
+            const [p11] = evalCone(th1, zMax, r1);
+            if (flip) pushTriangle(color, topCenter, p11, p01, topN);
+            else pushTriangle(color, topCenter, p01, p11, topN);
+          }
+        }
+      }
+    }
+  };
+
+  const tessellateSphere = (color: Vec3, frame: StepAxisFrame, radius: number, pts: readonly Vec3[], flip: boolean) => {
+    let phiMin = -Math.PI * 0.5;
+    let phiMax = Math.PI * 0.5;
+    if (pts.length >= 2) {
+      let minPhi = Infinity;
+      let maxPhi = -Infinity;
+      for (const p of pts) {
+        const dz =
+          (p[0] - frame.origin[0]) * frame.wAxis[0] +
+          (p[1] - frame.origin[1]) * frame.wAxis[1] +
+          (p[2] - frame.origin[2]) * frame.wAxis[2];
+        const sinPhi = Math.max(-1, Math.min(1, dz / radius));
+        const phi = Math.asin(sinPhi);
+        if (phi < minPhi) minPhi = phi;
+        if (phi > maxPhi) maxPhi = phi;
+      }
+      if (Number.isFinite(minPhi) && maxPhi - minPhi > 1e-3 && maxPhi - minPhi < Math.PI - 1e-3) {
+        phiMin = minPhi;
+        phiMax = maxPhi;
+      }
+    }
+
+    const uSegs = 24;
+    const vSegs = 16;
+    const evalSphere = (theta: number, phi: number): [Vec3, Vec3] => {
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      const nx = cp * ct * frame.uAxis[0] + cp * st * frame.vAxis[0] + sp * frame.wAxis[0];
+      const ny = cp * ct * frame.uAxis[1] + cp * st * frame.vAxis[1] + sp * frame.wAxis[1];
+      const nz = cp * ct * frame.uAxis[2] + cp * st * frame.vAxis[2] + sp * frame.wAxis[2];
+      const pt: Vec3 = [frame.origin[0] + radius * nx, frame.origin[1] + radius * ny, frame.origin[2] + radius * nz];
+      const n: Vec3 = flip ? [-nx, -ny, -nz] : [nx, ny, nz];
+      return [pt, n];
+    };
+
+    for (let iv = 0; iv < vSegs; iv++) {
+      const phi0 = phiMin + ((phiMax - phiMin) * iv) / vSegs;
+      const phi1 = phiMin + ((phiMax - phiMin) * (iv + 1)) / vSegs;
+      const deg0 = Math.abs(Math.cos(phi0)) < 1e-5;
+      const deg1 = Math.abs(Math.cos(phi1)) < 1e-5;
+
+      for (let iu = 0; iu < uSegs; iu++) {
+        const th0 = (Math.PI * 2 * iu) / uSegs;
+        const th1 = (Math.PI * 2 * (iu + 1)) / uSegs;
+        const [p00, n00] = evalSphere(th0, phi0);
+        const [p10] = evalSphere(th1, phi0);
+        const [p01, n01] = evalSphere(th0, phi1);
+        const [p11] = evalSphere(th1, phi1);
+
+        if (deg0 && !deg1) {
+          if (flip) pushTriangle(color, p00, p11, p01, n01);
+          else pushTriangle(color, p00, p01, p11, n01);
+        } else if (deg1 && !deg0) {
+          if (flip) pushTriangle(color, p00, p10, p01, n00);
+          else pushTriangle(color, p00, p01, p10, n00);
+        } else if (!deg0 && !deg1) {
+          if (flip) {
+            pushTriangle(color, p00, p11, p10, n00);
+            pushTriangle(color, p00, p01, p11, n01);
+          } else {
+            pushTriangle(color, p00, p10, p11, n00);
+            pushTriangle(color, p00, p11, p01, n01);
+          }
+        }
+      }
+    }
+  };
+
+  const tessellateTorus = (
+    color: Vec3,
+    frame: StepAxisFrame,
+    majorRadius: number,
+    minorRadius: number,
+    flip: boolean,
+  ) => {
+    const uSegs = 28;
+    const vSegs = 16;
+    const evalTorus = (theta: number, phi: number): [Vec3, Vec3] => {
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      const radX = ct * frame.uAxis[0] + st * frame.vAxis[0];
+      const radY = ct * frame.uAxis[1] + st * frame.vAxis[1];
+      const radZ = ct * frame.uAxis[2] + st * frame.vAxis[2];
+      const nx = cp * radX + sp * frame.wAxis[0];
+      const ny = cp * radY + sp * frame.wAxis[1];
+      const nz = cp * radZ + sp * frame.wAxis[2];
+      const ringR = majorRadius + minorRadius * cp;
+      const pt: Vec3 = [
+        frame.origin[0] + ringR * radX + minorRadius * sp * frame.wAxis[0],
+        frame.origin[1] + ringR * radY + minorRadius * sp * frame.wAxis[1],
+        frame.origin[2] + ringR * radZ + minorRadius * sp * frame.wAxis[2],
+      ];
+      return [pt, flip ? [-nx, -ny, -nz] : [nx, ny, nz]];
+    };
+
+    for (let iu = 0; iu < uSegs; iu++) {
+      const th0 = (Math.PI * 2 * iu) / uSegs;
+      const th1 = (Math.PI * 2 * (iu + 1)) / uSegs;
+      for (let iv = 0; iv < vSegs; iv++) {
+        const phi0 = (Math.PI * 2 * iv) / vSegs;
+        const phi1 = (Math.PI * 2 * (iv + 1)) / vSegs;
+        const [p00, n00] = evalTorus(th0, phi0);
+        const [p10] = evalTorus(th1, phi0);
+        const [p01, n01] = evalTorus(th0, phi1);
+        const [p11] = evalTorus(th1, phi1);
+        if (flip) {
+          pushTriangle(color, p00, p11, p10, n00);
+          pushTriangle(color, p00, p01, p11, n01);
+        } else {
+          pushTriangle(color, p00, p10, p11, n00);
+          pushTriangle(color, p00, p11, p01, n01);
+        }
+      }
+    }
+  };
+
+  const tessellateBSplineSurface = (color: Vec3, surf: StepBSplineSurface, flip: boolean) => {
+    const nU = surf.controlPointIds.length;
+    const nV = surf.controlPointIds[0]?.length ?? 0;
+    if (nU < 2 || nV < 2) return;
+    const degU = Math.min(surf.uDegree, nU - 1);
+    const degV = Math.min(surf.vDegree, nV - 1);
+
+    const grid: Vec3[][] = [];
+    for (let i = 0; i < nU; i++) {
+      const rowIds = surf.controlPointIds[i]!;
+      const rowPts: Vec3[] = [];
+      for (let j = 0; j < nV; j++) {
+        const pt = cartesianPoints.get(rowIds[j]!);
+        if (!pt) return;
+        rowPts.push(pt);
+      }
+      grid.push(rowPts);
+    }
+
+    const uKnots = expandKnotVector(surf.uKnots, surf.uMults, nU, degU);
+    const vKnots = expandKnotVector(surf.vKnots, surf.vMults, nV, degV);
+    const uMin = uKnots[degU] ?? 0;
+    const uMax = uKnots[nU] ?? 1;
+    const vMin = vKnots[degV] ?? 0;
+    const vMax = vKnots[nV] ?? 1;
+
+    const uSteps = 16;
+    const vSteps = 16;
+    const samples: Vec3[][] = [];
+
+    for (let iu = 0; iu <= uSteps; iu++) {
+      const u = uMin + ((uMax - uMin) * iu) / uSteps;
+      const bu = evalBSplineBasisRow(u, degU, nU, uKnots);
+      const row: Vec3[] = [];
+      for (let iv = 0; iv <= vSteps; iv++) {
+        const v = vMin + ((vMax - vMin) * iv) / vSteps;
+        const bv = evalBSplineBasisRow(v, degV, nV, vKnots);
+        let px = 0;
+        let py = 0;
+        let pz = 0;
+        for (let i = 0; i < nU; i++) {
+          const wU = bu[i]!;
+          if (wU === 0) continue;
+          const ctrlRow = grid[i]!;
+          for (let j = 0; j < nV; j++) {
+            const w = wU * bv[j]!;
+            if (w === 0) continue;
+            const cp = ctrlRow[j]!;
+            px += w * cp[0];
+            py += w * cp[1];
+            pz += w * cp[2];
+          }
+        }
+        row.push([px, py, pz]);
+      }
+      samples.push(row);
+    }
+
+    for (let iu = 0; iu < uSteps; iu++) {
+      for (let iv = 0; iv < vSteps; iv++) {
+        const p00 = samples[iu]![iv]!;
+        const p10 = samples[iu + 1]![iv]!;
+        const p01 = samples[iu]![iv + 1]!;
+        const p11 = samples[iu + 1]![iv + 1]!;
+        pushTriAutoNormal(color, p00, p10, p11, flip);
+        pushTriAutoNormal(color, p00, p11, p01, flip);
+      }
+    }
+  };
+
+  // Pass 1: Process planar faces first (sampling CIRCLE edges when present)
+  const curvedFaceQueue: typeof advancedFaces = [];
+  const referencedSurfIds = new Set<number>();
+
+  for (const face of advancedFaces) {
+    if (face.surfId !== undefined) referencedSurfIds.add(face.surfId);
+    const surfId = face.surfId;
+    if (
+      surfId !== undefined &&
+      (cylinders.has(surfId) ||
+        cones.has(surfId) ||
+        spheres.has(surfId) ||
+        tori.has(surfId) ||
+        bsplineSurfaces.has(surfId))
+    ) {
+      curvedFaceQueue.push(face);
+      continue;
+    }
+
+    if (face.boundIds.length === 0) continue;
+    let outerBoundId = face.boundIds[0]!;
+    for (const bid of face.boundIds) {
+      const fb = faceBounds.get(bid);
+      if (fb?.isOuter) {
+        outerBoundId = bid;
+        break;
+      }
+    }
+    const collected = collectDirectedEdges(outerBoundId);
+    if (!collected) continue;
+
     const loopPts: Vec3[] = [];
-    for (const de of directedEdges) {
+    const pushLoopPt = (pt: Vec3) => {
       const prev = loopPts[loopPts.length - 1];
-      if (!prev || Math.hypot(de.start[0] - prev[0], de.start[1] - prev[1], de.start[2] - prev[2]) > 1e-7) {
-        loopPts.push(de.start);
+      if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1], pt[2] - prev[2]) > 1e-7) {
+        loopPts.push(pt);
+      }
+    };
+
+    for (const de of collected.edges) {
+      pushLoopPt(de.start);
+      const circ = de.curveId !== undefined ? circles.get(de.curveId) : undefined;
+      if (circ) {
+        const cFrame = resolveAxisFrame(circ.axisId);
+        const sVec: Vec3 = [
+          de.start[0] - cFrame.origin[0],
+          de.start[1] - cFrame.origin[1],
+          de.start[2] - cFrame.origin[2],
+        ];
+        const eVec: Vec3 = [de.end[0] - cFrame.origin[0], de.end[1] - cFrame.origin[1], de.end[2] - cFrame.origin[2]];
+        const th0 = Math.atan2(
+          sVec[0] * cFrame.vAxis[0] + sVec[1] * cFrame.vAxis[1] + sVec[2] * cFrame.vAxis[2],
+          sVec[0] * cFrame.uAxis[0] + sVec[1] * cFrame.uAxis[1] + sVec[2] * cFrame.uAxis[2],
+        );
+        const th1 = Math.atan2(
+          eVec[0] * cFrame.vAxis[0] + eVec[1] * cFrame.vAxis[1] + eVec[2] * cFrame.vAxis[2],
+          eVec[0] * cFrame.uAxis[0] + eVec[1] * cFrame.uAxis[1] + eVec[2] * cFrame.uAxis[2],
+        );
+        const distSE = Math.hypot(de.end[0] - de.start[0], de.end[1] - de.start[1], de.end[2] - de.start[2]);
+        let sweep = 0;
+        if (distSE <= 1e-6) {
+          sweep = de.netForward ? Math.PI * 2 : -Math.PI * 2;
+        } else if (de.netForward) {
+          sweep = normAngle2Pi(th1 - th0);
+          if (sweep <= 1e-6) sweep = Math.PI * 2;
+        } else {
+          sweep = -normAngle2Pi(th0 - th1);
+          if (sweep >= -1e-6) sweep = -Math.PI * 2;
+        }
+        const arcSegs = Math.max(4, Math.ceil((Math.abs(sweep) / (Math.PI * 2)) * 24));
+        for (let k = 1; k < arcSegs; k++) {
+          const th = th0 + (sweep * k) / arcSegs;
+          const ct = Math.cos(th);
+          const st = Math.sin(th);
+          pushLoopPt([
+            cFrame.origin[0] + circ.radius * (ct * cFrame.uAxis[0] + st * cFrame.vAxis[0]),
+            cFrame.origin[1] + circ.radius * (ct * cFrame.uAxis[1] + st * cFrame.vAxis[1]),
+            cFrame.origin[2] + circ.radius * (ct * cFrame.uAxis[2] + st * cFrame.vAxis[2]),
+          ]);
+        }
       }
     }
     if (loopPts.length >= 2) {
@@ -758,11 +1586,11 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
     if (!normal) continue;
 
     let planeDir: Vec3 | null = null;
-    if (face.surfId !== undefined) {
-      const axisId = planes.get(face.surfId);
-      const dirId = axisId !== undefined ? axis2Placements.get(axisId) : undefined;
-      const rawDir = dirId !== undefined ? directions.get(dirId) : undefined;
-      if (rawDir) planeDir = normalizeVec3(rawDir);
+    if (surfId !== undefined) {
+      const axisId = planes.get(surfId);
+      if (axisId !== undefined) {
+        planeDir = resolveAxisFrame(axisId).wAxis;
+      }
     }
 
     if (planeDir) {
@@ -777,11 +1605,112 @@ export function parseStepAsWrlShapes(stepSource: string): ParsedWrlShape[] {
       normal = [-normal[0], -normal[1], -normal[2]];
     }
 
+    planarFacesInfo.push({ planeOrigin: loopPts[0]!, normal });
+
     const tris = triangulatePlanarLoop(loopPts, normal);
     const faceColor = itemColorMap.get(face.id) ?? firstColour;
     for (const [i0, i1, i2] of tris) {
       pushTriangle(faceColor, loopPts[i0]!, loopPts[i1]!, loopPts[i2]!, normal);
     }
+  }
+
+  // Pass 2: Tessellate curved ADVANCED_FACEs
+  for (const face of curvedFaceQueue) {
+    const surfId = face.surfId!;
+    const faceColor = itemColorMap.get(face.id) ?? firstColour;
+    const { pts, edges } = collectFaceLoopPoints(face.boundIds);
+    const flip = !face.sameSense;
+
+    const cyl = cylinders.get(surfId);
+    if (cyl) {
+      const frame = resolveAxisFrame(cyl.axisId);
+      const { zMin, zMax, thetaMin, thetaMax } = computeCylindricalBounds(frame, edges, pts, cyl.radius * 2);
+      tessellateCylinder(faceColor, frame, cyl.radius, zMin, zMax, thetaMin, thetaMax, flip, true);
+      continue;
+    }
+
+    const cone = cones.get(surfId);
+    if (cone) {
+      const frame = resolveAxisFrame(cone.axisId);
+      const fallbackH = Math.abs(cone.radius) > 1e-6 ? Math.abs(cone.radius) * 2 : 4;
+      const { zMin, zMax, thetaMin, thetaMax } = computeCylindricalBounds(frame, edges, pts, fallbackH);
+      tessellateCone(faceColor, frame, cone.radius, cone.semiAngleRad, zMin, zMax, thetaMin, thetaMax, flip, true);
+      continue;
+    }
+
+    const sph = spheres.get(surfId);
+    if (sph) {
+      const frame = resolveAxisFrame(sph.axisId);
+      tessellateSphere(faceColor, frame, sph.radius, pts, flip);
+      continue;
+    }
+
+    const tor = tori.get(surfId);
+    if (tor) {
+      const frame = resolveAxisFrame(tor.axisId);
+      tessellateTorus(faceColor, frame, tor.majorRadius, tor.minorRadius, flip);
+      continue;
+    }
+
+    const bs = bsplineSurfaces.get(surfId);
+    if (bs) {
+      tessellateBSplineSurface(faceColor, bs, flip);
+      continue;
+    }
+  }
+
+  // Pass 3: Tessellate any standalone curved surfaces not referenced by an ADVANCED_FACE
+  for (const [sid, cyl] of cylinders) {
+    if (referencedSurfIds.has(sid)) continue;
+    const frame = resolveAxisFrame(cyl.axisId);
+    const { zMin, zMax, thetaMin, thetaMax } = computeCylindricalBounds(frame, [], [], cyl.radius * 2);
+    tessellateCylinder(
+      itemColorMap.get(sid) ?? firstColour,
+      frame,
+      cyl.radius,
+      zMin,
+      zMax,
+      thetaMin,
+      thetaMax,
+      false,
+      true,
+    );
+  }
+  for (const [sid, cone] of cones) {
+    if (referencedSurfIds.has(sid)) continue;
+    const frame = resolveAxisFrame(cone.axisId);
+    const fallbackH = Math.abs(cone.radius) > 1e-6 ? Math.abs(cone.radius) * 2 : 4;
+    const { zMin, zMax, thetaMin, thetaMax } = computeCylindricalBounds(frame, [], [], fallbackH);
+    tessellateCone(
+      itemColorMap.get(sid) ?? firstColour,
+      frame,
+      cone.radius,
+      cone.semiAngleRad,
+      zMin,
+      zMax,
+      thetaMin,
+      thetaMax,
+      false,
+      true,
+    );
+  }
+  for (const [sid, sph] of spheres) {
+    if (referencedSurfIds.has(sid)) continue;
+    tessellateSphere(itemColorMap.get(sid) ?? firstColour, resolveAxisFrame(sph.axisId), sph.radius, [], false);
+  }
+  for (const [sid, tor] of tori) {
+    if (referencedSurfIds.has(sid)) continue;
+    tessellateTorus(
+      itemColorMap.get(sid) ?? firstColour,
+      resolveAxisFrame(tor.axisId),
+      tor.majorRadius,
+      tor.minorRadius,
+      false,
+    );
+  }
+  for (const [sid, bs] of bsplineSurfaces) {
+    if (referencedSurfIds.has(sid)) continue;
+    tessellateBSplineSurface(itemColorMap.get(sid) ?? firstColour, bs, false);
   }
 
   const shapes: ParsedWrlShape[] = [];

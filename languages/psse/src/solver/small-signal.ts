@@ -23,6 +23,7 @@
 
 import {
   computeAmdOrdering,
+  hessenbergQrEigenvalues,
   type LinearOperator,
   sparseArnoldiEigensolver,
   sparseLuAnalyze,
@@ -83,6 +84,16 @@ export function computeEigenvalues(A: Float64Array, n: number): Array<{ re: numb
   if (n === 0) return [];
   if (n === 1) {
     return [{ re: A[0]!, im: 0 }];
+  }
+  if (n >= 4) {
+    const res = hessenbergQrEigenvalues(A, n);
+    if (res.count === n) {
+      const out: Array<{ re: number; im: number }> = new Array(n);
+      for (let i = 0; i < n; i++) {
+        out[i] = { re: res.re[i]!, im: res.im[i]! };
+      }
+      return out;
+    }
   }
 
   const H = new Float64Array(A);

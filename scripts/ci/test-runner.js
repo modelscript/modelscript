@@ -44,15 +44,25 @@ export function runTests(argv = process.argv.slice(2)) {
     process.env.NODE_ENV = "test";
   }
 
-  // 1. Detect coverage requirements (opt-in locally, default in CI)
+  // 1. Detect coverage requirements (opt-in locally, default in CI unless explicitly disabled)
+  const explicitDisableCoverage = process.env.TEST_COVERAGE === "false" || process.env.COVERAGE === "false";
   let enableCoverage =
-    Boolean(process.env.CI) || process.env.COVERAGE === "true" || process.env.TEST_COVERAGE === "true";
+    !explicitDisableCoverage &&
+    (Boolean(process.env.CI) || process.env.COVERAGE === "true" || process.env.TEST_COVERAGE === "true");
 
   // 2. Parse custom flags or supply standardized defaults
   const customArgs = [];
   const testFiles = [];
   let timeout = "60000";
   let concurrency = getDefaultConcurrency();
+  let testShard = process.env.TEST_FILE_SHARD || null;
+  const relCwd = path.relative(repoRoot, cwd).replace(/\\/g, "/");
+  let isolation =
+    process.env.TEST_ISOLATION === "none" || process.env.TEST_ISOLATION === "process"
+      ? process.env.TEST_ISOLATION
+      : relCwd.startsWith("languages/")
+        ? "none"
+        : "process";
   let hasImport = false;
   let hasTsConfig = false;
   let lcovDest = "coverage/lcov.info";
@@ -63,6 +73,16 @@ export function runTests(argv = process.argv.slice(2)) {
       enableCoverage = true;
     } else if (arg === "--no-coverage") {
       enableCoverage = false;
+    } else if (arg.startsWith("--test-isolation=") || arg.startsWith("--isolation=")) {
+      const val = arg.split("=")[1];
+      if (val === "none" || val === "process") isolation = val;
+    } else if (arg === "--test-isolation" || arg === "--isolation") {
+      const val = argv[++i];
+      if (val === "none" || val === "process") isolation = val;
+    } else if (arg.startsWith("--test-shard=")) {
+      testShard = arg.split("=")[1] || null;
+    } else if (arg === "--test-shard") {
+      testShard = argv[++i] || null;
     } else if (arg.startsWith("--test-timeout=") || arg.startsWith("--timeout=")) {
       timeout = arg.split("=")[1];
     } else if (arg === "--timeout" || arg === "--test-timeout") {
@@ -200,6 +220,8 @@ export function runTests(argv = process.argv.slice(2)) {
   const tsxPath = path.resolve(repoRoot, "node_modules", ".bin", "tsx");
   const execArgs = [
     "--test",
+    `--test-isolation=${isolation}`,
+    ...(testShard ? [`--test-shard=${testShard}`] : []),
     `--test-concurrency=${concurrency}`,
     `--test-timeout=${timeout}`,
     "--test-reporter=spec",

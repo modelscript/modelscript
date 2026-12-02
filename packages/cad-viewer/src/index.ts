@@ -164,6 +164,11 @@ export { buildCleanCreaseEdgeGeometry } from "./HeroCadMaterials";
 export * from "./hypergraph-types";
 export { InstancedCadAssembly, type InstancedCadAssemblyProps } from "./InstancedCadAssembly";
 export { JetPlumeRenderer, type JetPlumeRendererProps } from "./JetPlumeRenderer";
+export {
+  oddTubeToReachabilitySegments,
+  type OddReachabilityAdapterOptions,
+  type OddReachabilityTubeStepLike,
+} from "./odd-reachability-adapter";
 export { extractCadComponents, parseCadAnnotationString, parseSourceCadVariables } from "./parse-cad-annotations";
 export { ProbeTooltip, type ProbeData, type ProbeTooltipProps } from "./ProbeTooltip";
 export { ReachabilityTubeOverlay, type ReachabilityTubeOverlayProps } from "./ReachabilityTubeOverlay";
@@ -183,6 +188,13 @@ export {
   type ScadFeatureOverrides,
   type ScadModifierChar,
 } from "./scad-feature-tree";
+export {
+  ScadParametricPanel,
+  parseScadCustomizerBounds,
+  type ScadExportFormat,
+  type ScadParamItem,
+  type ScadParametricPanelProps,
+} from "./ScadParametricPanel";
 export * from "./SharedScissor3DHost";
 export { SimulatorTelemetryHud, type SimulatorTelemetryHudProps } from "./SimulatorTelemetryHud";
 export {

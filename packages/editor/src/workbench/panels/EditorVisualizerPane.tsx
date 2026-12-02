@@ -540,6 +540,57 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     setIsEmptyStateDismissed(false);
   }, [dialect]);
 
+  const isScadActive = useMemo(
+    () => dialect === "scad" || /\.scad$/i.test(activeFileName || ""),
+    [dialect, activeFileName],
+  );
+  const initialScadSnapshotRef = useRef<{ fileKey: string; source: string } | null>(null);
+  useEffect(() => {
+    if (!isScadActive || typeof editorValue !== "string") return;
+    const fileKey = activeFileName || "__active_scad__";
+    if (!initialScadSnapshotRef.current || initialScadSnapshotRef.current.fileKey !== fileKey) {
+      initialScadSnapshotRef.current = { fileKey, source: editorValue };
+    }
+  }, [isScadActive, activeFileName, editorValue]);
+
+  const handleScadParamChange = useCallback(
+    (paramName: string, nextValue: number | string | boolean) => {
+      const targetEditor = editorRef.current ?? editor;
+      const currentCode = targetEditor ? targetEditor.getValue() : (editorValue ?? "");
+      if (!currentCode) return;
+      const escaped = paramName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const literal =
+        typeof nextValue === "string"
+          ? JSON.stringify(nextValue)
+          : typeof nextValue === "boolean"
+            ? String(nextValue)
+            : String(nextValue);
+      const pattern = new RegExp(`^([ \\t]*${escaped}[ \\t]*=[ \\t]*)([^;]+)(;)`, "m");
+      const nextCode = pattern.test(currentCode)
+        ? currentCode.replace(pattern, `$1${literal}$3`)
+        : `${paramName} = ${literal};\n${currentCode}`;
+      if (targetEditor && nextCode !== currentCode) {
+        targetEditor.setValue(nextCode);
+      }
+      if (activeFileName && onUpdateProjectFile && nextCode !== currentCode) {
+        onUpdateProjectFile(activeFileName, nextCode);
+      }
+    },
+    [editor, editorRef, editorValue, activeFileName, onUpdateProjectFile],
+  );
+
+  const handleScadReset = useCallback(() => {
+    const snapshot = initialScadSnapshotRef.current;
+    if (!snapshot) return;
+    const targetEditor = editorRef.current ?? editor;
+    if (targetEditor) {
+      targetEditor.setValue(snapshot.source);
+    }
+    if (activeFileName && onUpdateProjectFile) {
+      onUpdateProjectFile(activeFileName, snapshot.source);
+    }
+  }, [editor, editorRef, activeFileName, onUpdateProjectFile]);
+
   const [internalShowAnalysisView, setInternalShowAnalysisView] = useState(false);
   const showAnalysisView = controlledShowAnalysisView ?? internalShowAnalysisView;
   const setShowAnalysisView = controlledSetShowAnalysisView ?? setInternalShowAnalysisView;
@@ -2414,6 +2465,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             diagramData={diagramData}
             onAutoLayout={onAutoLayout}
             onSimulate={onSimulate}
+            scadSource={isScadActive ? editorValue : undefined}
+            onScadParamChange={isScadActive ? handleScadParamChange : undefined}
+            onScadReset={isScadActive ? handleScadReset : undefined}
           />
         </Suspense>
 

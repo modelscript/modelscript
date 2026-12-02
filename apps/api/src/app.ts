@@ -71,6 +71,7 @@ import { reposRouter } from "./routes/repos.js";
 import { rfqRouter } from "./routes/rfq.js";
 import { rlhfArenaRouter } from "./routes/rlhf-arena.js";
 import { rlvrRouter } from "./routes/rlvr.js";
+import { scadaRouter } from "./routes/scada.js";
 import { scriptsRouter } from "./routes/scripts.js";
 import { searchRouter } from "./routes/search.js";
 import { createPostEvidenceRouter, createSigningKeysRouter } from "./routes/signing-keys.js";
@@ -968,6 +969,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/spaces", rfqRouter(database));
   app.use("/api/v1/supply-chain", supplyChainRouter());
   app.use("/api/v1/provisioning", provisioningRouter());
+  app.use("/api/v1/scada", scadaRouter());
   const mlArenaFeatureGuard = requireFeatureFlag(() => featureFlagService, "ml_arena");
   const modelScriptAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_ai");
 

@@ -11,6 +11,7 @@
 export * from "./language.js";
 export * from "./lints/index.js";
 export * from "./lsp.js";
+export * from "./ml/cgmes-rlvr-benchmark.js";
 export * from "./parser/cgmes-rdf-parser.js";
 export * from "./phasor-participant.js";
 export * from "./projections/cgmes-to-modelica.js";

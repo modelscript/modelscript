@@ -101,6 +101,9 @@
       "path": "../../languages/sbml"
     },
     {
+      "path": "../../packages/scada"
+    },
+    {
       "path": "../../languages/sima"
     },
     {

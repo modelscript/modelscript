@@ -285,6 +285,221 @@ end M;
       );
     });
 
+    it("propagates clock domains across equations/variables and detects continuous previous() & non-integer factor (M6001-M6003)", () => {
+      const mixedPropDiags = getCstDiagnostics(`
+model MixedProp
+  Clock c1 = Clock(0.1);
+  Clock c2 = Clock(0.2);
+  Real x;
+  Real y1 = sample(x, c1);
+  Real y2;
+  Real z;
+equation
+  y2 = sample(x, c2);
+  z = y1 + y2;
+end MixedProp;
+`);
+      assert.ok(
+        mixedPropDiags.some((d) => d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code),
+        `Expected M6001 for propagated mixed clocks in ${JSON.stringify(mixedPropDiags)}`,
+      );
+
+      const validSameClockDiags = getCstDiagnostics(`
+model SameClockOk
+  Clock c1 = Clock(0.1);
+  Real x;
+  Real y1;
+  Real z;
+equation
+  y1 = sample(x, c1);
+  z = y1 + previous(y1);
+end SameClockOk;
+`);
+      assert.ok(
+        !validSameClockDiags.some(
+          (d) =>
+            d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code ||
+            d.code === ModelicaErrorCode.PREVIOUS_OUTSIDE_CLOCKED.code,
+        ),
+        `Did not expect M6001/M6003 for same-clock previous(y1), got ${JSON.stringify(validSameClockDiags)}`,
+      );
+
+      const contPrevDiags = getCstDiagnostics(`
+model ContPrev
+  Real x(start = 0.0);
+  Real y;
+equation
+  der(x) = 1.0;
+  y = previous(x);
+end ContPrev;
+`);
+      assert.ok(
+        contPrevDiags.some((d) => d.code === ModelicaErrorCode.PREVIOUS_OUTSIDE_CLOCKED.code),
+        `Expected M6003 for previous(continuous x) in ${JSON.stringify(contPrevDiags)}`,
+      );
+
+      const nonIntFactorDiags = getCstDiagnostics(`
+model NonIntFactor
+  Real u;
+  Real y;
+equation
+  y = subSample(u, 1.5);
+end NonIntFactor;
+`);
+      assert.ok(
+        nonIntFactorDiags.some((d) => d.code === ModelicaErrorCode.SAMPLE_FACTOR_NOT_POSITIVE.code),
+        `Expected M6002 for non-integer factor 1.5 in ${JSON.stringify(nonIntFactorDiags)}`,
+      );
+    });
+
+    it("unifies hierarchical dotted clock domains across components and connect() equations (M6001, M6003)", () => {
+      const connectMismatchDiags = getCstDiagnostics(`
+package HierClocks1
+  model SourceA
+    Clock c = Clock(0.1);
+    Real x;
+    output Real y = sample(x, c);
+  end SourceA;
+
+  model SourceB
+    Clock c = Clock(0.2);
+    Real x;
+    input Real u;
+  equation
+    u = sample(x, c);
+  end SourceB;
+
+  model TopConnectMismatch
+    SourceA a;
+    SourceB b;
+  equation
+    connect(a.y, b.u);
+  end TopConnectMismatch;
+end HierClocks1;
+`);
+      assert.ok(
+        connectMismatchDiags.some((d) => d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code),
+        `Expected M6001 for connect(a.y, b.u) across different clocks in ${JSON.stringify(connectMismatchDiags)}`,
+      );
+
+      const eqMismatchDiags = getCstDiagnostics(`
+package HierClocks2
+  model PortBlock
+    input Real u;
+    output Real y;
+  equation
+    y = u;
+  end PortBlock;
+
+  model TopEqMismatch
+    Clock c1 = Clock(0.1);
+    Clock c2 = Clock(0.2);
+    Real x;
+    PortBlock a;
+    PortBlock b;
+  equation
+    a.u = sample(x, c1);
+    b.u = sample(x, c2);
+    a.y = b.y;
+  end TopEqMismatch;
+end HierClocks2;
+`);
+      assert.ok(
+        eqMismatchDiags.some((d) => d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code),
+        `Expected M6001 for equated hierarchical dotted ports a.y = b.y in ${JSON.stringify(eqMismatchDiags)}`,
+      );
+
+      const compositeConnectDiags = getCstDiagnostics(`
+package HierClocks3
+  connector SigConn
+    Real v;
+  end SigConn;
+
+  model CompA
+    SigConn p;
+    Real x;
+  equation
+    p.v = sample(x, Clock(0.1));
+  end CompA;
+
+  model CompB
+    SigConn p;
+    Real x;
+  equation
+    p.v = sample(x, Clock(0.2));
+  end CompB;
+
+  model TopComposite
+    CompA a;
+    CompB b;
+  equation
+    connect(a.p, b.p);
+  end TopComposite;
+end HierClocks3;
+`);
+      assert.ok(
+        compositeConnectDiags.some((d) => d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code),
+        `Expected M6001 for composite connect(a.p, b.p) across different clocks in ${JSON.stringify(compositeConnectDiags)}`,
+      );
+
+      const sameClockHierOkDiags = getCstDiagnostics(`
+package HierClocksOk
+  model Source
+    Clock c = Clock(0.1);
+    Real x;
+    output Real y = sample(x, c);
+  end Source;
+
+  model PassThrough
+    input Real u;
+    output Real y;
+  equation
+    y = u;
+  end PassThrough;
+
+  model TopOk
+    Source a;
+    PassThrough b;
+    Real z;
+  equation
+    connect(a.y, b.u);
+    z = b.y + previous(b.y);
+  end TopOk;
+end HierClocksOk;
+`);
+      assert.ok(
+        !sameClockHierOkDiags.some(
+          (d) =>
+            d.code === ModelicaErrorCode.MIXED_CLOCK_DOMAINS.code ||
+            d.code === ModelicaErrorCode.PREVIOUS_OUTSIDE_CLOCKED.code,
+        ),
+        `Did not expect M6001/M6003 for same-clock hierarchical connect + previous(b.y), got ${JSON.stringify(sameClockHierOkDiags)}`,
+      );
+
+      const contSubPrevDiags = getCstDiagnostics(`
+package HierContPrev
+  model ContinuousSource
+    Real x(start = 0.0);
+    output Real y;
+  equation
+    der(x) = 1.0;
+    y = x;
+  end ContinuousSource;
+
+  model TopContPrev
+    ContinuousSource a;
+    Real z;
+  equation
+    z = previous(a.y);
+  end TopContPrev;
+end HierContPrev;
+`);
+      assert.ok(
+        contSubPrevDiags.some((d) => d.code === ModelicaErrorCode.PREVIOUS_OUTSIDE_CLOCKED.code),
+        `Expected M6003 for previous(a.y) on unclocked continuous subcomponent variable in ${JSON.stringify(contSubPrevDiags)}`,
+      );
+    });
+
     it("detects hold() inside continuous der() operator (M6004)", () => {
       const diags = getCstDiagnostics(`
 model M
@@ -596,7 +811,7 @@ end AbsPathModel;
       );
     });
 
-    it("detects empty or broken modelica:// URI reference (M4134)", () => {
+    it("detects empty or broken modelica:// URI reference (M4134)", async () => {
       const diags = getCstDiagnostics(`
 model BrokenUriModel "Description"
   String u = "modelica://";
@@ -607,6 +822,36 @@ end BrokenUriModel;
         diags.some((d) => d.code === ModelicaErrorCode.BROKEN_MODELICA_URI.code),
         `Expected M4134 in ${JSON.stringify(diags)}`,
       );
+
+      const rootSlashDiags = getCstDiagnostics(`
+model BrokenSlashUri "Description"
+  String u = "modelica:///Resources/data.txt";
+equation
+end BrokenSlashUri;
+`);
+      assert.ok(
+        rootSlashDiags.some((d) => d.code === ModelicaErrorCode.BROKEN_MODELICA_URI.code),
+        `Expected M4134 for empty package prefix in ${JSON.stringify(rootSlashDiags)}`,
+      );
+
+      const ctx = new Context(new NodeFileSystem());
+      ctx.load(
+        `package KnownPkg "Known library"
+end KnownPkg;`,
+        "file:///KnownPkg.mo",
+      );
+      ctx.load(
+        `model UriCheckModel "Check modelica:// package prefixes"
+  String okUri = "modelica://KnownPkg/Resources/img.png";
+  String badUri = "modelica://MissingPkg/Resources/img.png";
+end UriCheckModel;`,
+        "file:///UriCheckModel.mo",
+      );
+      const salsaDiags = (await ctx.queryEngine.runAllLintsAsync("file:///UriCheckModel.mo")).filter(
+        (d) => d.code === ModelicaErrorCode.BROKEN_MODELICA_URI.code,
+      );
+      assert.equal(salsaDiags.length, 1, `Expected exactly 1 M4134 for MissingPkg, got ${JSON.stringify(salsaDiags)}`);
+      assert.ok(salsaDiags[0]!.message.includes("MissingPkg"));
     });
 
     it("does not report M4130, M4131, or M4132 when descriptions are provided", () => {

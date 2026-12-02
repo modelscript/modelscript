@@ -1,0 +1,52 @@
+{
+  "simulator": "isaac-sim",
+  "rosbridgeUrl": "ws://localhost:9090",
+  "stepSizeSec": 0.05,
+  "durationSec": 2.0,
+  "topics": {
+    "cmdVel": {
+      "variableName": "cmd_vx",
+      "topic": "/cmd_vel",
+      "msgType": "geometry_msgs/msg/Twist",
+      "fieldPath": "linear.x"
+    },
+    "odomX": {
+      "variableName": "odom_x",
+      "topic": "/odom",
+      "msgType": "nav_msgs/msg/Odometry",
+      "fieldPath": "pose.pose.position.x"
+    },
+    "odomY": {
+      "variableName": "odom_y",
+      "topic": "/odom",
+      "msgType": "nav_msgs/msg/Odometry",
+      "fieldPath": "pose.pose.position.y"
+    },
+    "odomVx": {
+      "variableName": "odom_vx",
+      "topic": "/odom",
+      "msgType": "nav_msgs/msg/Odometry",
+      "fieldPath": "twist.twist.linear.x"
+    }
+  },
+  "safetyPolicy": {
+    "maxLinearSpeedMps": 2.5,
+    "maxAngularSpeedRadps": 1.8,
+    "allowedTopics": ["/cmd_vel", "/odom"],
+    "geofence": {
+      "minX": -10.0,
+      "maxX": 50.0,
+      "minY": -10.0,
+      "maxY": 10.0
+    }
+  },
+  "simToReal": {
+    "rmseThreshold": 0.1
+  },
+  "mcap": {
+    "profile": "ros2",
+    "library": "modelscript-isaac-bridge",
+    "chunked": true,
+    "compression": "zlib"
+  }
+}

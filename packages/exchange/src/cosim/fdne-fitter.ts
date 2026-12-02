@@ -11,6 +11,10 @@
  * and `fmi-ls-emt`).
  */
 
+import {
+  solveDenseLinear as runtimeSolveDenseLinear,
+  solveLeastSquares as runtimeSolveLeastSquares,
+} from "@modelscript/runtime";
 import type { FmiLsEmtCompanionInstance } from "../fmu/fmi-ls-emt.js";
 import type { ComplexPhasor } from "./phasor-emt-types.js";
 
@@ -108,9 +112,13 @@ export function evaluateFdneModel(model: FdneRationalModel, freqHz: number): Com
 }
 
 /**
- * Solves a small dense real linear system A * x = b using Gaussian elimination with partial pivoting.
+ * Solves a small dense real linear system A * x = b using Gaussian elimination with partial pivoting
+ * (or `@modelscript/runtime` WASM `solveDenseLinear` for `n >= 8`).
  */
 function solveDenseReal(A: Float64Array, b: Float64Array, n: number): Float64Array {
+  if (n >= 8) {
+    return runtimeSolveDenseLinear(A, b, n);
+  }
   const M = new Float64Array(A);
   const rhs = new Float64Array(b);
 
@@ -161,9 +169,13 @@ function solveDenseReal(A: Float64Array, b: Float64Array, n: number): Float64Arr
 }
 
 /**
- * Solves a real overdetermined least-squares problem min ||A x - b||_2 via regularized normal equations.
+ * Solves a real overdetermined least-squares problem min ||A x - b||_2 via regularized normal equations
+ * (delegating to `@modelscript/runtime` WASM `solveLeastSquares` when `rows * cols >= 32`).
  */
-function solveLeastSquares(A: Float64Array, b: Float64Array, rows: number, cols: number): Float64Array {
+function solveLeastSquares(A: Float64Array, b: Float64Array, rows: number, cols: number, reg = -1): Float64Array {
+  if (rows * cols >= 32) {
+    return runtimeSolveLeastSquares(A, b, rows, cols, reg);
+  }
   const AtA = new Float64Array(cols * cols);
   const Atb = new Float64Array(cols);
   for (let r = 0; r < rows; r++) {
@@ -185,9 +197,11 @@ function solveLeastSquares(A: Float64Array, b: Float64Array, rows: number, cols:
       AtA[i * cols + j] = AtA[j * cols + i]!;
     }
   }
-  const reg = maxDiag * 1e-12;
-  for (let i = 0; i < cols; i++) {
-    AtA[i * cols + i] = AtA[i * cols + i]! + reg;
+  const effReg = reg < 0 ? maxDiag * 1e-12 : reg;
+  if (effReg !== 0) {
+    for (let i = 0; i < cols; i++) {
+      AtA[i * cols + i] = AtA[i * cols + i]! + effReg;
+    }
   }
   return solveDenseReal(AtA, Atb, cols);
 }

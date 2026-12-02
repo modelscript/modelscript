@@ -11,6 +11,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { getGCodeSchemasFromLibraries, lookupGCodeSchema } from "./catalog/library-package-adapter.js";
+import { verifyGcodeFormal } from "./formal/gcode-verifier.js";
 import { lintGCode } from "./lints/index.js";
 import { normalizeGMCode, parseGCode } from "./parser/gcode-parser.js";
 
@@ -161,7 +162,7 @@ export function validateGCode(content: string, _uri = "program.nc"): LspDiagnost
   const diags = lintGCode(content);
   const cstIndex = buildGCodeCstIndex(content);
 
-  return diags.map((d) => {
+  const lspDiags: LspDiagnostic[] = diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
     const entry = cstIndex.byRow.get(lineIdx);
     const startChar = Math.max(0, d.column - 1);
@@ -178,6 +179,32 @@ export function validateGCode(content: string, _uri = "program.nc"): LspDiagnost
       message: d.message,
     };
   });
+
+  try {
+    const formalResult = verifyGcodeFormal(content);
+    for (const fd of formalResult.diagnostics) {
+      const lineIdx = Math.max(0, fd.line - 1);
+      const entry = cstIndex.byRow.get(lineIdx);
+      const startChar = Math.max(0, fd.column - 1);
+      const spanLen = Math.max(1, fd.endOffset - fd.startOffset);
+      const maxEnd = entry?.endCol ?? startChar + spanLen;
+      const endChar = Math.max(startChar + 1, Math.min(maxEnd, startChar + spanLen));
+      lspDiags.push({
+        range: {
+          start: { line: lineIdx, character: startChar },
+          end: { line: lineIdx, character: endChar },
+        },
+        severity: fd.severity === "error" ? 1 : 2,
+        code: fd.code,
+        source: "modelscript-gcode",
+        message: fd.message,
+      });
+    }
+  } catch {
+    // Formal verification is best-effort and must not disrupt baseline linting diagnostics.
+  }
+
+  return lspDiags;
 }
 
 /**

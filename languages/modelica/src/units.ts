@@ -145,7 +145,7 @@ function parseBaseAtomicSymbol(sym: string): SIUnit | null {
   if (sym === "C" || sym === "Ah") return new SIUnit(0, 0, 1, 1, 0, 0, 0);
   if (sym === "V") return new SIUnit(2, 1, -3, -1, 0, 0, 0);
   if (sym === "F") return new SIUnit(-2, -1, 4, 2, 0, 0, 0);
-  if (sym === "Ohm") return new SIUnit(2, 1, -3, -2, 0, 0, 0);
+  if (sym === "Ohm" || sym === "ohm") return new SIUnit(2, 1, -3, -2, 0, 0, 0);
   if (sym === "S") return new SIUnit(-2, -1, 3, 2, 0, 0, 0);
   if (sym === "Wb") return new SIUnit(2, 1, -2, -1, 0, 0, 0);
   if (sym === "T") return new SIUnit(0, 1, -2, -1, 0, 0, 0);
@@ -196,6 +196,9 @@ function parseAtomicUnitSymbol(sym: string): SIUnit | null {
 function parseSignedExponent(expStr: string): number {
   let s = expStr;
   if (s.startsWith("^")) s = s.substring(1);
+  if (s.startsWith("(") && s.endsWith(")") && s.length >= 3) {
+    s = s.substring(1, s.length - 1);
+  }
   if (s.length === 0) return 999999;
   let sign = 1;
   let idx = 0;
@@ -266,6 +269,7 @@ export function parseUnit(unitStr: string): SIUnit | null {
     if (ch === "(") depth++;
     else if (ch === ")") depth--;
     else if (depth === 0 && (ch === "." || ch === "·" || ch === "*" || ch === " ")) {
+      if (ch === "*" && i + 1 < trimmed.length && trimmed.charAt(i + 1) === "*") continue;
       const left = trimmed.substring(0, i).trim();
       const right = trimmed.substring(i + 1).trim();
       if (left.length > 0 && right.length > 0) {

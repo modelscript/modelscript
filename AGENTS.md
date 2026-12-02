@@ -75,9 +75,9 @@ Source (.mo) → WASM GLR Parser → Linear Memory CST
 | `apps/docs/`              | Unified `modelscript.org` website and VitePress documentation portal (`@modelscript/docs`)                                                                                  |
 | `ee/`                     | Enterprise Edition (`@modelscript/ee`) — Ed25519 offline license verifier, NERC CIP / FERC CEII / FDA 21 CFR Part 11 compliance, SSO/SAML, RBAC, Slurm HPC, Digital Twin    |
 
-### Polyglot Languages (`languages/` — 170 Languages)
+### Polyglot Languages (`languages/` — 174 Languages)
 
-ModelScript is a polyglot compiler supporting **170 engineering languages and simulation/data formats** (`0 Beta`, `121 Alpha`, `49 Pre-Alpha`) across 10 domain clusters with unified querying, `DAEBuilder` lowering, and cross-language interoperability. Each package declares its maturity tier in `package.json#modelscript.tier` (`"beta"`, `"alpha"`, or `"pre-alpha"`), validated by `pnpm run lint:manifests` and `pnpm run audit:languages` (where `Beta` requires formal external conformance certification `modelscript.betaCertified: true` plus `>= 100` test files and `>= 500` test cases; `Alpha` requires all 6 hardened pillars and `>= 8` test files; `Pre-Alpha` covers all remaining languages).
+ModelScript is a polyglot compiler supporting **174 engineering languages and simulation/data formats** (`0 Beta`, `128 Alpha`, `46 Pre-Alpha`) across 10 domain clusters with unified querying, `DAEBuilder` lowering, and cross-language interoperability. Each package declares its maturity tier in `package.json#modelscript.tier` (`"beta"`, `"alpha"`, or `"pre-alpha"`), validated by `pnpm run lint:manifests` and `pnpm run audit:languages` (where `Beta` requires formal external conformance certification `modelscript.betaCertified: true` plus `>= 100` test files and `>= 500` test cases; `Alpha` requires all 6 hardened pillars and `>= 8` test files; `Pre-Alpha` covers all remaining languages).
 
 ### SymbolIndex Data Model
 
@@ -219,9 +219,9 @@ Create a `.mo` file in the appropriate `testsuite/OpenModelica/flattening/` subd
 ### 4. Verify
 
 ```bash
-npm run build --workspace=@modelscript/modelica      # Compile + lint
-npm run test:unit --workspace=@modelscript/modelica # Run unit tests
-npm run test:omc --workspace=@modelscript/modelica  # Run OpenModelica testsuite
+pnpm --filter @modelscript/modelica run build      # Compile + lint
+pnpm --filter @modelscript/modelica run test:unit  # Run unit tests
+pnpm --filter @modelscript/modelica run test:omc   # Run OpenModelica testsuite
 ```
 
 ### Representative Lint Rules
@@ -254,22 +254,22 @@ npm run test:omc --workspace=@modelscript/modelica  # Run OpenModelica testsuite
 
 ```bash
 # Run unit tests only
-npm run test:unit --workspace=@modelscript/modelica
+pnpm --filter @modelscript/modelica run test:unit
 
 # Run OpenModelica testsuite (all tests)
-npm run test:omc --workspace=@modelscript/modelica
+pnpm --filter @modelscript/modelica run test:omc
 
 # Run full test suite (unit + OpenModelica testsuite)
-npm run test:full --workspace=@modelscript/modelica
+pnpm --filter @modelscript/modelica run test:full
 
 # From repo root: run a specific test suite subdirectory
-npm run test:modelica -- OpenModelica/flattening/modelica/types
+pnpm run test:modelica -- OpenModelica/flattening/modelica/types
 
 # From repo root: run a single test file
-npm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
+pnpm run test:single -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
 
 # From repo root: update expected output against OpenModelica ground truth
-npm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
+pnpm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerToEnumeration.mo
 ```
 
 **Runner Flags:**
@@ -302,20 +302,20 @@ npm run test:modelica:update -- OpenModelica/flattening/modelica/types/IntegerTo
 
 ```bash
 # Run MSL benchmark suite across all stages
-npm run test:msl
+pnpm run test:msl
 
 # Stage-specific benchmark commands
-npm run test:msl:flatten
-npm run test:msl:sim
-npm run test:msl:diagram
-npm run test:msl:icon
+pnpm run test:msl:flatten
+pnpm run test:msl:sim
+pnpm run test:msl:diagram
+pnpm run test:msl:icon
 
 # Filter by package or single model
-npm run test:msl:sim -- --model=Modelica.Electrical.Analog.Examples.ChuaCircuit
-npm run test:msl:icon -- --package=Modelica.Electrical.Analog.Basic
+pnpm run test:msl:sim -- --model=Modelica.Electrical.Analog.Examples.ChuaCircuit
+pnpm run test:msl:icon -- --package=Modelica.Electrical.Analog.Basic
 
 # Export interactive dark-mode HTML dashboard or JSON summary
-npm run test:msl:sim -- --report-html=reports/msl-sim.html --report-json=reports/msl-sim.json
+pnpm run test:msl:sim -- --report-html=reports/msl-sim.html --report-json=reports/msl-sim.json
 ```
 
 **Runner Flags:**
@@ -359,15 +359,24 @@ npm run test:msl:sim -- --report-html=reports/msl-sim.html --report-json=reports
 
 ## Open-Core & Enterprise Edition (`ee/`) Licensing Rules
 
-ModelScript uses an **Open-Core** licensing model enforced by CI (`npm run lint:headers`, `npm run lint:manifests`, and `scripts/lint/check-nx-cycles.js`):
+ModelScript uses an **Open-Core** licensing model enforced by CI (`pnpm run lint:headers`, `pnpm run lint:manifests`, and `scripts/lint/check-nx-cycles.js`):
 
 1. **SPDX License Headers:**
    - Every source file outside `ee/` (`packages/*`, `languages/*`, `apps/*`, `scripts/*`) must begin with `// SPDX-License-Identifier: AGPL-3.0-or-later`.
    - Every source file inside `ee/` (`@modelscript/ee`) must begin with `// SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise`.
-   - Run `npm run format:headers` (or `npm run lint:headers`) to normalize and verify headers across the monorepo.
+   - Run `pnpm run format:headers` (or `pnpm run lint:headers`) to normalize and verify headers across the monorepo.
 2. **One-Way Architectural Boundary:**
    - Open-core packages (`packages/*`) and language definitions (`languages/*`) must **never** import from `ee/` (`@modelscript/ee`) or `apps/*`.
    - Host applications (`apps/api`, `apps/cli`) load `@modelscript/ee` dynamically at runtime when `MSX_EDITION=ee` and degrade cleanly to Community Edition (`MSX_EDITION=ce`) when `ee/` is absent or disabled.
+
+## Civilian-Only Scope Policy
+
+**IMPORTANT:** ModelScript is strictly a **civilian engineering, scientific, and industrial simulation platform**. Never add any non-civilian (pure military, weapons, warfare, combat, tactical, targeting, or intelligence/SIGINT/ELINT) languages, protocols, features, algorithms, schemas, fixtures, or test cases to the codebase.
+
+**Rules:**
+
+1. **Strictly exclude non-civilian standards & features:** Do not implement military-only protocols, battle-management/C4ISR buses, fire/detonation/weapons modeling, ballistics/warhead effects, or defense/intelligence-specific tooling.
+2. **Scope general-purpose engineering standards to civilian use:** General-purpose aviation, spaceflight, robotics/UAV, maritime, and distributed co-simulation standards (e.g., `MAVLink` for civilian drones/eVTOLs, `HLA` for air traffic control/spaceflight/industrial twins, `ARINC 429`/`JSBSim` for commercial aviation) must be implemented, documented, and tested strictly for civilian, commercial, scientific, or safety-certification use cases.
 
 ## Git Commits
 
@@ -403,5 +412,5 @@ docs: add security policy and vulnerability reporting guidelines
 
 ## Versioning & Changelog Rules
 
-1. **Clean Numeric SemVer (`major.minor.patch`):** Always use clean numeric versions (e.g., `0.1.0`, `0.2.0`) synchronized across all manifests via `npm run version:bump -- <version>`. Never use hyphenated pre-release suffixes (`-alpha`, `-beta`, `-rc`), which are rejected by the VS Code Marketplace (`@vscode/vsce`) and Tauri desktop bundlers.
+1. **Clean Numeric SemVer (`major.minor.patch`):** Always use clean numeric versions (e.g., `0.1.0`, `0.2.0`) synchronized across all manifests via `pnpm run version:bump -- <version>`. Never use hyphenated pre-release suffixes (`-alpha`, `-beta`, `-rc`), which are rejected by the VS Code Marketplace (`@vscode/vsce`) and Tauri desktop bundlers.
 2. **No `❤️ Thank You` or Author Blocks in `CHANGELOG.md`:** Never add `### ❤️ Thank You` or author attribution lists (e.g., `- Mohamad Omar Nachawati @nachawati`) to `CHANGELOG.md` (enforced via `"authors": false` in `nx.json` and `scripts/release/ci-release-version.ts`).

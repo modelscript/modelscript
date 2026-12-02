@@ -14,6 +14,7 @@
  *   - Automatic continuation variable switching (lambda vs V_k)
  */
 
+import { solveDenseLinear } from "@modelscript/runtime";
 import { extractPowerFlowNetlist } from "../netlist/powerflow-netlist.js";
 import type { PsseCase } from "../types.js";
 import { solvePowerFlow } from "./ac-powerflow.js";
@@ -60,8 +61,18 @@ export interface CpfResult {
 
 /**
  * Dense Gaussian elimination with partial pivoting solving `A * x = b` in-place (result in `b`).
+ * Uses `@modelscript/runtime` WASM `solveDenseLinear` for `dim >= 8` with TS fallback.
  */
 function solveDenseAugmented(A: Float64Array, b: Float64Array, dim: number): boolean {
+  if (dim >= 8) {
+    const x = solveDenseLinear(A, b, dim);
+    for (let i = 0; i < dim; i++) {
+      if (!Number.isFinite(x[i]!)) return false;
+    }
+    b.set(x);
+    return true;
+  }
+
   for (let k = 0; k < dim; k++) {
     let pivRow = k;
     let pivVal = Math.abs(A[k * dim + k]!);

@@ -18,6 +18,10 @@
  */
 
 import { dotFloat64, invertDenseMatrix } from "@modelscript/runtime";
+import { wasmNilssModifiedGramSchmidtQR, wasmNilssSolveBlockTridiagonal } from "../wasm/simulate-wasm.js";
+
+const WASM_NILSS_MGS_THRESHOLD = 64;
+const WASM_NILSS_BLOCK_TRIDIAG_THRESHOLD = 64;
 
 export type StateVector = Float64Array | number[];
 
@@ -156,6 +160,10 @@ function mulberry32(seed: number): () => number {
 export function modifiedGramSchmidtQR(columns: Float64Array[]): { Q: Float64Array[]; R: Float64Array } {
   const m = columns.length;
   const n = m > 0 ? columns[0]!.length : 0;
+  if (n * m >= WASM_NILSS_MGS_THRESHOLD) {
+    const wasmRes = wasmNilssModifiedGramSchmidtQR(columns);
+    if (wasmRes) return wasmRes;
+  }
   const Q: Float64Array[] = new Array(m);
   const R = new Float64Array(m * m);
 
@@ -259,6 +267,10 @@ function solveBlockTridiagonal(
 ): Float64Array[] {
   const n = D.length;
   if (n === 0) return [];
+  if (n * m * m >= WASM_NILSS_BLOCK_TRIDIAG_THRESHOLD) {
+    const wasmRes = wasmNilssSolveBlockTridiagonal(L, D, U, rhs, m);
+    if (wasmRes) return wasmRes;
+  }
 
   const uPrime: (Float64Array | null)[] = new Array(n).fill(null);
   const yPrime: Float64Array[] = new Array(n);

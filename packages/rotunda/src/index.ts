@@ -278,6 +278,8 @@ export {
   type RotundaStageCameraRigProps,
 } from "./RotundaStageCameraRig.js";
 export { ROTUNDA_SHOWCASE_MODELS, ROTUNDA_SHOWCASE_SCENARIOS, getRotundaScenarioById } from "./showcase-catalog.js";
+export * from "./spatial-authoring-3d-logic.js";
+export * from "./spatial-authoring.js";
 export {
   DIAGRAM_STAGE_DEFAULT_CENTER,
   DIAGRAM_STAGE_HALF_EXTENTS,
@@ -481,6 +483,7 @@ export {
   type VrSimulationSeries,
 } from "./vr-simulation-logic.js";
 export { VrSimulationPanel3D, type VrSimulationPanel3DProps } from "./VrSimulationPanel3D.js";
+export * from "./VrSpatialAuthoringPanel3D.js";
 export { VrSpatialNavBar3D, type VrSpatialNavBar3DProps } from "./VrSpatialNavBar3D.js";
 export {
   DiagramTypeBanner3D,

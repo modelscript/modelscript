@@ -284,6 +284,25 @@ export function elaboratePrimitiveAndArray(
         if (enumLits) {
           enumLiterals = enumLits.map((s: string) => ({ stringValue: s }));
         }
+        const isUnspecifiedEnum =
+          (!enumLits || enumLits.length === 0) && /enumeration\s*\(\s*:\s*\)/.test(baseEnumCst?.text ?? "");
+        const isOldFrontend = Boolean(dae.extensionMetadata?.["isOldFrontend"] || flattener.options?.isOldFrontend);
+        const isPartialContext =
+          Boolean(flattener.currentRootClassId && flattener.isClassPartial?.(flattener.currentRootClassId)) ||
+          Boolean(flattener.currentClassId && flattener.isClassPartial?.(flattener.currentClassId));
+        if (isUnspecifiedEnum && !isOldFrontend && !isPartialContext) {
+          let clauseNode: SyntaxNode | null = elemCst;
+          while (clauseNode && clauseNode.type !== "component_clause") {
+            clauseNode = clauseNode.parent;
+          }
+          dae.diagnostics.push({
+            severity: "error",
+            code: ModelicaErrorCode.TYPE_MISMATCH_BINDING.code,
+            message: `Component '${compInst.name}' has an unspecified enumeration type (enumeration(:)).`,
+            range: getElementDiagRange(clauseNode ?? elemCst),
+          });
+          return "return";
+        }
       }
     }
   }
@@ -1065,7 +1084,13 @@ export function elaboratePrimitiveAndArray(
             const compName = prefix ? `.${prefix}.${compInst.name}` : `.${compInst.name}`;
             const modExprText = bText.startsWith("=") ? bText : `=${bText}`;
             let rhsText = stripLeadingEquals(bText);
-            if (varType === VarType.Integer && providedType === VarType.Real && exprId !== null && exprId >= 0) {
+            if (
+              dae.extensionMetadata?.["isOldFrontend"] &&
+              varType === VarType.Integer &&
+              providedType === VarType.Real &&
+              exprId !== null &&
+              exprId >= 0
+            ) {
               const cVal = evalDaeExpr(exprId, dae);
               if (typeof cVal === "number") {
                 rhsText = cVal.toFixed(1);
@@ -1520,7 +1545,7 @@ export function elaboratePrimitiveAndArray(
                   const modExprText = bText.startsWith("=") ? bText : `=${bText}`;
                   if (varType === VarType.Integer && providedType === VarType.Real) {
                     let rhsText = stripLeadingEquals(bText);
-                    if (exprId !== null && exprId >= 0) {
+                    if (dae.extensionMetadata?.["isOldFrontend"] && exprId !== null && exprId >= 0) {
                       const cVal = evalDaeExpr(exprId, dae);
                       if (typeof cVal === "number") {
                         rhsText = cVal.toFixed(1);

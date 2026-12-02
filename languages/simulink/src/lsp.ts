@@ -8,6 +8,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { lowerSimulinkToDae } from "./dae/index.js";
+import { verifySimulinkFormal } from "./formal/simulink-verifier.js";
 import { lintSimulinkModel } from "./lints/index.js";
 import { parseSimulink } from "./parser/index.js";
 import { simulinkToModelica } from "./projections/index.js";
@@ -95,7 +96,7 @@ export function validateSimulink(
     const model = parseSimulink(content, uri, cstTree);
     const rawDiags = lintSimulinkModel(model);
 
-    return rawDiags.map((d) => ({
+    const lspDiags: LspDiagnostic[] = rawDiags.map((d) => ({
       range: {
         start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startColumn - 1) },
         end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endColumn) },
@@ -105,6 +106,32 @@ export function validateSimulink(
       source: "modelscript-simulink",
       message: d.message,
     }));
+
+    if (typeof content === "string") {
+      try {
+        const formal = verifySimulinkFormal(content);
+        for (const fd of formal.diagnostics) {
+          const startLine = Math.max(0, fd.line - 1);
+          const startChar = Math.max(0, (fd.column ?? 1) - 1);
+          const endLine = Math.max(startLine, (fd.endLine ?? fd.line) - 1);
+          const endChar = Math.max(startLine === endLine ? startChar + 1 : 0, fd.endColumn ?? startChar + 1);
+          lspDiags.push({
+            range: {
+              start: { line: startLine, character: startChar },
+              end: { line: endLine, character: endChar },
+            },
+            severity: fd.severity === "error" ? 1 : 2,
+            code: fd.code,
+            source: "modelscript-simulink",
+            message: fd.message,
+          });
+        }
+      } catch {
+        // Formal verification diagnostics are best-effort inside LSP validation
+      }
+    }
+
+    return lspDiags;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     let range = DEFAULT_RANGE;
